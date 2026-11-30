@@ -4219,17 +4219,18 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
   // pen-resting test, because a CDP pen move also sends compatibility mouse events, which would clear a
   // flag that only a mouse leave clears. The press and the keys are real.
   // P1-133 (#2309): the real press leaves Chromium's pointer resting on link 1, and a synthetic leave
-  // never moves it. Any layout then re-hovers that stale point with trusted mouse pointerover,
-  // pointerenter and pointerout on the window (measured 30 to 75 ms after the leave), which set the
-  // flag a pointer over the ticker sets. The ticker re-checks once, on the leave's next frame, so a
+  // never moves it. Any layout then re-hovers that stale point with trusted mouse pointerover and
+  // pointerenter (with a pointerout) on the window, measured 31 to 75 ms after the leave; the over and
+  // the enter set the flag a pointer over the ticker sets. The ticker re-checks once, on the leave's next frame, so a
   // re-hover that lands before that frame left the row moving for good (release runs 45720983240 and
   // 46110690508). The real pointer now leaves the window before Escape, while link 1's focus is not
   // yet :focus-visible, so its own leave cannot stand the row still; the synthetic pen then rests
   // again, and the synthetic leave stays the one event that stands the row still.
   it("a pen resting on link 1, a right press, Escape, then the pen leaving the window stands the row still with link 1 in the window, at 1280px and 390px", async () => {
+    const viewportHeight = 900;
     for (const width of [1280, 390]) {
       const page = await nextRun();
-      await page.setViewportSize({ width, height: 900 });
+      await page.setViewportSize({ width, height: viewportHeight });
       await page.goto(`${origin}/`);
       await tickerReady(page);
       const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
@@ -4270,10 +4271,10 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
         `the pen's right press leaves link 1 focused at ${width}px`,
       ).toBe(href);
       // The real pointer leaves the window, to a point on the page below it, or above it when the
-      // viewport (900px tall) ends first.
+      // viewport ends first.
       const out = {
         x,
-        y: win.y + win.height + 30 < 900 - 5 ? win.y + win.height + 30 : win.y - 30,
+        y: win.y + win.height + 30 < viewportHeight - 5 ? win.y + win.height + 30 : win.y - 30,
       };
       expect(
         await page.evaluate(
