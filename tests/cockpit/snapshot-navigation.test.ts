@@ -4218,10 +4218,19 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
   // window (round 4's M1 rule with a pen). The hover and the leave are synthetic pen events, as in the
   // pen-resting test, because a CDP pen move also sends compatibility mouse events, which would clear a
   // flag that only a mouse leave clears. The press and the keys are real.
+  // P1-133 (#2309): the real press leaves Chromium's pointer resting on link 1, and a synthetic leave
+  // never moves it. Any layout then re-hovers that stale point with trusted mouse pointerover and
+  // pointerenter (with a pointerout) on the window, measured 31 to 75 ms after the leave; the over and
+  // the enter set the flag a pointer over the ticker sets. The ticker re-checks once, on the leave's next frame, so a
+  // re-hover that lands before that frame left the row moving for good (release runs 45720983240 and
+  // 46110690508). The real pointer now leaves the window before Escape, while link 1's focus is not
+  // yet :focus-visible, so its own leave cannot stand the row still; the synthetic pen then rests
+  // again, and the synthetic leave stays the one event that stands the row still.
   it("a pen resting on link 1, a right press, Escape, then the pen leaving the window stands the row still with link 1 in the window, at 1280px and 390px", async () => {
+    const viewportHeight = 900;
     for (const width of [1280, 390]) {
       const page = await nextRun();
-      await page.setViewportSize({ width, height: 900 });
+      await page.setViewportSize({ width, height: viewportHeight });
       await page.goto(`${origin}/`);
       await tickerReady(page);
       const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
@@ -4230,23 +4239,25 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       const cdp = await page.context().newCDPSession(page);
       await page.locator(".ov-ticker-window").scrollIntoViewIfNeeded();
       const hover = (await page.locator(".ov-ticker-window").boundingBox())!;
-      await page.evaluate(
-        ([hx, hy]) => {
-          const w = document.querySelector(".ov-ticker-window")!;
-          for (const t of ["pointerover", "pointerenter", "pointermove"])
-            w.dispatchEvent(
-              new PointerEvent(t, {
-                pointerType: "pen",
-                pointerId: 3,
-                isPrimary: true,
-                clientX: hx,
-                clientY: hy,
-                bubbles: true,
-              }),
-            );
-        },
-        [hover.x + hover.width / 2, hover.y + hover.height / 2] as const,
-      );
+      const penRests = () =>
+        page.evaluate(
+          ([hx, hy]) => {
+            const w = document.querySelector(".ov-ticker-window")!;
+            for (const t of ["pointerover", "pointerenter", "pointermove"])
+              w.dispatchEvent(
+                new PointerEvent(t, {
+                  pointerType: "pen",
+                  pointerId: 3,
+                  isPrimary: true,
+                  clientX: hx,
+                  clientY: hy,
+                  bubbles: true,
+                }),
+              );
+          },
+          [hover.x + hover.width / 2, hover.y + hover.height / 2] as const,
+        );
+      await penRests();
       const box = (await link.boundingBox())!;
       const win = (await page.locator(".ov-ticker-window").boundingBox())!;
       const left = Math.max(box.x, win.x, 0) + 1;
@@ -4259,11 +4270,41 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
         await focusedHref(page),
         `the pen's right press leaves link 1 focused at ${width}px`,
       ).toBe(href);
+      // The real pointer leaves the window, to a point on the page below it, or above it when the
+      // viewport ends first.
+      const out = {
+        x,
+        y: win.y + win.height + 30 < viewportHeight - 5 ? win.y + win.height + 30 : win.y - 30,
+      };
+      expect(
+        await page.evaluate(
+          ([ox, oy]) => {
+            const at = document.elementFromPoint(ox, oy);
+            return at !== null && !document.querySelector(".ov-ticker-window")!.contains(at);
+          },
+          [out.x, out.y] as const,
+        ),
+        `the real pointer's resting point is outside the window at ${width}px`,
+      ).toBe(true);
+      await pointer(cdp, "mouseMoved", out.x, out.y, "pen");
+      await penRests();
       await page.keyboard.press("Escape");
       expect(
         await page.evaluate(() => document.activeElement!.matches(":focus-visible")),
         `link 1 is :focus-visible after Escape at ${width}px`,
       ).toBe(true);
+      // Escape's re-check waits a frame: two frames on, the resting pen still keeps the row moving, so
+      // the leave below is what stands it still.
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          ),
+      );
+      expect(
+        await dataStill(page),
+        `the resting pen keeps the row moving after Escape at ${width}px`,
+      ).toBe(false);
       await page.evaluate(() =>
         document
           .querySelector(".ov-ticker-window")!
