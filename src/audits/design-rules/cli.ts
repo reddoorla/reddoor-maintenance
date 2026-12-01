@@ -57,9 +57,9 @@ const isHttpUrl = (value: string): boolean => {
  * once. A target that is an http(s) url is taken as it is; anything else is
  * a path, with or without its leading slash, as the site's routes are. A
  * path keeps `base`'s own path (`--base http://h/sub` checks `/contact`
- * at `http://h/sub/contact`), and `//host` stays on `base`'s
- * host: a path never leaves the site `base` names, and one whose `..` would
- * climb out of `base`'s path is refused. PURE.
+ * at `http://h/sub/contact`), and `//host` is a path under it
+ * too. A path that would resolve anywhere outside `base`'s path (a `..` that
+ * climbs out, a backslash a browser reads as `/`, another scheme) is refused. PURE.
  */
 export function resolveDesignRulesUrls(
   targets: string[],
@@ -81,6 +81,9 @@ export function resolveDesignRulesUrls(
     if (parsed.search || parsed.hash || base.includes("?") || base.includes("#")) {
       return { error: `--base takes no ?query or #hash, got ${base}` };
     }
+    if (parsed.username || parsed.password) {
+      return { error: "--base takes no user or password: they would be printed in every result" };
+    }
     if (!parsed.pathname.endsWith("/")) parsed.pathname += "/";
     root = parsed.href;
   }
@@ -88,7 +91,7 @@ export function resolveDesignRulesUrls(
     const url = new URL(path.replace(/^\/+/, ""), at).href;
     return url.startsWith(at) ? url : undefined;
   };
-  const outside = (path: string) => ({ error: `${path} climbs out of --base ${base}` });
+  const outside = (path: string) => ({ error: `${path} is not a path under --base ${base}` });
   for (const target of targets) {
     if (isHttpUrl(target)) add(target);
     else if (root === undefined) {

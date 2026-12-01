@@ -123,8 +123,14 @@ describe("resolveDesignRulesUrls", () => {
     }
   });
 
+  it("refuses a --base with a user or password, which every output line would print", () => {
+    expect(resolveDesignRulesUrls(["contact"], "http://u:p@h/", [])).toEqual({
+      error: "--base takes no user or password: they would be printed in every result",
+    });
+  });
+
   it("refuses a --base with a ?query or #hash, naming why", () => {
-    for (const base of ["http://h/sub?x=1", "http://h/sub#h"]) {
+    for (const base of ["http://h/sub?x=1", "http://h/sub#h", "http://h/sub?", "http://h/sub#"]) {
       expect(resolveDesignRulesUrls(["contact"], base, [])).toEqual({
         error: `--base takes no ?query or #hash, got ${base}`,
       });
@@ -373,7 +379,7 @@ describe("reddoor-maint design-rules, built, on real pages", () => {
 
   it("prints help and exits 0 with --help after a target", async () => {
     const { code, stdout } = await cli(["/contact", "--help"]);
-    expect(stdout).toContain("design-rules");
+    expect(stdout).toContain("--base <url>");
     expect(code).toBe(0);
   }, 60_000);
 
@@ -388,14 +394,20 @@ describe("reddoor-maint design-rules, built, on real pages", () => {
   }, 60_000);
 
   it("still calls a mistyped command unknown, exit 1, when --help follows it", async () => {
-    const run = await promisify(execFile)(process.execPath, [binPath, "design-rule", "--help"], {
-      timeout: 60_000,
-    }).then(
-      () => ({ code: 0, stderr: "" }),
-      (e: { code?: number; stderr?: string }) => ({ code: e.code ?? -1, stderr: e.stderr ?? "" }),
-    );
-    expect(run.stderr).toContain("unknown command 'design-rule'");
-    expect(run.code).toBe(1);
+    // The second: a later word that names a real command must not excuse it.
+    for (const args of [
+      ["design-rule", "--help"],
+      ["design-rule", "audit", "--help"],
+    ]) {
+      const run = await promisify(execFile)(process.execPath, [binPath, ...args], {
+        timeout: 60_000,
+      }).then(
+        () => ({ code: 0, stderr: "" }),
+        (e: { code?: number; stderr?: string }) => ({ code: e.code ?? -1, stderr: e.stderr ?? "" }),
+      );
+      expect(run.stderr, args.join(" ")).toContain("unknown command 'design-rule'");
+      expect(run.code, args.join(" ")).toBe(1);
+    }
   }, 60_000);
 
   it("is UNMEASURED, exit 2, on a page that answers 404", async () => {

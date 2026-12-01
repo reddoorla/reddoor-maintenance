@@ -1257,13 +1257,18 @@ cli.version(version);
 // `--help`, and `--version` do NOT trigger it: they have no leading positional
 // or are handled before this fires). Turn that into a clear stderr error +
 // non-zero exit. process.argv[2] is the first positional, i.e. the bad command.
+let matchedACommand = false;
+for (const c of cli.commands) {
+  for (const name of [c.name, ...c.aliasNames]) {
+    cli.on(`command:${name}`, () => (matchedACommand = true));
+  }
+}
 cli.on("command:*", () => {
   // `<command> <arg> --help`: cac prints the help and drops the matched
   // command, which leaves the argument looking like an unknown command.
   // A name that really is no command is still an error.
-  // (cac strips the command's own name from cli.args, so look in argv.)
-  const named = process.argv.slice(2).some((a) => cli.commands.some((c) => c.isMatched(a)));
-  if (cli.options.help && named) return;
+  // cac emits `command:<name>` when it matches one, before --help drops it.
+  if (cli.options.help && matchedACommand) return;
   const unknown = cli.args[0] ?? process.argv[2] ?? "";
   console.error(
     `error: unknown command '${unknown}'. Run 'reddoor-maint --help' to see available commands.`,
