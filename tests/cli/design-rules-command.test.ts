@@ -79,6 +79,13 @@ describe("resolveDesignRulesUrls", () => {
     expect(resolveDesignRulesUrls(["/contact"], undefined, [])).toHaveProperty("error");
     expect(resolveDesignRulesUrls(["/contact"], "localhost:4173", [])).toHaveProperty("error");
     expect(resolveDesignRulesUrls([], "ftp://x/", [])).toHaveProperty("error");
+    expect(resolveDesignRulesUrls(["contact"], undefined, [])).toHaveProperty("error");
+  });
+
+  it("reads a target with no slash and no scheme as a path, as a route is read", () => {
+    expect(resolveDesignRulesUrls(["contact"], "http://h:1", [])).toEqual({
+      urls: ["http://h:1/contact"],
+    });
   });
 
   it("keeps --base's own path: a site served under a sub-path is checked there", () => {
@@ -133,7 +140,19 @@ describe("runDesignRulesCommand", () => {
 
   it("does not read the site's routes without --base", async () => {
     const { deps, calls } = recordingDeps(["/about"]);
-    await runDesignRulesCommand(["https://a/"], {}, deps);
+    let read = 0;
+    await runDesignRulesCommand(
+      ["https://a/"],
+      {},
+      {
+        ...deps,
+        readRoutes: async () => {
+          read++;
+          return ["/about"];
+        },
+      },
+    );
+    expect(read).toBe(0);
     expect(calls[0]!.urls).toEqual(["https://a/"]);
   });
 

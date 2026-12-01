@@ -69,7 +69,7 @@ reddoor-maint design-rules [url|path…] [--base <url>] [--rule R2] [--json]
                                 # design-review rules R2 (reduced motion) and R9 (heading levels)
 ```
 
-`design-rules` checks pages that are already being served (a `vite preview`, a deploy preview, the live site) in Playwright's Chromium. A path is resolved against `--base`, and `--base` also adds the site's `package.json#reddoor.a11yRoutes`. It exits 1 when a page fails a rule, 2 when nothing failed but something was unmeasured (a page that did not answer 2xx, the browser not launching, no page to check), and 0 only when every check passed. The rules are in `docs/design-review-rules-2026-09.md`.
+`design-rules` checks pages that are already being served (a `vite preview`, a deploy preview, the live site) in Playwright's Chromium. A target that is not an http(s) url is a path under `--base`, which keeps its own path (`--base http://localhost:4173/app` checks `/contact` at `/app/contact`); `--base` also adds the site's `package.json#reddoor.a11yRoutes`. It exits 1 when a page fails a rule, 2 when nothing failed but something was unmeasured (a page that did not answer 2xx, the browser not launching, no page to check), 0 only when every check passed, and 64 on a usage error. The rules are in `docs/design-review-rules-2026-09.md`.
 
 `[site]` defaults to `process.cwd()`. Add `--fleet path/to/inventory.json` (or `.mjs` / `.js`) to run across every site in an inventory instead. `--cwd <path>` overrides the working directory for any command.
 
