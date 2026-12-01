@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import playwrightA11yConfig, { a11yRoutes } from "../../src/configs/playwright-a11y.js";
+import playwrightA11yConfig, {
+  a11yRoutes,
+  viteHasCommandLock,
+} from "../../src/configs/playwright-a11y.js";
+
+// These tests load the config from maintenance's own root, whose vite carries
+// the 8.4 command lock, so the commands end in `--bypass-lock` here (#2312).
+// tests/configs/playwright-a11y-vite-lock.test.ts pins both sides of that.
+const LOCK = viteHasCommandLock(process.cwd()) ? " --bypass-lock" : "";
 
 // The config captures REDDOOR_SMOKE_PORT at import time (Playwright imports the
 // config fresh per run), so the env-var behavior is only observable through a
@@ -27,7 +35,7 @@ describe("configs/playwright-a11y", () => {
     const server = playwrightA11yConfig.webServer as { command: string; url: string };
     const port = new URL(server.url).port;
     // `npm run ...` works on both pnpm and npm sites.
-    expect(server.command).toBe(`npm run vite:dev -- --port ${port} --strictPort`);
+    expect(server.command).toBe(`npm run vite:dev -- --port ${port} --strictPort${LOCK}`);
     expect(playwrightA11yConfig.use?.baseURL).toBe(`http://localhost:${port}`);
   });
 
@@ -52,7 +60,7 @@ describe("configs/playwright-a11y", () => {
       const mod = await importWithSmokePort("41234");
       expect(mod.default.use?.baseURL).toBe("http://localhost:41234");
       expect(mod.default.webServer).toMatchObject({
-        command: "npm run vite:dev -- --port 41234 --strictPort",
+        command: `npm run vite:dev -- --port 41234 --strictPort${LOCK}`,
         url: "http://localhost:41234/dev/a11y-fixtures",
       });
     });
@@ -67,7 +75,7 @@ describe("configs/playwright-a11y", () => {
       expect(port).not.toBe(5173);
       expect(port).toBeGreaterThan(1023);
       expect(port).toBeLessThan(65536);
-      expect(server.command).toBe(`npm run vite:dev -- --port ${port} --strictPort`);
+      expect(server.command).toBe(`npm run vite:dev -- --port ${port} --strictPort${LOCK}`);
       expect(mod.default.use?.baseURL).toBe(`http://localhost:${port}`);
     });
 
@@ -163,7 +171,7 @@ describe("configs/playwright-a11y — gateServer (#700)", () => {
   it("defaults to the dev server, probing the fixture route", async () => {
     const mod = await importWithGate(undefined);
     const server = mod.default.webServer as Server;
-    expect(server.command).toBe("npm run vite:dev -- --port 41234 --strictPort");
+    expect(server.command).toBe(`npm run vite:dev -- --port 41234 --strictPort${LOCK}`);
     expect(server.url).toBe("http://localhost:41234/dev/a11y-fixtures");
     expect(server.timeout).toBe(120_000);
   });
@@ -171,7 +179,9 @@ describe("configs/playwright-a11y — gateServer (#700)", () => {
   it("builds and serves the production bundle when the site opts in", async () => {
     const mod = await importWithGate("preview");
     const server = mod.default.webServer as Server;
-    expect(server.command).toBe("npm run build && npm run preview -- --port 41234 --strictPort");
+    expect(server.command).toBe(
+      `npm run build && npm run preview -- --port 41234 --strictPort${LOCK}`,
+    );
   });
 
   // #948: the same flag as the a11y audit's build, so two builds racing into
@@ -215,7 +225,7 @@ describe("configs/playwright-a11y — gateServer (#700)", () => {
   it("falls back to dev on an unrecognized value rather than shelling it", async () => {
     const mod = await importWithGate("prod");
     const server = mod.default.webServer as Server;
-    expect(server.command).toBe("npm run vite:dev -- --port 41234 --strictPort");
+    expect(server.command).toBe(`npm run vite:dev -- --port 41234 --strictPort${LOCK}`);
   });
 
   describe("readGateServer", () => {
