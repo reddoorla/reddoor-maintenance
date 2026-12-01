@@ -158,6 +158,11 @@ function resolveGateServer(): GateServer {
  * (`CACError: Unknown option --bypassLock`), so the flag follows the version
  * the site actually has installed, never a guess.
  *
+ * vite 8.4 locks `build` too (`dist/node/cli.js`), and the preview command's
+ * `npm run build` gets no flag: a site's build script can chain other
+ * commands, so appending one there is not safe. Two gate builds of one
+ * checkout at once (a local all-audits run on a preview site) still collide.
+ *
  * Looked up the way `npm run vite:dev` finds the binary: `node_modules` in
  * the site root, then in each parent, nearest first (pnpm's symlink and npm's
  * hoisting alike). Not `require.resolve`, which falls back to NODE_PATH, and

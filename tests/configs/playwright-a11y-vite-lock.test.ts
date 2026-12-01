@@ -21,16 +21,21 @@ type Server = { command: string; url: string };
 const roots: string[] = [];
 const children: ChildProcess[] = [];
 
-afterEach(() => {
-  for (const c of children.splice(0)) {
-    if (c.pid && c.exitCode === null) {
+afterEach(async () => {
+  // vite closes asynchronously on SIGTERM, so wait for each group to exit
+  // before removing the root it may still be writing into.
+  await Promise.all(
+    children.splice(0).map(async (c) => {
+      if (!c.pid || c.exitCode !== null || c.signalCode !== null) return;
+      const exited = new Promise((done) => c.once("exit", done));
       try {
         process.kill(-c.pid, "SIGTERM");
       } catch {
-        // already gone
+        return; // already gone
       }
-    }
-  }
+      await Promise.race([exited, new Promise((done) => setTimeout(done, 5_000))]);
+    }),
+  );
   for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -56,11 +61,12 @@ function siteWithVite(version: string | null): string {
 }
 
 /** Load the shared config the way Playwright does, from inside `root`. */
-async function loadConfigIn(root: string, gateServer?: "dev" | "preview") {
+async function loadConfigIn(root: string, gateServer?: "dev" | "preview", port = "41234") {
   vi.resetModules();
   vi.spyOn(process, "cwd").mockReturnValue(root);
-  vi.stubEnv("REDDOOR_SMOKE_PORT", "41234");
-  if (gateServer) vi.stubEnv("REDDOOR_GATE_SERVER", gateServer);
+  vi.stubEnv("REDDOOR_SMOKE_PORT", port);
+  // An outer REDDOOR_GATE_SERVER=preview must not turn the dev cases into preview.
+  vi.stubEnv("REDDOOR_GATE_SERVER", gateServer ?? "");
   return await import("../../src/configs/playwright-a11y.js");
 }
 
@@ -101,12 +107,12 @@ describe("configs/playwright-a11y — vite 8.4 command lock (#2312)", () => {
       ["7.9.0", false],
       ["not-a-version", false],
     ])("vite %s → %s", async (version, expected) => {
-      const { viteHasCommandLock } = await import("../../src/configs/playwright-a11y.js");
+      const { viteHasCommandLock } = await loadConfigIn(process.cwd());
       expect(viteHasCommandLock(siteWithVite(version))).toBe(expected);
     });
 
     it("finds a vite hoisted into a parent's node_modules, nearest first", async () => {
-      const { viteHasCommandLock } = await import("../../src/configs/playwright-a11y.js");
+      const { viteHasCommandLock } = await loadConfigIn(process.cwd());
       const parent = siteWithVite("8.4.0");
       const child = join(parent, "packages", "site");
       mkdirSync(child, { recursive: true });
@@ -124,7 +130,7 @@ describe("configs/playwright-a11y — vite 8.4 command lock (#2312)", () => {
       // Run under vitest, NODE_PATH points into maintenance's own node_modules,
       // where vite is 8.4: a lookup that consulted it would answer true here.
       // Evaluated at config load in every Playwright worker: it must never throw.
-      const { viteHasCommandLock } = await import("../../src/configs/playwright-a11y.js");
+      const { viteHasCommandLock } = await loadConfigIn(process.cwd());
       expect(viteHasCommandLock(siteWithVite(null))).toBe(false);
       expect(viteHasCommandLock(join(tmpdir(), "no-such-dir-vite-lock"))).toBe(false);
     });
@@ -214,11 +220,8 @@ describe("configs/playwright-a11y — the gate's dev server beside a running `vi
       expect(await upOrExited(`http://localhost:${devPort}/`, mine.child, 30_000)).toBe("up");
 
       const gatePort = await freePort();
-      const mod = await loadConfigIn(root);
-      vi.stubEnv("REDDOOR_SMOKE_PORT", String(gatePort));
-      vi.resetModules();
-      const fresh = await import("../../src/configs/playwright-a11y.js");
-      const { command } = fresh.default.webServer as Server;
+      const mod = await loadConfigIn(root, undefined, String(gatePort));
+      const { command } = mod.default.webServer as Server;
       expect(mod.viteHasCommandLock(root)).toBe(true);
 
       // Negative control: the pre-#2312 command dies on the lock.
@@ -233,6 +236,9 @@ describe("configs/playwright-a11y — the gate's dev server beside a running `vi
       // The config's own command comes up beside the developer's server.
       const gate = start(command, root);
       expect(await upOrExited(`http://localhost:${gatePort}/`, gate.child, 30_000)).toBe("up");
+      // ...and the developer's server is still the one it was.
+      expect(mine.child.exitCode).toBeNull();
+      expect((await fetch(`http://localhost:${devPort}/`)).status).toBe(200);
     },
   );
 });
