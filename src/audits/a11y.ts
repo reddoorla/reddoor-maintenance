@@ -2,6 +2,7 @@ import { writeFile, mkdtemp, rm, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { AuditResult } from "../types.js";
 import { siteLabel } from "../util/site.js";
+import { viteHasCommandLock } from "../util/vite-lock.js";
 import {
   a11yRoutes,
   smokeRoutes,
@@ -369,8 +370,12 @@ function webServerBlock(opts: {
  * (#700); the smoke routes carry its absolute origin.
  */
 function buildPlaywrightConfig(previewPort: number, sitePath: string, devPort?: number): string {
+  // vite 8.4 refuses a second `vite dev` or `vite preview` for one project
+  // (#2312): without the flag this audit's servers die beside the lighthouse
+  // audit's dev server or the smoke gate's in an all-audits run.
+  const lockBypass = viteHasCommandLock(sitePath) ? " --bypass-lock" : "";
   const preview = webServerBlock({
-    command: `npm run build && npm run preview -- --port ${previewPort} --strictPort`,
+    command: `npm run build && npm run preview -- --port ${previewPort} --strictPort${lockBypass}`,
     url: `http://localhost:${previewPort}${PREVIEW_PROBE_ROUTE}`,
     sitePath,
     timeoutMs: PREVIEW_SERVER_TIMEOUT_MS,
@@ -380,7 +385,7 @@ function buildPlaywrightConfig(previewPort: number, sitePath: string, devPort?: 
     devPort === undefined
       ? undefined
       : webServerBlock({
-          command: `npm run vite:dev -- --port ${devPort} --strictPort`,
+          command: `npm run vite:dev -- --port ${devPort} --strictPort${lockBypass}`,
           url: `http://localhost:${devPort}${DEV_PROBE_ROUTE}`,
           sitePath,
           timeoutMs: DEV_SERVER_TIMEOUT_MS,

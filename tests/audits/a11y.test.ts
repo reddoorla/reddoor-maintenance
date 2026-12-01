@@ -933,6 +933,42 @@ describe("audits/a11y — the axe scan runs on the production preview (#948, #70
   const serverBlock = (config: string, needle: string) =>
     config.match(new RegExp(`\\{(?:[^{}]|\\{[^{}]*\\})*${needle}(?:[^{}]|\\{[^{}]*\\})*\\}`))![0];
 
+  // #2312: vite 8.4 refuses a second `vite dev` or `vite preview` for the same
+  // project, so this audit's servers died beside the lighthouse audit's dev
+  // server, the smoke gate's, or a developer's `pnpm dev`. vite 8.3 rejects
+  // the flag, so it follows the site's installed version.
+  const withVite = async (cwd: string, version: string) => {
+    await mkdir(join(cwd, "node_modules", "vite"), { recursive: true });
+    await writeFile(
+      join(cwd, "node_modules", "vite", "package.json"),
+      JSON.stringify({ name: "vite", version }),
+    );
+  };
+
+  it("passes --bypass-lock to both servers when the site's vite is 8.4 (#2312)", async () => {
+    const cwd = await tmpSite();
+    await writePkg(cwd);
+    await withVite(cwd, "8.4.0");
+    const { spawn, config } = capture();
+    await a11yAudit({ site: { path: cwd }, spawn });
+    expect(serverBlock(config(), "npm run preview")).toContain(
+      `command: "npm run build && npm run preview -- --port ${previewPortOf(config())} --strictPort --bypass-lock"`,
+    );
+    expect(serverBlock(config(), "vite:dev")).toContain(
+      `command: "npm run vite:dev -- --port ${devPortOf(config())} --strictPort --bypass-lock"`,
+    );
+  });
+
+  it("never passes --bypass-lock to vite 8.3, which rejects it (#2312)", async () => {
+    const cwd = await tmpSite();
+    await writePkg(cwd);
+    await withVite(cwd, "8.3.8");
+    const { spawn, config } = capture();
+    await a11yAudit({ site: { path: cwd }, spawn });
+    expect(config()).toContain("npm run vite:dev -- --port");
+    expect(config()).not.toContain("--bypass-lock");
+  });
+
   for (const gate of [undefined, "preview", "prod"] as const) {
     const label = gate === undefined ? "default" : `gateServer: ${JSON.stringify(gate)}`;
 
