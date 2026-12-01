@@ -1260,7 +1260,10 @@ cli.version(version);
 cli.on("command:*", () => {
   // `<command> <arg> --help`: cac prints the help and drops the matched
   // command, which leaves the argument looking like an unknown command.
-  if (cli.options.help) return;
+  // A name that really is no command is still an error.
+  // (cac strips the command's own name from cli.args, so look in argv.)
+  const named = process.argv.slice(2).some((a) => cli.commands.some((c) => c.isMatched(a)));
+  if (cli.options.help && named) return;
   const unknown = cli.args[0] ?? process.argv[2] ?? "";
   console.error(
     `error: unknown command '${unknown}'. Run 'reddoor-maint --help' to see available commands.`,

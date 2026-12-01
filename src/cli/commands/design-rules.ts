@@ -46,9 +46,10 @@ export async function runDesignRulesCommand(
   opts: DesignRulesCommandOptions,
   deps: DesignRulesDeps = defaultDeps,
 ): Promise<{ output: string; code: number }> {
-  // cac hands a flag given twice over as an array; one --base is one site.
+  // cac hands a flag given twice over as an array, and a bare number as a
+  // number; --base is one http(s) url.
   if (opts.base !== undefined && typeof opts.base !== "string") {
-    throw usage("--base takes one url; it was given more than once, or no value");
+    throw usage(`--base takes one http(s) url, got ${[opts.base].flat().join(" and ")}`);
   }
   const named = opts.rule === undefined ? [] : [opts.rule].flat().map(String);
   const picked = pickDesignRules(named);

@@ -73,7 +73,17 @@ export function resolveDesignRulesUrls(
   const add = (url: string) => {
     if (!urls.includes(url)) urls.push(url);
   };
-  const root = base === undefined ? undefined : base.endsWith("/") ? base : `${base}/`;
+  // Normalised by the parser first (default port, case, encoding, dot
+  // segments), so the containment check below compares like with like.
+  let root: string | undefined;
+  if (base !== undefined) {
+    const parsed = new URL(base);
+    if (parsed.search || parsed.hash || base.includes("?") || base.includes("#")) {
+      return { error: `--base takes no ?query or #hash, got ${base}` };
+    }
+    if (!parsed.pathname.endsWith("/")) parsed.pathname += "/";
+    root = parsed.href;
+  }
   const onBase = (path: string, at: string): string | undefined => {
     const url = new URL(path.replace(/^\/+/, ""), at).href;
     return url.startsWith(at) ? url : undefined;

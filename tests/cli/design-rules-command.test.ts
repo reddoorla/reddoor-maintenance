@@ -110,6 +110,27 @@ describe("resolveDesignRulesUrls", () => {
     });
   });
 
+  it("takes --base in any form a url parser accepts, compared after normalising", () => {
+    for (const [base, url] of [
+      ["http://127.0.0.1:80/sub", "http://127.0.0.1/sub/contact"],
+      ["https://127.0.0.1:443/", "https://127.0.0.1/contact"],
+      ["http://[::1]:80/", "http://[::1]/contact"],
+      ["HTTP://Example.TEST/sub", "http://example.test/sub/contact"],
+      ["http://h/a b", "http://h/a%20b/contact"],
+      ["http://h:9/sub/./", "http://h:9/sub/contact"],
+    ]) {
+      expect(resolveDesignRulesUrls(["contact"], base, []), base).toEqual({ urls: [url] });
+    }
+  });
+
+  it("refuses a --base with a ?query or #hash, naming why", () => {
+    for (const base of ["http://h/sub?x=1", "http://h/sub#h"]) {
+      expect(resolveDesignRulesUrls(["contact"], base, [])).toEqual({
+        error: `--base takes no ?query or #hash, got ${base}`,
+      });
+    }
+  });
+
   it("refuses a path that climbs out of --base's path, a target or a route", () => {
     expect(resolveDesignRulesUrls(["../admin"], "http://h:1/app", [])).toHaveProperty("error");
     expect(resolveDesignRulesUrls([], "http://h:1/app/", ["/a/../../admin"])).toHaveProperty(
@@ -354,6 +375,27 @@ describe("reddoor-maint design-rules, built, on real pages", () => {
     const { code, stdout } = await cli(["/contact", "--help"]);
     expect(stdout).toContain("design-rules");
     expect(code).toBe(0);
+  }, 60_000);
+
+  it("leaves every other command's flag errors as they were, exit 1", async () => {
+    const run = await promisify(execFile)(process.execPath, [binPath, "list-audits", "--bogus"], {
+      timeout: 60_000,
+    }).then(
+      () => 0,
+      (e: { code?: number }) => e.code ?? -1,
+    );
+    expect(run).toBe(1);
+  }, 60_000);
+
+  it("still calls a mistyped command unknown, exit 1, when --help follows it", async () => {
+    const run = await promisify(execFile)(process.execPath, [binPath, "design-rule", "--help"], {
+      timeout: 60_000,
+    }).then(
+      () => ({ code: 0, stderr: "" }),
+      (e: { code?: number; stderr?: string }) => ({ code: e.code ?? -1, stderr: e.stderr ?? "" }),
+    );
+    expect(run.stderr).toContain("unknown command 'design-rule'");
+    expect(run.code).toBe(1);
   }, 60_000);
 
   it("is UNMEASURED, exit 2, on a page that answers 404", async () => {
