@@ -55,9 +55,11 @@ const isHttpUrl = (value: string): boolean => {
  * The pages `reddoor-maint design-rules` checks: each target, then each of the
  * site's `reddoor.a11yRoutes`, every path resolved against `base`, each url
  * once. A target that is an http(s) url is taken as it is; anything else is
- * a path, with or without its leading slash, as the site's routes are. A path keeps `base`'s own path (`--base http://h/sub` checks
- * `/contact` at `http://h/sub/contact`), and `//host` stays on `base`'s
- * host: a path never leaves the site `base` names. PURE.
+ * a path, with or without its leading slash, as the site's routes are. A
+ * path keeps `base`'s own path (`--base http://h/sub` checks `/contact`
+ * at `http://h/sub/contact`), and `//host` stays on `base`'s
+ * host: a path never leaves the site `base` names, and one whose `..` would
+ * climb out of `base`'s path is refused. PURE.
  */
 export function resolveDesignRulesUrls(
   targets: string[],
@@ -72,15 +74,27 @@ export function resolveDesignRulesUrls(
     if (!urls.includes(url)) urls.push(url);
   };
   const root = base === undefined ? undefined : base.endsWith("/") ? base : `${base}/`;
-  const onBase = (path: string, at: string) => new URL(path.replace(/^\/+/, ""), at).href;
+  const onBase = (path: string, at: string): string | undefined => {
+    const url = new URL(path.replace(/^\/+/, ""), at).href;
+    return url.startsWith(at) ? url : undefined;
+  };
+  const outside = (path: string) => ({ error: `${path} climbs out of --base ${base}` });
   for (const target of targets) {
     if (isHttpUrl(target)) add(target);
     else if (root === undefined) {
       return { error: `${target} is not an http(s) url; for a path, pass --base <url>` };
-    } else add(onBase(target, root));
+    } else {
+      const url = onBase(target, root);
+      if (url === undefined) return outside(target);
+      add(url);
+    }
   }
   if (root !== undefined) {
-    for (const route of siteRoutes) add(onBase(route, root));
+    for (const route of siteRoutes) {
+      const url = onBase(route, root);
+      if (url === undefined) return outside(route);
+      add(url);
+    }
   }
   return { urls };
 }

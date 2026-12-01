@@ -101,9 +101,22 @@ describe("resolveDesignRulesUrls", () => {
     });
   });
 
-  it("keeps a protocol-relative target on --base's host", () => {
+  it("keeps a protocol-relative target on --base's host, under its path", () => {
     expect(resolveDesignRulesUrls(["//elsewhere.example/"], "http://h:1", [])).toEqual({
       urls: ["http://h:1/elsewhere.example/"],
+    });
+    expect(resolveDesignRulesUrls(["//x/y"], "http://h:1/sub", [])).toEqual({
+      urls: ["http://h:1/sub/x/y"],
+    });
+  });
+
+  it("refuses a path that climbs out of --base's path, a target or a route", () => {
+    expect(resolveDesignRulesUrls(["../admin"], "http://h:1/app", [])).toHaveProperty("error");
+    expect(resolveDesignRulesUrls([], "http://h:1/app/", ["/a/../../admin"])).toHaveProperty(
+      "error",
+    );
+    expect(resolveDesignRulesUrls(["/a/../b"], "http://h:1/app", [])).toEqual({
+      urls: ["http://h:1/app/b"],
     });
   });
 
@@ -326,10 +339,21 @@ describe("reddoor-maint design-rules, built, on real pages", () => {
   }, 180_000);
 
   it("is a usage error, exit 64, when the flags themselves are wrong", async () => {
-    for (const args of [["--rule"], ["--base"], ["--rlue", "R9"]]) {
+    for (const args of [
+      ["--rule"],
+      ["--base"],
+      ["--rlue", "R9"],
+      ["--base", `${base}/`, "--base", `${base}/x`],
+    ]) {
       const { code } = await cli([`${base}/plain`, ...args]);
       expect(code, args.join(" ")).toBe(64);
     }
+  }, 60_000);
+
+  it("prints help and exits 0 with --help after a target", async () => {
+    const { code, stdout } = await cli(["/contact", "--help"]);
+    expect(stdout).toContain("design-rules");
+    expect(code).toBe(0);
   }, 60_000);
 
   it("is UNMEASURED, exit 2, on a page that answers 404", async () => {

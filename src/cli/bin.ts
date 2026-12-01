@@ -1258,6 +1258,9 @@ cli.version(version);
 // or are handled before this fires). Turn that into a clear stderr error +
 // non-zero exit. process.argv[2] is the first positional, i.e. the bad command.
 cli.on("command:*", () => {
+  // `<command> <arg> --help`: cac prints the help and drops the matched
+  // command, which leaves the argument looking like an unknown command.
+  if (cli.options.help) return;
   const unknown = cli.args[0] ?? process.argv[2] ?? "";
   console.error(
     `error: unknown command '${unknown}'. Run 'reddoor-maint --help' to see available commands.`,
