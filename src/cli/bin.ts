@@ -1265,4 +1265,18 @@ cli.on("command:*", () => {
   process.exit(1);
 });
 
-cli.parse();
+// cac checks a command's flags (an unknown option, a value missing) only when
+// it runs the command, and throws a CACError past the action. design-rules
+// promises exit 64 for a usage error, and its callers read 1 as "a page failed
+// a rule", so its flag errors are mapped to 64 here. Every other command keeps
+// cac's own behaviour.
+cli.parse(process.argv, { run: false });
+try {
+  await cli.runMatchedCommand();
+} catch (err) {
+  if (cli.matchedCommandName === "design-rules" && (err as Error)?.name === "CACError") {
+    console.error(`${(err as Error).message}. Run 'reddoor-maint design-rules --help'.`);
+    process.exit(64);
+  }
+  throw err;
+}

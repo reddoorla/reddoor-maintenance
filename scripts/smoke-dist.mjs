@@ -641,7 +641,8 @@ await check("CLI design-rules runs from dist with devDependencies blocked", asyn
   const server = createServer((_req, res) => {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(
-      '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>t</h1><h4>skip</h4></main></body></html>',
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>t</h1><h4>skip</h4><div id="m">m</div></main>' +
+        '<script>document.getElementById("m").animate([{transform:"none"},{transform:"translateX(80px)"}],{duration:800,iterations:Infinity});</script></body></html>',
     );
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -649,13 +650,15 @@ await check("CLI design-rules runs from dist with devDependencies blocked", asyn
   try {
     const result = await promisify(execFile)(
       process.execPath,
-      ["--import", devDepBlocker, distBin, "design-rules", "--rule", "R9", "--json", url],
+      ["--import", devDepBlocker, distBin, "design-rules", "--json", url],
       { encoding: "utf-8", timeout: 120_000 },
     ).catch((e) => e);
     const outcomes = JSON.parse(result.stdout || "[]");
-    if (result.code !== 1 || outcomes[0]?.status !== "fail") {
+    // Both rules, so each one's in-page sampler and imports run as built.
+    const verdicts = outcomes.map((o) => `${o.rule} ${o.status}`).join(", ");
+    if (result.code !== 1 || verdicts !== "R2 fail, R9 fail") {
       throw new Error(
-        `want exit 1 and an R9 fail, got exit ${result.code ?? 0}:\n${result.stdout}${result.stderr}`,
+        `want exit 1 and R2 and R9 failing, got [${verdicts}] exit ${result.code ?? 0}:\n${result.stdout}${result.stderr}`,
       );
     }
   } finally {

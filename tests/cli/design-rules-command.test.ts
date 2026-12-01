@@ -81,6 +81,25 @@ describe("resolveDesignRulesUrls", () => {
     expect(resolveDesignRulesUrls([], "ftp://x/", [])).toHaveProperty("error");
   });
 
+  it("keeps --base's own path: a site served under a sub-path is checked there", () => {
+    expect(
+      resolveDesignRulesUrls(["/contact", "/"], "http://h:1/sub", ["about", "/x/y?q=1"]),
+    ).toEqual({
+      urls: [
+        "http://h:1/sub/contact",
+        "http://h:1/sub/",
+        "http://h:1/sub/about",
+        "http://h:1/sub/x/y?q=1",
+      ],
+    });
+  });
+
+  it("keeps a protocol-relative target on --base's host", () => {
+    expect(resolveDesignRulesUrls(["//elsewhere.example/"], "http://h:1", [])).toEqual({
+      urls: ["http://h:1/elsewhere.example/"],
+    });
+  });
+
   it("reads a route written without its leading slash as a path, not a url", () => {
     expect(resolveDesignRulesUrls([], "http://h:1", ["about"])).toEqual({
       urls: ["http://h:1/about"],
@@ -150,6 +169,44 @@ describe("runDesignRulesCommand", () => {
       code: 2,
       output: "UNMEASURED: the browser did not launch: Error: Executable doesn't exist at /nope",
     });
+  });
+
+  it("runs a rule named twice once", async () => {
+    const { deps, calls } = recordingDeps();
+    await runDesignRulesCommand(["https://a/"], { rule: ["R9", "R9"] }, deps);
+    expect(calls[0]!.rules).toEqual(["R9"]);
+  });
+
+  it("is UNMEASURED, exit 2, never 1, when the run throws or the browser will not close", async () => {
+    const { deps } = recordingDeps();
+    const threw = await runDesignRulesCommand(
+      ["https://a/"],
+      {},
+      {
+        ...deps,
+        run: async () => {
+          throw new Error("Target page, context or browser has been closed\nstack");
+        },
+      },
+    );
+    expect(threw).toEqual({
+      code: 2,
+      output: "UNMEASURED: the run stopped: Error: Target page, context or browser has been closed",
+    });
+    const stuck = await runDesignRulesCommand(
+      ["https://a/"],
+      {},
+      {
+        ...deps,
+        launch: async () =>
+          ({
+            close: async () => {
+              throw new Error("browser crashed");
+            },
+          }) as unknown as Browser,
+      },
+    );
+    expect(stuck.code).toBe(0);
   });
 
   it("exits 1 on a fail and 2 on an unmeasured page", async () => {
@@ -248,6 +305,13 @@ describe("reddoor-maint design-rules, built, on real pages", () => {
     expect(stdout).toContain(`FAIL R9 ${base}/skipped`);
     expect(code).toBe(1);
   }, 180_000);
+
+  it("is a usage error, exit 64, when the flags themselves are wrong", async () => {
+    for (const args of [["--rule"], ["--base"], ["--rlue", "R9"]]) {
+      const { code } = await cli([`${base}/plain`, ...args]);
+      expect(code, args.join(" ")).toBe(64);
+    }
+  }, 60_000);
 
   it("is UNMEASURED, exit 2, on a page that answers 404", async () => {
     const { code, stdout } = await cli(["--rule", "R9", "--base", base, "/gone"]);

@@ -84,7 +84,12 @@ export async function runDesignRulesCommand(
       ? JSON.stringify(outcomes, null, 2)
       : outcomes.flatMap(formatOutcome).join("\n");
     return { output, code: exitCodeFor(outcomes) };
+  } catch (error) {
+    // The checks did not finish, so nothing was judged: unmeasured, never the
+    // 1 that runOrExit gives a thrown error, which would read as a fail.
+    return { code: 2, output: `UNMEASURED: the run stopped: ${String(error).split("\n")[0]}` };
   } finally {
-    await browser.close();
+    // The verdict is already made; a browser that will not close changes none.
+    await browser.close().catch(() => {});
   }
 }

@@ -36,7 +36,9 @@ export function pickDesignRules(
     }
   }
   const rules =
-    named.length > 0 ? (named as DesignRuleId[]) : (Object.keys(DESIGN_RULES) as DesignRuleId[]);
+    named.length > 0
+      ? [...new Set(named as DesignRuleId[])]
+      : (Object.keys(DESIGN_RULES) as DesignRuleId[]);
   return { rules };
 }
 
@@ -54,7 +56,9 @@ const isHttpUrl = (value: string): boolean => {
  * site's `reddoor.a11yRoutes`, every path resolved against `base`, each url
  * once. A target that is not a path is taken as a url, as the script takes
  * it. The site's routes are paths even without a leading slash, since they are
- * never urls. PURE.
+ * never urls. A path keeps `base`'s own path (`--base http://h/sub` checks
+ * `/contact` at `http://h/sub/contact`), and `//host` stays on `base`'s
+ * host: a path never leaves the site `base` names. PURE.
  */
 export function resolveDesignRulesUrls(
   targets: string[],
@@ -68,13 +72,15 @@ export function resolveDesignRulesUrls(
   const add = (url: string) => {
     if (!urls.includes(url)) urls.push(url);
   };
+  const root = base === undefined ? undefined : base.endsWith("/") ? base : `${base}/`;
+  const onBase = (path: string, at: string) => new URL(path.replace(/^\/+/, ""), at).href;
   for (const target of targets) {
     if (!target.startsWith("/")) add(target);
-    else if (base === undefined) return { error: `${target} is a path: pass --base <url>` };
-    else add(new URL(target, base).href);
+    else if (root === undefined) return { error: `${target} is a path: pass --base <url>` };
+    else add(onBase(target, root));
   }
-  if (base !== undefined) {
-    for (const route of siteRoutes) add(new URL(route.replace(/^\/*/, "/"), base).href);
+  if (root !== undefined) {
+    for (const route of siteRoutes) add(onBase(route, root));
   }
   return { urls };
 }
