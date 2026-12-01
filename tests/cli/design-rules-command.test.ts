@@ -1,0 +1,257 @@
+/**
+ * `reddoor-maint design-rules`: R2 and R9 from the npm package, so a site's CI
+ * can run them without cloning this repo (the operator, 2026-12-01, the
+ * workspace's `decisions/2026-12-01-1835-starter-design-rules-ci.md`).
+ *
+ * The first block drives the command module with its browser and runner
+ * injected. The second spawns the BUILT `dist/cli/bin.js` against real pages
+ * in a real Chromium, because that is the file a site runs: the in-page
+ * samplers must survive the bundle (a keep-names wrapper broke R4's first live
+ * run while every source test was green), and the exit code is the only thing
+ * a CI job reads.
+ */
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { execFile } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import type { Browser } from "@playwright/test";
+import {
+  runDesignRulesCommand,
+  type DesignRulesDeps,
+} from "../../src/cli/commands/design-rules.js";
+import { resolveDesignRulesUrls } from "../../src/audits/design-rules/cli.js";
+import type { DesignRule, RuleOutcome } from "../../src/audits/design-rules/types.js";
+
+const fakeBrowser = { close: async () => {} } as unknown as Browser;
+
+/** Records what the command asked to run; every check passes. */
+function recordingDeps(siteRoutes: string[] = []) {
+  const calls: { urls: string[]; rules: string[] }[] = [];
+  const deps: DesignRulesDeps = {
+    launch: async () => fakeBrowser,
+    readRoutes: async () => siteRoutes,
+    run: async (urls: string[], rules: DesignRule[]) => {
+      calls.push({ urls, rules: rules.map((r) => r.id) });
+      return urls.flatMap((url) =>
+        rules.map((r): RuleOutcome => ({
+          rule: r.id,
+          url,
+          status: "pass",
+          findings: [],
+          note: "ok",
+        })),
+      );
+    },
+  };
+  return { deps, calls };
+}
+
+describe("resolveDesignRulesUrls", () => {
+  it("resolves a path against --base and keeps an absolute url as it is", () => {
+    expect(
+      resolveDesignRulesUrls(["/contact", "https://other.example/x"], "http://localhost:4173", []),
+    ).toEqual({ urls: ["http://localhost:4173/contact", "https://other.example/x"] });
+  });
+
+  it("adds the site's a11yRoutes after the named targets, once each", () => {
+    expect(
+      resolveDesignRulesUrls(["/contact", "/privacy"], "http://localhost:4173/", [
+        "/",
+        "/contact",
+        "/about",
+      ]),
+    ).toEqual({
+      urls: [
+        "http://localhost:4173/contact",
+        "http://localhost:4173/privacy",
+        "http://localhost:4173/",
+        "http://localhost:4173/about",
+      ],
+    });
+  });
+
+  it("refuses a path with no --base, and a --base that is not an http(s) url", () => {
+    expect(resolveDesignRulesUrls(["/contact"], undefined, [])).toHaveProperty("error");
+    expect(resolveDesignRulesUrls(["/contact"], "localhost:4173", [])).toHaveProperty("error");
+    expect(resolveDesignRulesUrls([], "ftp://x/", [])).toHaveProperty("error");
+  });
+
+  it("reads a route written without its leading slash as a path, not a url", () => {
+    expect(resolveDesignRulesUrls([], "http://h:1", ["about"])).toEqual({
+      urls: ["http://h:1/about"],
+    });
+  });
+});
+
+describe("runDesignRulesCommand", () => {
+  it("runs the named rule only, on the paths and the site's routes", async () => {
+    const { deps, calls } = recordingDeps(["/about"]);
+    const out = await runDesignRulesCommand(
+      ["/contact"],
+      { base: "http://localhost:4173", rule: "R9" },
+      deps,
+    );
+    expect(calls).toEqual([
+      { urls: ["http://localhost:4173/contact", "http://localhost:4173/about"], rules: ["R9"] },
+    ]);
+    expect(out.code).toBe(0);
+    expect(out.output).toContain("PASS R9 http://localhost:4173/contact");
+  });
+
+  it("takes --rule more than once, and runs both rules when none is named", async () => {
+    const twice = recordingDeps();
+    await runDesignRulesCommand(["https://a/"], { rule: ["R2", "R9"] }, twice.deps);
+    expect(twice.calls[0]!.rules).toEqual(["R2", "R9"]);
+    const none = recordingDeps();
+    await runDesignRulesCommand(["https://a/"], {}, none.deps);
+    expect(none.calls[0]!.rules).toEqual(["R2", "R9"]);
+  });
+
+  it("does not read the site's routes without --base", async () => {
+    const { deps, calls } = recordingDeps(["/about"]);
+    await runDesignRulesCommand(["https://a/"], {}, deps);
+    expect(calls[0]!.urls).toEqual(["https://a/"]);
+  });
+
+  it("prints JSON with --json", async () => {
+    const { deps } = recordingDeps();
+    const out = await runDesignRulesCommand(["https://a/"], { json: true, rule: "R2" }, deps);
+    expect(JSON.parse(out.output)).toEqual([
+      { rule: "R2", url: "https://a/", status: "pass", findings: [], note: "ok" },
+    ]);
+  });
+
+  it("is UNMEASURED, exit 2, when there is no page to check", async () => {
+    const { deps, calls } = recordingDeps([]);
+    const out = await runDesignRulesCommand([], { base: "http://localhost:4173" }, deps);
+    expect(out.code).toBe(2);
+    expect(out.output).toMatch(/^UNMEASURED/);
+    expect(calls).toEqual([]);
+  });
+
+  it("is UNMEASURED, exit 2, when the browser does not launch", async () => {
+    const { deps } = recordingDeps();
+    const out = await runDesignRulesCommand(
+      ["https://a/"],
+      {},
+      {
+        ...deps,
+        launch: async () => {
+          throw new Error("Executable doesn't exist at /nope\nmore");
+        },
+      },
+    );
+    expect(out).toEqual({
+      code: 2,
+      output: "UNMEASURED: the browser did not launch: Error: Executable doesn't exist at /nope",
+    });
+  });
+
+  it("exits 1 on a fail and 2 on an unmeasured page", async () => {
+    const as = (status: RuleOutcome["status"]): DesignRulesDeps => ({
+      ...recordingDeps().deps,
+      run: async (urls) => [{ rule: "R9", url: urls[0]!, status, findings: [], note: "n" }],
+    });
+    expect((await runDesignRulesCommand(["https://a/"], {}, as("fail"))).code).toBe(1);
+    expect((await runDesignRulesCommand(["https://a/"], {}, as("unmeasured"))).code).toBe(2);
+  });
+
+  it("refuses an unknown rule, and no target with no --base, as a usage error (exit 64)", async () => {
+    const { deps } = recordingDeps();
+    await expect(runDesignRulesCommand(["https://a/"], { rule: "R4" }, deps)).rejects.toMatchObject(
+      { exitCode: 64, message: expect.stringContaining("unknown rule R4") },
+    );
+    await expect(runDesignRulesCommand([], {}, deps)).rejects.toMatchObject({ exitCode: 64 });
+    await expect(runDesignRulesCommand(["/contact"], {}, deps)).rejects.toMatchObject({
+      exitCode: 64,
+    });
+  });
+});
+
+const here = dirname(fileURLToPath(import.meta.url));
+const binPath = resolve(here, "../../dist/cli/bin.js");
+
+const PLAIN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Plain</title></head><body><main><h1>Plain</h1><h2>Section</h2><p>Text</p></main></body></html>`;
+/** The brief's R9 mutation: an h4 straight after the h1. */
+const SKIPPED = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Skip</title></head><body><main><h1>Title</h1><h4>Skipped two</h4><p>Text</p></main></body></html>`;
+/** The brief's R2 mutation: an infinite transform Web Animation, not a fade. */
+const MOVING = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Move</title></head><body><main><h1>Moving</h1><div id="m" style="width:40px;height:40px;background:#000">x</div></main><script>document.getElementById("m").animate([{transform:"translateX(0)"},{transform:"translateX(80px)"}],{duration:800,iterations:Infinity});</script></body></html>`;
+
+describe("reddoor-maint design-rules, built, on real pages", () => {
+  let server: Server;
+  let base: string;
+  let site: string;
+
+  beforeAll(async () => {
+    if (!existsSync(binPath)) {
+      throw new Error("dist/cli/bin.js missing — run `pnpm build` before the CLI tests.");
+    }
+    const pages: Record<string, string> = {
+      "/plain": PLAIN,
+      "/skipped": SKIPPED,
+      "/moving": MOVING,
+    };
+    server = createServer((req, res) => {
+      const body = pages[req.url ?? ""];
+      res.writeHead(body ? 200 : 404, { "content-type": "text/html; charset=utf-8" });
+      res.end(body ?? "not found");
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    site = mkdtempSync(join(tmpdir(), "design-rules-site-"));
+    writeFileSync(
+      join(site, "package.json"),
+      JSON.stringify({ name: "s", reddoor: { a11yRoutes: ["/skipped"] } }),
+    );
+  });
+
+  afterAll(async () => {
+    await new Promise((done) => server.close(done));
+    rmSync(site, { recursive: true, force: true });
+  });
+
+  const cli = (args: string[]) =>
+    promisify(execFile)(process.execPath, [binPath, "design-rules", ...args], {
+      timeout: 150_000,
+    }).then(
+      ({ stdout }) => ({ code: 0, stdout }),
+      (e: { code?: number; stdout?: string }) => ({ code: e.code ?? -1, stdout: e.stdout ?? "" }),
+    );
+
+  it("passes a plain page on both rules, exit 0 (the known-good input first)", async () => {
+    const { code, stdout } = await cli(["--json", "--base", base, "/plain"]);
+    const outcomes = JSON.parse(stdout) as RuleOutcome[];
+    expect(outcomes.map((o) => `${o.rule} ${o.status}`)).toEqual(["R2 pass", "R9 pass"]);
+    expect(code).toBe(0);
+  }, 180_000);
+
+  it("fails an h4 after the h1 on R9, exit 1", async () => {
+    const { code, stdout } = await cli(["--rule", "R9", `${base}/skipped`]);
+    expect(stdout).toContain(`FAIL R9 ${base}/skipped`);
+    expect(code).toBe(1);
+  }, 180_000);
+
+  it("fails an infinite transform animation on R2, exit 1", async () => {
+    const { code, stdout } = await cli(["--rule", "R2", "--base", base, "/moving"]);
+    expect(stdout).toContain(`FAIL R2 ${base}/moving`);
+    expect(code).toBe(1);
+  }, 180_000);
+
+  it("reads a11yRoutes from --cwd's package.json under --base", async () => {
+    const { code, stdout } = await cli(["--rule", "R9", "--cwd", site, "--base", base, "/plain"]);
+    expect(stdout).toContain(`PASS R9 ${base}/plain`);
+    expect(stdout).toContain(`FAIL R9 ${base}/skipped`);
+    expect(code).toBe(1);
+  }, 180_000);
+
+  it("is UNMEASURED, exit 2, on a page that answers 404", async () => {
+    const { code, stdout } = await cli(["--rule", "R9", "--base", base, "/gone"]);
+    expect(stdout).toContain(`UNMEASURED R9 ${base}/gone`);
+    expect(code).toBe(2);
+  }, 180_000);
+});

@@ -8,25 +8,75 @@ export type DesignRulesArgs =
 /** `<url…> [--rule R2]… [--json]`. No `--rule` means every rule. PURE. */
 export function parseDesignRulesArgs(argv: string[]): DesignRulesArgs {
   const urls: string[] = [];
-  const picked: DesignRuleId[] = [];
+  const named: (string | undefined)[] = [];
   let json = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--json") json = true;
-    else if (arg === "--rule") {
-      const id = argv[++i];
-      if (!id || !Object.hasOwn(DESIGN_RULES, id)) {
-        return {
-          error: `unknown rule ${id ?? "(none)"}; known: ${Object.keys(DESIGN_RULES).join(", ")}`,
-        };
-      }
-      picked.push(id as DesignRuleId);
-    } else if (arg.startsWith("--")) return { error: `unknown option ${arg}` };
+    else if (arg === "--rule") named.push(argv[++i]);
+    else if (arg.startsWith("--")) return { error: `unknown option ${arg}` };
     else urls.push(arg);
   }
+  const rules = pickDesignRules(named);
+  if ("error" in rules) return rules;
   if (urls.length === 0) return { error: "usage: design-rules.mts <url…> [--rule R2] [--json]" };
-  const rules = picked.length > 0 ? picked : (Object.keys(DESIGN_RULES) as DesignRuleId[]);
-  return { urls, rules, json };
+  return { urls, rules: rules.rules, json };
+}
+
+/** The rules `--rule` named, in order, or every rule when it named none.
+ *  Shared by the script and `reddoor-maint design-rules`. PURE. */
+export function pickDesignRules(
+  named: (string | undefined)[],
+): { rules: DesignRuleId[] } | { error: string } {
+  for (const id of named) {
+    if (!id || !Object.hasOwn(DESIGN_RULES, id)) {
+      return {
+        error: `unknown rule ${id ?? "(none)"}; known: ${Object.keys(DESIGN_RULES).join(", ")}`,
+      };
+    }
+  }
+  const rules =
+    named.length > 0 ? (named as DesignRuleId[]) : (Object.keys(DESIGN_RULES) as DesignRuleId[]);
+  return { rules };
+}
+
+const isHttpUrl = (value: string): boolean => {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The pages `reddoor-maint design-rules` checks: each target, then each of the
+ * site's `reddoor.a11yRoutes`, every path resolved against `base`, each url
+ * once. A target that is not a path is taken as a url, as the script takes
+ * it. The site's routes are paths even without a leading slash, since they are
+ * never urls. PURE.
+ */
+export function resolveDesignRulesUrls(
+  targets: string[],
+  base: string | undefined,
+  siteRoutes: string[],
+): { urls: string[] } | { error: string } {
+  if (base !== undefined && !isHttpUrl(base)) {
+    return { error: `--base must be an http(s) url, got ${base}` };
+  }
+  const urls: string[] = [];
+  const add = (url: string) => {
+    if (!urls.includes(url)) urls.push(url);
+  };
+  for (const target of targets) {
+    if (!target.startsWith("/")) add(target);
+    else if (base === undefined) return { error: `${target} is a path: pass --base <url>` };
+    else add(new URL(target, base).href);
+  }
+  if (base !== undefined) {
+    for (const route of siteRoutes) add(new URL(route.replace(/^\/*/, "/"), base).href);
+  }
+  return { urls };
 }
 
 /** 1 when any page failed a rule, 2 when nothing failed but something was

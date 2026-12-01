@@ -166,6 +166,35 @@ cli
   );
 
 cli
+  .command(
+    "design-rules [...targets]",
+    "Check pages against the encoded design-review rules (R2 reduced motion, R9 heading levels). Exit 1 on a fail, 2 when unmeasured.",
+  )
+  .option(
+    "--base <url>",
+    "Resolve path targets against this url, and add package.json#reddoor.a11yRoutes",
+  )
+  .option("--rule <id>", "Run only this rule (R2, R9); repeat for more. Default: every rule")
+  .option("--json", "Every outcome and finding as JSON")
+  .action(
+    async (
+      targets: string[],
+      opts: {
+        base?: string;
+        rule?: string | string[];
+        json?: boolean;
+        cwd?: string;
+        verbose?: boolean;
+      },
+    ) =>
+      runOrExit(
+        async () =>
+          (await import("./commands/design-rules.js")).runDesignRulesCommand(targets, opts),
+        opts,
+      ),
+  );
+
+cli
   .command("sync-configs [site]", "Sync canonical configs into a site.")
   .option("--only <names>", "Comma-separated config names (e.g. eslint,prettier)")
   .option("--dry", "Print diff without writing")
