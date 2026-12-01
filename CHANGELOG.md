@@ -1,5 +1,16 @@
 # @reddoorla/maintenance
 
+## 0.122.0
+
+### Minor Changes
+
+- 70d6493: New `reddoor-maint design-rules [url|path…] [--base <url>] [--rule R2] [--json]` command: the encoded design-review rules R2 (reduced motion) and R9 (heading levels), until now runnable only as this repo's `scripts/design-rules.mts`, now run from the package, so a site's CI can check its own built preview. A path is resolved under `--base` (keeping its own path), which also adds the routes listed in the site's `package.json#reddoor.a11yRoutes`. Exit 1 on a fail, 2 when nothing failed but something was unmeasured (a page not answering 2xx, the browser not launching, no page to check), 0 when every check passed, 64 on a usage error. It needs Playwright's Chromium installed in the site, as the a11y audit does.
+
+### Patch Changes
+
+- 503ad62: The a11y and lighthouse audits, and the config the smoke-suite recipe writes, pass `--bypass-lock` to the site's `vite dev` and `vite preview` when the site's vite is 8.4 or later, so a local all-audits run, or one beside a developer's `pnpm dev`, no longer loses its servers to vite 8.4's per-project command lock (#2312). `npm run build` is still not flagged, so two builds of one checkout at once still collide, and sites that already carry the recipe's config keep their unflagged copy until it is updated.
+- bd2a8a1: The shared Playwright gate config (`configs/playwright-a11y`) passes `--bypass-lock` to its `vite dev` or `vite preview` server when the site's installed vite is 8.4 or later, so the gate's server no longer dies on vite 8.4's per-project command lock while a developer's own `pnpm dev` (or `vite preview`) is running. The preview path's `npm run build` is not flagged, so two builds of one checkout at once still collide. vite 8.3 and older never get the flag, which they reject (#2312).
+
 ## 0.121.0
 
 ### Minor Changes
