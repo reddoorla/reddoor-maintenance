@@ -143,7 +143,7 @@ describe("resolveDesignRulesUrls", () => {
     const { deps } = recordingDeps();
     await expect(
       runDesignRulesCommand(["/x"], { base: ["http://u:secret@a/", "http://b/"] as never }, deps),
-    ).rejects.toSatisfy((e: Error) => !e.message.includes("secret"));
+    ).rejects.toMatchObject({ exitCode: 64, message: "--base takes one http(s) url" });
   });
 
   it("refuses a --base with a ?query or #hash, naming why", () => {

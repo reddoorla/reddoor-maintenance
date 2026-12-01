@@ -1,0 +1,22 @@
+# 2026-12-01 — `reddoor-maint design-rules`: R2 and R9 from the package (#2319)
+
+The operator chose on 12-01 that the starter runs R2 (reduced motion) and R9 (heading levels) in CI as a report-only job (the workspace's `decisions/2026-12-01-1835-starter-design-rules-ci.md`). The checks lived only in `scripts/design-rules.mts`, which a site cannot reach, so this PR ships them as a CLI command. `--base` resolves path targets and adds the site's `reddoor.a11yRoutes`; the command checks pages already served and never builds or serves the site itself, because the caller owns the server in every place it will run (a `vite preview` in CI, a deploy preview, the live site). The exit codes are the script's (0 pass, 1 fail, 2 unmeasured), plus 64 for a usage error.
+
+Known-good first: the built CLI passed a plain page on both rules, and the starter's own `/contact` and `/privacy` on a production preview, 4 of 4 checks, exit 0, 12.8 s. Then the fixtures: an infinite `transform` Web Animation on `/contact` failed R2 ("Web Animation still running under reduce (no end)") and an `h4` after the `h1` failed R9, each exit 1. Eleven source mutations, named before the code, each turned a test red; three of them (M9 to M11) survived at first and were caught by review rounds, which is why the tests were strengthened.
+
+## Six review rounds, and what each found
+
+Opus reviewers, three lenses (correctness; packaging as a consumer installs it; tests as evidence and written claims).
+
+1. **Dirty.** cac's own flag errors exited 1, which a CI job reads as "a page failed a rule", not 64; `--base` with a path lost the path; a `//host` target left `--base`'s host; a thrown run or an unclosable browser exited 1.
+2. **Dirty.** `--base` given twice (cac hands over an array) threw a TypeError, exit 1; `design-rules /contact --help` printed help and then "unknown command", exit 1, a defect older than this PR and present on every command.
+3. **Dirty, and a regression from round 2.** The containment check compared a normalised URL with the raw `--base`, so `:80`, an uppercase host or a space refused every path.
+4. **Dirty, and a regression from round 3.** `bogus audit --help` exited 0, because round 3's check accepted a command name anywhere in argv.
+5. **Dirty, and a regression from round 4.** `--base "http://u:secret@h/?x"` printed the password: the ?query check ran before round 4's new user/password check and echoed the raw base. Fixed test-first in `f830eb68`: the credential check runs first and no message echoes a raw `--base` that could carry one.
+6. **Clean (minors only), asked.** The five-round stop went to the operator (`decisions/2026-12-01-1949-design-rules-cli-review-stop.md`), who chose one more round on the round-5 fix alone. This was not the unasked sixth round, since that fix changed behaviour. Two Opus reviewers ran it. The correctness reviewer tried backslashes, percent-encoding, an empty user, an empty password, `@@`, a scheme with no slashes and a bad port, through `resolveDesignRulesUrls` and the real CLI. No credential reached the output. The tests reviewer reverted each part of the fix: three of four went red, and the fourth (`outside` printing `root`) cannot leak, because `root` is set only after the credential check. Folded in: the new test's `rejects.toSatisfy(no "secret")` passed for any rejection, so it now pins exit 64 and the exact message. Removing the array guard now turns it red, where before it stayed green. A comment claimed "no message here echoes --base", which was not true of the whole function. Filed rather than folded, because the fix changes an existing assertion: reddoorla/reddoor-maintenance#2320, where the ?query refusal still echoes a token carried in the query.
+
+The pattern is the record: rounds 3, 4 and 5 each found a defect introduced by the previous round's fix, each time in error-path ordering. Fixes to argument validation kept moving a check without re-asking what every later message prints. Round 6 was clean because its diff was small enough to try every reordering.
+
+CI: the first head's one red was `tests/db/migrate-processes.test.ts:110`, the flake tracked in reddoorla/reddoor-maintenance#1822; it passed on the next head.
+
+Usage: the five rounds ran in session_013FT5PC4J5VrZwdGzjkdRGW ($19.27 at 11:49am PT, which also covers setup, the implementation and the starter's local proof); round 6 ran in session_013FT5PEB99BvUF36zE3FyjE, which read $3.21 at 12:02pm PT including its own setup.

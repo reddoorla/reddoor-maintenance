@@ -67,7 +67,8 @@ export function resolveDesignRulesUrls(
   siteRoutes: string[],
 ): { urls: string[] } | { error: string } {
   if (base !== undefined && !isHttpUrl(base)) {
-    // No message here echoes --base: it may carry a password (round 5).
+    // This message does not echo --base: it may carry a password (round 5).
+    // Every later message runs after the user/password check below.
     return { error: "--base must be an http(s) url" };
   }
   const urls: string[] = [];
