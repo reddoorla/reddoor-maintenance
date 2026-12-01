@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { AuditResult, Site } from "../types.js";
 import { siteLabel } from "../util/site.js";
 import { lighthouseConfig } from "../configs/lighthouse.js";
+import { viteHasCommandLock } from "../util/vite-lock.js";
 import { defaultSpawn } from "./util/spawn.js";
 import type { SpawnFn, SpawnResult } from "./util/spawn.js";
 import type { AuditContext } from "./util/inject.js";
@@ -347,7 +348,9 @@ async function runCheckoutLhci(
         ...lighthouseConfig.ci.collect,
         url: [withFreePort(baseUrl, port)],
         settings: withChromeFlags(lighthouseConfig.ci.collect.settings),
-        startServerCommand: `npm run vite:dev -- --port ${port} --strictPort`,
+        // vite 8.4's per-project command lock (#2312): the flag keeps this
+        // server alive beside the a11y audit's or the smoke gate's.
+        startServerCommand: `npm run vite:dev -- --port ${port} --strictPort${viteHasCommandLock(site.path) ? " --bypass-lock" : ""}`,
       },
     },
   };
