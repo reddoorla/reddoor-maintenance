@@ -166,6 +166,35 @@ cli
   );
 
 cli
+  .command(
+    "design-rules [...targets]",
+    "Check pages against the encoded design-review rules (R2 reduced motion, R9 heading levels). Exit 1 on a fail, 2 when unmeasured.",
+  )
+  .option(
+    "--base <url>",
+    "Resolve path targets against this url, and add package.json#reddoor.a11yRoutes",
+  )
+  .option("--rule <id>", "Run only this rule (R2, R9); repeat for more. Default: every rule")
+  .option("--json", "Every outcome and finding as JSON")
+  .action(
+    async (
+      targets: string[],
+      opts: {
+        base?: string;
+        rule?: string | string[];
+        json?: boolean;
+        cwd?: string;
+        verbose?: boolean;
+      },
+    ) =>
+      runOrExit(
+        async () =>
+          (await import("./commands/design-rules.js")).runDesignRulesCommand(targets, opts),
+        opts,
+      ),
+  );
+
+cli
   .command("sync-configs [site]", "Sync canonical configs into a site.")
   .option("--only <names>", "Comma-separated config names (e.g. eslint,prettier)")
   .option("--dry", "Print diff without writing")
@@ -1228,7 +1257,18 @@ cli.version(version);
 // `--help`, and `--version` do NOT trigger it: they have no leading positional
 // or are handled before this fires). Turn that into a clear stderr error +
 // non-zero exit. process.argv[2] is the first positional, i.e. the bad command.
+let matchedACommand = false;
+for (const c of cli.commands) {
+  for (const name of [c.name, ...c.aliasNames]) {
+    cli.on(`command:${name}`, () => (matchedACommand = true));
+  }
+}
 cli.on("command:*", () => {
+  // `<command> <arg> --help`: cac prints the help and drops the matched
+  // command, which leaves the argument looking like an unknown command.
+  // A name that really is no command is still an error.
+  // cac emits `command:<name>` when it matches one, before --help drops it.
+  if (cli.options.help && matchedACommand) return;
   const unknown = cli.args[0] ?? process.argv[2] ?? "";
   console.error(
     `error: unknown command '${unknown}'. Run 'reddoor-maint --help' to see available commands.`,
@@ -1236,4 +1276,18 @@ cli.on("command:*", () => {
   process.exit(1);
 });
 
-cli.parse();
+// cac checks a command's flags (an unknown option, a value missing) only when
+// it runs the command, and throws a CACError past the action. design-rules
+// promises exit 64 for a usage error, and its callers read 1 as "a page failed
+// a rule", so its flag errors are mapped to 64 here. Every other command keeps
+// cac's own behaviour.
+cli.parse(process.argv, { run: false });
+try {
+  await cli.runMatchedCommand();
+} catch (err) {
+  if (cli.matchedCommandName === "design-rules" && (err as Error)?.name === "CACError") {
+    console.error(`${(err as Error).message}. Run 'reddoor-maint design-rules --help'.`);
+    process.exit(64);
+  }
+  throw err;
+}

@@ -11,7 +11,9 @@
 //   - missing re-exports on dist/index.js
 //   - CLI subcommand dynamic-import paths broken by bundling
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { promisify } from "node:util";
 import {
   cpSync,
   existsSync,
@@ -629,6 +631,43 @@ await check("CLI content-check runs from dist and finds the dirty fixture's lite
   );
   if (!out.includes("content-check: 24 hard-coded literal(s), baseline ignored")) {
     throw new Error(`unexpected output:\n${out}`);
+  }
+});
+
+// A site runs this command from its own install, which has no devDependencies.
+// It is run, not loaded: the rules reach the browser through a lazy import
+// that `--help` never touches. Async, so this process can serve the page.
+await check("CLI design-rules runs from dist with devDependencies blocked", async () => {
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>t</h1><h4>skip</h4><div id="m">m</div></main>' +
+        '<script>document.getElementById("m").animate([{transform:"none"},{transform:"translateX(80px)"}],{duration:800,iterations:Infinity});</script></body></html>',
+    );
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    const result = await promisify(execFile)(
+      process.execPath,
+      ["--import", devDepBlocker, distBin, "design-rules", "--json", url],
+      { encoding: "utf-8", timeout: 120_000 },
+    ).catch((e) => e);
+    let outcomes = [];
+    try {
+      outcomes = JSON.parse(result.stdout || "[]");
+    } catch {
+      // Not JSON (UNMEASURED, a crash): the throw below says what came out.
+    }
+    // Both rules, so each one's in-page sampler and imports run as built.
+    const verdicts = outcomes.map((o) => `${o.rule} ${o.status}`).join(", ");
+    if (result.code !== 1 || verdicts !== "R2 fail, R9 fail") {
+      throw new Error(
+        `want exit 1 and R2 and R9 failing, got [${verdicts}] exit ${result.code ?? 0}:\n${result.stdout}${result.stderr}`,
+      );
+    }
+  } finally {
+    await new Promise((done) => server.close(done));
   }
 });
 
