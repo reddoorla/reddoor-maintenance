@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { defineConfig, devices, type PlaywrightTestConfig } from "@playwright/test";
 
 export type A11yRoute = { path: string; name: string };
@@ -147,8 +147,52 @@ function resolveGateServer(): GateServer {
   return readGateServer(process.cwd());
 }
 
+/**
+ * Whether the site's installed vite keeps the per-project command lock (#2312).
+ *
+ * vite 8.4.0 refuses a second `vite dev`, or a second `vite preview`, for the
+ * same root, command, config file and mode: "Found another Vite dev process
+ * for this project ... Pass --bypass-lock". Port is not part of the match, so
+ * the gate's server below died whenever a developer already had `pnpm dev`
+ * open for the site. vite 8.3.x rejects `--bypass-lock` as an unknown option
+ * (`CACError: Unknown option --bypassLock`), so the flag follows the version
+ * the site actually has installed, never a guess.
+ *
+ * Looked up the way `npm run vite:dev` finds the binary: `node_modules` in
+ * the site root, then in each parent, nearest first (pnpm's symlink and npm's
+ * hoisting alike). Not `require.resolve`, which falls back to NODE_PATH, and
+ * pnpm's bin shims point NODE_PATH at whatever tree launched Playwright, so a
+ * site without vite read maintenance's own. Evaluated at config load in every
+ * Playwright worker, so it never throws: no vite, or a version it cannot
+ * read, is `false`, which leaves the command exactly as it was before 8.4.
+ */
+export function viteHasCommandLock(root: string): boolean {
+  let dir = resolve(root);
+  for (;;) {
+    let version: unknown;
+    try {
+      ({ version } = JSON.parse(
+        readFileSync(join(dir, "node_modules", "vite", "package.json"), "utf-8"),
+      ) as { version?: unknown });
+    } catch {
+      version = undefined;
+    }
+    if (version !== undefined) {
+      const match = typeof version === "string" ? /^(\d+)\.(\d+)\./.exec(version) : null;
+      if (!match) return false;
+      const major = Number(match[1]);
+      const minor = Number(match[2]);
+      return major > 8 || (major === 8 && minor >= 4);
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
+  }
+}
+
 const gateServer = resolveGateServer();
 const previewing = gateServer === "preview";
+const lockBypass = viteHasCommandLock(process.cwd()) ? " --bypass-lock" : "";
 
 // NOTE: default export only — sites consume this as `import base from
 // "@reddoorla/maintenance/configs/playwright-a11y"` (or re-export the default).
@@ -210,8 +254,8 @@ const playwrightA11yConfig: PlaywrightTestConfig = defineConfig({
     // would hang for the full webServer timeout on every opted-in site and
     // report it as the site's failure. `/` is the one route every site serves.
     command: previewing
-      ? `npm run build && npm run preview -- --port ${port} --strictPort`
-      : `npm run vite:dev -- --port ${port} --strictPort`,
+      ? `npm run build && npm run preview -- --port ${port} --strictPort${lockBypass}`
+      : `npm run vite:dev -- --port ${port} --strictPort${lockBypass}`,
     url: previewing ? `http://localhost:${port}/` : `http://localhost:${port}${DEV_PROBE_ROUTE}`,
     // NEVER reuse (#524). This used to be `!process.env.CI`, so local runs
     // reused whatever answered the probe URL. The probe only asks "does this
@@ -225,8 +269,9 @@ const playwrightA11yConfig: PlaywrightTestConfig = defineConfig({
     // what made the failure read as a platform bug.
     //
     // The cost is a fresh vite boot per run (~10-20s against a ~2min suite).
-    // Because the port above is allocated rather than fixed, your own dev
-    // server on 5173 keeps running untouched.
+    // Because the port above is allocated rather than fixed, and the command
+    // passes `--bypass-lock` to a vite that has the 8.4 command lock (#2312,
+    // `viteHasCommandLock` above), your own dev server keeps running untouched.
     reuseExistingServer: false,
     // A vite boot is ~10-20s, so 120s covered it with room. A production build
     // with prerendering is minutes, and the budget has to cover build + serve
