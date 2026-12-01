@@ -67,7 +67,8 @@ export function resolveDesignRulesUrls(
   siteRoutes: string[],
 ): { urls: string[] } | { error: string } {
   if (base !== undefined && !isHttpUrl(base)) {
-    return { error: `--base must be an http(s) url, got ${base}` };
+    // No message here echoes --base: it may carry a password (round 5).
+    return { error: "--base must be an http(s) url" };
   }
   const urls: string[] = [];
   const add = (url: string) => {
@@ -78,11 +79,11 @@ export function resolveDesignRulesUrls(
   let root: string | undefined;
   if (base !== undefined) {
     const parsed = new URL(base);
-    if (parsed.search || parsed.hash || base.includes("?") || base.includes("#")) {
-      return { error: `--base takes no ?query or #hash, got ${base}` };
-    }
     if (parsed.username || parsed.password) {
       return { error: "--base takes no user or password: they would be printed in every result" };
+    }
+    if (parsed.search || parsed.hash || base.includes("?") || base.includes("#")) {
+      return { error: `--base takes no ?query or #hash, got ${base}` };
     }
     if (!parsed.pathname.endsWith("/")) parsed.pathname += "/";
     root = parsed.href;
@@ -91,7 +92,7 @@ export function resolveDesignRulesUrls(
     const url = new URL(path.replace(/^\/+/, ""), at).href;
     return url.startsWith(at) ? url : undefined;
   };
-  const outside = (path: string) => ({ error: `${path} is not a path under --base ${base}` });
+  const outside = (path: string) => ({ error: `${path} is not a path under --base ${root}` });
   for (const target of targets) {
     if (isHttpUrl(target)) add(target);
     else if (root === undefined) {

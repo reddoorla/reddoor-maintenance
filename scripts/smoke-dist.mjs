@@ -653,7 +653,12 @@ await check("CLI design-rules runs from dist with devDependencies blocked", asyn
       ["--import", devDepBlocker, distBin, "design-rules", "--json", url],
       { encoding: "utf-8", timeout: 120_000 },
     ).catch((e) => e);
-    const outcomes = JSON.parse(result.stdout || "[]");
+    let outcomes = [];
+    try {
+      outcomes = JSON.parse(result.stdout || "[]");
+    } catch {
+      // Not JSON (UNMEASURED, a crash): the throw below says what came out.
+    }
     // Both rules, so each one's in-page sampler and imports run as built.
     const verdicts = outcomes.map((o) => `${o.rule} ${o.status}`).join(", ");
     if (result.code !== 1 || verdicts !== "R2 fail, R9 fail") {

@@ -49,7 +49,7 @@ export async function runDesignRulesCommand(
   // cac hands a flag given twice over as an array, and a bare number as a
   // number; --base is one http(s) url.
   if (opts.base !== undefined && typeof opts.base !== "string") {
-    throw usage(`--base takes one http(s) url, got ${[opts.base].flat().join(" and ")}`);
+    throw usage("--base takes one http(s) url");
   }
   const named = opts.rule === undefined ? [] : [opts.rule].flat().map(String);
   const picked = pickDesignRules(named);

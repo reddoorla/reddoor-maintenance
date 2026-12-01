@@ -129,6 +129,23 @@ describe("resolveDesignRulesUrls", () => {
     });
   });
 
+  it("never echoes a --base that carries a password, whatever else is wrong with it", async () => {
+    for (const base of [
+      "http://u:secret@h/?x",
+      "http://u:secret@h/#",
+      "ftp://u:secret@h/",
+      "http://u:secret@h/",
+    ]) {
+      const out = resolveDesignRulesUrls(["../../x"], base, []);
+      expect(out, base).toHaveProperty("error");
+      expect(JSON.stringify(out), base).not.toContain("secret");
+    }
+    const { deps } = recordingDeps();
+    await expect(
+      runDesignRulesCommand(["/x"], { base: ["http://u:secret@a/", "http://b/"] as never }, deps),
+    ).rejects.toSatisfy((e: Error) => !e.message.includes("secret"));
+  });
+
   it("refuses a --base with a ?query or #hash, naming why", () => {
     for (const base of ["http://h/sub?x=1", "http://h/sub#h", "http://h/sub?", "http://h/sub#"]) {
       expect(resolveDesignRulesUrls(["contact"], base, [])).toEqual({
