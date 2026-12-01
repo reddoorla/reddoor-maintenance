@@ -11,3 +11,11 @@ The census for #2315 found two more places where vite 8.4's lock reaches. The op
 **Left alone, with reasons.** `src/configs/lighthouse.ts` pins port 5173, so beside a running dev server it fails on the port whatever the lock does, and the flag would buy nothing. The 11 existing sites whose configs came from that template keep their unflagged override, so the central smoke audit run locally beside `pnpm dev` still hits the lock there. They are filed as their own issue rather than swept. vite also locks `build`, and no `npm run build` is flagged, because a build script can chain other commands.
 
 **Mutations**, run in pairs. With the flag dropped in the a11y audit and made unconditional in lighthouse, 2 tests went red, one in each file. With it made unconditional in the a11y audit and dropped in lighthouse, 5 went red.
+
+**Review.** One round, on Opus, came back minors-only, and the minors were folded in:
+
+- the changeset now says that `build` and the 11 old configs are still unflagged;
+- the template's destructuring takes defaults, so it type-checks under `noUncheckedIndexedAccess`;
+- the template says it reads only the site's own `node_modules`, while the base also walks parents.
+
+The reviewer also noted that vite's bypass skips both checking for the lock and writing one. So flagging one of two colliding servers is enough, and the audits' flags alone make an all-audits run work even on the 11 unflagged sites. The template's flag matters only beside a developer's `pnpm dev`.

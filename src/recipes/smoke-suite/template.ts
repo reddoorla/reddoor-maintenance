@@ -152,10 +152,11 @@ const smokePort = process.env.REDDOOR_SMOKE_PORT;
 // dev process ... Pass --bypass-lock"), whatever the port; vite 8.3 rejects
 // that flag, so it follows the installed version. Inline rather than imported
 // from the shared base, so this file loads with any maintenance version.
+// It reads only the site's own node_modules (the base also walks parents).
 function viteHasCommandLock(): boolean {
   try {
     const { version } = JSON.parse(readFileSync("node_modules/vite/package.json", "utf8"));
-    const [major, minor] = String(version).split(".").map(Number);
+    const [major = 0, minor = 0] = String(version).split(".").map(Number);
     return major > 8 || (major === 8 && minor >= 4);
   } catch {
     return false;

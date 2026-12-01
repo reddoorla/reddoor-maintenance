@@ -1,8 +1,8 @@
 import { writeFile, mkdtemp, rm, readdir } from "node:fs/promises";
-import { viteHasCommandLock } from "../util/vite-lock.js";
 import { join } from "node:path";
 import type { AuditResult } from "../types.js";
 import { siteLabel } from "../util/site.js";
+import { viteHasCommandLock } from "../util/vite-lock.js";
 import {
   a11yRoutes,
   smokeRoutes,
