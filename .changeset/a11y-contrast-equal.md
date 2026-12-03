@@ -11,10 +11,22 @@ black on black, passed the gate. That is the defect a theme swap or a palette
 change makes most often: julia-johnson's `/contact` in its Day theme, with the
 email link left `text-white` on a white page, read 0 violations.
 
-Such nodes are now one `serious` finding per route, `contrast-equal`, beside
-`contrast-unmeasured` (#888), and go through the same cross-origin frame
-split. A site with such text that passed before fails its a11y CI on this
-version; the Renovate PR that brings it in is where that shows.
+axe also measures 1:1 when it cannot see the real backdrop and falls through
+to the page's white: white nav links over a hero photo, white text over a
+fixed gradient layer behind the page. So each 1:1 node is now confirmed by
+pixels. Its box is screenshotted with the text painted, again with only the
+text's paint hidden, and again painted. It fails only when hiding the text
+changes nothing, within 2 per channel (the most same-colour text differs by,
+measured). Text that is visible is not failed: the artifact names it under
+`equalRatioVisible`, with `drawn` (its text changes the pixels) or `unsettled`
+(the box changed by itself between two painted screenshots). A node in a
+frame, one that resolves to no element and one whose check errored stay
+reported.
+
+The invisible nodes are one `serious` finding per route, `contrast-equal`,
+beside `contrast-unmeasured` (#888), and go through the same cross-origin
+frame split. A site with such text that passed before fails its a11y CI on
+this version; the Renovate PR that brings it in is where that shows.
 
 The summary line names the count, the colours axe measured and the
 remedy, e.g. `contrast-equal on /contact (1 element(s) the same colour as the
@@ -27,7 +39,7 @@ gradient, a background image, an overlapping box, a pseudo-element) stay out,
 as before. Short text and an empty field are reported when they measure 1:1
 (typed text in a white-on-white field is invisible) and stay out otherwise.
 
-Text whose own fill is transparent also measures 1:1 in axe, but something
-else draws it: an outline headline's thin `-webkit-text-stroke`, a solid
-`background-clip: text`, an editor's transparent overlay. Those nodes are
-not failed; the artifact names them under `transparentFill`.
+Text whose own fill is transparent also measures 1:1 in axe. When something
+else draws it (an outline headline's thin `-webkit-text-stroke`, a solid
+`background-clip: text`) the pixel check finds it visible and names it; when
+nothing does (a bare `color: transparent`) it fails.
