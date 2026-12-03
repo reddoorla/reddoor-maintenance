@@ -96,8 +96,11 @@ export async function alreadyConducted(api, file, { since }) {
 }
 
 // The clock dispatches the conductor itself on main; the fallback is a `schedule` run.
+// Only that night's: a fallback still running at the next 06:07Z sees the next clock's
+// run queued behind it, and must not take it for the night it is reporting on.
 export async function clockRanSince(api, since) {
-  return (await dispatchedOnMainSince(api, CONDUCTOR, since)).length > 0;
+  const runs = await dispatchedOnMainSince(api, CONDUCTOR, since);
+  return runs.some((r) => Date.parse(r.created_at) < since + 24 * 3600_000);
 }
 
 export async function conduct({ fetch, token, repo, only, ref, force, event, now, sleep, log }) {
@@ -179,7 +182,7 @@ export async function conduct({ fetch, token, repo, only, ref, force, event, now
   }
   if (clockMissed)
     say(
-      `::error::NIGHTLY_CONDUCTOR clock-missed: the fallback cron dispatched ${dispatched} nightlies after ${CLOCK_UTC}Z, so the Netlify clock had not run them`,
+      `::error::NIGHTLY_CONDUCTOR clock-missed: the fallback cron dispatched ${dispatched} nightlies for the night from ${isoZ(night)}, which had no clock run, so the Netlify clock had not run them`,
     );
   return {
     skipped: count("skipped") === plan.length,

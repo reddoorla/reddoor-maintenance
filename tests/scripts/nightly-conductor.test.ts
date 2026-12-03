@@ -550,6 +550,26 @@ describe("nightly-conductor — clock-missed is judged by the night, whatever ho
     }
   });
 
+  it("a fallback from 05:00Z still running when the next night's clock run is created at 06:07:09Z still warns", async () => {
+    const r = await run(
+      fakeGitHub({
+        start: Date.parse("2026-12-03T05:00:00Z"),
+        prior: [
+          conductedRun(CONDUCTOR, Date.parse("2026-12-03T06:07:09Z"), {
+            triggering_actor: { login: "tucksravin" },
+          }),
+        ],
+      }),
+      { event: "schedule" },
+    );
+    expect(r.results.filter((x) => x.outcome === "completed")).toHaveLength(ALL.length);
+    expect(r.lines).toContain(
+      "::error::NIGHTLY_CONDUCTOR clock-missed: the fallback cron dispatched 8 nightlies for the night from 2026-12-02T06:07:00Z, which had no clock run, so the Netlify clock had not run them",
+    );
+    expect(r.clockMissed).toBe(true);
+    expect(r.code).toBe(1);
+  });
+
   it("a fallback at 04:10Z after a night the clock ran dispatches nothing and does not warn", async () => {
     const gh = fakeGitHub({
       start: Date.parse("2026-10-09T04:10:00Z"),
