@@ -11,14 +11,23 @@ black on black, passed the gate. That is the defect a theme swap or a palette
 change makes most often: julia-johnson's `/contact` in its Day theme, with the
 email link left `text-white` on a white page, read 0 violations.
 
-Each such node is now a `serious` finding, `contrast-equal`, beside
-`contrast-unmeasured` (#888), and goes through the same cross-origin frame
-split. Its summary line names the count, the colours axe measured and the
+Such nodes are now one `serious` finding per route, `contrast-equal`, beside
+`contrast-unmeasured` (#888), and go through the same cross-origin frame
+split. A site with such text that passed before fails its a11y CI on this
+version; the Renovate PR that brings it in is where that shows.
+
+The summary line names the count, the colours axe measured and the
 remedy, e.g. `contrast-equal on /contact (1 element(s) the same colour as the
 background behind them (1:1 contrast: #ffffff on #ffffff), so they cannot be
 seen — give the text a colour that contrasts with that background)`.
 
 axe needs both colours resolved to report a 1:1 ratio (a colour it could not
 determine gives no ratio at all), so the rule's other incomplete reasons (a
-gradient, a background image, an overlapping box, a pseudo-element, short
-text) stay out, as before.
+gradient, a background image, an overlapping box, a pseudo-element) stay out,
+as before. Short text and an empty field are reported when they measure 1:1
+(typed text in a white-on-white field is invisible) and stay out otherwise.
+
+Text whose own fill is transparent also measures 1:1 in axe, but something
+else draws it: an outline headline's thin `-webkit-text-stroke`, a solid
+`background-clip: text`, an editor's transparent overlay. Those nodes are
+not failed; the artifact names them under `transparentFill`.

@@ -931,12 +931,19 @@ const SITE_Q: SiteConfig = {
   },
   a11yRoutes: ["/contact"],
 };
+/**
+ * Text axe measures at 1:1 that a visitor can read, because its own fill is
+ * transparent and something else draws it (#2322 review, round 1): an outline
+ * headline (a 1px stroke on 48px text is under axe's 0.03em stroke minimum)
+ * and a solid `background-clip: text`. Both must pass, and be named.
+ */
+const DRAWN = `<h2 id="outline-text" style="font-size: 48px; color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><p id="clipped-text" style="background-color: #c00; -webkit-background-clip: text; background-clip: text; color: transparent">${T}</p>`;
 const SITE_K: SiteConfig = {
   pages: {
     "/dev/a11y-fixtures": plainPage("Fixtures"),
     "/dev/animate-in": plainPage("Animate-in"),
     "/": plainPage("Home"),
-    "/contact": sitePage("Contact", `<p id="plain-text">${T}</p>${UNSURE}`),
+    "/contact": sitePage("Contact", `<p id="plain-text">${T}</p>${UNSURE}${DRAWN}`),
   },
   a11yRoutes: ["/contact"],
 };
@@ -1538,6 +1545,20 @@ describe("audits/a11y — text the same colour as its ground fails, run for real
   it("passes text axe is merely unsure of: a gradient, an image, a box partly covering it", () => {
     expect(violationsOf(unsure)).toEqual([]);
     expect(unsure?.status).toBe("pass");
+  });
+
+  it("passes text drawn by a stroke or a clipped background over a transparent fill, and names it", () => {
+    type Drawn = { route: string; target: string[] };
+    const drawn =
+      (unsure?.details as { transparentFill?: Drawn[] } | undefined)?.transparentFill ?? [];
+    expect(drawn.map((d) => `${d.route} ${d.target.join(" ")}`)).toEqual([
+      "/contact #outline-text",
+      "/contact #clipped-text",
+    ]);
+    // Opaque fills are never dropped: white on white is still the finding.
+    expect(
+      (equal?.details as { transparentFill?: unknown[] } | undefined)?.transparentFill,
+    ).toEqual([]);
   });
 });
 

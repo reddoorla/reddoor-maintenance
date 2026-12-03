@@ -8,10 +8,19 @@
 // to two places, and when that is exactly 1 it leaves the node `incomplete`
 // with `messageKey: "equalRatio"` ("Element has a 1:1 contrast ratio with the
 // background") instead of failing it, on the theory that the text may be
-// hidden on purpose. Text hidden on purpose is hidden from axe by other means
-// (display, visibility, clipping), so on an audited route a 1:1 node is text
-// that became invisible: white on white, black on black, the defect a theme
-// swap or a palette change makes most often. julia-johnson's `/contact` in its
+// hidden on purpose. Text hidden by display, visibility, opacity 0, an sr-only
+// clip or being off-screen never reaches the rule, so on an audited route a
+// 1:1 node is usually text that became invisible: white on white, black on
+// black, the defect a theme swap or a palette change makes most often.
+//
+// The exception is text whose own fill is transparent (#2322 review, round 1,
+// reproduced in Chromium). axe reads only `color` / `-webkit-text-fill-color`,
+// flattens a transparent fill onto the ground and gets exactly 1:1, but the
+// text is drawn by something axe does not read: an outline headline's thin
+// `-webkit-text-stroke` (axe ignores a stroke under 0.03em), a solid
+// `background-clip: text`, an editor's transparent textarea over a highlighted
+// copy. hasTransparentFill names those nodes, and the spec drops them from the
+// finding and records them in the artifact's `transparentFill`. julia-johnson's `/contact` in its
 // Day theme (the email link left `text-white` on a white page) gave
 // `violations: []` and one `equalRatio` node, and the gate read 0 violations.
 //
@@ -49,6 +58,31 @@ export function equalContrastNodes<N extends AxeEqualNode>(results: {
       (c) => !!c && !!c.data && c.data.messageKey === "equalRatio",
     ),
   );
+}
+
+/**
+ * Whether an element's text fill is fully transparent, so that what a visitor
+ * sees is drawn by a stroke, a clipped background or an overlay, not by the
+ * fill axe measured. Read in the page, on the element a 1:1 node targets. The
+ * fill is `-webkit-text-fill-color`, which computes to `color` when unset. The
+ * alpha is read back from a pixel painted with it, so any colour syntax the
+ * browser supports is read the way the browser paints it; a colour the canvas
+ * cannot paint leaves the opaque reset in place and counts as not transparent,
+ * so the node stays reported.
+ */
+export function hasTransparentFill(el: Element | null): boolean {
+  if (!el) return false;
+  const style = window.getComputedStyle(el);
+  const fill = style.getPropertyValue("-webkit-text-fill-color") || style.color;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return false;
+  ctx.fillStyle = "#000";
+  ctx.fillStyle = fill;
+  ctx.fillRect(0, 0, 1, 1);
+  return ctx.getImageData(0, 0, 1, 1).data[3] === 0;
 }
 
 /**

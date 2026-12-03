@@ -2206,12 +2206,17 @@ describe("audits/a11y — contrast that was never measured (#888)", () => {
     expect(detect).toBeLessThan(split);
     expect(errored).toBeLessThan(split);
     // #2322: text the same colour as its ground is read in the same place.
-    const equal = spec.indexOf("const equal = equalContrastNodes(results);");
+    const equal = spec.indexOf("for (const n of equalContrastNodes(results))");
     expect(equal).toBeGreaterThan(analyze);
     expect(equal).toBeLessThan(split);
     expect(spec).toContain(
       'derived.push({ id: "contrast-equal", impact: "serious", nodes: equal });',
     );
+    // A transparent fill is read in the page before the finding is made (#2322 review).
+    const fill = spec.indexOf("await handle.evaluate(hasTransparentFill)");
+    expect(fill).toBeGreaterThan(equal);
+    expect(fill).toBeLessThan(split);
+    expect(spec).toContain("const hasTransparentFill = function hasTransparentFill(");
     expect(split).toBeLessThan(measured);
     expect(measured).toBeLessThan(loopFinally);
     // The derived findings join axe's violations BEFORE the frame paths are
@@ -3288,9 +3293,10 @@ describe("audits/a11y — the #2322 detection's pure pieces", () => {
     expect(
       equalContrastNodes({
         incomplete: [
-          { id: "color-contrast", nodes: [white, gradient, image, obscured, band] },
-          // Another rule's node carrying the same key must not be counted.
+          // Another rule's node carrying the same key must not be counted,
+          // and it comes first, so reading the first rule would find nothing.
           { id: "link-in-text-block", nodes: [same("#link")] },
+          { id: "color-contrast", nodes: [white, gradient, image, obscured, band] },
         ],
       }),
     ).toEqual([white]);
@@ -3354,6 +3360,10 @@ describe("audits/a11y — the #2322 detection's pure pieces", () => {
         same("#c", "#fefefe", "#ffffff"),
       ]),
     ).toContain("(1:1 contrast: #ffffff on #ffffff, #000000 on #000000, +1 more)");
+    // 1:1 is a truncated ratio, not identical colours: the text colour is named first.
+    expect(contrastEqualHelp([same("#a", "#fefefe", "#ffffff")])).toContain(
+      "(1:1 contrast: #fefefe on #ffffff)",
+    );
     // No colours recorded: still a count and the remedy, no empty "()".
     expect(contrastEqualHelp([{ any: [keyed("equalRatio")] }])).toBe(
       "1 element(s) the same colour as the background behind them (1:1 contrast), so they cannot be seen — give the text a colour that contrasts with that background",
