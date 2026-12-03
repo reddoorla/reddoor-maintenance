@@ -937,10 +937,12 @@ const UNSURE = `<p id="gradient-text" style="background-image: linear-gradient(#
  * text inside a shadow root (a target of `[["#host", "p"]]`, which resolved
  * whole as one selector list finds the wrong element). Review round 3's:
  * mid-tone text on its own colour (hidden, it differs by up to 2 per
- * channel, so a check with no tolerance passes it), a white paragraph
+ * channel, so a check with no tolerance passes it); a white paragraph
  * holding a visible link and a white link holding an icon on a dark badge
- * (hiding the descendants' paint too made each read as drawn), and an empty
- * white field on white (judged on a probe value). And white text in a
+ * (each read as drawn while the comparison covered the whole box: the
+ * link's or the badge's pixels changed, not the node's text); and an empty
+ * white field on white (invisible with or without the probe: the probe's
+ * other side is `#empty-over-gradient` below). And white text in a
  * same-origin frame, which the pixel check does not resolve: it stays
  * reported, never dropped for want of an element.
  */
@@ -975,9 +977,16 @@ const SITE_Q: SiteConfig = {
  *     fill (a check that hid only `color` would call it invisible), white text
  *     in a shadow root (a resolver that missed the shadow root would call it
  *     unresolved and report it), and Revogen's empty form field, judged on a
- *     probe value.
+ *     probe value (`#empty-over-gradient`: with no probe it draws nothing and
+ *     would read invisible).
+ *   - Review round 4: an empty number field, which refuses a text probe and
+ *     takes a digit; and white text spilling from a box 2px tall, which its
+ *     screenshot cannot show (named `overflow`, not judged). Last on the
+ *     page: anything below would overlap the spilled text, and axe would
+ *     file it as obscured instead; and at `line-height: normal`, since at the
+ *     page's 1.5 axe leaves it out of the rule altogether.
  */
-const VISIBLE = `<h2 id="outline-text" style="font-size: 48px; color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><h2 id="stroke-over-color" style="font-size: 48px; color: #000; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><p id="clipped-text" style="background-color: #c00; -webkit-background-clip: text; background-clip: text; color: transparent">${T}</p><div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -10"><div style="position: absolute; top: -10vh; left: -10vw; width: 125vw; height: 125vh"><div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(ellipse 115% 115% at 75% 5%, hsl(210, 100%, 40%) 0%, hsl(230, 100%, 20%) 60%)"></div></div></div><p id="over-gradient" style="color: #fff">${T}</p><p id="own-fill" style="color: #fff; -webkit-text-fill-color: #fff">${T}</p><div id="shadow-visible-host"></div><script>document.getElementById("shadow-visible-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-visible" style="color: #fff">${T}</p>';</script><label id="name-label" style="color: #fff">Name <input id="empty-over-gradient" type="text" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label>`;
+const VISIBLE = `<h2 id="outline-text" style="font-size: 48px; color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><h2 id="stroke-over-color" style="font-size: 48px; color: #000; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><p id="clipped-text" style="background-color: #c00; -webkit-background-clip: text; background-clip: text; color: transparent">${T}</p><div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -10"><div style="position: absolute; top: -10vh; left: -10vw; width: 125vw; height: 125vh"><div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(ellipse 115% 115% at 75% 5%, hsl(210, 100%, 40%) 0%, hsl(230, 100%, 20%) 60%)"></div></div></div><p id="over-gradient" style="color: #fff">${T}</p><p id="own-fill" style="color: #fff; -webkit-text-fill-color: #fff">${T}</p><div id="shadow-visible-host"></div><script>document.getElementById("shadow-visible-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-visible" style="color: #fff">${T}</p>';</script><label id="guests-label" style="color: #fff">Guests <input id="empty-number" type="number" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label><label id="name-label" style="color: #fff">Name <input id="empty-over-gradient" type="text" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label><p id="overflowing" style="color: #fff; height: 2px; margin: 0; line-height: normal">${T}</p>`;
 const WILLIAMSON_HOME = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home hero</title><style>body { margin: 0; background: #fff; color: #111; font: 16px/1.5 sans-serif; }</style></head><body><header style="pointer-events: none; position: fixed; left: 0; right: 0; top: 0; z-index: 50; height: 120px"><div style="pointer-events: auto; display: flex; justify-content: space-between; max-width: 1280px; margin: 0 auto; padding: 0 10px; transform: translateY(1px)"><nav aria-label="Main" style="padding: 32px 0 32px 32px"><ul style="display: flex; list-style: none; margin: 0; padding: 0"><li><a id="nav-link" href="/projects" style="display: block; margin: 0 8px; padding: 8px; white-space: nowrap; color: #fff">Projects</a></li></ul></nav></div></header><section style="position: relative; height: 45vh"><img alt="" src="/hero.svg" style="position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover"></section><main><h1>Home hero</h1><p>${T}</p><div style="height: 3000px"></div></main></body></html>`;
 const SITE_K: SiteConfig = {
   pages: {
@@ -1627,8 +1636,11 @@ describe("audits/a11y — text the same colour as its ground fails, run for real
       "/contact #over-gradient drawn",
       "/contact #own-fill drawn",
       "/contact #shadow-visible-host,#shadow-visible drawn",
+      "/contact #guests-label drawn",
+      "/contact #empty-number drawn",
       "/contact #name-label drawn",
       "/contact #empty-over-gradient drawn",
+      "/contact #overflowing overflow",
       "/home-hero #nav-link drawn",
     ]);
   });
@@ -1659,10 +1671,18 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
     inline: Array<[string, boolean, string]>;
     inlineAfter: Array<[string, boolean, string]>;
     hidden: Record<string, Paint>;
-    regions: { node: unknown; word: number; empty: unknown };
+    regions: {
+      node: ReturnType<typeof ownTextRegions>;
+      word: { left: number; top: number; width: number };
+      lead: ReturnType<typeof ownTextRegions>;
+      leadWordLeft: number;
+      leadBRight: number;
+      empty: ReturnType<typeof ownTextRegions>;
+      spill: ReturnType<typeof ownTextRegions>;
+    };
   };
   const reads: Record<"plain" | "csp", Read | undefined> = { plain: undefined, csp: undefined };
-  const BODY = `<div id="clip" style="background-image: linear-gradient(red, blue); background-clip: text; color: transparent;"><p id="node" style="color: red !important; -webkit-text-fill-color: rgb(255, 0, 0); -webkit-text-stroke-color: rgb(0, 0, 255); text-shadow: rgb(0, 0, 0) 1px 1px; margin: 4px;">Node <span id="child">child</span> <img id="icon" alt="" width="4" height="4"></p></div><p id="sibling">Sibling</p><div id="plain-parent" style="background: rgb(238, 238, 238);"><p id="bare">Bare <b id="bold">bold</b></p></div>`;
+  const BODY = `<div id="clip" style="background-image: linear-gradient(red, blue); background-clip: text; color: transparent;"><p id="node" style="color: red !important; -webkit-text-fill-color: rgb(255, 0, 0); -webkit-text-stroke-color: rgb(0, 0, 255); text-shadow: rgb(0, 0, 0) 1px 1px; margin: 4px;">Node <span id="child">child</span> <img id="icon" alt="" width="4" height="4"></p></div><p id="sibling">Sibling</p><p id="lead"><b id="lead-b">x</b> lead text</p><p id="spill" style="height: 2px; margin: 0px 0px 24px;">Spilling text</p><div id="plain-parent" style="background: rgb(238, 238, 238);"><p id="bare">Bare <b id="bold">bold</b></p></div>`;
 
   beforeAll(async () => {
     browser = await chromium.launch();
@@ -1690,10 +1710,26 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
           const word = document.createRange();
           word.setStart(node.firstChild!, 0);
           word.setEnd(node.firstChild!, 4);
+          const nodeBox = node.getBoundingClientRect();
+          const wordBox = word.getBoundingClientRect();
+          const lead = document.getElementById("lead")!;
+          const leadBox = lead.getBoundingClientRect();
+          const leadWord = document.createRange();
+          leadWord.setStart(lead.lastChild!, 1);
+          leadWord.setEnd(lead.lastChild!, 5);
           const regions = {
             node: regionsOf(node),
-            word: word.getBoundingClientRect().width,
+            word: {
+              left: wordBox.left - nodeBox.left,
+              top: wordBox.top - nodeBox.top,
+              width: wordBox.width,
+            },
+            lead: regionsOf(lead),
+            leadWordLeft: leadWord.getBoundingClientRect().left - leadBox.left,
+            leadBRight:
+              document.getElementById("lead-b")!.getBoundingClientRect().right - leadBox.left,
             empty: regionsOf(document.getElementById("icon")!),
+            spill: regionsOf(document.getElementById("spill")!),
           };
           const hide = new Function(`return (${hideSrc});`)() as typeof hideTextPaint;
           const restore = new Function(`return (${restoreSrc});`)() as typeof restoreTextPaint;
@@ -1776,15 +1812,25 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
       expect(read?.hidden["plain-parent"]?.bgImage).toBe("none");
     });
 
-    it(`measures where the node's own text paints: no trailing space, padded by its shadow, none for no text (${mode})`, () => {
+    it(`measures where the node's own text paints: no edge spaces, padded by its shadow, none for no text, spill flagged (${mode})`, () => {
       const read = reads[mode];
       // "Node " then a <span>: one box over "Node" alone, padded by 1px plus
       // the shadow's two 1px lengths, from the node's own border box.
-      const [box] = (read?.regions.node ?? []) as Array<[number, number, number, number]>;
-      expect((read?.regions.node as unknown[]).length).toBe(1);
-      expect(box?.[0]).toBe(-3);
-      expect(box?.[2]).toBeCloseTo((read?.regions.word ?? 0) + 6, 3);
-      expect(read?.regions.empty).toBeNull();
+      const r = read!.regions;
+      expect(r.node.overflows).toBe(false);
+      expect(r.node.regions).toHaveLength(1);
+      const [left, top, width] = r.node.regions![0]!;
+      expect(left).toBeCloseTo(r.word.left - 3, 3);
+      expect(top).toBeCloseTo(r.word.top - 3, 3);
+      expect(width).toBeCloseTo(r.word.width + 6, 3);
+      // Not a leading space either: it abuts the <b> before it. Padded by 1px.
+      expect(r.lead.regions).toHaveLength(1);
+      expect(r.lead.regions![0]![0]).toBeCloseTo(r.leadWordLeft - 1, 3);
+      expect(r.lead.regions![0]![0]).toBeGreaterThan(r.leadBRight);
+      // No text of its own: the whole box.
+      expect(r.empty).toEqual({ regions: null, overflows: false });
+      // Text spilling from a box 2px tall: its screenshot cannot show it.
+      expect(r.spill.overflows).toBe(true);
     });
 
     it(`restores every inline declaration, its order and priority, and no style attribute where none was (${mode})`, () => {

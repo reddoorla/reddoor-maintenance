@@ -273,8 +273,12 @@ export type TextRegion = [number, number, number, number];
  * screenshot's pixels: the client rects of its own text nodes from their
  * first to their last non-space character, measured from its border box,
  * padded by its text-shadow's lengths and its stroke width, plus 1px for
- * rounding. Not the spaces: a trailing one abuts whatever follows it. Null when it has no text of its own (an empty
- * field: its probe value fills the box), so the whole box is compared.
+ * rounding. Not the spaces: a trailing one abuts whatever follows it. The
+ * regions are null when it has no text of its own (an empty field: its probe
+ * value fills the box), so the whole box is compared. `overflows` when any of
+ * its text paints outside its own box (text spilling from a box 2px tall):
+ * the element's screenshot cannot show that text, and compared over what is
+ * left, legible text read as invisible (#2322 review, round 4).
  *
  * The comparison is held to these boxes because the rest of the box is not
  * the node's text, and Chromium can raster it differently once the node's
@@ -282,7 +286,10 @@ export type TextRegion = [number, number, number, number];
  * holding an icon on a dark badge differed by over 40 per channel at the
  * badge's edge and read as drawn (#2322 review, round 3).
  */
-export function ownTextRegions(el: Element): TextRegion[] | null {
+export function ownTextRegions(el: Element): {
+  regions: TextRegion[] | null;
+  overflows: boolean;
+} {
   const box = el.getBoundingClientRect();
   const scale = window.devicePixelRatio || 1;
   const style = window.getComputedStyle(el);
@@ -291,6 +298,7 @@ export function ownTextRegions(el: Element): TextRegion[] | null {
     pad += Math.abs(parseFloat(length));
   }
   const regions: TextRegion[] = [];
+  let overflows = false;
   for (const node of Array.from(el.childNodes)) {
     const content = node.textContent ?? "";
     const start = content.search(/\S/);
@@ -299,6 +307,14 @@ export function ownTextRegions(el: Element): TextRegion[] | null {
     range.setStart(node, start);
     range.setEnd(node, content.trimEnd().length);
     for (const r of Array.from(range.getClientRects())) {
+      if (
+        r.left < box.left - 1 ||
+        r.top < box.top - 1 ||
+        r.right > box.right + 1 ||
+        r.bottom > box.bottom + 1
+      ) {
+        overflows = true;
+      }
       regions.push([
         (r.left - box.left - pad) * scale,
         (r.top - box.top - pad) * scale,
@@ -307,14 +323,16 @@ export function ownTextRegions(el: Element): TextRegion[] | null {
       ]);
     }
   }
-  return regions.length > 0 ? regions : null;
+  return { regions: regions.length > 0 ? regions : null, overflows };
 }
 
 /** What the pixel check found for one 1:1 node. Only `invisible`,
- *  `unresolved` and `error` are reported. `unchecked` is set by the spec, not
- *  here: the node came after the run's time budget ran out. */
+ *  `unresolved` and `error` are reported. `overflow`: its text paints outside
+ *  its own box, which its screenshot cannot show, so it is named, not judged.
+ *  `unchecked` is set by the spec, not here: the node came after the run's
+ *  time budget ran out. */
 export type EqualVerdict =
-  "invisible" | "drawn" | "unsettled" | "unresolved" | "error" | "unchecked";
+  "invisible" | "drawn" | "unsettled" | "overflow" | "unresolved" | "error" | "unchecked";
 
 /**
  * How long one run may spend confirming 1:1 nodes by pixels, all routes
@@ -382,7 +400,8 @@ type ShotPage = {
  * review, round 3: Revogen's form, white text over its gradient). So an
  * empty `input` or `textarea` is given a probe value for the check, set as a
  * property (no event fires) and emptied again after: it is judged on the text
- * a visitor would type.
+ * a visitor would type. A field that refuses both probes (a date or range
+ * input) is left as it is and judged on what it draws.
  *
  * Each node is checked from the top of the page, scrolled there instantly
  * (a smooth-scrolling site would still be moving). The screenshot scrolls a
@@ -399,7 +418,7 @@ export async function screenEqualNode(
     hideTextPaint: (el: Element) => SavedPaint;
     restoreTextPaint: (saved: SavedPaint) => void;
     samePixels: typeof samePixels;
-    ownTextRegions: (el: Element) => TextRegion[] | null;
+    ownTextRegions: (el: Element) => { regions: TextRegion[] | null; overflows: boolean };
     inflate: (data: Uint8Array) => Uint8Array;
     tolerance: number;
     timeout: number;
@@ -419,13 +438,17 @@ export async function screenEqualNode(
         const field = e as HTMLInputElement;
         if ((e.tagName !== "INPUT" && e.tagName !== "TEXTAREA") || field.value !== "") return false;
         field.value = "Mg Wy 0";
-        return true;
+        // A number, date or range field refuses text and stays empty; a digit
+        // fills a number field. Counted only when the field took it.
+        if (field.value === "") field.value = "80";
+        return field.value !== "";
       })
     ) {
       filled = el;
     }
     const opts = { animations: "disabled", caret: "hide", timeout: deps.timeout };
-    const regions = await el.evaluate(deps.ownTextRegions);
+    const { regions, overflows } = await el.evaluate(deps.ownTextRegions);
+    if (overflows) return "overflow";
     const first = await el.screenshot(opts);
     const painted = await el.screenshot(opts);
     if (!deps.samePixels(first, painted, deps.inflate, deps.tolerance, regions)) {

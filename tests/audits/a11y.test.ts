@@ -2228,7 +2228,9 @@ describe("audits/a11y — contrast that was never measured (#888)", () => {
     const pixels = spec.indexOf("await screenEqualNode(page, n.target, {");
     expect(pixels).toBeGreaterThan(equal);
     expect(pixels).toBeLessThan(split);
-    expect(spec).toContain('if (verdict === "drawn" || verdict === "unsettled") {');
+    expect(spec).toContain(
+      'if (verdict === "drawn" || verdict === "unsettled" || verdict === "overflow") {',
+    );
     expect(spec).toContain("const screenEqualNode = async function screenEqualNode(");
     expect(spec).toContain("const samePixels = function samePixels(");
     expect(spec).toContain("const EQUAL_PIXEL_TOLERANCE = 2;");
@@ -3599,7 +3601,7 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     },
     restoreTextPaint: function restoreTextPaint() {},
     samePixels,
-    ownTextRegions: () => null,
+    ownTextRegions: () => ({ regions: null, overflows: false }),
     inflate,
     tolerance: EQUAL_PIXEL_TOLERANCE,
     timeout: 5000,
@@ -3632,9 +3634,13 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
 
   it("compares the painted and hidden shots only where the node's own text paints", async () => {
     const regions: Array<unknown> = [];
+    const tolerances: number[] = [];
     const spyDeps = {
       ...deps,
-      ownTextRegions: () => [[0, 1, 4, 2]] as [number, number, number, number][],
+      ownTextRegions: () => ({
+        regions: [[0, 1, 4, 2]] as [number, number, number, number][],
+        overflows: false,
+      }),
       samePixels: (
         a: Uint8Array,
         b: Uint8Array,
@@ -3643,6 +3649,7 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
         r?: unknown,
       ) => {
         regions.push(r);
+        tolerances.push(tol);
         return samePixels(a, b, inf, tol, r as [number, number, number, number][] | null);
       },
     };
@@ -3650,6 +3657,17 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     const f = fakePage([text, text, plain]);
     expect(await screenEqualNode(f.page, ["#icon"], spyDeps)).toBe("invisible");
     expect(regions).toEqual([[[0, 1, 4, 2]], [[0, 1, 4, 2]]]);
+    // Both comparisons, the unsettled one too, at the measured tolerance.
+    expect(tolerances).toEqual([EQUAL_PIXEL_TOLERANCE, EQUAL_PIXEL_TOLERANCE]);
+  });
+
+  it("names a node whose text paints outside its own box, without judging it", async () => {
+    const field = { tagName: "INPUT", value: "" };
+    const f = fakePage([text, text, text], { field });
+    const spill = { ...deps, ownTextRegions: () => ({ regions: null, overflows: true }) };
+    expect(await screenEqualNode(f.page, ["#spill"], spill)).toBe("overflow");
+    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual([]);
+    expect(field.value).toBe("");
   });
 
   it("judges an empty field on a probe value, and empties it again", async () => {
@@ -3662,13 +3680,45 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
       "shot:Mg Wy 0",
     ]);
     expect(field.value).toBe("");
-    // Emptied on an error too; a field with a value is left as it is.
+    // A textarea too, and emptied on an error.
     const g = { tagName: "TEXTAREA", value: "" };
-    await screenEqualNode(fakePage([text, text, new Error("x")], { field: g }).page, ["#t"], deps);
+    const tf = fakePage([text, text, new Error("x")], { field: g });
+    await screenEqualNode(tf.page, ["#t"], deps);
+    expect(tf.log.filter((l) => l.startsWith("shot"))).toEqual([
+      "shot:Mg Wy 0",
+      "shot:Mg Wy 0",
+      "shot:Mg Wy 0",
+    ]);
     expect(g.value).toBe("");
     const typed = { tagName: "INPUT", value: "hello" };
     await screenEqualNode(fakePage([text, text, text], { field: typed }).page, ["#i"], deps);
     expect(typed.value).toBe("hello");
+  });
+
+  it("fills a number field with a digit, and leaves a field that refuses both probes as it is", async () => {
+    // A field that, like Chromium's number input, refuses anything but digits.
+    const digitsOnly = (accepts: RegExp) => {
+      let v = "";
+      return {
+        tagName: "INPUT",
+        get value() {
+          return v;
+        },
+        set value(next: string) {
+          v = next === "" || accepts.test(next) ? next : "";
+        },
+      };
+    };
+    const number = digitsOnly(/^\d+$/);
+    const f = fakePage([text, text, text], { field: number });
+    await screenEqualNode(f.page, ["#guests"], deps);
+    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual(["shot:80", "shot:80", "shot:80"]);
+    expect(number.value).toBe("");
+    // A date field takes neither: judged on what it draws, never written.
+    const date = digitsOnly(/^\d{4}-\d{2}-\d{2}$/);
+    const g = fakePage([text, text, text], { field: date });
+    await screenEqualNode(g.page, ["#when"], deps);
+    expect(g.log.filter((l) => l.startsWith("shot"))).toEqual(["shot:", "shot:", "shot:"]);
   });
 
   it("drops a node whose text changes the pixels: drawn", async () => {
@@ -3754,6 +3804,14 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
       /if \(equalCheckMs >= EQUAL_CHECK_BUDGET_MS\) \{\s+equalRatioVisible\.push\(\{ route: name, target: n\.target, reason: "unchecked" \}\);\s+continue;/,
     );
     expect(spec).toContain("equalCheckMs += Date.now() - checkStarted;");
+    // The clock starts before the check and stops after it.
+    const gate = spec.indexOf("if (equalCheckMs >= EQUAL_CHECK_BUDGET_MS) {");
+    const started = spec.indexOf("const checkStarted = Date.now();");
+    const check = spec.indexOf("await screenEqualNode(page, n.target, {");
+    const counted = spec.indexOf("equalCheckMs += Date.now() - checkStarted;");
+    expect(gate).toBeLessThan(started);
+    expect(started).toBeLessThan(check);
+    expect(check).toBeLessThan(counted);
   });
 
   it("says where the budget left nodes unchecked, and nothing for checked ones", () => {

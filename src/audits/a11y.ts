@@ -137,12 +137,14 @@ type NormalizedA11y = {
 /** A node axe measured at 1:1 that the pixel check found a visitor can see
  *  (#2322): named in the artifact, never failed. `drawn` when hiding its text
  *  changed the pixels; `unsettled` when the box changed by itself between two
- *  painted screenshots, so nothing could be confirmed; `unchecked` when the
+ *  painted screenshots, so nothing could be confirmed; `overflow` when its
+ *  text paints outside its own box, which its screenshot cannot show;
+ *  `unchecked` when the
  *  run's time budget for the check ran out first (the audit warns). */
 export type EqualRatioVisible = {
   route: string;
   target: unknown;
-  reason: Extract<EqualVerdict, "drawn" | "unsettled" | "unchecked">;
+  reason: Extract<EqualVerdict, "drawn" | "unsettled" | "overflow" | "unchecked">;
 };
 
 /** One route as the generated spec sees it. `placeholder404Ok` is set only on
@@ -881,7 +883,7 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
           timeout: EQUAL_SHOT_TIMEOUT_MS,
         });
         equalCheckMs += Date.now() - checkStarted;
-        if (verdict === "drawn" || verdict === "unsettled") {
+        if (verdict === "drawn" || verdict === "unsettled" || verdict === "overflow") {
           equalRatioVisible.push({ route: name, target: n.target, reason: verdict });
         } else equal.push(n);
       }

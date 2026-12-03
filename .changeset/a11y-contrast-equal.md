@@ -18,12 +18,15 @@ pixels. Its box is screenshotted twice with the text painted, then with only
 the node's own text's paint hidden (a link or an icon inside it keeps its
 paint), and the shots are compared where that text paints. It fails only when
 hiding the text changes nothing, within 2 per channel (the most same-colour
-text differs by, measured). An empty field is judged on a probe value, so an
-empty white field on white fails and one over a dark backdrop does not.
+text differs by, measured). An empty field is judged on a probe value (text,
+or a digit for a number field), so an empty white field on white fails and
+one over a dark backdrop does not.
 
 Text that is visible is not failed: the artifact names it under
 `equalRatioVisible`, with `drawn` (its text changes the pixels) or `unsettled`
-(the box changed by itself between two painted screenshots). A node in a
+(the box changed by itself between two painted screenshots) or `overflow`
+(its text paints outside its own box, which its screenshot cannot show). A
+node in a
 frame, one that resolves to no element and one whose check errored stay
 reported, with the same message. The check has a time budget of 90 seconds a
 run; a node past it is named `unchecked` and the audit warns, never passes
