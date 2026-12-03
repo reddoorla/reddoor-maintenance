@@ -942,11 +942,14 @@ const UNSURE = `<p id="gradient-text" style="background-image: linear-gradient(#
  * (each read as drawn while the comparison covered the whole box: the
  * link's or the badge's pixels changed, not the node's text); and an empty
  * white field on white (invisible with or without the probe: the probe's
- * other side is `#empty-over-gradient` below). And white text in a
+ * other side is `#empty-over-gradient` below). Review round 5's: white text
+ * its own box clips (an ellipsis, a line clamp, a fixed-height excerpt),
+ * whose text rects run past the box though nothing paints there; round 4's
+ * overflow check named each `overflow` and passed it. And white text in a
  * same-origin frame, which the pixel check does not resolve: it stays
  * reported, never dropped for want of an element.
  */
-const INVISIBLE = `<p><a id="same-text" href="mailto:hello@example.com" style="color: #fff">${T}</a></p><p id="black-band" style="background: #000; color: #000">${T}</p><p id="bare-transparent" style="color: transparent">${T}</p><p id="half-white" style="color: rgba(255, 255, 255, 0.5)">${T}</p><p id="white-fill" style="color: transparent; -webkit-text-fill-color: #fff">${T}</p><p id="no-fill" style="color: #000; -webkit-text-fill-color: transparent">${T}</p><p id="mid-tone" style="background: #777; color: #777">${T}</p><p id="mixed" style="color: #fff">${T} <a href="/more" style="color: #00c">a visible link</a></p><p><a id="icon-link" href="mailto:hello@example.com" style="color: #fff">Email us here <span style="display: inline-block; background: #000; border-radius: 50%"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg></span></a></p><label>Email <input id="empty-field" type="email" style="color: #fff; background: #fff; border: 1px solid #000"></label><iframe id="same-frame" title="Same-origin frame" srcdoc="<p style='color: #fff'>${T}</p>"></iframe><p>Before the host.</p><div id="shadow-host"></div><script>document.getElementById("shadow-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-text" style="color: #fff">${T}</p>';</script>`;
+const INVISIBLE = `<p><a id="same-text" href="mailto:hello@example.com" style="color: #fff">${T}</a></p><p id="black-band" style="background: #000; color: #000">${T}</p><p id="bare-transparent" style="color: transparent">${T}</p><p id="half-white" style="color: rgba(255, 255, 255, 0.5)">${T}</p><p id="white-fill" style="color: transparent; -webkit-text-fill-color: #fff">${T}</p><p id="no-fill" style="color: #000; -webkit-text-fill-color: transparent">${T}</p><p id="mid-tone" style="background: #777; color: #777">${T}</p><p id="mixed" style="color: #fff">${T} <a href="/more" style="color: #00c">a visible link</a></p><p><a id="icon-link" href="mailto:hello@example.com" style="color: #fff">Email us here <span style="display: inline-block; background: #000; border-radius: 50%"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg></span></a></p><label>Email <input id="empty-field" type="email" style="color: #fff; background: #fff; border: 1px solid #000"></label><div style="width: 300px"><p id="truncated" style="color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100px">A very long ellipsis text that overflows</p><p id="clamped" style="color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; width: 150px">${T} ${T}</p><p id="fixed-height" style="color: #fff; overflow: hidden; height: 40px; width: 150px">${T} ${T}</p></div><iframe id="same-frame" title="Same-origin frame" srcdoc="<p style='color: #fff'>${T}</p>"></iframe><p>Before the host.</p><div id="shadow-host"></div><script>document.getElementById("shadow-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-text" style="color: #fff">${T}</p>';</script>`;
 const SITE_Q: SiteConfig = {
   pages: {
     "/dev/a11y-fixtures": plainPage("Fixtures"),
@@ -1587,6 +1590,9 @@ describe("audits/a11y — text the same colour as its ground fails, run for real
     "#mixed",
     "#icon-link",
     "#empty-field",
+    "#truncated",
+    "#clamped",
+    "#fixed-height",
     "#same-frame p",
     "#shadow-host,#shadow-text",
   ];

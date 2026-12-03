@@ -299,6 +299,12 @@ export function ownTextRegions(el: Element): {
   }
   const regions: TextRegion[] = [];
   let overflows = false;
+  // Text the element clips on an axis (truncate, line-clamp, a fixed-height
+  // excerpt) paints nothing outside its box there: its rects run on past the
+  // box, but only the part inside is drawn, and that part is compared
+  // (#2322 review, round 5).
+  const clipsX = style.overflowX !== "visible";
+  const clipsY = style.overflowY !== "visible";
   for (const node of Array.from(el.childNodes)) {
     const content = node.textContent ?? "";
     const start = content.search(/\S/);
@@ -308,10 +314,8 @@ export function ownTextRegions(el: Element): {
     range.setEnd(node, content.trimEnd().length);
     for (const r of Array.from(range.getClientRects())) {
       if (
-        r.left < box.left - 1 ||
-        r.top < box.top - 1 ||
-        r.right > box.right + 1 ||
-        r.bottom > box.bottom + 1
+        (!clipsX && (r.left < box.left - 1 || r.right > box.right + 1)) ||
+        (!clipsY && (r.top < box.top - 1 || r.bottom > box.bottom + 1))
       ) {
         overflows = true;
       }
