@@ -27,10 +27,10 @@ export function nightStart(ms) {
   return today <= ms ? today : today - 24 * 3600_000;
 }
 
+// The clock gets 30 minutes from the start of the night a run belongs to, so a fallback
+// GitHub starts at 00:31Z still reports the previous night's dead clock.
 export function clockDeadline(ms) {
-  const d = new Date(ms);
-  const [h, m] = CLOCK_UTC.split(":").map(Number);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, m) + 30 * 60_000;
+  return nightStart(ms) + 30 * 60_000;
 }
 const API = "https://api.github.com";
 

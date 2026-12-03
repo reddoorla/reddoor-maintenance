@@ -523,9 +523,7 @@ describe("nightly-conductor — the fallback cron says when the clock missed", (
     expect(await at("2026-10-09T06:38:00Z")).toBe(true);
   });
 
-  it("does not warn when the fallback simply fired first, found nothing to do, or a person ran it", async () => {
-    const early = fakeGitHub({ start: Date.parse("2026-10-09T04:10:00Z") });
-    expect(warned((await run(early, { event: "schedule" })).lines)).toBe(false);
+  it("does not warn when the fallback found nothing to do, or a person ran it", async () => {
     const late = fakeGitHub({
       start: Date.parse("2026-10-09T09:30:00Z"),
       prior: ALL.map((f) => conductedRun(f, Date.parse("2026-10-09T06:08:00Z"))),
@@ -533,6 +531,39 @@ describe("nightly-conductor — the fallback cron says when the clock missed", (
     expect(warned((await run(late, { event: "schedule" })).lines)).toBe(false);
     const byHand = fakeGitHub({ start: Date.parse("2026-10-09T09:30:00Z") });
     expect(warned((await run(byHand)).lines)).toBe(false);
+  });
+});
+
+describe("nightly-conductor — clock-missed is judged by the night, whatever hour the fallback starts (P1-138)", () => {
+  const warned = (lines: string[]) => lines.some((l) => l.includes("clock-missed"));
+
+  it("a fallback at 00:31:33Z or 04:10Z with no clock run that night warns, and fails the run", async () => {
+    for (const t of ["2026-12-03T00:31:33Z", "2026-10-09T04:10:00Z"]) {
+      const r = await run(fakeGitHub({ start: Date.parse(t) }), { event: "schedule" });
+      expect(
+        r.results.filter((x) => x.outcome === "completed"),
+        t,
+      ).toHaveLength(ALL.length);
+      expect(warned(r.lines), t).toBe(true);
+      expect(r.clockMissed, t).toBe(true);
+      expect(r.code, t).toBe(1);
+    }
+  });
+
+  it("a fallback at 04:10Z after a night the clock ran dispatches nothing and does not warn", async () => {
+    const gh = fakeGitHub({
+      start: Date.parse("2026-10-09T04:10:00Z"),
+      prior: [
+        conductedRun(CONDUCTOR, Date.parse("2026-10-08T06:07:08Z"), {
+          triggering_actor: { login: "tucksravin" },
+        }),
+        ...ALL.map((f) => conductedRun(f, Date.parse("2026-10-08T06:07:20Z"))),
+      ],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(dispatched(gh)).toEqual([]);
+    expect(warned(r.lines)).toBe(false);
+    expect(r.code).toBe(0);
   });
 });
 
