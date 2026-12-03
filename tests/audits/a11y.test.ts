@@ -32,7 +32,15 @@ import {
   unparseableColourRemedy,
   unparseableContrastNodes,
 } from "../../src/audits/util/contrast-unmeasured.js";
-import { contrastEqualHelp, equalContrastNodes } from "../../src/audits/util/contrast-equal.js";
+import { deflateSync, inflateSync } from "node:zlib";
+import {
+  contrastEqualHelp,
+  equalContrastNodes,
+  EQUAL_PIXEL_TOLERANCE,
+  samePixels,
+  screenEqualNode,
+  type SavedPaint,
+} from "../../src/audits/util/contrast-equal.js";
 import { readAxeResults } from "../../src/audits/util/axe-results.js";
 import {
   canExcludeBlendNode,
@@ -2212,11 +2220,17 @@ describe("audits/a11y — contrast that was never measured (#888)", () => {
     expect(spec).toContain(
       'derived.push({ id: "contrast-equal", impact: "serious", nodes: equal });',
     );
-    // A transparent fill is read in the page before the finding is made (#2322 review).
-    const fill = spec.indexOf("await handle.evaluate(hasTransparentFill)");
-    expect(fill).toBeGreaterThan(equal);
-    expect(fill).toBeLessThan(split);
-    expect(spec).toContain("const hasTransparentFill = function hasTransparentFill(");
+    // Each 1:1 node is confirmed by pixels before the finding is made (#2322,
+    // the operator's pick of 12-03), and only a visible verdict drops it.
+    const pixels = spec.indexOf("await screenEqualNode(page, n.target, {");
+    expect(pixels).toBeGreaterThan(equal);
+    expect(pixels).toBeLessThan(split);
+    expect(spec).toContain('if (verdict === "drawn" || verdict === "unsettled") {');
+    expect(spec).toContain("const screenEqualNode = async function screenEqualNode(");
+    expect(spec).toContain("const samePixels = function samePixels(");
+    expect(spec).toContain("const EQUAL_PIXEL_TOLERANCE = 2;");
+    expect(spec).toContain('import { inflateSync } from "node:zlib";');
+    expect(spec).not.toContain("hasTransparentFill");
     expect(split).toBeLessThan(measured);
     expect(measured).toBeLessThan(loopFinally);
     // The derived findings join axe's violations BEFORE the frame paths are
@@ -3383,5 +3397,274 @@ describe("audits/a11y — the #2322 detection's pure pieces", () => {
       `return (${contrastEqualHelp.toString()});`,
     )() as typeof contrastEqualHelp;
     expect(revivedHelp([white])).toContain("1 element(s) the same colour");
+  });
+});
+
+/**
+ * A PNG as Chromium writes one (8-bit, not interlaced), built here so the
+ * decoder meets every row filter. Each row of `rows` is RGB(A) bytes; the
+ * filter for row y is `filters[y % filters.length]`.
+ */
+function png(
+  w: number,
+  rows: number[][],
+  { alpha = false, filters = [0, 1, 2, 3, 4], depth = 8 } = {},
+): Uint8Array {
+  const bpp = alpha ? 4 : 3;
+  const raw: number[] = [];
+  let prev = new Array<number>(w * bpp).fill(0);
+  rows.forEach((row, y) => {
+    const f = filters[y % filters.length]!;
+    raw.push(f);
+    for (let x = 0; x < row.length; x++) {
+      const left = x >= bpp ? row[x - bpp]! : 0;
+      const up = prev[x]!;
+      const corner = x >= bpp ? prev[x - bpp]! : 0;
+      let pred = 0;
+      if (f === 1) pred = left;
+      else if (f === 2) pred = up;
+      else if (f === 3) pred = (left + up) >> 1;
+      else if (f === 4) {
+        const est = left + up - corner;
+        const pa = Math.abs(est - left);
+        const pb = Math.abs(est - up);
+        const pc = Math.abs(est - corner);
+        pred = pa <= pb && pa <= pc ? left : pb <= pc ? up : corner;
+      }
+      raw.push((row[x]! - pred + 256) & 255);
+    }
+    prev = row;
+  });
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    return Buffer.concat([len, Buffer.from(type, "latin1"), data, Buffer.alloc(4)]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(rows.length, 4);
+  ihdr[8] = depth;
+  ihdr[9] = alpha ? 6 : 2;
+  const deflated = deflateSync(Buffer.from(raw));
+  // Two IDAT chunks, as a large screenshot has.
+  const half = Math.floor(deflated.length / 2);
+  return new Uint8Array(
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk("IHDR", ihdr),
+      chunk("IDAT", deflated.subarray(0, half)),
+      chunk("IDAT", deflated.subarray(half)),
+      chunk("IEND", Buffer.alloc(0)),
+    ]),
+  );
+}
+
+/** A w x h image of varied pixels, so every filter has real neighbours. */
+function pixels(w: number, h: number, bpp = 3, nudge?: { at: number; by: number }): number[][] {
+  const rows: number[][] = [];
+  for (let y = 0; y < h; y++) {
+    const row: number[] = [];
+    for (let x = 0; x < w * bpp; x++) row.push((x * 37 + y * 91 + 13) % 251);
+    rows.push(row);
+  }
+  if (nudge) {
+    const row = rows[Math.floor(nudge.at / (w * bpp))]!;
+    const i = nudge.at % (w * bpp);
+    row[i] = row[i]! + nudge.by;
+  }
+  return rows;
+}
+
+describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
+  const inflate = (d: Uint8Array) => new Uint8Array(inflateSync(d));
+
+  it("reads identical pixels as the same through every PNG row filter", () => {
+    const a = png(7, pixels(7, 10));
+    // Same pixels, other filters: different bytes, same image.
+    const b = png(7, pixels(7, 10), { filters: [4, 3, 2, 1, 0] });
+    expect(Buffer.compare(Buffer.from(a), Buffer.from(b))).not.toBe(0);
+    expect(samePixels(a, b, inflate, 0)).toBe(true);
+  });
+
+  it("holds the tolerance exactly: within it is the same, one past it is not", () => {
+    // A channel late in the image, on a row filtered by Paeth.
+    const at = 9 * 7 * 3 + 5;
+    const base = png(7, pixels(7, 10));
+    const within = png(7, pixels(7, 10, 3, { at, by: EQUAL_PIXEL_TOLERANCE }));
+    const past = png(7, pixels(7, 10, 3, { at, by: EQUAL_PIXEL_TOLERANCE + 1 }));
+    expect(samePixels(base, within, inflate, EQUAL_PIXEL_TOLERANCE)).toBe(true);
+    expect(samePixels(base, past, inflate, EQUAL_PIXEL_TOLERANCE)).toBe(false);
+    expect(samePixels(within, base, inflate, EQUAL_PIXEL_TOLERANCE)).toBe(true);
+    expect(samePixels(base, within, inflate, 0)).toBe(false);
+  });
+
+  it("is measured at 2, not guessed wider", () => {
+    expect(EQUAL_PIXEL_TOLERANCE).toBe(2);
+  });
+
+  it("reads RGBA, compares colour only, and calls boxes of another size different", () => {
+    const rgba = pixels(5, 4, 4);
+    const otherAlpha = rgba.map((row) => row.map((v, i) => (i % 4 === 3 ? 255 - v : v)));
+    expect(
+      samePixels(png(5, rgba, { alpha: true }), png(5, otherAlpha, { alpha: true }), inflate, 0),
+    ).toBe(true);
+    const rgb = rgba.map((row) => row.filter((_, i) => i % 4 !== 3));
+    expect(samePixels(png(5, rgba, { alpha: true }), png(5, rgb), inflate, 0)).toBe(true);
+    expect(samePixels(png(5, pixels(5, 4)), png(5, pixels(5, 5)), inflate, 0)).toBe(false);
+    expect(samePixels(png(5, pixels(5, 4)), png(4, pixels(4, 4)), inflate, 0)).toBe(false);
+  });
+
+  it("throws on a PNG it cannot decode, rather than guess", () => {
+    const sixteen = png(2, pixels(2, 2), { depth: 16 });
+    expect(() => samePixels(sixteen, sixteen, inflate, 0)).toThrow(/unsupported PNG/);
+    expect(() => samePixels(new Uint8Array(20), new Uint8Array(20), inflate, 0)).toThrow(
+      /not a PNG/,
+    );
+  });
+
+  /**
+   * A page whose one element's three screenshots are given, recording what
+   * screenEqualNode asked of it. `shots` entries that are Errors throw.
+   */
+  function fakePage(shots: Array<Uint8Array | Error>, { resolves = true } = {}) {
+    const log: string[] = [];
+    const args: unknown[] = [];
+    const disposed: string[] = [];
+    let shot = 0;
+    const saved: SavedPaint = [];
+    const paint = {
+      evaluate: async (fn: (s: SavedPaint) => void) => {
+        log.push(`restore:${fn.name}`);
+        fn(saved);
+      },
+      dispose: async () => void disposed.push("paint"),
+    };
+    const el = {
+      screenshot: async () => {
+        const s = shots[shot++];
+        log.push("shot");
+        if (s instanceof Error) throw s;
+        return s!;
+      },
+      evaluateHandle: async (fn: (e: Element) => unknown) => {
+        log.push(`hide:${fn.name}`);
+        return paint;
+      },
+      dispose: async () => void disposed.push("element"),
+    };
+    const page = {
+      evaluate: async () => void log.push("top"),
+      evaluateHandle: async (fn: unknown, arg: unknown) => {
+        args.push(arg);
+        return {
+          asElement: () => (resolves ? el : null),
+          dispose: async () => void disposed.push(resolves ? "element" : "null-handle"),
+        };
+      },
+    };
+    return { page, log, args, disposed };
+  }
+  const deps = {
+    resolveTargetElement: () => null,
+    hideTextPaint: function hideTextPaint() {
+      return [] as SavedPaint;
+    },
+    restoreTextPaint: function restoreTextPaint() {},
+    samePixels,
+    inflate,
+    tolerance: EQUAL_PIXEL_TOLERANCE,
+    timeout: 5000,
+  };
+  const plain = png(4, pixels(4, 3));
+  const text = png(4, pixels(4, 3, 3, { at: 7, by: 40 }));
+
+  it("reports a node whose text changes nothing when hidden: invisible", async () => {
+    const f = fakePage([text, text, text]);
+    expect(await screenEqualNode(f.page, ["#same"], deps)).toBe("invisible");
+    expect(f.log).toEqual([
+      "top",
+      "shot",
+      "hide:hideTextPaint",
+      "shot",
+      "restore:restoreTextPaint",
+      "shot",
+    ]);
+  });
+
+  it("drops a node whose text changes the pixels: drawn", async () => {
+    const f = fakePage([text, plain, text]);
+    expect(await screenEqualNode(f.page, ["#drawn"], deps)).toBe("drawn");
+  });
+
+  it("drops a box that changed by itself between the painted shots: unsettled", async () => {
+    // Hidden equal to the first shot: read naively, that is invisible.
+    const f = fakePage([text, text, plain]);
+    expect(await screenEqualNode(f.page, ["#carousel"], deps)).toBe("unsettled");
+  });
+
+  it("resolves the target's one entry whole: a shadow path is walked, never joined", async () => {
+    const f = fakePage([text, text, text]);
+    await screenEqualNode(f.page, [["#host", "p"]], deps);
+    expect(f.args).toEqual([["#host", "p"]]);
+    const g = fakePage([text, text, text]);
+    await screenEqualNode(g.page, ["#plain"], deps);
+    expect(g.args).toEqual(["#plain"]);
+  });
+
+  it("keeps a node in a frame reported without touching the page", async () => {
+    const f = fakePage([text, plain, text]);
+    expect(await screenEqualNode(f.page, ["iframe", "p"], deps)).toBe("unresolved");
+    expect(f.args).toEqual([]);
+    expect(await screenEqualNode(f.page, [], deps)).toBe("unresolved");
+    expect(await screenEqualNode(f.page, "#bare", deps)).toBe("unresolved");
+  });
+
+  it("keeps a node that resolves to no element reported", async () => {
+    const f = fakePage([text, plain, text], { resolves: false });
+    expect(await screenEqualNode(f.page, ["#gone"], deps)).toBe("unresolved");
+    expect(f.disposed).toEqual(["null-handle"]);
+  });
+
+  it("keeps a node reported when a screenshot throws, and restores the paint it hid", async () => {
+    // Throws on the hidden shot, after the paint was hidden: restored anyway.
+    const f = fakePage([text, new Error("Timeout 5000ms exceeded"), text]);
+    expect(await screenEqualNode(f.page, ["#slow"], deps)).toBe("error");
+    expect(f.log).toEqual([
+      "top",
+      "shot",
+      "hide:hideTextPaint",
+      "shot",
+      "restore:restoreTextPaint",
+    ]);
+    const g = fakePage([new Error("Element is not visible")]);
+    expect(await screenEqualNode(g.page, ["#hidden"], deps)).toBe("error");
+    // A PNG it cannot decode is an error too, never a verdict.
+    const bad = png(2, pixels(2, 2), { depth: 16 });
+    const h = fakePage([bad, bad, bad]);
+    expect(await screenEqualNode(h.page, ["#odd"], deps)).toBe("error");
+  });
+
+  it("disposes every handle it made, on every path", async () => {
+    for (const shots of [
+      [text, text, text],
+      [text, plain, text],
+      [text, new Error("x")],
+    ]) {
+      const f = fakePage(shots);
+      await screenEqualNode(f.page, ["#n"], deps);
+      expect(f.disposed.sort()).toEqual(["element", "paint"]);
+    }
+  });
+
+  // Injected with toString(), so it must not lean on anything outside itself.
+  it("each piece survives serialization into the spec", async () => {
+    const revivedSame = new Function(`return (${samePixels.toString()});`)() as typeof samePixels;
+    expect(revivedSame(plain, plain, inflate, 0)).toBe(true);
+    expect(revivedSame(plain, text, inflate, 0)).toBe(false);
+    const revivedScreen = new Function(
+      `return (${screenEqualNode.toString()});`,
+    )() as typeof screenEqualNode;
+    expect(await revivedScreen(fakePage([text, text, text]).page, ["#a"], deps)).toBe("invisible");
+    expect(await revivedScreen(fakePage([text, plain, text]).page, ["#a"], deps)).toBe("drawn");
   });
 });

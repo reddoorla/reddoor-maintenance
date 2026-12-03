@@ -27,7 +27,12 @@ import {
 import {
   contrastEqualHelp,
   equalContrastNodes,
-  hasTransparentFill,
+  EQUAL_PIXEL_TOLERANCE,
+  hideTextPaint,
+  restoreTextPaint,
+  samePixels,
+  screenEqualNode,
+  type EqualVerdict,
 } from "./util/contrast-equal.js";
 import { readAxeResults } from "./util/axe-results.js";
 import { readJsonIfExists } from "../util/fs.js";
@@ -123,7 +128,17 @@ type NormalizedA11y = {
   /** Absent in an artifact written by a spec from before this field existed. */
   blendUnmeasured?: BlendUnmeasured[];
   /** Absent in an artifact written by a spec from before this field existed. */
-  transparentFill?: Array<{ route: string; target: unknown }>;
+  equalRatioVisible?: EqualRatioVisible[];
+};
+
+/** A node axe measured at 1:1 that the pixel check found a visitor can see
+ *  (#2322): named in the artifact, never failed. `drawn` when hiding its text
+ *  changed the pixels; `unsettled` when the box changed by itself between two
+ *  painted screenshots, so nothing could be confirmed. */
+export type EqualRatioVisible = {
+  route: string;
+  target: unknown;
+  reason: Extract<EqualVerdict, "drawn" | "unsettled">;
 };
 
 /** One route as the generated spec sees it. `placeholder404Ok` is set only on
@@ -433,6 +448,7 @@ function buildSpec(axePages: SpecRoute[], smokeOrigin = ""): string {
 import AxeBuilder from "@axe-core/playwright";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { inflateSync } from "node:zlib";
 
 // Injected, not transcribed — see classifyRouteResponse in src/audits/a11y.ts.
 const classifyRouteResponse = ${classifyRouteResponse.toString()};
@@ -457,7 +473,15 @@ const unparseableColourRemedy = ${unparseableColourRemedy.toString()};
 // And src/audits/util/contrast-equal.ts (#2322).
 const equalContrastNodes = ${equalContrastNodes.toString()};
 const contrastEqualHelp = ${contrastEqualHelp.toString()};
-const hasTransparentFill = ${hasTransparentFill.toString()};
+const hideTextPaint = ${hideTextPaint.toString()};
+const restoreTextPaint = ${restoreTextPaint.toString()};
+const samePixels = ${samePixels.toString()};
+const screenEqualNode = ${screenEqualNode.toString()};
+// Measured, see EQUAL_PIXEL_TOLERANCE in src/audits/util/contrast-equal.ts.
+const EQUAL_PIXEL_TOLERANCE = ${EQUAL_PIXEL_TOLERANCE};
+// Each screenshot of a 1:1 node is bounded: one that never settles is an
+// error, and an error keeps the node reported.
+const EQUAL_SHOT_TIMEOUT_MS = 5000;
 // Injected the same way — see src/audits/util/axe-results.ts (#916 review).
 const readAxeResults = ${readAxeResults.toString()};
 // Injected the same way — see src/audits/util/blend-mode.ts.
@@ -516,10 +540,9 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
   // Elements a rule could not measure because axe has no function for their
   // backdrop's blend mode, per route: named and counted, never failed.
   const blendSkipped = [];
-  // 1:1 nodes whose text fill is transparent, so a stroke, a clipped
-  // background or an overlay draws what a visitor sees (#2322): named, never
-  // failed.
-  const transparentFill = [];
+  // 1:1 nodes the pixel check found a visitor can see (#2322): named, never
+  // failed. See src/audits/util/contrast-equal.ts.
+  const equalRatioVisible = [];
   // One entry per scanned route: what the reveal pass did there. Written to
   // the artifact so a pass that stopped short can be named, not assumed.
   const reveals = [];
@@ -822,24 +845,29 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
       const unparseable = unparseableContrastNodes(results);
       // #2322: text measured at 1:1 against its ground, which axe files as
       // incomplete ("equalRatio") rather than failing: white on white, black
-      // on black. Text hidden on purpose (display, visibility, opacity, an
-      // sr-only clip) never reaches the rule, so this is usually text that
-      // became invisible. A node whose own fill is transparent is not: a
-      // stroke, a clipped background or an overlay draws it, so it is dropped
-      // and named in transparentFill. A node inside a frame resolves to no
-      // element here and stays reported. Read after the reveal pass, for the
-      // same reason as the line above. See src/audits/util/contrast-equal.ts.
+      // on black. But axe also measures 1:1 when it cannot see the real
+      // backdrop (a hero <img>, a fixed gradient layer) and when the text's
+      // fill is transparent and a stroke or a clipped background draws it.
+      // So each node is confirmed by pixels: reported only when hiding its
+      // text's paint changes nothing in its box. A node a visitor can see is
+      // named in equalRatioVisible; one in a frame, one that resolves to no
+      // element and one whose check errored stay reported. Read after the
+      // reveal pass, for the same reason as the line above. See
+      // src/audits/util/contrast-equal.ts.
       const equal = [];
       for (const n of equalContrastNodes(results)) {
-        let transparent = false;
-        try {
-          const handle = await page.evaluateHandle(resolveTargetElement, n.target);
-          transparent = await handle.evaluate(hasTransparentFill);
-        } catch {
-          transparent = false;
-        }
-        if (transparent) transparentFill.push({ route: name, target: n.target });
-        else equal.push(n);
+        const verdict = await screenEqualNode(page, n.target, {
+          resolveTargetElement,
+          hideTextPaint,
+          restoreTextPaint,
+          samePixels,
+          inflate: inflateSync,
+          tolerance: EQUAL_PIXEL_TOLERANCE,
+          timeout: EQUAL_SHOT_TIMEOUT_MS,
+        });
+        if (verdict === "drawn" || verdict === "unsettled") {
+          equalRatioVisible.push({ route: name, target: n.target, reason: verdict });
+        } else equal.push(n);
       }
       // Findings derived from axe's incomplete results. They are the site's on
       // the same terms as axe's own violations, so they go through the same
@@ -974,7 +1002,7 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
           thirdPartyErrors,
           measured,
           blendUnmeasured: blendSkipped,
-          transparentFill,
+          equalRatioVisible,
         },
         null,
         2,

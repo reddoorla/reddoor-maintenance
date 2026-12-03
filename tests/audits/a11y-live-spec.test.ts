@@ -20,6 +20,7 @@ vi.mock("../../src/util/free-port.js", async (importOriginal) => {
 
 import { a11yAudit } from "../../src/audits/a11y.js";
 import { freezeMotion } from "../../src/audits/util/freeze-motion.js";
+import { hideTextPaint, restoreTextPaint } from "../../src/audits/util/contrast-equal.js";
 import { defaultSpawn, type SpawnFn } from "../../src/audits/util/spawn.js";
 import type { AuditResult } from "../../src/types.js";
 
@@ -638,7 +639,10 @@ createServer((req, res) => {
     return;
   }
   setTimeout(() => {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": csp });
+    // A page ending .svg is an image the site serves itself, which img-src
+    // 'self' lets load (#2322's hero photo).
+    const type = path.endsWith(".svg") ? "image/svg+xml" : "text/html; charset=utf-8";
+    res.writeHead(200, { "content-type": type, "content-security-policy": csp });
     res.end(html);
   }, delaysMs[path] ?? 0);
 }).listen(port);
@@ -913,39 +917,66 @@ const SITE_E: SiteConfig = {
  *   - `UNSURE`: text axe is merely unsure of, for reasons that belong to the
  *     page — a gradient (`bgGradient`), an image (`bgImage`), a box partly
  *     covering it (`bgOverlap`, measured). None of it may be reported.
- *   - SITE_Q's `/contact` puts UNSURE FIRST, then `#same-text` (white on the
- *     white page) and `#black-band` (black on black): a detection that read
- *     only the first incomplete node would miss both.
- *   - SITE_K's `/contact` is UNSURE alone, beside legible text: it passes.
+ *   - SITE_Q's `/contact` puts UNSURE FIRST, then INVISIBLE: text a visitor
+ *     cannot see that axe measures at 1:1. A detection that read only the
+ *     first incomplete node would miss all of it.
+ *   - SITE_K's `/contact` is UNSURE and VISIBLE, beside legible text: it
+ *     passes, and each VISIBLE node is named.
  */
 const UNSURE = `<p id="gradient-text" style="background-image: linear-gradient(#000, #333); color: #eee">${T}</p><p id="image-text" style="background-color: #000; background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22%3E%3Crect width=%2210%22 height=%2210%22 fill=%22%23222%22/%3E%3C/svg%3E'); color: #eee">${T}</p><div style="position: relative"><p id="obscured-text" style="margin: 0">${T}</p><div style="position: absolute; top: 0; left: 0; width: 40%; height: 100%; background: #c00"></div></div>`;
+/**
+ * Text a visitor cannot see that axe measures at 1:1 (#2322; the pixel check
+ * and review round 2's cases): white on the white page, black on black, a
+ * bare transparent fill, half-alpha white on white, a white fill over a
+ * transparent `color` (a check reading only `color` would call it drawn), a
+ * transparent fill over an opaque `color` with nothing drawing it, and white
+ * text inside a shadow root (a target of `[["#host", "p"]]`, which resolved
+ * whole as one selector list finds the wrong element). And white text in a
+ * same-origin frame, which the pixel check does not resolve: it stays
+ * reported, never dropped for want of an element.
+ */
+const INVISIBLE = `<p><a id="same-text" href="mailto:hello@example.com" style="color: #fff">${T}</a></p><p id="black-band" style="background: #000; color: #000">${T}</p><p id="bare-transparent" style="color: transparent">${T}</p><p id="half-white" style="color: rgba(255, 255, 255, 0.5)">${T}</p><p id="white-fill" style="color: transparent; -webkit-text-fill-color: #fff">${T}</p><p id="no-fill" style="color: #000; -webkit-text-fill-color: transparent">${T}</p><iframe id="same-frame" title="Same-origin frame" srcdoc="<p style='color: #fff'>${T}</p>"></iframe><p>Before the host.</p><div id="shadow-host"></div><script>document.getElementById("shadow-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-text" style="color: #fff">${T}</p>';</script>`;
 const SITE_Q: SiteConfig = {
   pages: {
     "/dev/a11y-fixtures": plainPage("Fixtures"),
     "/dev/animate-in": plainPage("Animate-in"),
     "/": plainPage("Home"),
-    "/contact": sitePage(
-      "Contact",
-      `<p id="plain-text">${T}</p>${UNSURE}<p><a id="same-text" href="mailto:hello@example.com" style="color: #fff">${T}</a></p><p id="black-band" style="background: #000; color: #000">${T}</p>`,
-    ),
+    "/contact": sitePage("Contact", `<p id="plain-text">${T}</p>${UNSURE}${INVISIBLE}`),
   },
   a11yRoutes: ["/contact"],
 };
 /**
- * Text axe measures at 1:1 that a visitor can read, because its own fill is
- * transparent and something else draws it (#2322 review, round 1): an outline
- * headline (a 1px stroke on 48px text is under axe's 0.03em stroke minimum)
- * and a solid `background-clip: text`. Both must pass, and be named.
+ * Text axe measures at 1:1 that a visitor can read (#2322): each must pass,
+ * and be named.
+ *   - Its own fill is transparent and something else draws it (review round
+ *     1): an outline headline (a 1px stroke on 48px text is under axe's
+ *     0.03em stroke minimum), the same stroke over an opaque `color` with the
+ *     fill transparent (a check reading only `color` misses it, round 2), and
+ *     a solid `background-clip: text`.
+ *   - axe cannot see the backdrop and falls through to the page's white, the
+ *     two fleet shapes that made the structural signal wrong: Revogen's white
+ *     text over its layout's `fixed -z-10` gradient layer (here), and
+ *     Williamson Homes' fixed header, white nav links over the hero's `<img>`
+ *     at the top of the page (WILLIAMSON_HOME, its own route, since the nav
+ *     must sit over the photo and not over a heading). axe misplaces a fixed
+ *     header on a page taller than the viewport (measured on the real site:
+ *     its stack for the nav held a section 2,760px down), so the page is
+ *     long; on a short one axe sees the `<img>` and files `imgNode` instead.
  */
-const DRAWN = `<h2 id="outline-text" style="font-size: 48px; color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><p id="clipped-text" style="background-color: #c00; -webkit-background-clip: text; background-clip: text; color: transparent">${T}</p>`;
+const VISIBLE = `<h2 id="outline-text" style="font-size: 48px; color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><h2 id="stroke-over-color" style="font-size: 48px; color: #000; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><p id="clipped-text" style="background-color: #c00; -webkit-background-clip: text; background-clip: text; color: transparent">${T}</p><div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -10"><div style="position: absolute; top: -10vh; left: -10vw; width: 125vw; height: 125vh"><div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(ellipse 115% 115% at 75% 5%, hsl(210, 100%, 40%) 0%, hsl(230, 100%, 20%) 60%)"></div></div></div><p id="over-gradient" style="color: #fff">${T}</p>`;
+const WILLIAMSON_HOME = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home hero</title><style>body { margin: 0; background: #fff; color: #111; font: 16px/1.5 sans-serif; }</style></head><body><header style="pointer-events: none; position: fixed; left: 0; right: 0; top: 0; z-index: 50; height: 120px"><div style="pointer-events: auto; display: flex; justify-content: space-between; max-width: 1280px; margin: 0 auto; padding: 0 10px; transform: translateY(1px)"><nav aria-label="Main" style="padding: 32px 0 32px 32px"><ul style="display: flex; list-style: none; margin: 0; padding: 0"><li><a id="nav-link" href="/projects" style="display: block; margin: 0 8px; padding: 8px; white-space: nowrap; color: #fff">Projects</a></li></ul></nav></div></header><section style="position: relative; height: 45vh"><img alt="" src="/hero.svg" style="position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover"></section><main><h1>Home hero</h1><p>${T}</p><div style="height: 3000px"></div></main></body></html>`;
 const SITE_K: SiteConfig = {
   pages: {
     "/dev/a11y-fixtures": plainPage("Fixtures"),
     "/dev/animate-in": plainPage("Animate-in"),
     "/": plainPage("Home"),
-    "/contact": sitePage("Contact", `<p id="plain-text">${T}</p>${UNSURE}${DRAWN}`),
+    "/contact": sitePage("Contact", `<p id="plain-text">${T}</p>${UNSURE}${VISIBLE}`),
+    "/home-hero": WILLIAMSON_HOME,
+    // The hero photo: a data: URL would be refused by the fixture's img-src
+    // 'self', and the nav would then truly sit over white.
+    "/hero.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#123456"/></svg>`,
   },
-  a11yRoutes: ["/contact"],
+  a11yRoutes: ["/contact", "/home-hero"],
 };
 
 /** A site with nothing to fail and one route whose reveal pass cannot finish. */
@@ -1522,44 +1553,195 @@ describe("audits/a11y — text the same colour as its ground fails, run for real
     (r?.details as { violations?: Array<Violation & { impact?: string }> } | undefined)
       ?.violations ?? [];
 
-  it("fails white on white and black on black as contrast-equal, at serious, and nothing else", () => {
+  const INVISIBLE_TARGETS = [
+    "#same-text",
+    "#black-band",
+    "#bare-transparent",
+    "#half-white",
+    "#white-fill",
+    "#no-fill",
+    "#same-frame p",
+    "#shadow-host,#shadow-text",
+  ];
+
+  it("fails every invisible 1:1 node as contrast-equal, at serious, and nothing else", () => {
     const found = violationsOf(equal);
     expect(found.map((v) => `${v.id} on ${v.route}`)).toEqual(["contrast-equal on /contact"]);
     expect(found[0]?.impact).toBe("serious");
-    expect((found[0]?.nodes ?? []).map((n) => (n.target ?? []).join(" "))).toEqual([
-      "#same-text",
-      "#black-band",
-    ]);
+    // The shadow node keeps axe's nested target, `[["#shadow-host", "#shadow-text"]]`.
+    expect((found[0]?.nodes ?? []).map((n) => (n.target ?? []).join(" "))).toEqual(
+      INVISIBLE_TARGETS,
+    );
     expect(equal?.status).toBe("fail");
     expect((equal?.details as { byImpact?: unknown } | undefined)?.byImpact).toEqual({
       serious: 1,
     });
+    // Nothing invisible was let through as visible.
+    expect(
+      (equal?.details as { equalRatioVisible?: unknown[] } | undefined)?.equalRatioVisible,
+    ).toEqual([]);
   });
 
   it("names the count, the colours axe measured at 1:1 and the remedy on the summary line", () => {
     expect(equal?.summary).toContain(
-      "contrast-equal on /contact (2 element(s) the same colour as the background behind them (1:1 contrast: #ffffff on #ffffff, #000000 on #000000), so they cannot be seen — give the text a colour that contrasts with that background)",
+      `contrast-equal on /contact (${INVISIBLE_TARGETS.length} element(s) the same colour as the background behind them (1:1 contrast: #ffffff on #ffffff, #000000 on #000000`,
+    );
+    expect(equal?.summary).toContain(
+      "so they cannot be seen — give the text a colour that contrasts with that background)",
     );
   });
 
-  it("passes text axe is merely unsure of: a gradient, an image, a box partly covering it", () => {
+  it("passes text axe is merely unsure of, and visible text it measured at 1:1", () => {
     expect(violationsOf(unsure)).toEqual([]);
     expect(unsure?.status).toBe("pass");
   });
 
-  it("passes text drawn by a stroke or a clipped background over a transparent fill, and names it", () => {
-    type Drawn = { route: string; target: string[] };
-    const drawn =
-      (unsure?.details as { transparentFill?: Drawn[] } | undefined)?.transparentFill ?? [];
-    expect(drawn.map((d) => `${d.route} ${d.target.join(" ")}`)).toEqual([
-      "/contact #outline-text",
-      "/contact #clipped-text",
+  it("names each visible 1:1 node and why it passed: its text changes the pixels", () => {
+    type Visible = { route: string; target: string[]; reason: string };
+    const visible =
+      (unsure?.details as { equalRatioVisible?: Visible[] } | undefined)?.equalRatioVisible ?? [];
+    // Each is here only because axe measured it at 1:1: the fixtures reproduce
+    // the shapes, and this proves axe met them.
+    expect(visible.map((d) => `${d.route} ${d.target.join(" ")} ${d.reason}`)).toEqual([
+      "/contact #outline-text drawn",
+      "/contact #stroke-over-color drawn",
+      "/contact #clipped-text drawn",
+      "/contact #over-gradient drawn",
+      "/home-hero #nav-link drawn",
     ]);
-    // Opaque fills are never dropped: white on white is still the finding.
-    expect(
-      (equal?.details as { transparentFill?: unknown[] } | undefined)?.transparentFill,
-    ).toEqual([]);
   });
+});
+
+/**
+ * #2322: the pixel check hides a node's text paint and must put back exactly
+ * what it replaced, or the rest of the scan reads a page the site never
+ * served. Run in Chromium twice: on a page whose inline styles are written
+ * the way Chromium spells them, so the markup itself must come back byte for
+ * byte; and under a strict CSP sent as a header, which refuses a `style`
+ * attribute written as text but not the CSSOM, with the page's own inline
+ * styles set by its script the way a framework sets them.
+ */
+describe("audits/a11y — hideTextPaint hides only text paint and restores it exactly (#2322)", () => {
+  let browser: Browser | undefined;
+  type Paint = {
+    color: string;
+    fill: string;
+    stroke: string;
+    shadow: string;
+    bgImage: string;
+    bgColor: string;
+  };
+  type Read = {
+    before: string;
+    after: string;
+    inline: Array<[string, boolean, string]>;
+    inlineAfter: Array<[string, boolean, string]>;
+    hidden: Record<string, Paint>;
+  };
+  const reads: Record<"plain" | "csp", Read | undefined> = { plain: undefined, csp: undefined };
+  const BODY = `<div id="clip" style="background-image: linear-gradient(red, blue); background-clip: text; color: transparent;"><p id="node" style="color: red !important; text-shadow: rgb(0, 0, 0) 1px 1px; margin: 4px;">Node <span id="child">child</span> <img id="icon" alt="" width="4" height="4"></p></div><p id="sibling">Sibling</p><div id="plain-parent" style="background: rgb(238, 238, 238);"><p id="bare">Bare <b id="bold">bold</b></p></div>`;
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+    for (const mode of ["plain", "csp"] as const) {
+      const page = await browser.newPage();
+      if (mode === "plain") {
+        await page.setContent(`<!doctype html><html><body>${BODY}</body></html>`);
+      } else {
+        // The same styles, set by the page's script through the CSSOM: the
+        // markup's attributes are refused by the header, so they are moved.
+        const markup = BODY.replace(/ style="([^"]*)"/g, ' data-css="$1"');
+        await page.route("http://fixture.test/", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            headers: { "content-security-policy": "style-src 'self'" },
+            body: `<!doctype html><html><body>${markup}<script>for (const e of document.querySelectorAll("[data-css]")) { e.style.cssText = e.dataset.css; e.removeAttribute("data-css"); }</script></body></html>`,
+          }),
+        );
+        await page.goto("http://fixture.test/");
+      }
+      reads[mode] = await page.evaluate(
+        ([hideSrc, restoreSrc]) => {
+          const hide = new Function(`return (${hideSrc});`)() as typeof hideTextPaint;
+          const restore = new Function(`return (${restoreSrc});`)() as typeof restoreTextPaint;
+          const pick = (id: string) => {
+            const c = window.getComputedStyle(document.getElementById(id)!);
+            return {
+              color: c.color,
+              fill: c.getPropertyValue("-webkit-text-fill-color"),
+              stroke: c.getPropertyValue("-webkit-text-stroke-color"),
+              shadow: c.textShadow,
+              bgImage: c.backgroundImage,
+              bgColor: c.backgroundColor,
+            };
+          };
+          const inline = () =>
+            Array.from(document.body.querySelectorAll("[id]")).map(
+              (e) =>
+                [e.id, e.hasAttribute("style"), (e as HTMLElement).style.cssText] as [
+                  string,
+                  boolean,
+                  string,
+                ],
+            );
+          const before = document.body.innerHTML;
+          const inlineBefore = inline();
+          const hidden: Record<string, ReturnType<typeof pick>> = {};
+          const saved1 = hide(document.getElementById("node")!);
+          for (const id of ["node", "child", "clip", "sibling"]) hidden[id] = pick(id);
+          restore(saved1);
+          const saved2 = hide(document.getElementById("bare")!);
+          for (const id of ["bare", "bold", "plain-parent"]) hidden[id] = pick(id);
+          restore(saved2);
+          return {
+            before,
+            after: document.body.innerHTML,
+            inline: inlineBefore,
+            inlineAfter: inline(),
+            hidden,
+          };
+        },
+        [hideTextPaint.toString(), restoreTextPaint.toString()],
+      );
+      await page.close();
+    }
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  const clear = "rgba(0, 0, 0, 0)";
+
+  for (const mode of ["plain", "csp"] as const) {
+    it(`hides the node's and its descendants' text paint, and a clipped ancestor's background (${mode})`, () => {
+      const read = reads[mode];
+      for (const id of ["node", "child", "bare", "bold"]) {
+        expect(read?.hidden[id]).toMatchObject({
+          color: clear,
+          fill: clear,
+          stroke: clear,
+          shadow: "none",
+        });
+      }
+      expect(read?.hidden.clip).toMatchObject({ bgImage: "none", bgColor: clear });
+    });
+
+    it(`leaves everything else alone: a sibling, an unclipped ancestor's background (${mode})`, () => {
+      const read = reads[mode];
+      expect(read?.hidden.sibling?.color).toBe("rgb(0, 0, 0)");
+      expect(read?.hidden["plain-parent"]?.bgColor).toBe("rgb(238, 238, 238)");
+      expect(read?.hidden["plain-parent"]?.bgImage).toBe("none");
+    });
+
+    it(`restores every inline declaration, its order and priority, and no style attribute where none was (${mode})`, () => {
+      const read = reads[mode];
+      // Not vacuous: the page had inline styles, important ones among them.
+      expect(read?.inline.find(([id]) => id === "node")?.[2]).toContain("color: red !important");
+      expect(read?.inlineAfter).toEqual(read?.inline);
+      expect(read?.after).toBe(read?.before);
+    });
+  }
 });
 
 /**
