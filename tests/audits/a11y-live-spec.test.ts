@@ -20,7 +20,11 @@ vi.mock("../../src/util/free-port.js", async (importOriginal) => {
 
 import { a11yAudit } from "../../src/audits/a11y.js";
 import { freezeMotion } from "../../src/audits/util/freeze-motion.js";
-import { hideTextPaint, restoreTextPaint } from "../../src/audits/util/contrast-equal.js";
+import {
+  hideTextPaint,
+  ownTextRegions,
+  restoreTextPaint,
+} from "../../src/audits/util/contrast-equal.js";
 import { defaultSpawn, type SpawnFn } from "../../src/audits/util/spawn.js";
 import type { AuditResult } from "../../src/types.js";
 
@@ -931,11 +935,16 @@ const UNSURE = `<p id="gradient-text" style="background-image: linear-gradient(#
  * transparent `color` (a check reading only `color` would call it drawn), a
  * transparent fill over an opaque `color` with nothing drawing it, and white
  * text inside a shadow root (a target of `[["#host", "p"]]`, which resolved
- * whole as one selector list finds the wrong element). And white text in a
+ * whole as one selector list finds the wrong element). Review round 3's:
+ * mid-tone text on its own colour (hidden, it differs by up to 2 per
+ * channel, so a check with no tolerance passes it), a white paragraph
+ * holding a visible link and a white link holding an icon on a dark badge
+ * (hiding the descendants' paint too made each read as drawn), and an empty
+ * white field on white (judged on a probe value). And white text in a
  * same-origin frame, which the pixel check does not resolve: it stays
  * reported, never dropped for want of an element.
  */
-const INVISIBLE = `<p><a id="same-text" href="mailto:hello@example.com" style="color: #fff">${T}</a></p><p id="black-band" style="background: #000; color: #000">${T}</p><p id="bare-transparent" style="color: transparent">${T}</p><p id="half-white" style="color: rgba(255, 255, 255, 0.5)">${T}</p><p id="white-fill" style="color: transparent; -webkit-text-fill-color: #fff">${T}</p><p id="no-fill" style="color: #000; -webkit-text-fill-color: transparent">${T}</p><iframe id="same-frame" title="Same-origin frame" srcdoc="<p style='color: #fff'>${T}</p>"></iframe><p>Before the host.</p><div id="shadow-host"></div><script>document.getElementById("shadow-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-text" style="color: #fff">${T}</p>';</script>`;
+const INVISIBLE = `<p><a id="same-text" href="mailto:hello@example.com" style="color: #fff">${T}</a></p><p id="black-band" style="background: #000; color: #000">${T}</p><p id="bare-transparent" style="color: transparent">${T}</p><p id="half-white" style="color: rgba(255, 255, 255, 0.5)">${T}</p><p id="white-fill" style="color: transparent; -webkit-text-fill-color: #fff">${T}</p><p id="no-fill" style="color: #000; -webkit-text-fill-color: transparent">${T}</p><p id="mid-tone" style="background: #777; color: #777">${T}</p><p id="mixed" style="color: #fff">${T} <a href="/more" style="color: #00c">a visible link</a></p><p><a id="icon-link" href="mailto:hello@example.com" style="color: #fff">Email us here <span style="display: inline-block; background: #000; border-radius: 50%"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg></span></a></p><label>Email <input id="empty-field" type="email" style="color: #fff; background: #fff; border: 1px solid #000"></label><iframe id="same-frame" title="Same-origin frame" srcdoc="<p style='color: #fff'>${T}</p>"></iframe><p>Before the host.</p><div id="shadow-host"></div><script>document.getElementById("shadow-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-text" style="color: #fff">${T}</p>';</script>`;
 const SITE_Q: SiteConfig = {
   pages: {
     "/dev/a11y-fixtures": plainPage("Fixtures"),
@@ -962,8 +971,13 @@ const SITE_Q: SiteConfig = {
  *     header on a page taller than the viewport (measured on the real site:
  *     its stack for the nav held a section 2,760px down), so the page is
  *     long; on a short one axe sees the `<img>` and files `imgNode` instead.
+ *   - Over the same gradient (review round 3): white text with its own white
+ *     fill (a check that hid only `color` would call it invisible), white text
+ *     in a shadow root (a resolver that missed the shadow root would call it
+ *     unresolved and report it), and Revogen's empty form field, judged on a
+ *     probe value.
  */
-const VISIBLE = `<h2 id="outline-text" style="font-size: 48px; color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><h2 id="stroke-over-color" style="font-size: 48px; color: #000; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><p id="clipped-text" style="background-color: #c00; -webkit-background-clip: text; background-clip: text; color: transparent">${T}</p><div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -10"><div style="position: absolute; top: -10vh; left: -10vw; width: 125vw; height: 125vh"><div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(ellipse 115% 115% at 75% 5%, hsl(210, 100%, 40%) 0%, hsl(230, 100%, 20%) 60%)"></div></div></div><p id="over-gradient" style="color: #fff">${T}</p>`;
+const VISIBLE = `<h2 id="outline-text" style="font-size: 48px; color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><h2 id="stroke-over-color" style="font-size: 48px; color: #000; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><p id="clipped-text" style="background-color: #c00; -webkit-background-clip: text; background-clip: text; color: transparent">${T}</p><div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -10"><div style="position: absolute; top: -10vh; left: -10vw; width: 125vw; height: 125vh"><div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(ellipse 115% 115% at 75% 5%, hsl(210, 100%, 40%) 0%, hsl(230, 100%, 20%) 60%)"></div></div></div><p id="over-gradient" style="color: #fff">${T}</p><p id="own-fill" style="color: #fff; -webkit-text-fill-color: #fff">${T}</p><div id="shadow-visible-host"></div><script>document.getElementById("shadow-visible-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-visible" style="color: #fff">${T}</p>';</script><label id="name-label" style="color: #fff">Name <input id="empty-over-gradient" type="text" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label>`;
 const WILLIAMSON_HOME = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home hero</title><style>body { margin: 0; background: #fff; color: #111; font: 16px/1.5 sans-serif; }</style></head><body><header style="pointer-events: none; position: fixed; left: 0; right: 0; top: 0; z-index: 50; height: 120px"><div style="pointer-events: auto; display: flex; justify-content: space-between; max-width: 1280px; margin: 0 auto; padding: 0 10px; transform: translateY(1px)"><nav aria-label="Main" style="padding: 32px 0 32px 32px"><ul style="display: flex; list-style: none; margin: 0; padding: 0"><li><a id="nav-link" href="/projects" style="display: block; margin: 0 8px; padding: 8px; white-space: nowrap; color: #fff">Projects</a></li></ul></nav></div></header><section style="position: relative; height: 45vh"><img alt="" src="/hero.svg" style="position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover"></section><main><h1>Home hero</h1><p>${T}</p><div style="height: 3000px"></div></main></body></html>`;
 const SITE_K: SiteConfig = {
   pages: {
@@ -1560,6 +1574,10 @@ describe("audits/a11y — text the same colour as its ground fails, run for real
     "#half-white",
     "#white-fill",
     "#no-fill",
+    "#mid-tone",
+    "#mixed",
+    "#icon-link",
+    "#empty-field",
     "#same-frame p",
     "#shadow-host,#shadow-text",
   ];
@@ -1607,6 +1625,10 @@ describe("audits/a11y — text the same colour as its ground fails, run for real
       "/contact #stroke-over-color drawn",
       "/contact #clipped-text drawn",
       "/contact #over-gradient drawn",
+      "/contact #own-fill drawn",
+      "/contact #shadow-visible-host,#shadow-visible drawn",
+      "/contact #name-label drawn",
+      "/contact #empty-over-gradient drawn",
       "/home-hero #nav-link drawn",
     ]);
   });
@@ -1637,9 +1659,10 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
     inline: Array<[string, boolean, string]>;
     inlineAfter: Array<[string, boolean, string]>;
     hidden: Record<string, Paint>;
+    regions: { node: unknown; word: number; empty: unknown };
   };
   const reads: Record<"plain" | "csp", Read | undefined> = { plain: undefined, csp: undefined };
-  const BODY = `<div id="clip" style="background-image: linear-gradient(red, blue); background-clip: text; color: transparent;"><p id="node" style="color: red !important; text-shadow: rgb(0, 0, 0) 1px 1px; margin: 4px;">Node <span id="child">child</span> <img id="icon" alt="" width="4" height="4"></p></div><p id="sibling">Sibling</p><div id="plain-parent" style="background: rgb(238, 238, 238);"><p id="bare">Bare <b id="bold">bold</b></p></div>`;
+  const BODY = `<div id="clip" style="background-image: linear-gradient(red, blue); background-clip: text; color: transparent;"><p id="node" style="color: red !important; -webkit-text-fill-color: rgb(255, 0, 0); -webkit-text-stroke-color: rgb(0, 0, 255); text-shadow: rgb(0, 0, 0) 1px 1px; margin: 4px;">Node <span id="child">child</span> <img id="icon" alt="" width="4" height="4"></p></div><p id="sibling">Sibling</p><div id="plain-parent" style="background: rgb(238, 238, 238);"><p id="bare">Bare <b id="bold">bold</b></p></div>`;
 
   beforeAll(async () => {
     browser = await chromium.launch();
@@ -1661,7 +1684,17 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
         await page.goto("http://fixture.test/");
       }
       reads[mode] = await page.evaluate(
-        ([hideSrc, restoreSrc]) => {
+        ([hideSrc, restoreSrc, regionsSrc]) => {
+          const regionsOf = new Function(`return (${regionsSrc});`)() as typeof ownTextRegions;
+          const node = document.getElementById("node")!;
+          const word = document.createRange();
+          word.setStart(node.firstChild!, 0);
+          word.setEnd(node.firstChild!, 4);
+          const regions = {
+            node: regionsOf(node),
+            word: word.getBoundingClientRect().width,
+            empty: regionsOf(document.getElementById("icon")!),
+          };
           const hide = new Function(`return (${hideSrc});`)() as typeof hideTextPaint;
           const restore = new Function(`return (${restoreSrc});`)() as typeof restoreTextPaint;
           const pick = (id: string) => {
@@ -1694,6 +1727,7 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
           for (const id of ["bare", "bold", "plain-parent"]) hidden[id] = pick(id);
           restore(saved2);
           return {
+            regions,
             before,
             after: document.body.innerHTML,
             inline: inlineBefore,
@@ -1701,7 +1735,7 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
             hidden,
           };
         },
-        [hideTextPaint.toString(), restoreTextPaint.toString()],
+        [hideTextPaint.toString(), restoreTextPaint.toString(), ownTextRegions.toString()],
       );
       await page.close();
     }
@@ -1714,9 +1748,9 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
   const clear = "rgba(0, 0, 0, 0)";
 
   for (const mode of ["plain", "csp"] as const) {
-    it(`hides the node's and its descendants' text paint, and a clipped ancestor's background (${mode})`, () => {
+    it(`hides the node's own text paint, its own fill and stroke colours too, and a clipped ancestor's background (${mode})`, () => {
       const read = reads[mode];
-      for (const id of ["node", "child", "bare", "bold"]) {
+      for (const id of ["node", "bare"]) {
         expect(read?.hidden[id]).toMatchObject({
           color: clear,
           fill: clear,
@@ -1727,11 +1761,30 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
       expect(read?.hidden.clip).toMatchObject({ bgImage: "none", bgColor: clear });
     });
 
-    it(`leaves everything else alone: a sibling, an unclipped ancestor's background (${mode})`, () => {
+    it(`leaves everything else alone: descendants' paint, a sibling, an unclipped ancestor's background (${mode})`, () => {
       const read = reads[mode];
+      // Each descendant keeps the paint it inherited: a link or an icon inside
+      // the node is not the node's text (#2322 review, round 3).
+      expect(read?.hidden.child).toMatchObject({
+        color: "rgb(255, 0, 0)",
+        fill: "rgb(255, 0, 0)",
+        stroke: "rgb(0, 0, 255)",
+      });
+      expect(read?.hidden.bold).toMatchObject({ color: "rgb(0, 0, 0)", fill: "rgb(0, 0, 0)" });
       expect(read?.hidden.sibling?.color).toBe("rgb(0, 0, 0)");
       expect(read?.hidden["plain-parent"]?.bgColor).toBe("rgb(238, 238, 238)");
       expect(read?.hidden["plain-parent"]?.bgImage).toBe("none");
+    });
+
+    it(`measures where the node's own text paints: no trailing space, padded by its shadow, none for no text (${mode})`, () => {
+      const read = reads[mode];
+      // "Node " then a <span>: one box over "Node" alone, padded by 1px plus
+      // the shadow's two 1px lengths, from the node's own border box.
+      const [box] = (read?.regions.node ?? []) as Array<[number, number, number, number]>;
+      expect((read?.regions.node as unknown[]).length).toBe(1);
+      expect(box?.[0]).toBe(-3);
+      expect(box?.[2]).toBeCloseTo((read?.regions.word ?? 0) + 6, 3);
+      expect(read?.regions.empty).toBeNull();
     });
 
     it(`restores every inline declaration, its order and priority, and no style attribute where none was (${mode})`, () => {

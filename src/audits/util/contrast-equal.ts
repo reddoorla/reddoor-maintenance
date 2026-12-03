@@ -21,10 +21,11 @@
 // whose own fill is transparent is drawn by something axe does not read: an
 // outline headline's thin -webkit-text-stroke, a solid background-clip: text.
 // So the spec confirms each 1:1 node by pixels (screenEqualNode): it
-// screenshots the node's box with the text painted, again with only the
-// text's paint hidden (hideTextPaint), and again once the paint is restored
+// screenshots the node's box twice with the text painted, then with only the
+// node's own text's paint hidden (hideTextPaint), and puts the paint back
 // (restoreTextPaint). Only when hiding the text changes nothing is it
-// invisible and reported. Nodes whose text does change the pixels are
+// invisible and reported. An empty field is judged on a probe value, and a
+// run-wide time budget bounds the check (EQUAL_CHECK_BUDGET_MS). Nodes whose text does change the pixels are
 // visible, and named in the artifact's equalRatioVisible, never failed.
 //
 // julia-johnson's `/contact` in its Day theme (the email link left
@@ -83,16 +84,20 @@ export const EQUAL_PIXEL_TOLERANCE = 2;
 export type SavedPaint = Array<[ElementCSSInlineStyle & Element, string | null, string]>;
 
 /**
- * Hide only the paint of an element's text, in the page: its `color`, its
- * `-webkit-text-fill-color`, its stroke and its shadow, on the element and
- * every descendant, and the background of any of them, or of any ancestor,
- * clipped to text (a solid `background-clip: text` draws the glyphs with it).
- * Set inline through the CSSOM, `!important`, so a strict CSP cannot refuse
- * it (a `style` attribute written as text it would); what it replaced is
- * returned for restoreTextPaint.
+ * Hide only the paint of an element's own text, in the page: its `color`, its
+ * `-webkit-text-fill-color`, its stroke and its shadow, and the background of
+ * the element or any ancestor clipped to text (a solid `background-clip:
+ * text` draws the glyphs with it). Every descendant is first pinned to the
+ * paint it computes now, so a coloured link or an icon inside a white
+ * paragraph keeps painting: each descendant with text is axe's own node, and
+ * hiding it here let invisible text pass because the link vanished (#2322
+ * review, round 3). Set inline through the CSSOM, `!important`, so a strict
+ * CSP cannot refuse it (a `style` attribute written as text it would); what
+ * it replaced is returned for restoreTextPaint.
  */
 export function hideTextPaint(el: Element): SavedPaint {
   const saved: SavedPaint = [];
+  const paint = ["color", "-webkit-text-fill-color", "-webkit-text-stroke-color", "text-shadow"];
   const hide: Array<[string, string]> = [
     ["color", "transparent"],
     ["-webkit-text-fill-color", "transparent"],
@@ -103,22 +108,32 @@ export function hideTextPaint(el: Element): SavedPaint {
     ["background-image", "none"],
     ["background-color", "transparent"],
   ];
+  // Read every value before writing any: hiding the element changes what its
+  // descendants inherit.
+  const plan: Array<[Element, Array<[string, string]>]> = [];
+  for (const d of Array.from(el.querySelectorAll("*"))) {
+    const computed = window.getComputedStyle(d);
+    plan.push([
+      d,
+      paint.map((prop) => [prop, computed.getPropertyValue(prop)] as [string, string]),
+    ]);
+  }
   const ancestors: Element[] = [];
   for (let a = el.parentElement; a; a = a.parentElement) ancestors.push(a);
-  const own = [el, ...Array.from(el.querySelectorAll("*"))];
-  for (const e of [...ancestors, ...own]) {
-    const styled = e as ElementCSSInlineStyle & Element;
-    if (!styled.style) continue;
-    const props: Array<[string, string]> = [];
-    if (own.includes(e)) props.push(...hide);
+  for (const e of [el, ...ancestors]) {
     const computed = window.getComputedStyle(e);
+    const props: Array<[string, string]> = e === el ? [...hide] : [];
     if (
       computed.backgroundClip === "text" ||
       computed.getPropertyValue("-webkit-background-clip") === "text"
     ) {
       props.push(...unclip);
     }
-    if (props.length === 0) continue;
+    if (props.length > 0) plan.push([e, props]);
+  }
+  for (const [e, props] of plan) {
+    const styled = e as ElementCSSInlineStyle & Element;
+    if (!styled.style) continue;
     saved.push([styled, e.getAttribute("style"), styled.style.cssText]);
     for (const [prop, value] of props) styled.style.setProperty(prop, value, "important");
   }
@@ -161,6 +176,7 @@ export function samePixels(
   b: Uint8Array,
   inflate: (data: Uint8Array) => Uint8Array,
   tolerance: number,
+  regions: TextRegion[] | null = null,
 ): boolean {
   const images: Array<{ w: number; h: number; px: Uint8Array }> = [];
   for (const png of [a, b]) {
@@ -234,19 +250,99 @@ export function samePixels(
     { w: number; h: number; px: Uint8Array },
   ];
   if (x.w !== y.w || x.h !== y.h) return false;
-  for (let i = 0; i < x.px.length; i++) {
-    if (Math.abs(x.px[i]! - y.px[i]!) > tolerance) return false;
+  const areas = regions ?? [[0, 0, x.w, x.h]];
+  for (const [left, top, width, height] of areas) {
+    const x0 = Math.max(0, Math.floor(left));
+    const y0 = Math.max(0, Math.floor(top));
+    const x1 = Math.min(x.w, Math.ceil(left + width));
+    const y1 = Math.min(x.h, Math.ceil(top + height));
+    for (let row = y0; row < y1; row++) {
+      for (let i = (row * x.w + x0) * 3; i < (row * x.w + x1) * 3; i++) {
+        if (Math.abs(x.px[i]! - y.px[i]!) > tolerance) return false;
+      }
+    }
   }
   return true;
 }
 
+/** A box in a screenshot's own pixels: left, top, width, height. */
+export type TextRegion = [number, number, number, number];
+
+/**
+ * Where an element's own text paints, in the page, as boxes in its
+ * screenshot's pixels: the client rects of its own text nodes from their
+ * first to their last non-space character, measured from its border box,
+ * padded by its text-shadow's lengths and its stroke width, plus 1px for
+ * rounding. Not the spaces: a trailing one abuts whatever follows it. Null when it has no text of its own (an empty
+ * field: its probe value fills the box), so the whole box is compared.
+ *
+ * The comparison is held to these boxes because the rest of the box is not
+ * the node's text, and Chromium can raster it differently once the node's
+ * styles were touched, with every computed style the same: a white link
+ * holding an icon on a dark badge differed by over 40 per channel at the
+ * badge's edge and read as drawn (#2322 review, round 3).
+ */
+export function ownTextRegions(el: Element): TextRegion[] | null {
+  const box = el.getBoundingClientRect();
+  const scale = window.devicePixelRatio || 1;
+  const style = window.getComputedStyle(el);
+  let pad = 1 + (parseFloat(style.getPropertyValue("-webkit-text-stroke-width")) || 0);
+  for (const length of style.textShadow.match(/-?\d+(\.\d+)?px/g) ?? []) {
+    pad += Math.abs(parseFloat(length));
+  }
+  const regions: TextRegion[] = [];
+  for (const node of Array.from(el.childNodes)) {
+    const content = node.textContent ?? "";
+    const start = content.search(/\S/);
+    if (node.nodeType !== 3 || start < 0) continue;
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, content.trimEnd().length);
+    for (const r of Array.from(range.getClientRects())) {
+      regions.push([
+        (r.left - box.left - pad) * scale,
+        (r.top - box.top - pad) * scale,
+        (r.width + 2 * pad) * scale,
+        (r.height + 2 * pad) * scale,
+      ]);
+    }
+  }
+  return regions.length > 0 ? regions : null;
+}
+
 /** What the pixel check found for one 1:1 node. Only `invisible`,
- *  `unresolved` and `error` are reported. */
-export type EqualVerdict = "invisible" | "drawn" | "unsettled" | "unresolved" | "error";
+ *  `unresolved` and `error` are reported. `unchecked` is set by the spec, not
+ *  here: the node came after the run's time budget ran out. */
+export type EqualVerdict =
+  "invisible" | "drawn" | "unsettled" | "unresolved" | "error" | "unchecked";
+
+/**
+ * How long one run may spend confirming 1:1 nodes by pixels, all routes
+ * together. The spec is one Playwright test with a 5-minute timeout for every
+ * route, and each node costs about 210 ms (three screenshots; 300 nodes took
+ * 62.4 s on a bare page, #2322 review round 3). Revogen's production pages
+ * hold about 500 such nodes. A node past the budget is `unchecked`: named,
+ * not failed, and the audit warns, so it is never read as clean.
+ */
+export const EQUAL_CHECK_BUDGET_MS = 90_000;
+
+/** The summary note for 1:1 nodes the budget left unchecked, by route; empty
+ *  when there are none. */
+export function describeEqualUnchecked(records: Array<{ route: string; reason: string }>): string {
+  const routes = new Map<string, number>();
+  for (const r of records) {
+    if (r.reason === "unchecked") routes.set(r.route, (routes.get(r.route) ?? 0) + 1);
+  }
+  if (routes.size === 0) return "";
+  const n = [...routes.values()].reduce((a, b) => a + b, 0);
+  const where = [...routes].map(([route, k]) => `${route} (${k})`).join(", ");
+  return `${n} element(s) measured at 1:1 not checked for visibility — the run's time budget ran out: ${where}`;
+}
 
 /** The parts of Playwright's page and handles screenEqualNode uses. */
 type ShotElement = {
   screenshot(opts: object): Promise<Uint8Array>;
+  evaluate<R>(fn: (el: Element) => R): Promise<R>;
   evaluateHandle<R>(fn: (el: Element) => R): Promise<PaintHandle>;
   dispose(): Promise<void>;
 };
@@ -264,17 +360,29 @@ type ShotPage = {
 
 /**
  * Confirm one 1:1 node by pixels, in the spec: screenshot its box painted,
- * with only its text's paint hidden, and painted again. `invisible` when
+ * twice, then with only its own text's paint hidden, comparing only where
+ * its own text paints (ownTextRegions). `invisible` when
  * hiding the text changed nothing (within `tolerance`): the finding. `drawn`
  * when it changed the pixels: axe could not see what is behind or on the text,
  * and a visitor can read it. `unsettled` when the box changed by itself
  * between the two painted shots, so the comparison means nothing; named, not
- * failed. A target in a frame (more than one entry) or one that resolves to no
+ * failed. Nothing is compared after the paint is restored: Chromium can
+ * raster a box differently once its styles were touched and put back, with
+ * every computed style the same (a white link holding an icon on a dark
+ * badge differed by over 40 per channel at the badge's edge, #2322 review
+ * round 3), which read as unsettled and passed invisible text. A target in a frame (more than one entry) or one that resolves to no
  * element is `unresolved`, and any error is `error`: both stay reported, so a
  * node is dropped only on evidence.
  *
  * The target's single entry is resolved whole: a string selector in the
  * document, or a shadow path (`["#host", "p"]`) walked root by root.
+ *
+ * An empty text field draws no text, so hiding its paint would change
+ * nothing whatever is behind it, and every one would read invisible (#2322
+ * review, round 3: Revogen's form, white text over its gradient). So an
+ * empty `input` or `textarea` is given a probe value for the check, set as a
+ * property (no event fires) and emptied again after: it is judged on the text
+ * a visitor would type.
  *
  * Each node is checked from the top of the page, scrolled there instantly
  * (a smooth-scrolling site would still be moving). The screenshot scrolls a
@@ -291,6 +399,7 @@ export async function screenEqualNode(
     hideTextPaint: (el: Element) => SavedPaint;
     restoreTextPaint: (saved: SavedPaint) => void;
     samePixels: typeof samePixels;
+    ownTextRegions: (el: Element) => TextRegion[] | null;
     inflate: (data: Uint8Array) => Uint8Array;
     tolerance: number;
     timeout: number;
@@ -298,14 +407,30 @@ export async function screenEqualNode(
 ): Promise<EqualVerdict> {
   if (!Array.isArray(target) || target.length !== 1) return "unresolved";
   const handles: Array<{ dispose(): Promise<void> }> = [];
+  let filled: ShotElement | null = null;
   try {
     await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
     const found = await page.evaluateHandle(deps.resolveTargetElement, target[0]);
     handles.push(found);
     const el = found.asElement();
     if (!el) return "unresolved";
+    if (
+      await el.evaluate((e) => {
+        const field = e as HTMLInputElement;
+        if ((e.tagName !== "INPUT" && e.tagName !== "TEXTAREA") || field.value !== "") return false;
+        field.value = "Mg Wy 0";
+        return true;
+      })
+    ) {
+      filled = el;
+    }
     const opts = { animations: "disabled", caret: "hide", timeout: deps.timeout };
+    const regions = await el.evaluate(deps.ownTextRegions);
+    const first = await el.screenshot(opts);
     const painted = await el.screenshot(opts);
+    if (!deps.samePixels(first, painted, deps.inflate, deps.tolerance, regions)) {
+      return "unsettled";
+    }
     const saved = await el.evaluateHandle(deps.hideTextPaint);
     handles.push(saved);
     let hidden: Uint8Array;
@@ -314,12 +439,19 @@ export async function screenEqualNode(
     } finally {
       await saved.evaluate(deps.restoreTextPaint);
     }
-    const repainted = await el.screenshot(opts);
-    if (!deps.samePixels(painted, repainted, deps.inflate, deps.tolerance)) return "unsettled";
-    return deps.samePixels(painted, hidden, deps.inflate, deps.tolerance) ? "invisible" : "drawn";
+    return deps.samePixels(painted, hidden, deps.inflate, deps.tolerance, regions)
+      ? "invisible"
+      : "drawn";
   } catch {
     return "error";
   } finally {
+    if (filled) {
+      await filled
+        .evaluate((e) => {
+          (e as HTMLInputElement).value = "";
+        })
+        .catch(() => undefined);
+    }
     for (const h of handles) await h.dispose().catch(() => undefined);
   }
 }

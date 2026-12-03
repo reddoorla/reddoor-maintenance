@@ -36,7 +36,9 @@ import { deflateSync, inflateSync } from "node:zlib";
 import {
   contrastEqualHelp,
   equalContrastNodes,
+  EQUAL_CHECK_BUDGET_MS,
   EQUAL_PIXEL_TOLERANCE,
+  describeEqualUnchecked,
   samePixels,
   screenEqualNode,
   type SavedPaint,
@@ -76,6 +78,7 @@ type A11yArtifact = {
     blendMode: string | null;
     target: unknown;
   }>;
+  equalRatioVisible?: Array<{ route: string; target: unknown; reason: string }>;
 };
 
 /**
@@ -3487,8 +3490,8 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
   });
 
   it("holds the tolerance exactly: within it is the same, one past it is not", () => {
-    // A channel late in the image, on a row filtered by Paeth.
-    const at = 9 * 7 * 3 + 5;
+    // A red channel late in the image, on a row filtered by Paeth.
+    const at = 9 * 7 * 3 + 6;
     const base = png(7, pixels(7, 10));
     const within = png(7, pixels(7, 10, 3, { at, by: EQUAL_PIXEL_TOLERANCE }));
     const past = png(7, pixels(7, 10, 3, { at, by: EQUAL_PIXEL_TOLERANCE + 1 }));
@@ -3514,6 +3517,26 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     expect(samePixels(png(5, pixels(5, 4)), png(4, pixels(4, 4)), inflate, 0)).toBe(false);
   });
 
+  it("compares only inside the given regions, clamped to the image", () => {
+    // Channel 7 is pixel (2, 0); channel 3*4*2 + 1 is pixel (0, 2).
+    const base = png(4, pixels(4, 3));
+    const nudged = png(4, pixels(4, 3, 3, { at: 7, by: 40 }));
+    expect(samePixels(base, nudged, inflate, 2, [[0, 1, 4, 2]])).toBe(true);
+    expect(samePixels(base, nudged, inflate, 2, [[2, 0, 1, 1]])).toBe(false);
+    // A region partly off the image, and one fractional, both still cover (2, 0).
+    expect(samePixels(base, nudged, inflate, 2, [[-3, -3, 6, 4]])).toBe(false);
+    expect(samePixels(base, nudged, inflate, 2, [[2.5, 0.2, 0.2, 0.2]])).toBe(false);
+    // Several regions: the change is in the second.
+    expect(
+      samePixels(base, nudged, inflate, 2, [
+        [0, 2, 1, 1],
+        [1, 0, 2, 1],
+      ]),
+    ).toBe(false);
+    // No regions given: the whole image.
+    expect(samePixels(base, nudged, inflate, 2, null)).toBe(false);
+  });
+
   it("throws on a PNG it cannot decode, rather than guess", () => {
     const sixteen = png(2, pixels(2, 2), { depth: 16 });
     expect(() => samePixels(sixteen, sixteen, inflate, 0)).toThrow(/unsupported PNG/);
@@ -3526,7 +3549,10 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
    * A page whose one element's three screenshots are given, recording what
    * screenEqualNode asked of it. `shots` entries that are Errors throw.
    */
-  function fakePage(shots: Array<Uint8Array | Error>, { resolves = true } = {}) {
+  function fakePage(
+    shots: Array<Uint8Array | Error>,
+    { resolves = true, field = null as { tagName: string; value: string } | null } = {},
+  ) {
     const log: string[] = [];
     const args: unknown[] = [];
     const disposed: string[] = [];
@@ -3539,10 +3565,12 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
       },
       dispose: async () => void disposed.push("paint"),
     };
+    const node = field ?? { tagName: "P", value: "" };
     const el = {
+      evaluate: async <R>(fn: (e: Element) => R) => fn(node as unknown as Element),
       screenshot: async () => {
         const s = shots[shot++];
-        log.push("shot");
+        log.push(field ? `shot:${field.value}` : "shot");
         if (s instanceof Error) throw s;
         return s!;
       },
@@ -3571,6 +3599,7 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     },
     restoreTextPaint: function restoreTextPaint() {},
     samePixels,
+    ownTextRegions: () => null,
     inflate,
     tolerance: EQUAL_PIXEL_TOLERANCE,
     timeout: 5000,
@@ -3581,25 +3610,78 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
   it("reports a node whose text changes nothing when hidden: invisible", async () => {
     const f = fakePage([text, text, text]);
     expect(await screenEqualNode(f.page, ["#same"], deps)).toBe("invisible");
+    // Two painted shots before anything is touched; nothing after the restore.
     expect(f.log).toEqual([
       "top",
+      "shot",
       "shot",
       "hide:hideTextPaint",
       "shot",
       "restore:restoreTextPaint",
-      "shot",
     ]);
   });
 
+  it("applies the measured tolerance: mid-tone text hidden within 2 is still invisible", async () => {
+    // Same-colour mid-tone text differs from its hidden box by up to 2 (measured).
+    const hidden = png(4, pixels(4, 3, 3, { at: 7, by: 40 + EQUAL_PIXEL_TOLERANCE }));
+    const f = fakePage([text, text, hidden]);
+    expect(await screenEqualNode(f.page, ["#mid"], deps)).toBe("invisible");
+    const past = png(4, pixels(4, 3, 3, { at: 7, by: 40 + EQUAL_PIXEL_TOLERANCE + 1 }));
+    expect(await screenEqualNode(fakePage([text, text, past]).page, ["#mid"], deps)).toBe("drawn");
+  });
+
+  it("compares the painted and hidden shots only where the node's own text paints", async () => {
+    const regions: Array<unknown> = [];
+    const spyDeps = {
+      ...deps,
+      ownTextRegions: () => [[0, 1, 4, 2]] as [number, number, number, number][],
+      samePixels: (
+        a: Uint8Array,
+        b: Uint8Array,
+        inf: (d: Uint8Array) => Uint8Array,
+        tol: number,
+        r?: unknown,
+      ) => {
+        regions.push(r);
+        return samePixels(a, b, inf, tol, r as [number, number, number, number][] | null);
+      },
+    };
+    // The change is at (2, 0), outside the text's region: not the text.
+    const f = fakePage([text, text, plain]);
+    expect(await screenEqualNode(f.page, ["#icon"], spyDeps)).toBe("invisible");
+    expect(regions).toEqual([[[0, 1, 4, 2]], [[0, 1, 4, 2]]]);
+  });
+
+  it("judges an empty field on a probe value, and empties it again", async () => {
+    const field = { tagName: "INPUT", value: "" };
+    const f = fakePage([text, text, text], { field });
+    expect(await screenEqualNode(f.page, ["#email"], deps)).toBe("invisible");
+    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual([
+      "shot:Mg Wy 0",
+      "shot:Mg Wy 0",
+      "shot:Mg Wy 0",
+    ]);
+    expect(field.value).toBe("");
+    // Emptied on an error too; a field with a value is left as it is.
+    const g = { tagName: "TEXTAREA", value: "" };
+    await screenEqualNode(fakePage([text, text, new Error("x")], { field: g }).page, ["#t"], deps);
+    expect(g.value).toBe("");
+    const typed = { tagName: "INPUT", value: "hello" };
+    await screenEqualNode(fakePage([text, text, text], { field: typed }).page, ["#i"], deps);
+    expect(typed.value).toBe("hello");
+  });
+
   it("drops a node whose text changes the pixels: drawn", async () => {
-    const f = fakePage([text, plain, text]);
+    const f = fakePage([text, text, plain]);
     expect(await screenEqualNode(f.page, ["#drawn"], deps)).toBe("drawn");
   });
 
   it("drops a box that changed by itself between the painted shots: unsettled", async () => {
     // Hidden equal to the first shot: read naively, that is invisible.
-    const f = fakePage([text, text, plain]);
+    const f = fakePage([text, plain, text]);
     expect(await screenEqualNode(f.page, ["#carousel"], deps)).toBe("unsettled");
+    // Decided before the paint is touched.
+    expect(f.log).toEqual(["top", "shot", "shot"]);
   });
 
   it("resolves the target's one entry whole: a shadow path is walked, never joined", async () => {
@@ -3627,10 +3709,11 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
 
   it("keeps a node reported when a screenshot throws, and restores the paint it hid", async () => {
     // Throws on the hidden shot, after the paint was hidden: restored anyway.
-    const f = fakePage([text, new Error("Timeout 5000ms exceeded"), text]);
+    const f = fakePage([text, text, new Error("Timeout 5000ms exceeded")]);
     expect(await screenEqualNode(f.page, ["#slow"], deps)).toBe("error");
     expect(f.log).toEqual([
       "top",
+      "shot",
       "shot",
       "hide:hideTextPaint",
       "shot",
@@ -3647,13 +3730,71 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
   it("disposes every handle it made, on every path", async () => {
     for (const shots of [
       [text, text, text],
-      [text, plain, text],
-      [text, new Error("x")],
+      [text, text, plain],
+      [text, text, new Error("x")],
     ]) {
       const f = fakePage(shots);
       await screenEqualNode(f.page, ["#n"], deps);
       expect(f.disposed.sort()).toEqual(["element", "paint"]);
     }
+  });
+
+  it("bounds the whole run's check by a time budget, and names what it left unchecked", async () => {
+    expect(EQUAL_CHECK_BUDGET_MS).toBe(90_000);
+    const spec = await specOf();
+    expect(spec).toContain("const EQUAL_CHECK_BUDGET_MS = 90000;");
+    // Checked before each node, counted across routes (declared once, outside the loop).
+    const declared = spec.indexOf("let equalCheckMs = 0;");
+    const loop = spec.indexOf(
+      "for (const { path, name, placeholder404Ok, sourceAbsent } of pages)",
+    );
+    expect(declared).toBeGreaterThan(-1);
+    expect(declared).toBeLessThan(loop);
+    expect(spec).toMatch(
+      /if \(equalCheckMs >= EQUAL_CHECK_BUDGET_MS\) \{\s+equalRatioVisible\.push\(\{ route: name, target: n\.target, reason: "unchecked" \}\);\s+continue;/,
+    );
+    expect(spec).toContain("equalCheckMs += Date.now() - checkStarted;");
+  });
+
+  it("says where the budget left nodes unchecked, and nothing for checked ones", () => {
+    expect(
+      describeEqualUnchecked([
+        { route: "/", reason: "unchecked" },
+        { route: "/", reason: "drawn" },
+        { route: "/a", reason: "unchecked" },
+        { route: "/", reason: "unchecked" },
+      ]),
+    ).toBe(
+      "3 element(s) measured at 1:1 not checked for visibility — the run's time budget ran out: / (2), /a (1)",
+    );
+    expect(describeEqualUnchecked([{ route: "/", reason: "drawn" }])).toBe("");
+  });
+
+  it("warns — never passes clean, never fails — when the budget left a node unchecked", async () => {
+    const result = await a11yAudit({
+      site: { path: await tmpSite() },
+      spawn: playwrightSpawn({
+        totalViolations: 0,
+        byImpact: {},
+        equalRatioVisible: [
+          { route: "/", target: ["#a"], reason: "drawn" },
+          { route: "/", target: ["#b"], reason: "unchecked" },
+        ],
+      }),
+    });
+    expect(result.status).toBe("warn");
+    expect(result.summary).toContain(
+      "; 1 element(s) measured at 1:1 not checked for visibility — the run's time budget ran out: / (1)",
+    );
+    const visibleOnly = await a11yAudit({
+      site: { path: await tmpSite() },
+      spawn: playwrightSpawn({
+        totalViolations: 0,
+        byImpact: {},
+        equalRatioVisible: [{ route: "/", target: ["#a"], reason: "drawn" }],
+      }),
+    });
+    expect(visibleOnly.status).toBe("pass");
   });
 
   // Injected with toString(), so it must not lean on anything outside itself.
@@ -3665,6 +3806,6 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
       `return (${screenEqualNode.toString()});`,
     )() as typeof screenEqualNode;
     expect(await revivedScreen(fakePage([text, text, text]).page, ["#a"], deps)).toBe("invisible");
-    expect(await revivedScreen(fakePage([text, plain, text]).page, ["#a"], deps)).toBe("drawn");
+    expect(await revivedScreen(fakePage([text, text, plain]).page, ["#a"], deps)).toBe("drawn");
   });
 });

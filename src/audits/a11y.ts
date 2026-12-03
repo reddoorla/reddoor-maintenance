@@ -28,9 +28,12 @@ import {
   contrastEqualHelp,
   equalContrastNodes,
   EQUAL_PIXEL_TOLERANCE,
+  EQUAL_CHECK_BUDGET_MS,
+  describeEqualUnchecked,
   hideTextPaint,
   restoreTextPaint,
   samePixels,
+  ownTextRegions,
   screenEqualNode,
   type EqualVerdict,
 } from "./util/contrast-equal.js";
@@ -134,11 +137,12 @@ type NormalizedA11y = {
 /** A node axe measured at 1:1 that the pixel check found a visitor can see
  *  (#2322): named in the artifact, never failed. `drawn` when hiding its text
  *  changed the pixels; `unsettled` when the box changed by itself between two
- *  painted screenshots, so nothing could be confirmed. */
+ *  painted screenshots, so nothing could be confirmed; `unchecked` when the
+ *  run's time budget for the check ran out first (the audit warns). */
 export type EqualRatioVisible = {
   route: string;
   target: unknown;
-  reason: Extract<EqualVerdict, "drawn" | "unsettled">;
+  reason: Extract<EqualVerdict, "drawn" | "unsettled" | "unchecked">;
 };
 
 /** One route as the generated spec sees it. `placeholder404Ok` is set only on
@@ -476,12 +480,16 @@ const contrastEqualHelp = ${contrastEqualHelp.toString()};
 const hideTextPaint = ${hideTextPaint.toString()};
 const restoreTextPaint = ${restoreTextPaint.toString()};
 const samePixels = ${samePixels.toString()};
+const ownTextRegions = ${ownTextRegions.toString()};
 const screenEqualNode = ${screenEqualNode.toString()};
 // Measured, see EQUAL_PIXEL_TOLERANCE in src/audits/util/contrast-equal.ts.
 const EQUAL_PIXEL_TOLERANCE = ${EQUAL_PIXEL_TOLERANCE};
 // Each screenshot of a 1:1 node is bounded: one that never settles is an
 // error, and an error keeps the node reported.
 const EQUAL_SHOT_TIMEOUT_MS = 5000;
+// The whole run's time for the check, see EQUAL_CHECK_BUDGET_MS in
+// src/audits/util/contrast-equal.ts.
+const EQUAL_CHECK_BUDGET_MS = ${EQUAL_CHECK_BUDGET_MS};
 // Injected the same way — see src/audits/util/axe-results.ts (#916 review).
 const readAxeResults = ${readAxeResults.toString()};
 // Injected the same way — see src/audits/util/blend-mode.ts.
@@ -543,6 +551,7 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
   // 1:1 nodes the pixel check found a visitor can see (#2322): named, never
   // failed. See src/audits/util/contrast-equal.ts.
   const equalRatioVisible = [];
+  let equalCheckMs = 0;
   // One entry per scanned route: what the reveal pass did there. Written to
   // the artifact so a pass that stopped short can be named, not assumed.
   const reveals = [];
@@ -856,15 +865,22 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
       // src/audits/util/contrast-equal.ts.
       const equal = [];
       for (const n of equalContrastNodes(results)) {
+        if (equalCheckMs >= EQUAL_CHECK_BUDGET_MS) {
+          equalRatioVisible.push({ route: name, target: n.target, reason: "unchecked" });
+          continue;
+        }
+        const checkStarted = Date.now();
         const verdict = await screenEqualNode(page, n.target, {
           resolveTargetElement,
           hideTextPaint,
           restoreTextPaint,
           samePixels,
+          ownTextRegions,
           inflate: inflateSync,
           tolerance: EQUAL_PIXEL_TOLERANCE,
           timeout: EQUAL_SHOT_TIMEOUT_MS,
         });
+        equalCheckMs += Date.now() - checkStarted;
         if (verdict === "drawn" || verdict === "unsettled") {
           equalRatioVisible.push({ route: name, target: n.target, reason: verdict });
         } else equal.push(n);
@@ -1499,6 +1515,11 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
     const blendNote = describeBlendUnmeasured(
       Array.isArray(artifact.blendUnmeasured) ? artifact.blendUnmeasured : [],
     );
+    // #2322: a 1:1 node the time budget left unchecked is neither clean nor
+    // confirmed invisible, so it warns.
+    const equalNote = describeEqualUnchecked(
+      Array.isArray(artifact.equalRatioVisible) ? artifact.equalRatioVisible : [],
+    );
     const absenceDowngrade =
       undeclaredAbsent.length > 0 && absentSkips.some((r) => undeclaredAbsent.includes(r.path));
     const status: AuditResult["status"] = hasSerious
@@ -1507,7 +1528,8 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
           absenceDowngrade ||
           revealNote.length > 0 ||
           thirdPartyNote.length > 0 ||
-          blendNote.length > 0
+          blendNote.length > 0 ||
+          equalNote.length > 0
         ? "warn"
         : "pass";
 
@@ -1565,7 +1587,7 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
       (status === "pass"
         ? `a11y: 0 violations across ${scanned} (${smokeNote})`
         : `a11y: ${artifact.totalViolations} violations across ${scanned}${named ? ` — ${named}` : ""}`) +
-      [guardNote, revealNote, thirdPartyNote, blendNote, frameNote]
+      [guardNote, revealNote, thirdPartyNote, blendNote, equalNote, frameNote]
         .filter((note) => note.length > 0)
         .map((note) => `; ${note}`)
         .join("");

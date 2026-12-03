@@ -14,14 +14,20 @@ email link left `text-white` on a white page, read 0 violations.
 axe also measures 1:1 when it cannot see the real backdrop and falls through
 to the page's white: white nav links over a hero photo, white text over a
 fixed gradient layer behind the page. So each 1:1 node is now confirmed by
-pixels. Its box is screenshotted with the text painted, again with only the
-text's paint hidden, and again painted. It fails only when hiding the text
-changes nothing, within 2 per channel (the most same-colour text differs by,
-measured). Text that is visible is not failed: the artifact names it under
+pixels. Its box is screenshotted twice with the text painted, then with only
+the node's own text's paint hidden (a link or an icon inside it keeps its
+paint), and the shots are compared where that text paints. It fails only when
+hiding the text changes nothing, within 2 per channel (the most same-colour
+text differs by, measured). An empty field is judged on a probe value, so an
+empty white field on white fails and one over a dark backdrop does not.
+
+Text that is visible is not failed: the artifact names it under
 `equalRatioVisible`, with `drawn` (its text changes the pixels) or `unsettled`
 (the box changed by itself between two painted screenshots). A node in a
 frame, one that resolves to no element and one whose check errored stay
-reported.
+reported, with the same message. The check has a time budget of 90 seconds a
+run; a node past it is named `unchecked` and the audit warns, never passes
+clean.
 
 The invisible nodes are one `serious` finding per route, `contrast-equal`,
 beside `contrast-unmeasured` (#888), and go through the same cross-origin
@@ -36,8 +42,7 @@ seen — give the text a colour that contrasts with that background)`.
 axe needs both colours resolved to report a 1:1 ratio (a colour it could not
 determine gives no ratio at all), so the rule's other incomplete reasons (a
 gradient, a background image, an overlapping box, a pseudo-element) stay out,
-as before. Short text and an empty field are reported when they measure 1:1
-(typed text in a white-on-white field is invisible) and stay out otherwise.
+as before.
 
 Text whose own fill is transparent also measures 1:1 in axe. When something
 else draws it (an outline headline's thin `-webkit-text-stroke`, a solid
