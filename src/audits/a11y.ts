@@ -24,6 +24,7 @@ import {
   unparseableColourRemedy,
   unparseableContrastNodes,
 } from "./util/contrast-unmeasured.js";
+import { contrastEqualHelp, equalContrastNodes } from "./util/contrast-equal.js";
 import { readAxeResults } from "./util/axe-results.js";
 import { readJsonIfExists } from "../util/fs.js";
 import {
@@ -447,6 +448,9 @@ const unparseableContrastNodes = ${unparseableContrastNodes.toString()};
 const contrastUnmeasuredHelp = ${contrastUnmeasuredHelp.toString()};
 const ruleErroredHelp = ${ruleErroredHelp.toString()};
 const unparseableColourRemedy = ${unparseableColourRemedy.toString()};
+// And src/audits/util/contrast-equal.ts (#2322).
+const equalContrastNodes = ${equalContrastNodes.toString()};
+const contrastEqualHelp = ${contrastEqualHelp.toString()};
 // Injected the same way — see src/audits/util/axe-results.ts (#916 review).
 const readAxeResults = ${readAxeResults.toString()};
 // Injected the same way — see src/audits/util/blend-mode.ts.
@@ -798,12 +802,20 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
       // opaque background such as a white CTA in a neutral-900 Hero, as a
       // thrown rule that is skipped for that whole document (-> rule-errored,
       // below). The rule's other incomplete reasons (a gradient, an image, an
-      // obscured box) belong to the page and are NOT reported.
+      // obscured box) belong to the page and are NOT reported, except a 1:1
+      // ratio (#2322, next).
       //
       // Read after the reveal pass above, like every other result: a node the
       // pass reveals is measured revealed, so a reveal on such a colour lands
       // here instead of dropping out of the rule at opacity 0.
       const unparseable = unparseableContrastNodes(results);
+      // #2322: text measured at 1:1 against its ground, which axe files as
+      // incomplete ("equalRatio") rather than failing: white on white, black
+      // on black. Text hidden on purpose is hidden from axe by other means, so
+      // on an audited route this is text that became invisible. Read here,
+      // after the reveal pass, for the same reason as the line above. See
+      // src/audits/util/contrast-equal.ts.
+      const equal = equalContrastNodes(results);
       // Findings derived from axe's incomplete results. They are the site's on
       // the same terms as axe's own violations, so they go through the same
       // cross-origin frame split below: a colour axe cannot parse inside a third
@@ -811,6 +823,9 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
       const derived = [];
       if (unparseable.length > 0) {
         derived.push({ id: "contrast-unmeasured", impact: "serious", nodes: unparseable });
+      }
+      if (equal.length > 0) {
+        derived.push({ id: "contrast-equal", impact: "serious", nodes: equal });
       }
       // A rule that THREW measured nothing in the document it threw in. This
       // is #888's reported shape: the colour beneath a white CTA made
@@ -867,11 +882,14 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
           // contrast-unmeasured's help IS its summary line in CI, so it is
           // written from the nodes that were kept. It carries the count (how
           // blind was the run), the colour axe rejected (what to change) and
-          // the remedy -- an alarm without a remedy just gets muted.
+          // the remedy -- an alarm without a remedy just gets muted. So does
+          // contrast-equal's (#2322), with the colours axe measured at 1:1.
           help:
             v.id === "contrast-unmeasured"
               ? contrastUnmeasuredHelp(v.nodes, unparseableColourRemedy)
-              : v.help,
+              : v.id === "contrast-equal"
+                ? contrastEqualHelp(v.nodes)
+                : v.help,
           helpUrl: v.helpUrl,
           nodes: v.nodes.map((n) => ({ html: n.html, target: n.target })),
         });
@@ -952,7 +970,8 @@ const NAMED_VIOLATIONS_MAX = 6;
  * into `<rule> ×N on <route>`. A `route-missing` entry appends its help, which
  * is where the path and HTTP status live -- the id and route alone do not say
  * what went wrong there; so do `rule-errored` and `contrast-unmeasured` (#888),
- * whose help is axe's message or the unparsed colour and its remedy. A
+ * whose help is axe's message or the unparsed colour and its remedy, and
+ * `contrast-equal` (#2322), whose help names the colours axe measured at 1:1. A
  * `client-error` thrown while the reveal pass ran is marked `(while the reveal
  * pass ran)` — a time window, not a cause — and never folded into one thrown
  * outside it (#100). Empty for no violations.
@@ -994,7 +1013,10 @@ export function describeViolations(violations: AxeViolation[]): string {
     // remedy, tells them exactly what to change. Every other rule's help is
     // generic advice the helpUrl repeats.
     const carriesItsOwnDiagnostic =
-      g.id === "route-missing" || g.id === "rule-errored" || g.id === "contrast-unmeasured";
+      g.id === "route-missing" ||
+      g.id === "rule-errored" ||
+      g.id === "contrast-unmeasured" ||
+      g.id === "contrast-equal";
     const detail =
       carriesItsOwnDiagnostic && g.help
         ? ` (${g.help})`

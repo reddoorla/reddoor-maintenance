@@ -904,6 +904,43 @@ const SITE_E: SiteConfig = {
   a11yRoutes: ["/title-throws", "/two-crashes"],
 };
 
+/**
+ * #2322: text the same colour as its ground. axe-core files a node whose ratio
+ * truncates to 1:1 under `incomplete` with `messageKey: "equalRatio"`, so
+ * invisible text read as a clean page (julia-johnson's `/contact`, its email
+ * link left `text-white` on the Day theme's white page).
+ *
+ *   - `UNSURE`: text axe is merely unsure of, for reasons that belong to the
+ *     page — a gradient (`bgGradient`), an image (`bgImage`), a box partly
+ *     covering it (`bgOverlap`, measured). None of it may be reported.
+ *   - SITE_Q's `/contact` puts UNSURE FIRST, then `#same-text` (white on the
+ *     white page) and `#black-band` (black on black): a detection that read
+ *     only the first incomplete node would miss both.
+ *   - SITE_K's `/contact` is UNSURE alone, beside legible text: it passes.
+ */
+const UNSURE = `<p id="gradient-text" style="background-image: linear-gradient(#000, #333); color: #eee">${T}</p><p id="image-text" style="background-color: #000; background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22%3E%3Crect width=%2210%22 height=%2210%22 fill=%22%23222%22/%3E%3C/svg%3E'); color: #eee">${T}</p><div style="position: relative"><p id="obscured-text" style="margin: 0">${T}</p><div style="position: absolute; top: 0; left: 0; width: 40%; height: 100%; background: #c00"></div></div>`;
+const SITE_Q: SiteConfig = {
+  pages: {
+    "/dev/a11y-fixtures": plainPage("Fixtures"),
+    "/dev/animate-in": plainPage("Animate-in"),
+    "/": plainPage("Home"),
+    "/contact": sitePage(
+      "Contact",
+      `<p id="plain-text">${T}</p>${UNSURE}<p><a id="same-text" href="mailto:hello@example.com" style="color: #fff">${T}</a></p><p id="black-band" style="background: #000; color: #000">${T}</p>`,
+    ),
+  },
+  a11yRoutes: ["/contact"],
+};
+const SITE_K: SiteConfig = {
+  pages: {
+    "/dev/a11y-fixtures": plainPage("Fixtures"),
+    "/dev/animate-in": plainPage("Animate-in"),
+    "/": plainPage("Home"),
+    "/contact": sitePage("Contact", `<p id="plain-text">${T}</p>${UNSURE}`),
+  },
+  a11yRoutes: ["/contact"],
+};
+
 /** A site with nothing to fail and one route whose reveal pass cannot finish. */
 const SITE_W: SiteConfig = {
   pages: {
@@ -1453,6 +1490,54 @@ describe("audits/a11y — each #888 finding fails the audit on its own (#916 rev
     expect(errored?.summary).toContain(
       'rule-errored on /two-crashes (axe could not run "document-title"',
     );
+  });
+});
+
+describe("audits/a11y — text the same colour as its ground fails, run for real (#2322)", () => {
+  let siteQ = "";
+  let siteK = "";
+  let equal: AuditResult | undefined;
+  let unsure: AuditResult | undefined;
+
+  beforeAll(async () => {
+    siteQ = await makeFixtureSite(SITE_Q);
+    siteK = await makeFixtureSite(SITE_K);
+    equal = await a11yAudit({ site: { path: siteQ }, spawn: livePlaywright });
+    unsure = await a11yAudit({ site: { path: siteK }, spawn: livePlaywright });
+  }, 240_000);
+
+  afterAll(async () => {
+    if (siteQ) await rm(siteQ, { recursive: true, force: true });
+    if (siteK) await rm(siteK, { recursive: true, force: true });
+  });
+
+  const violationsOf = (r: AuditResult | undefined): Array<Violation & { impact?: string }> =>
+    (r?.details as { violations?: Array<Violation & { impact?: string }> } | undefined)
+      ?.violations ?? [];
+
+  it("fails white on white and black on black as contrast-equal, at serious, and nothing else", () => {
+    const found = violationsOf(equal);
+    expect(found.map((v) => `${v.id} on ${v.route}`)).toEqual(["contrast-equal on /contact"]);
+    expect(found[0]?.impact).toBe("serious");
+    expect((found[0]?.nodes ?? []).map((n) => (n.target ?? []).join(" "))).toEqual([
+      "#same-text",
+      "#black-band",
+    ]);
+    expect(equal?.status).toBe("fail");
+    expect((equal?.details as { byImpact?: unknown } | undefined)?.byImpact).toEqual({
+      serious: 1,
+    });
+  });
+
+  it("names the count, the colours axe measured at 1:1 and the remedy on the summary line", () => {
+    expect(equal?.summary).toContain(
+      "contrast-equal on /contact (2 element(s) the same colour as the background behind them (1:1 contrast: #ffffff on #ffffff, #000000 on #000000), so they cannot be seen — give the text a colour that contrasts with that background)",
+    );
+  });
+
+  it("passes text axe is merely unsure of: a gradient, an image, a box partly covering it", () => {
+    expect(violationsOf(unsure)).toEqual([]);
+    expect(unsure?.status).toBe("pass");
   });
 });
 

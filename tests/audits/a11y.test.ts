@@ -32,6 +32,7 @@ import {
   unparseableColourRemedy,
   unparseableContrastNodes,
 } from "../../src/audits/util/contrast-unmeasured.js";
+import { contrastEqualHelp, equalContrastNodes } from "../../src/audits/util/contrast-equal.js";
 import { readAxeResults } from "../../src/audits/util/axe-results.js";
 import {
   canExcludeBlendNode,
@@ -858,6 +859,16 @@ describe("audits/a11y — describeViolations", () => {
       },
     ]);
     expect(text).toBe("route-missing on x (/x returned 404), color-contrast on y");
+  });
+
+  // #2322: contrast-equal's help names the colours and the remedy, so it is
+  // the finding, like contrast-unmeasured's.
+  it("carries contrast-equal's help, which names the colours axe measured at 1:1", () => {
+    expect(
+      describeViolations([
+        { id: "contrast-equal", impact: "serious", route: "contact", help: "1 element(s) …" },
+      ]),
+    ).toBe("contrast-equal on contact (1 element(s) …)");
   });
 
   // #100 review: an error thrown while the reveal pass ran is labelled with
@@ -2194,6 +2205,13 @@ describe("audits/a11y — contrast that was never measured (#888)", () => {
     expect(analyze).toBeLessThan(detect);
     expect(detect).toBeLessThan(split);
     expect(errored).toBeLessThan(split);
+    // #2322: text the same colour as its ground is read in the same place.
+    const equal = spec.indexOf("const equal = equalContrastNodes(results);");
+    expect(equal).toBeGreaterThan(analyze);
+    expect(equal).toBeLessThan(split);
+    expect(spec).toContain(
+      'derived.push({ id: "contrast-equal", impact: "serious", nodes: equal });',
+    );
     expect(split).toBeLessThan(measured);
     expect(measured).toBeLessThan(loopFinally);
     // The derived findings join axe's violations BEFORE the frame paths are
@@ -3239,5 +3257,121 @@ describe("audits/a11y — an unsupported blend mode is not measured, not a failu
     }
     expect(spec).toContain("rerun = await runAxe([rule], excluded);");
     expect(spec).toContain("blendUnmeasured: blendSkipped,");
+  });
+});
+
+/**
+ * #2322: text the same colour as its ground. axe-core files a node whose ratio
+ * truncates to 1:1 under `incomplete` with `messageKey: "equalRatio"` ("Element
+ * has a 1:1 contrast ratio with the background"), so invisible text read as a
+ * clean page. These hold the edges; the live spec test proves axe produces it.
+ */
+describe("audits/a11y — the #2322 detection's pure pieces", () => {
+  const keyed = (messageKey: string, extra: Record<string, unknown> = {}) => ({
+    id: "color-contrast",
+    data: { messageKey, ...extra },
+  });
+  const same = (target: string, fg = "#ffffff", bg = "#ffffff") => ({
+    target: [target],
+    any: [keyed("equalRatio", { fgColor: fg, bgColor: bg, contrastRatio: 1 })],
+  });
+
+  it("returns only the color-contrast nodes axe found at 1:1 against their ground", () => {
+    const white = same("#white");
+    const gradient = { target: ["#gradient"], any: [keyed("bgGradient")] };
+    const image = { target: ["#hero"], any: [keyed("bgImage")] };
+    const obscured = { target: ["#under"], any: [keyed("elmPartiallyObscured")] };
+    const band = {
+      target: ["#band"],
+      any: [keyed("colorParse", { colorParse: "oklch(0.2 0 none)" })],
+    };
+    expect(
+      equalContrastNodes({
+        incomplete: [
+          { id: "color-contrast", nodes: [white, gradient, image, obscured, band] },
+          // Another rule's node carrying the same key must not be counted.
+          { id: "link-in-text-block", nodes: [same("#link")] },
+        ],
+      }),
+    ).toEqual([white]);
+  });
+
+  // Mutation 4: a detection that looked only at the first node would miss it.
+  it("finds a 1:1 node that comes after a node incomplete for another reason", () => {
+    const gradient = { target: ["#gradient"], any: [keyed("bgGradient")] };
+    const second = same("#second");
+    const third = same("#third", "#000000", "#000000");
+    expect(
+      equalContrastNodes({
+        incomplete: [{ id: "color-contrast", nodes: [gradient, second, third] }],
+      }),
+    ).toEqual([second, third]);
+  });
+
+  it("finds the key in any of axe's three check lists, and tolerates null data", () => {
+    const inAll = { target: ["#a"], all: [keyed("equalRatio")] };
+    const inNone = { target: ["#b"], none: [keyed("equalRatio")] };
+    const noData = { target: ["#c"], any: [{ id: "color-contrast", data: null }, null] };
+    expect(
+      equalContrastNodes({
+        incomplete: [{ id: "color-contrast", nodes: [inAll, inNone, noData] }],
+      }),
+    ).toEqual([inAll, inNone]);
+  });
+
+  it("returns nothing when the rule is not incomplete at all", () => {
+    expect(equalContrastNodes({})).toEqual([]);
+    expect(equalContrastNodes({ incomplete: [] })).toEqual([]);
+    expect(equalContrastNodes({ incomplete: [{ id: "color-contrast" }] })).toEqual([]);
+  });
+
+  // Mutation 2: every OTHER incomplete reason, read from axe's own message
+  // table, so a key axe adds is covered the day it ships. Each stays out.
+  it("reports none of color-contrast's other incomplete reasons, as axe itself lists them", () => {
+    const fromAxePlaywright = createRequire(
+      createRequire(import.meta.url).resolve("@axe-core/playwright"),
+    );
+    const axe = fromAxePlaywright("axe-core") as {
+      _audit: { data: { checks: Record<string, { messages: { incomplete: object } }> } };
+    };
+    const keys = Object.keys(axe._audit.data.checks["color-contrast"]?.messages.incomplete ?? {});
+    // Not vacuous: the key that IS reported is in axe's table, beside a dozen others.
+    expect(keys).toContain("equalRatio");
+    const others = keys.filter((k) => k !== "equalRatio");
+    expect(others.length).toBeGreaterThanOrEqual(10);
+    const nodes = others.map((k) => ({ target: [`#${k}`], any: [keyed(k)] }));
+    expect(equalContrastNodes({ incomplete: [{ id: "color-contrast", nodes }] })).toEqual([]);
+  });
+
+  it("names the count and up to two colour pairs axe measured at 1:1", () => {
+    expect(contrastEqualHelp([same("#a"), same("#b")])).toBe(
+      "2 element(s) the same colour as the background behind them (1:1 contrast: #ffffff on #ffffff), so they cannot be seen — give the text a colour that contrasts with that background",
+    );
+    expect(
+      contrastEqualHelp([
+        same("#a"),
+        same("#b", "#000000", "#000000"),
+        same("#c", "#fefefe", "#ffffff"),
+      ]),
+    ).toContain("(1:1 contrast: #ffffff on #ffffff, #000000 on #000000, +1 more)");
+    // No colours recorded: still a count and the remedy, no empty "()".
+    expect(contrastEqualHelp([{ any: [keyed("equalRatio")] }])).toBe(
+      "1 element(s) the same colour as the background behind them (1:1 contrast), so they cannot be seen — give the text a colour that contrasts with that background",
+    );
+  });
+
+  // Injected with toString(), so it must not lean on anything outside itself.
+  it("each piece survives serialization into the spec", () => {
+    const revivedDetect = new Function(
+      `return (${equalContrastNodes.toString()});`,
+    )() as typeof equalContrastNodes;
+    const white = same("#white");
+    expect(revivedDetect({ incomplete: [{ id: "color-contrast", nodes: [white] }] })).toEqual([
+      white,
+    ]);
+    const revivedHelp = new Function(
+      `return (${contrastEqualHelp.toString()});`,
+    )() as typeof contrastEqualHelp;
+    expect(revivedHelp([white])).toContain("1 element(s) the same colour");
   });
 });

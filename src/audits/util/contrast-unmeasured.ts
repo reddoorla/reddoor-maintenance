@@ -42,7 +42,8 @@
 // rule's other messageKeys (bgImage, bgGradient, imgNode, elmPartiallyObscured,
 // shortTextContent, ...) are properties of the PAGE, where "axe cannot be sure"
 // is the honest answer and not a defect, and a page with no text makes the rule
-// inapplicable. None of those is reported.
+// inapplicable. None of those is reported here; `equalRatio`, text measured
+// at 1:1 against its ground, is reported by contrast-equal.ts (#2322).
 
 /** The part of one axe check this reads. */
 type AxeCheck = { data?: { messageKey?: unknown; colorParse?: unknown } | null } | null;
