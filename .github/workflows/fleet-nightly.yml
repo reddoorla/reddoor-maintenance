@@ -11,7 +11,7 @@ on:
         default: ""
         type: string
       force:
-        description: "Dispatch even a nightly the conductor already dispatched on main in the last 12 h"
+        description: "Dispatch even a nightly the conductor already dispatched on main this night (since the last 06:07Z)"
         required: false
         default: false
         type: boolean

@@ -13,11 +13,19 @@ export const NIGHTLIES = [
   { file: "fleet-form-e2e.yml", waitMinutes: 40 },
   { file: "daily-reports.yml", waitMinutes: 30, inputs: { mode: "draft" } },
 ];
-export const GUARD_HOURS = 12;
 export const POLL_SECONDS = 30;
 export const FETCH_TIMEOUT_MS = 30_000;
 export const DISPATCHER = "github-actions[bot]";
 export const CLOCK_UTC = "06:07";
+
+// A night runs from one CLOCK_UTC to the next, so it holds the clock's own pass and
+// any fallback, however late GitHub starts it (13 and 22 h late on 12-01 and 12-02).
+export function nightStart(ms) {
+  const d = new Date(ms);
+  const [h, m] = CLOCK_UTC.split(":").map(Number);
+  const today = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, m);
+  return today <= ms ? today : today - 24 * 3600_000;
+}
 
 export function clockDeadline(ms) {
   const d = new Date(ms);
@@ -72,21 +80,24 @@ function client({ fetch, token, repo }) {
   };
 }
 
-export async function alreadyConducted(api, file, { now }) {
-  const since = isoZ(now - GUARD_HOURS * 3600_000);
+async function dispatchedOnMainSince(api, file, since) {
   const body = await api(
     "GET",
-    `actions/workflows/${file}/runs?event=workflow_dispatch&branch=main&created=${encodeURIComponent(`>=${since}`)}&per_page=50`,
+    `actions/workflows/${file}/runs?event=workflow_dispatch&branch=main&created=${encodeURIComponent(`>=${isoZ(since)}`)}&per_page=50`,
   );
   if (!Array.isArray(body.workflow_runs))
     throw new Error(`${file} runs listing had no workflow_runs`);
-  return (
-    body.workflow_runs.find(
-      (r) =>
-        r.triggering_actor?.login === DISPATCHER &&
-        Date.parse(r.created_at) >= now - GUARD_HOURS * 3600_000,
-    ) ?? null
-  );
+  return body.workflow_runs.filter((r) => Date.parse(r.created_at) >= since);
+}
+
+export async function alreadyConducted(api, file, { since }) {
+  const runs = await dispatchedOnMainSince(api, file, since);
+  return runs.find((r) => r.triggering_actor?.login === DISPATCHER) ?? null;
+}
+
+// The clock dispatches the conductor itself on main; the fallback is a `schedule` run.
+export async function clockRanSince(api, since) {
+  return (await dispatchedOnMainSince(api, CONDUCTOR, since)).length > 0;
 }
 
 export async function conduct({ fetch, token, repo, only, ref, force, event, now, sleep, log }) {
@@ -95,19 +106,20 @@ export async function conduct({ fetch, token, repo, only, ref, force, event, now
   const say = log ?? ((l) => process.stdout.write(`${l}\n`));
   const wait = sleep ?? realSleep;
   const startedAt = clock();
+  const night = nightStart(startedAt);
   const plan = only.length ? NIGHTLIES.filter((n) => only.includes(n.file)) : NIGHTLIES;
   const results = [];
   for (const n of plan) {
     if (!force && ref === "main") {
       let prior;
       try {
-        prior = await alreadyConducted(api, n.file, { now: clock() });
+        prior = await alreadyConducted(api, n.file, { since: night });
       } catch (e) {
         say(`NIGHTLY ${n.file} guard error=${e.message}; dispatching anyway`);
       }
       if (prior) {
         say(
-          `NIGHTLY ${n.file} skipped: run ${prior.id} (created ${prior.created_at}) was dispatched by the conductor within ${GUARD_HOURS} h`,
+          `NIGHTLY ${n.file} skipped: run ${prior.id} (created ${prior.created_at}) was dispatched by the conductor this night (since ${isoZ(night)})`,
         );
         results.push({ file: n.file, outcome: "skipped", id: prior.id });
         continue;
@@ -156,8 +168,15 @@ export async function conduct({ fetch, token, repo, only, ref, force, event, now
   say(
     `NIGHTLY_CONDUCTOR_SUMMARY dispatched=${dispatched} completed=${count("completed")} wait_exceeded=${count("wait-exceeded")} skipped=${count("skipped")} dispatch_failed=${count("dispatch-failed")} total=${plan.length}`,
   );
-  const clockMissed =
+  let clockMissed =
     event === "schedule" && dispatched === plan.length && startedAt >= clockDeadline(startedAt);
+  if (clockMissed) {
+    try {
+      clockMissed = !(await clockRanSince(api, night));
+    } catch (e) {
+      say(`NIGHTLY_CONDUCTOR clock check error=${e.message}; reporting the miss`);
+    }
+  }
   if (clockMissed)
     say(
       `::error::NIGHTLY_CONDUCTOR clock-missed: the fallback cron dispatched ${dispatched} nightlies after ${CLOCK_UTC}Z, so the Netlify clock had not run them`,

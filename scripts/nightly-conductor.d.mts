@@ -1,6 +1,5 @@
 export const CONDUCTOR: string;
 export const NIGHTLIES: { file: string; waitMinutes: number; inputs?: Record<string, string> }[];
-export const GUARD_HOURS: number;
 export const POLL_SECONDS: number;
 export const FETCH_TIMEOUT_MS: number;
 export const DISPATCHER: string;
@@ -31,14 +30,16 @@ export interface Result {
   id?: number;
 }
 
+export function nightStart(ms: number): number;
 export function clockDeadline(ms: number): number;
 export function parseOnly(raw: string | undefined): string[];
 export function parseArgs(argv: string[]): Options;
 export function alreadyConducted(
   api: Api,
   file: string,
-  o: { now: number },
+  o: { since: number },
 ): Promise<{ id: number; created_at: string } | null>;
+export function clockRanSince(api: Api, since: number): Promise<boolean>;
 export function conduct(o: {
   fetch: FetchLike;
   token: string;
