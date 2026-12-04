@@ -278,7 +278,9 @@ export type TextRegion = [number, number, number, number];
  * value fills the box), so the whole box is compared. `overflows` when any of
  * its text paints outside its own box (text spilling from a box 2px tall):
  * the element's screenshot cannot show that text, and compared over what is
- * left, legible text read as invisible (#2322 review, round 4).
+ * left, legible text read as invisible (#2322 review, round 4). Also when none
+ * of its text is left inside its box (scrolled out of a scrolling row): with
+ * nothing to compare, any text read as invisible (#2322 review, round 6).
  *
  * The comparison is held to these boxes because the rest of the box is not
  * the node's text, and Chromium can raster it differently once the node's
@@ -305,6 +307,7 @@ export function ownTextRegions(el: Element): {
   // (#2322 review, round 5).
   const clipsX = style.overflowX !== "visible";
   const clipsY = style.overflowY !== "visible";
+  let ownRects = 0;
   for (const node of Array.from(el.childNodes)) {
     const content = node.textContent ?? "";
     const start = content.search(/\S/);
@@ -313,11 +316,22 @@ export function ownTextRegions(el: Element): {
     range.setStart(node, start);
     range.setEnd(node, content.trimEnd().length);
     for (const r of Array.from(range.getClientRects())) {
+      ownRects++;
       if (
         (!clipsX && (r.left < box.left - 1 || r.right > box.right + 1)) ||
         (!clipsY && (r.top < box.top - 1 || r.bottom > box.bottom + 1))
       ) {
         overflows = true;
+      }
+      // Wholly outside the box, it paints nothing in the screenshot: there
+      // is nothing of it to compare (#2322 review, round 6).
+      if (
+        r.right <= box.left ||
+        r.left >= box.right ||
+        r.bottom <= box.top ||
+        r.top >= box.bottom
+      ) {
+        continue;
       }
       regions.push([
         (r.left - box.left - pad) * scale,
@@ -327,12 +341,14 @@ export function ownTextRegions(el: Element): {
       ]);
     }
   }
+  if (ownRects > 0 && regions.length === 0) overflows = true;
   return { regions: regions.length > 0 ? regions : null, overflows };
 }
 
 /** What the pixel check found for one 1:1 node. Only `invisible`,
  *  `unresolved` and `error` are reported. `overflow`: its text paints outside
- *  its own box, which its screenshot cannot show, so it is named, not judged.
+ *  its own box, or none of it is left inside, so its screenshot cannot show
+ *  it: named, not judged.
  *  `unchecked` is set by the spec, not here: the node came after the run's
  *  time budget ran out. */
 export type EqualVerdict =

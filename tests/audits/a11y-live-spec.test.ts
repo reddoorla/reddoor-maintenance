@@ -988,8 +988,13 @@ const SITE_Q: SiteConfig = {
  *     page: anything below would overlap the spilled text, and axe would
  *     file it as obscured instead; and at `line-height: normal`, since at the
  *     page's 1.5 axe leaves it out of the rule altogether.
+ *   - Review round 6: legible white text its own box clips (an ellipsis, a
+ *     fixed-height excerpt, `overflow-x: clip` alone, which clips one axis:
+ *     judged on what shows, so drawn); and white text scrolled out of a
+ *     scrolling row, none of it left in the box to compare (named
+ *     `overflow`, not judged: compared over nothing, it read invisible).
  */
-const VISIBLE = `<h2 id="outline-text" style="font-size: 48px; color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><h2 id="stroke-over-color" style="font-size: 48px; color: #000; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><p id="clipped-text" style="background-color: #c00; -webkit-background-clip: text; background-clip: text; color: transparent">${T}</p><div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -10"><div style="position: absolute; top: -10vh; left: -10vw; width: 125vw; height: 125vh"><div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(ellipse 115% 115% at 75% 5%, hsl(210, 100%, 40%) 0%, hsl(230, 100%, 20%) 60%)"></div></div></div><p id="over-gradient" style="color: #fff">${T}</p><p id="own-fill" style="color: #fff; -webkit-text-fill-color: #fff">${T}</p><div id="shadow-visible-host"></div><script>document.getElementById("shadow-visible-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-visible" style="color: #fff">${T}</p>';</script><label id="guests-label" style="color: #fff">Guests <input id="empty-number" type="number" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label><label id="name-label" style="color: #fff">Name <input id="empty-over-gradient" type="text" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label><p id="overflowing" style="color: #fff; height: 2px; margin: 0; line-height: normal">${T}</p>`;
+const VISIBLE = `<h2 id="outline-text" style="font-size: 48px; color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><h2 id="stroke-over-color" style="font-size: 48px; color: #000; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><p id="clipped-text" style="background-color: #c00; -webkit-background-clip: text; background-clip: text; color: transparent">${T}</p><div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -10"><div style="position: absolute; top: -10vh; left: -10vw; width: 125vw; height: 125vh"><div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(ellipse 115% 115% at 75% 5%, hsl(210, 100%, 40%) 0%, hsl(230, 100%, 20%) 60%)"></div></div></div><p id="over-gradient" style="color: #fff">${T}</p><p id="own-fill" style="color: #fff; -webkit-text-fill-color: #fff">${T}</p><div id="shadow-visible-host"></div><script>document.getElementById("shadow-visible-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-visible" style="color: #fff">${T}</p>';</script><label id="guests-label" style="color: #fff">Guests <input id="empty-number" type="number" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label><label id="name-label" style="color: #fff">Name <input id="empty-over-gradient" type="text" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label><div style="width: 300px"><p id="truncated-visible" style="color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100px">A very long ellipsis text that overflows</p><p id="fixed-height-visible" style="color: #fff; overflow: hidden; height: 40px; width: 150px">${T} ${T}</p><p id="x-clip-visible" style="color: #fff; white-space: nowrap; overflow-x: clip; width: 100px">A very long clipped text that overflows</p><div id="scrolled-out" tabindex="0" style="color: #fff; overflow-x: auto; white-space: nowrap; width: 150px">Own text<span style="display: inline-block; width: 600px"></span></div></div><script>document.getElementById("scrolled-out").scrollLeft = 400;</script><p id="overflowing" style="color: #fff; height: 2px; margin: 0; line-height: normal">${T}</p>`;
 const WILLIAMSON_HOME = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home hero</title><style>body { margin: 0; background: #fff; color: #111; font: 16px/1.5 sans-serif; }</style></head><body><header style="pointer-events: none; position: fixed; left: 0; right: 0; top: 0; z-index: 50; height: 120px"><div style="pointer-events: auto; display: flex; justify-content: space-between; max-width: 1280px; margin: 0 auto; padding: 0 10px; transform: translateY(1px)"><nav aria-label="Main" style="padding: 32px 0 32px 32px"><ul style="display: flex; list-style: none; margin: 0; padding: 0"><li><a id="nav-link" href="/projects" style="display: block; margin: 0 8px; padding: 8px; white-space: nowrap; color: #fff">Projects</a></li></ul></nav></div></header><section style="position: relative; height: 45vh"><img alt="" src="/hero.svg" style="position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover"></section><main><h1>Home hero</h1><p>${T}</p><div style="height: 3000px"></div></main></body></html>`;
 const SITE_K: SiteConfig = {
   pages: {
@@ -1646,6 +1651,10 @@ describe("audits/a11y — text the same colour as its ground fails, run for real
       "/contact #empty-number drawn",
       "/contact #name-label drawn",
       "/contact #empty-over-gradient drawn",
+      "/contact #truncated-visible drawn",
+      "/contact #fixed-height-visible drawn",
+      "/contact #x-clip-visible drawn",
+      "/contact #scrolled-out overflow",
       "/contact #overflowing overflow",
       "/home-hero #nav-link drawn",
     ]);
@@ -1685,10 +1694,11 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
       leadBRight: number;
       empty: ReturnType<typeof ownTextRegions>;
       spill: ReturnType<typeof ownTextRegions>;
+      scrolled: ReturnType<typeof ownTextRegions>;
     };
   };
   const reads: Record<"plain" | "csp", Read | undefined> = { plain: undefined, csp: undefined };
-  const BODY = `<div id="clip" style="background-image: linear-gradient(red, blue); background-clip: text; color: transparent;"><p id="node" style="color: red !important; -webkit-text-fill-color: rgb(255, 0, 0); -webkit-text-stroke-color: rgb(0, 0, 255); text-shadow: rgb(0, 0, 0) 1px 1px; margin: 4px;">Node <span id="child">child</span> <img id="icon" alt="" width="4" height="4"></p></div><p id="sibling">Sibling</p><p id="lead"><b id="lead-b">x</b> lead text</p><p id="spill" style="height: 2px; margin: 0px 0px 24px;">Spilling text</p><div id="plain-parent" style="background: rgb(238, 238, 238);"><p id="bare">Bare <b id="bold">bold</b></p></div>`;
+  const BODY = `<div id="clip" style="background-image: linear-gradient(red, blue); background-clip: text; color: transparent;"><p id="node" style="color: red !important; -webkit-text-fill-color: rgb(255, 0, 0); -webkit-text-stroke-color: rgb(0, 0, 255); text-shadow: rgb(0, 0, 0) 1px 1px; margin: 4px;">Node <span id="child">child</span> <img id="icon" alt="" width="4" height="4"></p></div><p id="sibling">Sibling</p><p id="lead"><b id="lead-b">x</b> lead text</p><p id="spill" style="height: 2px; margin: 0px 0px 24px;">Spilling text</p><div id="scrolled" style="overflow-x: auto; white-space: nowrap; width: 150px;">Scrolled text<span style="display: inline-block; width: 600px;"></span></div><div id="plain-parent" style="background: rgb(238, 238, 238);"><p id="bare">Bare <b id="bold">bold</b></p></div>`;
 
   beforeAll(async () => {
     browser = await chromium.launch();
@@ -1736,6 +1746,13 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
               document.getElementById("lead-b")!.getBoundingClientRect().right - leadBox.left,
             empty: regionsOf(document.getElementById("icon")!),
             spill: regionsOf(document.getElementById("spill")!),
+            scrolled: (() => {
+              const row = document.getElementById("scrolled")!;
+              row.scrollLeft = 400;
+              const read = regionsOf(row);
+              row.scrollLeft = 0;
+              return read;
+            })(),
           };
           const hide = new Function(`return (${hideSrc});`)() as typeof hideTextPaint;
           const restore = new Function(`return (${restoreSrc});`)() as typeof restoreTextPaint;
@@ -1818,7 +1835,7 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
       expect(read?.hidden["plain-parent"]?.bgImage).toBe("none");
     });
 
-    it(`measures where the node's own text paints: no edge spaces, padded by its shadow, none for no text, spill flagged (${mode})`, () => {
+    it(`measures where the node's own text paints: no edge spaces, padded by its shadow, none for no text, spill and scrolled-out flagged (${mode})`, () => {
       const read = reads[mode];
       // "Node " then a <span>: one box over "Node" alone, padded by 1px plus
       // the shadow's two 1px lengths, from the node's own border box.
@@ -1837,6 +1854,9 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
       expect(r.empty).toEqual({ regions: null, overflows: false });
       // Text spilling from a box 2px tall: its screenshot cannot show it.
       expect(r.spill.overflows).toBe(true);
+      // Its own text scrolled out of a scrolling row: the box clips it, so it
+      // spills nowhere, but none of it is left to compare (review round 6).
+      expect(r.scrolled.overflows).toBe(true);
     });
 
     it(`restores every inline declaration, its order and priority, and no style attribute where none was (${mode})`, () => {
