@@ -32,6 +32,17 @@ import {
   unparseableColourRemedy,
   unparseableContrastNodes,
 } from "../../src/audits/util/contrast-unmeasured.js";
+import { deflateSync, inflateSync } from "node:zlib";
+import {
+  contrastEqualHelp,
+  equalContrastNodes,
+  EQUAL_CHECK_BUDGET_MS,
+  EQUAL_PIXEL_TOLERANCE,
+  describeEqualUnchecked,
+  samePixels,
+  screenEqualNode,
+  type SavedPaint,
+} from "../../src/audits/util/contrast-equal.js";
 import { readAxeResults } from "../../src/audits/util/axe-results.js";
 import {
   canExcludeBlendNode,
@@ -67,6 +78,7 @@ type A11yArtifact = {
     blendMode: string | null;
     target: unknown;
   }>;
+  equalRatioVisible?: Array<{ route: string; target: unknown; reason: string }>;
 };
 
 /**
@@ -858,6 +870,16 @@ describe("audits/a11y — describeViolations", () => {
       },
     ]);
     expect(text).toBe("route-missing on x (/x returned 404), color-contrast on y");
+  });
+
+  // #2322: contrast-equal's help names the colours and the remedy, so it is
+  // the finding, like contrast-unmeasured's.
+  it("carries contrast-equal's help, which names the colours axe measured at 1:1", () => {
+    expect(
+      describeViolations([
+        { id: "contrast-equal", impact: "serious", route: "contact", help: "1 element(s) …" },
+      ]),
+    ).toBe("contrast-equal on contact (1 element(s) …)");
   });
 
   // #100 review: an error thrown while the reveal pass ran is labelled with
@@ -2194,6 +2216,26 @@ describe("audits/a11y — contrast that was never measured (#888)", () => {
     expect(analyze).toBeLessThan(detect);
     expect(detect).toBeLessThan(split);
     expect(errored).toBeLessThan(split);
+    // #2322: text the same colour as its ground is read in the same place.
+    const equal = spec.indexOf("for (const n of equalContrastNodes(results))");
+    expect(equal).toBeGreaterThan(analyze);
+    expect(equal).toBeLessThan(split);
+    expect(spec).toContain(
+      'derived.push({ id: "contrast-equal", impact: "serious", nodes: equal });',
+    );
+    // Each 1:1 node is confirmed by pixels before the finding is made (#2322,
+    // the operator's pick of 12-03), and only a visible verdict drops it.
+    const pixels = spec.indexOf("await screenEqualNode(page, n.target, {");
+    expect(pixels).toBeGreaterThan(equal);
+    expect(pixels).toBeLessThan(split);
+    expect(spec).toContain(
+      'if (verdict === "drawn" || verdict === "unsettled" || verdict === "overflow") {',
+    );
+    expect(spec).toContain("const screenEqualNode = async function screenEqualNode(");
+    expect(spec).toContain("const samePixels = function samePixels(");
+    expect(spec).toContain("const EQUAL_PIXEL_TOLERANCE = 2;");
+    expect(spec).toContain('import { inflateSync } from "node:zlib";');
+    expect(spec).not.toContain("hasTransparentFill");
     expect(split).toBeLessThan(measured);
     expect(measured).toBeLessThan(loopFinally);
     // The derived findings join axe's violations BEFORE the frame paths are
@@ -3239,5 +3281,589 @@ describe("audits/a11y — an unsupported blend mode is not measured, not a failu
     }
     expect(spec).toContain("rerun = await runAxe([rule], excluded);");
     expect(spec).toContain("blendUnmeasured: blendSkipped,");
+  });
+});
+
+/**
+ * #2322: text the same colour as its ground. axe-core files a node whose ratio
+ * truncates to 1:1 under `incomplete` with `messageKey: "equalRatio"` ("Element
+ * has a 1:1 contrast ratio with the background"), so invisible text read as a
+ * clean page. These hold the edges; the live spec test proves axe produces it.
+ */
+describe("audits/a11y — the #2322 detection's pure pieces", () => {
+  const keyed = (messageKey: string, extra: Record<string, unknown> = {}) => ({
+    id: "color-contrast",
+    data: { messageKey, ...extra },
+  });
+  const same = (target: string, fg = "#ffffff", bg = "#ffffff") => ({
+    target: [target],
+    any: [keyed("equalRatio", { fgColor: fg, bgColor: bg, contrastRatio: 1 })],
+  });
+
+  it("returns only the color-contrast nodes axe found at 1:1 against their ground", () => {
+    const white = same("#white");
+    const gradient = { target: ["#gradient"], any: [keyed("bgGradient")] };
+    const image = { target: ["#hero"], any: [keyed("bgImage")] };
+    const obscured = { target: ["#under"], any: [keyed("elmPartiallyObscured")] };
+    const band = {
+      target: ["#band"],
+      any: [keyed("colorParse", { colorParse: "oklch(0.2 0 none)" })],
+    };
+    expect(
+      equalContrastNodes({
+        incomplete: [
+          // Another rule's node carrying the same key must not be counted,
+          // and it comes first, so reading the first rule would find nothing.
+          { id: "link-in-text-block", nodes: [same("#link")] },
+          { id: "color-contrast", nodes: [white, gradient, image, obscured, band] },
+        ],
+      }),
+    ).toEqual([white]);
+  });
+
+  // Mutation 4: a detection that looked only at the first node would miss it.
+  it("finds a 1:1 node that comes after a node incomplete for another reason", () => {
+    const gradient = { target: ["#gradient"], any: [keyed("bgGradient")] };
+    const second = same("#second");
+    const third = same("#third", "#000000", "#000000");
+    expect(
+      equalContrastNodes({
+        incomplete: [{ id: "color-contrast", nodes: [gradient, second, third] }],
+      }),
+    ).toEqual([second, third]);
+  });
+
+  it("finds the key in any of axe's three check lists, and tolerates null data", () => {
+    const inAll = { target: ["#a"], all: [keyed("equalRatio")] };
+    const inNone = { target: ["#b"], none: [keyed("equalRatio")] };
+    const noData = { target: ["#c"], any: [{ id: "color-contrast", data: null }, null] };
+    expect(
+      equalContrastNodes({
+        incomplete: [{ id: "color-contrast", nodes: [inAll, inNone, noData] }],
+      }),
+    ).toEqual([inAll, inNone]);
+  });
+
+  it("returns nothing when the rule is not incomplete at all", () => {
+    expect(equalContrastNodes({})).toEqual([]);
+    expect(equalContrastNodes({ incomplete: [] })).toEqual([]);
+    expect(equalContrastNodes({ incomplete: [{ id: "color-contrast" }] })).toEqual([]);
+  });
+
+  // Mutation 2: every OTHER incomplete reason, read from axe's own message
+  // table, so a key axe adds is covered the day it ships. Each stays out.
+  it("reports none of color-contrast's other incomplete reasons, as axe itself lists them", () => {
+    const fromAxePlaywright = createRequire(
+      createRequire(import.meta.url).resolve("@axe-core/playwright"),
+    );
+    const axe = fromAxePlaywright("axe-core") as {
+      _audit: { data: { checks: Record<string, { messages: { incomplete: object } }> } };
+    };
+    const keys = Object.keys(axe._audit.data.checks["color-contrast"]?.messages.incomplete ?? {});
+    // Not vacuous: the key that IS reported is in axe's table, beside a dozen others.
+    expect(keys).toContain("equalRatio");
+    const others = keys.filter((k) => k !== "equalRatio");
+    expect(others.length).toBeGreaterThanOrEqual(10);
+    const nodes = others.map((k) => ({ target: [`#${k}`], any: [keyed(k)] }));
+    expect(equalContrastNodes({ incomplete: [{ id: "color-contrast", nodes }] })).toEqual([]);
+  });
+
+  it("names the count and up to two colour pairs axe measured at 1:1", () => {
+    expect(contrastEqualHelp([same("#a"), same("#b")])).toBe(
+      "2 element(s) the same colour as the background behind them (1:1 contrast: #ffffff on #ffffff), so they cannot be seen — give the text a colour that contrasts with that background",
+    );
+    expect(
+      contrastEqualHelp([
+        same("#a"),
+        same("#b", "#000000", "#000000"),
+        same("#c", "#fefefe", "#ffffff"),
+      ]),
+    ).toContain("(1:1 contrast: #ffffff on #ffffff, #000000 on #000000, +1 more)");
+    // 1:1 is a truncated ratio, not identical colours: the text colour is named first.
+    expect(contrastEqualHelp([same("#a", "#fefefe", "#ffffff")])).toContain(
+      "(1:1 contrast: #fefefe on #ffffff)",
+    );
+    // No colours recorded: still a count and the remedy, no empty "()".
+    expect(contrastEqualHelp([{ any: [keyed("equalRatio")] }])).toBe(
+      "1 element(s) the same colour as the background behind them (1:1 contrast), so they cannot be seen — give the text a colour that contrasts with that background",
+    );
+  });
+
+  // Injected with toString(), so it must not lean on anything outside itself.
+  it("each piece survives serialization into the spec", () => {
+    const revivedDetect = new Function(
+      `return (${equalContrastNodes.toString()});`,
+    )() as typeof equalContrastNodes;
+    const white = same("#white");
+    expect(revivedDetect({ incomplete: [{ id: "color-contrast", nodes: [white] }] })).toEqual([
+      white,
+    ]);
+    const revivedHelp = new Function(
+      `return (${contrastEqualHelp.toString()});`,
+    )() as typeof contrastEqualHelp;
+    expect(revivedHelp([white])).toContain("1 element(s) the same colour");
+  });
+});
+
+/**
+ * A PNG as Chromium writes one (8-bit, not interlaced), built here so the
+ * decoder meets every row filter. Each row of `rows` is RGB(A) bytes; the
+ * filter for row y is `filters[y % filters.length]`.
+ */
+function png(
+  w: number,
+  rows: number[][],
+  { alpha = false, filters = [0, 1, 2, 3, 4], depth = 8 } = {},
+): Uint8Array {
+  const bpp = alpha ? 4 : 3;
+  const raw: number[] = [];
+  let prev = new Array<number>(w * bpp).fill(0);
+  rows.forEach((row, y) => {
+    const f = filters[y % filters.length]!;
+    raw.push(f);
+    for (let x = 0; x < row.length; x++) {
+      const left = x >= bpp ? row[x - bpp]! : 0;
+      const up = prev[x]!;
+      const corner = x >= bpp ? prev[x - bpp]! : 0;
+      let pred = 0;
+      if (f === 1) pred = left;
+      else if (f === 2) pred = up;
+      else if (f === 3) pred = (left + up) >> 1;
+      else if (f === 4) {
+        const est = left + up - corner;
+        const pa = Math.abs(est - left);
+        const pb = Math.abs(est - up);
+        const pc = Math.abs(est - corner);
+        pred = pa <= pb && pa <= pc ? left : pb <= pc ? up : corner;
+      }
+      raw.push((row[x]! - pred + 256) & 255);
+    }
+    prev = row;
+  });
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    return Buffer.concat([len, Buffer.from(type, "latin1"), data, Buffer.alloc(4)]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(rows.length, 4);
+  ihdr[8] = depth;
+  ihdr[9] = alpha ? 6 : 2;
+  const deflated = deflateSync(Buffer.from(raw));
+  // Two IDAT chunks, as a large screenshot has.
+  const half = Math.floor(deflated.length / 2);
+  return new Uint8Array(
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk("IHDR", ihdr),
+      chunk("IDAT", deflated.subarray(0, half)),
+      chunk("IDAT", deflated.subarray(half)),
+      chunk("IEND", Buffer.alloc(0)),
+    ]),
+  );
+}
+
+/** A w x h image of varied pixels, so every filter has real neighbours. */
+function pixels(w: number, h: number, bpp = 3, nudge?: { at: number; by: number }): number[][] {
+  const rows: number[][] = [];
+  for (let y = 0; y < h; y++) {
+    const row: number[] = [];
+    for (let x = 0; x < w * bpp; x++) row.push((x * 37 + y * 91 + 13) % 251);
+    rows.push(row);
+  }
+  if (nudge) {
+    const row = rows[Math.floor(nudge.at / (w * bpp))]!;
+    const i = nudge.at % (w * bpp);
+    row[i] = row[i]! + nudge.by;
+  }
+  return rows;
+}
+
+describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
+  const inflate = (d: Uint8Array) => new Uint8Array(inflateSync(d));
+
+  it("reads identical pixels as the same through every PNG row filter", () => {
+    const a = png(7, pixels(7, 10));
+    // Same pixels, other filters: different bytes, same image.
+    const b = png(7, pixels(7, 10), { filters: [4, 3, 2, 1, 0] });
+    expect(Buffer.compare(Buffer.from(a), Buffer.from(b))).not.toBe(0);
+    expect(samePixels(a, b, inflate, 0)).toBe(true);
+  });
+
+  it("holds the tolerance exactly: within it is the same, one past it is not", () => {
+    // A red channel late in the image, on a row filtered by Paeth.
+    const at = 9 * 7 * 3 + 6;
+    const base = png(7, pixels(7, 10));
+    const within = png(7, pixels(7, 10, 3, { at, by: EQUAL_PIXEL_TOLERANCE }));
+    const past = png(7, pixels(7, 10, 3, { at, by: EQUAL_PIXEL_TOLERANCE + 1 }));
+    expect(samePixels(base, within, inflate, EQUAL_PIXEL_TOLERANCE)).toBe(true);
+    expect(samePixels(base, past, inflate, EQUAL_PIXEL_TOLERANCE)).toBe(false);
+    expect(samePixels(within, base, inflate, EQUAL_PIXEL_TOLERANCE)).toBe(true);
+    expect(samePixels(base, within, inflate, 0)).toBe(false);
+  });
+
+  it("is measured at 2, not guessed wider", () => {
+    expect(EQUAL_PIXEL_TOLERANCE).toBe(2);
+  });
+
+  it("reads RGBA, compares colour only, and calls boxes of another size different", () => {
+    const rgba = pixels(5, 4, 4);
+    const otherAlpha = rgba.map((row) => row.map((v, i) => (i % 4 === 3 ? 255 - v : v)));
+    expect(
+      samePixels(png(5, rgba, { alpha: true }), png(5, otherAlpha, { alpha: true }), inflate, 0),
+    ).toBe(true);
+    const rgb = rgba.map((row) => row.filter((_, i) => i % 4 !== 3));
+    expect(samePixels(png(5, rgba, { alpha: true }), png(5, rgb), inflate, 0)).toBe(true);
+    expect(samePixels(png(5, pixels(5, 4)), png(5, pixels(5, 5)), inflate, 0)).toBe(false);
+    expect(samePixels(png(5, pixels(5, 4)), png(4, pixels(4, 4)), inflate, 0)).toBe(false);
+  });
+
+  it("compares only inside the given regions, clamped to the image", () => {
+    // Channel 7 is pixel (2, 0); channel 3*4*2 + 1 is pixel (0, 2).
+    const base = png(4, pixels(4, 3));
+    const nudged = png(4, pixels(4, 3, 3, { at: 7, by: 40 }));
+    expect(samePixels(base, nudged, inflate, 2, [[0, 1, 4, 2]])).toBe(true);
+    expect(samePixels(base, nudged, inflate, 2, [[2, 0, 1, 1]])).toBe(false);
+    // A region partly off the image, and one fractional, both still cover (2, 0).
+    expect(samePixels(base, nudged, inflate, 2, [[-3, -3, 6, 4]])).toBe(false);
+    expect(samePixels(base, nudged, inflate, 2, [[2.5, 0.2, 0.2, 0.2]])).toBe(false);
+    // Several regions: the change is in the second.
+    expect(
+      samePixels(base, nudged, inflate, 2, [
+        [0, 2, 1, 1],
+        [1, 0, 2, 1],
+      ]),
+    ).toBe(false);
+    // No regions given: the whole image.
+    expect(samePixels(base, nudged, inflate, 2, null)).toBe(false);
+  });
+
+  it("throws on a PNG it cannot decode, rather than guess", () => {
+    const sixteen = png(2, pixels(2, 2), { depth: 16 });
+    expect(() => samePixels(sixteen, sixteen, inflate, 0)).toThrow(/unsupported PNG/);
+    expect(() => samePixels(new Uint8Array(20), new Uint8Array(20), inflate, 0)).toThrow(
+      /not a PNG/,
+    );
+  });
+
+  /**
+   * A page whose one element's three screenshots are given, recording what
+   * screenEqualNode asked of it. `shots` entries that are Errors throw.
+   */
+  function fakePage(
+    shots: Array<Uint8Array | Error>,
+    { resolves = true, field = null as { tagName: string; value: string } | null } = {},
+  ) {
+    const log: string[] = [];
+    const args: unknown[] = [];
+    const disposed: string[] = [];
+    let shot = 0;
+    const saved: SavedPaint = [];
+    const paint = {
+      evaluate: async (fn: (s: SavedPaint) => void) => {
+        log.push(`restore:${fn.name}`);
+        fn(saved);
+      },
+      dispose: async () => void disposed.push("paint"),
+    };
+    const node = field ?? { tagName: "P", value: "" };
+    const el = {
+      evaluate: async <R>(fn: (e: Element) => R) => fn(node as unknown as Element),
+      screenshot: async () => {
+        const s = shots[shot++];
+        log.push(field ? `shot:${field.value}` : "shot");
+        if (s instanceof Error) throw s;
+        return s!;
+      },
+      evaluateHandle: async (fn: (e: Element) => unknown) => {
+        log.push(`hide:${fn.name}`);
+        return paint;
+      },
+      dispose: async () => void disposed.push("element"),
+    };
+    const page = {
+      evaluate: async () => void log.push("top"),
+      evaluateHandle: async (fn: unknown, arg: unknown) => {
+        args.push(arg);
+        return {
+          asElement: () => (resolves ? el : null),
+          dispose: async () => void disposed.push(resolves ? "element" : "null-handle"),
+        };
+      },
+    };
+    return { page, log, args, disposed };
+  }
+  const deps = {
+    resolveTargetElement: () => null,
+    hideTextPaint: function hideTextPaint() {
+      return [] as SavedPaint;
+    },
+    restoreTextPaint: function restoreTextPaint() {},
+    samePixels,
+    ownTextRegions: () => ({ regions: null, overflows: false }),
+    inflate,
+    tolerance: EQUAL_PIXEL_TOLERANCE,
+    timeout: 5000,
+  };
+  const plain = png(4, pixels(4, 3));
+  const text = png(4, pixels(4, 3, 3, { at: 7, by: 40 }));
+
+  it("reports a node whose text changes nothing when hidden: invisible", async () => {
+    const f = fakePage([text, text, text]);
+    expect(await screenEqualNode(f.page, ["#same"], deps)).toBe("invisible");
+    // Two painted shots before anything is touched; nothing after the restore.
+    expect(f.log).toEqual([
+      "top",
+      "shot",
+      "shot",
+      "hide:hideTextPaint",
+      "shot",
+      "restore:restoreTextPaint",
+    ]);
+  });
+
+  it("applies the measured tolerance: mid-tone text hidden within 2 is still invisible", async () => {
+    // Same-colour mid-tone text differs from its hidden box by up to 2 (measured).
+    const hidden = png(4, pixels(4, 3, 3, { at: 7, by: 40 + EQUAL_PIXEL_TOLERANCE }));
+    const f = fakePage([text, text, hidden]);
+    expect(await screenEqualNode(f.page, ["#mid"], deps)).toBe("invisible");
+    const past = png(4, pixels(4, 3, 3, { at: 7, by: 40 + EQUAL_PIXEL_TOLERANCE + 1 }));
+    expect(await screenEqualNode(fakePage([text, text, past]).page, ["#mid"], deps)).toBe("drawn");
+  });
+
+  it("compares the painted and hidden shots only where the node's own text paints", async () => {
+    const regions: Array<unknown> = [];
+    const tolerances: number[] = [];
+    const spyDeps = {
+      ...deps,
+      ownTextRegions: () => ({
+        regions: [[0, 1, 4, 2]] as [number, number, number, number][],
+        overflows: false,
+      }),
+      samePixels: (
+        a: Uint8Array,
+        b: Uint8Array,
+        inf: (d: Uint8Array) => Uint8Array,
+        tol: number,
+        r?: unknown,
+      ) => {
+        regions.push(r);
+        tolerances.push(tol);
+        return samePixels(a, b, inf, tol, r as [number, number, number, number][] | null);
+      },
+    };
+    // The change is at (2, 0), outside the text's region: not the text.
+    const f = fakePage([text, text, plain]);
+    expect(await screenEqualNode(f.page, ["#icon"], spyDeps)).toBe("invisible");
+    expect(regions).toEqual([[[0, 1, 4, 2]], [[0, 1, 4, 2]]]);
+    // Both comparisons, the unsettled one too, at the measured tolerance.
+    expect(tolerances).toEqual([EQUAL_PIXEL_TOLERANCE, EQUAL_PIXEL_TOLERANCE]);
+  });
+
+  it("names a node whose text paints outside its own box, without judging it", async () => {
+    const field = { tagName: "INPUT", value: "" };
+    const f = fakePage([text, text, text], { field });
+    const spill = { ...deps, ownTextRegions: () => ({ regions: null, overflows: true }) };
+    expect(await screenEqualNode(f.page, ["#spill"], spill)).toBe("overflow");
+    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual([]);
+    expect(field.value).toBe("");
+  });
+
+  it("judges an empty field on a probe value, and empties it again", async () => {
+    const field = { tagName: "INPUT", value: "" };
+    const f = fakePage([text, text, text], { field });
+    expect(await screenEqualNode(f.page, ["#email"], deps)).toBe("invisible");
+    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual([
+      "shot:Mg Wy 0",
+      "shot:Mg Wy 0",
+      "shot:Mg Wy 0",
+    ]);
+    expect(field.value).toBe("");
+    // A textarea too, and emptied on an error.
+    const g = { tagName: "TEXTAREA", value: "" };
+    const tf = fakePage([text, text, new Error("x")], { field: g });
+    await screenEqualNode(tf.page, ["#t"], deps);
+    expect(tf.log.filter((l) => l.startsWith("shot"))).toEqual([
+      "shot:Mg Wy 0",
+      "shot:Mg Wy 0",
+      "shot:Mg Wy 0",
+    ]);
+    expect(g.value).toBe("");
+    const typed = { tagName: "INPUT", value: "hello" };
+    await screenEqualNode(fakePage([text, text, text], { field: typed }).page, ["#i"], deps);
+    expect(typed.value).toBe("hello");
+  });
+
+  it("fills a number field with a digit, and leaves a field that refuses both probes as it is", async () => {
+    // A field that, like Chromium's number input, refuses anything but digits.
+    const digitsOnly = (accepts: RegExp) => {
+      let v = "";
+      return {
+        tagName: "INPUT",
+        get value() {
+          return v;
+        },
+        set value(next: string) {
+          v = next === "" || accepts.test(next) ? next : "";
+        },
+      };
+    };
+    const number = digitsOnly(/^\d+$/);
+    const f = fakePage([text, text, text], { field: number });
+    await screenEqualNode(f.page, ["#guests"], deps);
+    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual(["shot:80", "shot:80", "shot:80"]);
+    expect(number.value).toBe("");
+    // A date field takes neither: judged on what it draws, never written.
+    const date = digitsOnly(/^\d{4}-\d{2}-\d{2}$/);
+    const g = fakePage([text, text, text], { field: date });
+    await screenEqualNode(g.page, ["#when"], deps);
+    expect(g.log.filter((l) => l.startsWith("shot"))).toEqual(["shot:", "shot:", "shot:"]);
+  });
+
+  it("drops a node whose text changes the pixels: drawn", async () => {
+    const f = fakePage([text, text, plain]);
+    expect(await screenEqualNode(f.page, ["#drawn"], deps)).toBe("drawn");
+  });
+
+  it("drops a box that changed by itself between the painted shots: unsettled", async () => {
+    // Hidden equal to the first shot: read naively, that is invisible.
+    const f = fakePage([text, plain, text]);
+    expect(await screenEqualNode(f.page, ["#carousel"], deps)).toBe("unsettled");
+    // Decided before the paint is touched.
+    expect(f.log).toEqual(["top", "shot", "shot"]);
+  });
+
+  it("resolves the target's one entry whole: a shadow path is walked, never joined", async () => {
+    const f = fakePage([text, text, text]);
+    await screenEqualNode(f.page, [["#host", "p"]], deps);
+    expect(f.args).toEqual([["#host", "p"]]);
+    const g = fakePage([text, text, text]);
+    await screenEqualNode(g.page, ["#plain"], deps);
+    expect(g.args).toEqual(["#plain"]);
+  });
+
+  it("keeps a node in a frame reported without touching the page", async () => {
+    const f = fakePage([text, plain, text]);
+    expect(await screenEqualNode(f.page, ["iframe", "p"], deps)).toBe("unresolved");
+    expect(f.args).toEqual([]);
+    expect(await screenEqualNode(f.page, [], deps)).toBe("unresolved");
+    expect(await screenEqualNode(f.page, "#bare", deps)).toBe("unresolved");
+  });
+
+  it("keeps a node that resolves to no element reported", async () => {
+    const f = fakePage([text, plain, text], { resolves: false });
+    expect(await screenEqualNode(f.page, ["#gone"], deps)).toBe("unresolved");
+    expect(f.disposed).toEqual(["null-handle"]);
+  });
+
+  it("keeps a node reported when a screenshot throws, and restores the paint it hid", async () => {
+    // Throws on the hidden shot, after the paint was hidden: restored anyway.
+    const f = fakePage([text, text, new Error("Timeout 5000ms exceeded")]);
+    expect(await screenEqualNode(f.page, ["#slow"], deps)).toBe("error");
+    expect(f.log).toEqual([
+      "top",
+      "shot",
+      "shot",
+      "hide:hideTextPaint",
+      "shot",
+      "restore:restoreTextPaint",
+    ]);
+    const g = fakePage([new Error("Element is not visible")]);
+    expect(await screenEqualNode(g.page, ["#hidden"], deps)).toBe("error");
+    // A PNG it cannot decode is an error too, never a verdict.
+    const bad = png(2, pixels(2, 2), { depth: 16 });
+    const h = fakePage([bad, bad, bad]);
+    expect(await screenEqualNode(h.page, ["#odd"], deps)).toBe("error");
+  });
+
+  it("disposes every handle it made, on every path", async () => {
+    for (const shots of [
+      [text, text, text],
+      [text, text, plain],
+      [text, text, new Error("x")],
+    ]) {
+      const f = fakePage(shots);
+      await screenEqualNode(f.page, ["#n"], deps);
+      expect(f.disposed.sort()).toEqual(["element", "paint"]);
+    }
+  });
+
+  it("bounds the whole run's check by a time budget, and names what it left unchecked", async () => {
+    expect(EQUAL_CHECK_BUDGET_MS).toBe(90_000);
+    const spec = await specOf();
+    expect(spec).toContain("const EQUAL_CHECK_BUDGET_MS = 90000;");
+    // Checked before each node, counted across routes (declared once, outside the loop).
+    const declared = spec.indexOf("let equalCheckMs = 0;");
+    const loop = spec.indexOf(
+      "for (const { path, name, placeholder404Ok, sourceAbsent } of pages)",
+    );
+    expect(declared).toBeGreaterThan(-1);
+    expect(declared).toBeLessThan(loop);
+    expect(spec).toMatch(
+      /if \(equalCheckMs >= EQUAL_CHECK_BUDGET_MS\) \{\s+equalRatioVisible\.push\(\{ route: name, target: n\.target, reason: "unchecked" \}\);\s+continue;/,
+    );
+    expect(spec).toContain("equalCheckMs += Date.now() - checkStarted;");
+    // The clock starts before the check and stops after it.
+    const gate = spec.indexOf("if (equalCheckMs >= EQUAL_CHECK_BUDGET_MS) {");
+    const started = spec.indexOf("const checkStarted = Date.now();");
+    const check = spec.indexOf("await screenEqualNode(page, n.target, {");
+    const counted = spec.indexOf("equalCheckMs += Date.now() - checkStarted;");
+    expect(gate).toBeLessThan(started);
+    expect(started).toBeLessThan(check);
+    expect(check).toBeLessThan(counted);
+  });
+
+  it("says where the budget left nodes unchecked, and nothing for checked ones", () => {
+    expect(
+      describeEqualUnchecked([
+        { route: "/", reason: "unchecked" },
+        { route: "/", reason: "drawn" },
+        { route: "/a", reason: "unchecked" },
+        { route: "/", reason: "unchecked" },
+      ]),
+    ).toBe(
+      "3 element(s) measured at 1:1 not checked for visibility — the run's time budget ran out: / (2), /a (1)",
+    );
+    expect(describeEqualUnchecked([{ route: "/", reason: "drawn" }])).toBe("");
+  });
+
+  it("warns — never passes clean, never fails — when the budget left a node unchecked", async () => {
+    const result = await a11yAudit({
+      site: { path: await tmpSite() },
+      spawn: playwrightSpawn({
+        totalViolations: 0,
+        byImpact: {},
+        equalRatioVisible: [
+          { route: "/", target: ["#a"], reason: "drawn" },
+          { route: "/", target: ["#b"], reason: "unchecked" },
+        ],
+      }),
+    });
+    expect(result.status).toBe("warn");
+    expect(result.summary).toContain(
+      "; 1 element(s) measured at 1:1 not checked for visibility — the run's time budget ran out: / (1)",
+    );
+    const visibleOnly = await a11yAudit({
+      site: { path: await tmpSite() },
+      spawn: playwrightSpawn({
+        totalViolations: 0,
+        byImpact: {},
+        equalRatioVisible: [{ route: "/", target: ["#a"], reason: "drawn" }],
+      }),
+    });
+    expect(visibleOnly.status).toBe("pass");
+  });
+
+  // Injected with toString(), so it must not lean on anything outside itself.
+  it("each piece survives serialization into the spec", async () => {
+    const revivedSame = new Function(`return (${samePixels.toString()});`)() as typeof samePixels;
+    expect(revivedSame(plain, plain, inflate, 0)).toBe(true);
+    expect(revivedSame(plain, text, inflate, 0)).toBe(false);
+    const revivedScreen = new Function(
+      `return (${screenEqualNode.toString()});`,
+    )() as typeof screenEqualNode;
+    expect(await revivedScreen(fakePage([text, text, text]).page, ["#a"], deps)).toBe("invisible");
+    expect(await revivedScreen(fakePage([text, text, plain]).page, ["#a"], deps)).toBe("drawn");
   });
 });

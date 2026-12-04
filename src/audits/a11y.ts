@@ -24,6 +24,19 @@ import {
   unparseableColourRemedy,
   unparseableContrastNodes,
 } from "./util/contrast-unmeasured.js";
+import {
+  contrastEqualHelp,
+  equalContrastNodes,
+  EQUAL_PIXEL_TOLERANCE,
+  EQUAL_CHECK_BUDGET_MS,
+  describeEqualUnchecked,
+  hideTextPaint,
+  restoreTextPaint,
+  samePixels,
+  ownTextRegions,
+  screenEqualNode,
+  type EqualVerdict,
+} from "./util/contrast-equal.js";
 import { readAxeResults } from "./util/axe-results.js";
 import { readJsonIfExists } from "../util/fs.js";
 import {
@@ -117,6 +130,21 @@ type NormalizedA11y = {
   measured?: MeasuredRoute[];
   /** Absent in an artifact written by a spec from before this field existed. */
   blendUnmeasured?: BlendUnmeasured[];
+  /** Absent in an artifact written by a spec from before this field existed. */
+  equalRatioVisible?: EqualRatioVisible[];
+};
+
+/** A node axe measured at 1:1 that the pixel check found a visitor can see
+ *  (#2322): named in the artifact, never failed. `drawn` when hiding its text
+ *  changed the pixels; `unsettled` when the box changed by itself between two
+ *  painted screenshots, so nothing could be confirmed; `overflow` when its
+ *  text paints outside its own box, which its screenshot cannot show;
+ *  `unchecked` when the
+ *  run's time budget for the check ran out first (the audit warns). */
+export type EqualRatioVisible = {
+  route: string;
+  target: unknown;
+  reason: Extract<EqualVerdict, "drawn" | "unsettled" | "overflow" | "unchecked">;
 };
 
 /** One route as the generated spec sees it. `placeholder404Ok` is set only on
@@ -426,6 +454,7 @@ function buildSpec(axePages: SpecRoute[], smokeOrigin = ""): string {
 import AxeBuilder from "@axe-core/playwright";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { inflateSync } from "node:zlib";
 
 // Injected, not transcribed — see classifyRouteResponse in src/audits/a11y.ts.
 const classifyRouteResponse = ${classifyRouteResponse.toString()};
@@ -447,6 +476,22 @@ const unparseableContrastNodes = ${unparseableContrastNodes.toString()};
 const contrastUnmeasuredHelp = ${contrastUnmeasuredHelp.toString()};
 const ruleErroredHelp = ${ruleErroredHelp.toString()};
 const unparseableColourRemedy = ${unparseableColourRemedy.toString()};
+// And src/audits/util/contrast-equal.ts (#2322).
+const equalContrastNodes = ${equalContrastNodes.toString()};
+const contrastEqualHelp = ${contrastEqualHelp.toString()};
+const hideTextPaint = ${hideTextPaint.toString()};
+const restoreTextPaint = ${restoreTextPaint.toString()};
+const samePixels = ${samePixels.toString()};
+const ownTextRegions = ${ownTextRegions.toString()};
+const screenEqualNode = ${screenEqualNode.toString()};
+// Measured, see EQUAL_PIXEL_TOLERANCE in src/audits/util/contrast-equal.ts.
+const EQUAL_PIXEL_TOLERANCE = ${EQUAL_PIXEL_TOLERANCE};
+// Each screenshot of a 1:1 node is bounded: one that never settles is an
+// error, and an error keeps the node reported.
+const EQUAL_SHOT_TIMEOUT_MS = 5000;
+// The whole run's time for the check, see EQUAL_CHECK_BUDGET_MS in
+// src/audits/util/contrast-equal.ts.
+const EQUAL_CHECK_BUDGET_MS = ${EQUAL_CHECK_BUDGET_MS};
 // Injected the same way — see src/audits/util/axe-results.ts (#916 review).
 const readAxeResults = ${readAxeResults.toString()};
 // Injected the same way — see src/audits/util/blend-mode.ts.
@@ -505,6 +550,10 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
   // Elements a rule could not measure because axe has no function for their
   // backdrop's blend mode, per route: named and counted, never failed.
   const blendSkipped = [];
+  // 1:1 nodes the pixel check found a visitor can see (#2322): named, never
+  // failed. See src/audits/util/contrast-equal.ts.
+  const equalRatioVisible = [];
+  let equalCheckMs = 0;
   // One entry per scanned route: what the reveal pass did there. Written to
   // the artifact so a pass that stopped short can be named, not assumed.
   const reveals = [];
@@ -798,12 +847,46 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
       // opaque background such as a white CTA in a neutral-900 Hero, as a
       // thrown rule that is skipped for that whole document (-> rule-errored,
       // below). The rule's other incomplete reasons (a gradient, an image, an
-      // obscured box) belong to the page and are NOT reported.
+      // obscured box) belong to the page and are NOT reported, except a 1:1
+      // ratio (#2322, next).
       //
       // Read after the reveal pass above, like every other result: a node the
       // pass reveals is measured revealed, so a reveal on such a colour lands
       // here instead of dropping out of the rule at opacity 0.
       const unparseable = unparseableContrastNodes(results);
+      // #2322: text measured at 1:1 against its ground, which axe files as
+      // incomplete ("equalRatio") rather than failing: white on white, black
+      // on black. But axe also measures 1:1 when it cannot see the real
+      // backdrop (a hero <img>, a fixed gradient layer) and when the text's
+      // fill is transparent and a stroke or a clipped background draws it.
+      // So each node is confirmed by pixels: reported only when hiding its
+      // text's paint changes nothing in its box. A node a visitor can see is
+      // named in equalRatioVisible; one in a frame, one that resolves to no
+      // element and one whose check errored stay reported. Read after the
+      // reveal pass, for the same reason as the line above. See
+      // src/audits/util/contrast-equal.ts.
+      const equal = [];
+      for (const n of equalContrastNodes(results)) {
+        if (equalCheckMs >= EQUAL_CHECK_BUDGET_MS) {
+          equalRatioVisible.push({ route: name, target: n.target, reason: "unchecked" });
+          continue;
+        }
+        const checkStarted = Date.now();
+        const verdict = await screenEqualNode(page, n.target, {
+          resolveTargetElement,
+          hideTextPaint,
+          restoreTextPaint,
+          samePixels,
+          ownTextRegions,
+          inflate: inflateSync,
+          tolerance: EQUAL_PIXEL_TOLERANCE,
+          timeout: EQUAL_SHOT_TIMEOUT_MS,
+        });
+        equalCheckMs += Date.now() - checkStarted;
+        if (verdict === "drawn" || verdict === "unsettled" || verdict === "overflow") {
+          equalRatioVisible.push({ route: name, target: n.target, reason: verdict });
+        } else equal.push(n);
+      }
       // Findings derived from axe's incomplete results. They are the site's on
       // the same terms as axe's own violations, so they go through the same
       // cross-origin frame split below: a colour axe cannot parse inside a third
@@ -811,6 +894,9 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
       const derived = [];
       if (unparseable.length > 0) {
         derived.push({ id: "contrast-unmeasured", impact: "serious", nodes: unparseable });
+      }
+      if (equal.length > 0) {
+        derived.push({ id: "contrast-equal", impact: "serious", nodes: equal });
       }
       // A rule that THREW measured nothing in the document it threw in. This
       // is #888's reported shape: the colour beneath a white CTA made
@@ -867,11 +953,14 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
           // contrast-unmeasured's help IS its summary line in CI, so it is
           // written from the nodes that were kept. It carries the count (how
           // blind was the run), the colour axe rejected (what to change) and
-          // the remedy -- an alarm without a remedy just gets muted.
+          // the remedy -- an alarm without a remedy just gets muted. So does
+          // contrast-equal's (#2322), with the colours axe measured at 1:1.
           help:
             v.id === "contrast-unmeasured"
               ? contrastUnmeasuredHelp(v.nodes, unparseableColourRemedy)
-              : v.help,
+              : v.id === "contrast-equal"
+                ? contrastEqualHelp(v.nodes)
+                : v.help,
           helpUrl: v.helpUrl,
           nodes: v.nodes.map((n) => ({ html: n.html, target: n.target })),
         });
@@ -931,6 +1020,7 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
           thirdPartyErrors,
           measured,
           blendUnmeasured: blendSkipped,
+          equalRatioVisible,
         },
         null,
         2,
@@ -952,7 +1042,8 @@ const NAMED_VIOLATIONS_MAX = 6;
  * into `<rule> ×N on <route>`. A `route-missing` entry appends its help, which
  * is where the path and HTTP status live -- the id and route alone do not say
  * what went wrong there; so do `rule-errored` and `contrast-unmeasured` (#888),
- * whose help is axe's message or the unparsed colour and its remedy. A
+ * whose help is axe's message or the unparsed colour and its remedy, and
+ * `contrast-equal` (#2322), whose help names the colours axe measured at 1:1. A
  * `client-error` thrown while the reveal pass ran is marked `(while the reveal
  * pass ran)` — a time window, not a cause — and never folded into one thrown
  * outside it (#100). Empty for no violations.
@@ -994,7 +1085,10 @@ export function describeViolations(violations: AxeViolation[]): string {
     // remedy, tells them exactly what to change. Every other rule's help is
     // generic advice the helpUrl repeats.
     const carriesItsOwnDiagnostic =
-      g.id === "route-missing" || g.id === "rule-errored" || g.id === "contrast-unmeasured";
+      g.id === "route-missing" ||
+      g.id === "rule-errored" ||
+      g.id === "contrast-unmeasured" ||
+      g.id === "contrast-equal";
     const detail =
       carriesItsOwnDiagnostic && g.help
         ? ` (${g.help})`
@@ -1423,6 +1517,11 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
     const blendNote = describeBlendUnmeasured(
       Array.isArray(artifact.blendUnmeasured) ? artifact.blendUnmeasured : [],
     );
+    // #2322: a 1:1 node the time budget left unchecked is neither clean nor
+    // confirmed invisible, so it warns.
+    const equalNote = describeEqualUnchecked(
+      Array.isArray(artifact.equalRatioVisible) ? artifact.equalRatioVisible : [],
+    );
     const absenceDowngrade =
       undeclaredAbsent.length > 0 && absentSkips.some((r) => undeclaredAbsent.includes(r.path));
     const status: AuditResult["status"] = hasSerious
@@ -1431,7 +1530,8 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
           absenceDowngrade ||
           revealNote.length > 0 ||
           thirdPartyNote.length > 0 ||
-          blendNote.length > 0
+          blendNote.length > 0 ||
+          equalNote.length > 0
         ? "warn"
         : "pass";
 
@@ -1489,7 +1589,7 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
       (status === "pass"
         ? `a11y: 0 violations across ${scanned} (${smokeNote})`
         : `a11y: ${artifact.totalViolations} violations across ${scanned}${named ? ` — ${named}` : ""}`) +
-      [guardNote, revealNote, thirdPartyNote, blendNote, frameNote]
+      [guardNote, revealNote, thirdPartyNote, blendNote, equalNote, frameNote]
         .filter((note) => note.length > 0)
         .map((note) => `; ${note}`)
         .join("");
