@@ -25,9 +25,10 @@ one over a dark backdrop does not.
 Text that is visible is not failed: the artifact names it under
 `equalRatioVisible`, with `drawn` (its text changes the pixels) or `unsettled`
 (the box changed by itself between two painted screenshots) or `overflow`
-(its text paints outside its own box, which its screenshot cannot show). A
-node in a
-frame, one that resolves to no element and one whose check errored stay
+(its text paints outside its own box, or none of it is left inside, as when
+it is scrolled out of a scrolling row, so its screenshot cannot show it).
+Text its own box clips (an ellipsis, a line clamp, a fixed-height excerpt) is
+judged on the part that shows. A node in a frame, one that resolves to no element and one whose check errored stay
 reported, with the same message. The check has a time budget of 90 seconds a
 run; a node past it is named `unchecked` and the audit warns, never passes
 clean.
