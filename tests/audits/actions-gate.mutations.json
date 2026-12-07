@@ -244,7 +244,7 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    if (types && !types.includes(\"synchronize\")) {",
+        "find": "    if (types && missing.length > 0) {",
         "replace": "    if (false) {"
       }
     ],
@@ -253,12 +253,12 @@
   },
   {
     "id": "p1-140-M19-close-only-posts",
-    "why": "Round 3: a workflow that runs only when a PR closes counts as posting on open PRs",
+    "why": "Round 3: an event whose types post nothing on an open PR (closed) is read for runs and judged as if it posted",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    if (types && !types.some((t) => POSTING_TYPES.includes(t))) continue;\n",
-        "replace": ""
+        "find": "    if (!postsOnOpenPr(filter)) continue;",
+        "replace": "    if (false) continue;"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],

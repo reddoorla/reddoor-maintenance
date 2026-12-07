@@ -893,6 +893,23 @@ describe("actionsGateVerdict", () => {
     ]);
   });
 
+  it("of a workflow's two PR events, one that runs only on close is not read", async () => {
+    const deps = fakeDeps({
+      files: [
+        {
+          path: ".github/workflows/main-gate.yml",
+          sha: MAIN_GATE_TEMPLATE_BLOB,
+          text: "on:\n  pull_request:\n    types: [closed]\n  pull_request_target:\njobs:\n  main-gate: {}\n",
+        },
+      ],
+      required: [{ context: "main-gate", integrationId: GITHUB_ACTIONS_APP_ID }],
+      runs: { "main-gate.yml:pull_request_target": [OK_RUN] },
+    });
+    const v = await actionsGateVerdict("reddoorla/x", deps);
+    expect(v.gaps).toEqual([]);
+    expect(deps.runReads).toEqual(["main-gate.yml:pull_request_target"]);
+  });
+
   it("a poster that started on one event is tried, though another event has no runs", async () => {
     const v = await actionsGateVerdict(
       "reddoorla/espada",
