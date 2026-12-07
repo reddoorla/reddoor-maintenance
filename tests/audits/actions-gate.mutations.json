@@ -565,11 +565,11 @@
   },
   {
     "id": "p1-140-M43-push-tag-runs-vote",
-    "why": "Round 7 finding 2: a push of a tag the trigger names counts as a head-branch vote",
+    "why": "Round 7 finding 2: a push of a tag the trigger names counts as a head-branch vote. Re-aimed in round 9 at the rewritten tag test, which now also needs the branch filter not to take the name",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    filter.tagPatterns &&\n",
+        "find": "    filter.tagPatterns !== undefined &&\n",
         "replace": "    false &&\n"
       }
     ],
@@ -701,6 +701,110 @@
         "file": "src/audits/actions-gate.ts",
         "find": "  r.headBranch !== null &&",
         "replace": "  true &&"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M54-tag-drop-ignores-branches",
+    "why": "Round 8 finding 1: a run whose name the tags take is dropped even when the branch filter takes it too, so tags ['*'] or ['**'] beside branches ['**'] drop every branch run and read untried",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    triggerTakesBase(filter, r.headBranch) === false\n",
+        "replace": "    true\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M55-unevaluable-tag-drops",
+    "why": "Round 8 finding 1: a tag match that cannot be evaluated (GitHub's own v[0-9]+ example) drops the run",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "r.headBranch) === true &&",
+        "replace": "r.headBranch) !== false &&"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M56-emptied-page-untried",
+    "why": "Round 8 finding 2: a push page the filter empties (30 newest runs all startup_failure on main) reads untried, and a sole untried poster passes",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      if (read > 0 && runs.length === 0) {",
+        "replace": "      if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M57-failures-began-earlier",
+    "why": "Round 8 finding 3 (D): failuresBegan takes the earlier of the two branches' streak starts, so a push start between them rescues",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    .reduce((a, b) => (a > b ? a : b), \"\");",
+        "replace": "    .reduce((a, b) => (a < b ? a : b));"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M58-failures-began-one-branch",
+    "why": "Round 8 finding 3 (C): failuresBegan reads only the newest branch, whose streak may have begun long before the other's",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "const latest = [...new Set(decisive.map(branchName))].slice(0, 2);",
+        "replace": "const latest = [...new Set(decisive.map(branchName))].slice(0, 1);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M59-failures-began-no-break",
+    "why": "Round 8 finding 3 (F): the streak runs past a start, so an older failure before a success counts as when the current failures began",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      if (r.conclusion !== \"startup_failure\") break;\n      since = r.createdAt;",
+        "replace": "      since = r.createdAt;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M60-one-branch-not-failing",
+    "why": "Round 8 finding 3 (Q): a one_branch verdict sets no failingSince, so any old push start rescues it",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      if (v.state === \"startup_failure\" || v.state === \"one_branch\") {",
+        "replace": "      if (v.state === \"startup_failure\") {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M61-unknown-push-beside-pr-poster",
+    "why": "Round 8 minor: a push whose branch filter cannot be evaluated is a poster beside a pull_request poster, so a new ci.yml beside it reads as two gaps",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "pushReach(wf.triggers.push, branch).kind === \"every\",",
+        "replace": "pushReach(wf.triggers.push, branch).kind !== \"some\","
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],

@@ -45,12 +45,13 @@ import { load } from "js-yaml";
  * a poster too, judged the same way (state, `paths`, its newest decisive runs
  * per branch, as each push runs its branch's own copy). Only runs on head
  * branches count: the default branch's own push runs a copy no open PR
- * carries, and a tag's runs the tag's. It covers only PRs from the repo's own
+ * carries, and a tag's runs the tag's; a page of runs with none on a head
+ * branch is unverified, not untried. It covers only PRs from the repo's own
  * branches, so a fork's PR may not get the check. It is read only when the
  * workflow's PR triggers do not take the default branch, or cannot post and
  * the push reaches every head: while they can, they decide, as before. Its
  * starts cover failing PR triggers only when newer than their failures to
- * start began. A push that reaches only some heads is no poster beside a
+ * start began. Only a push that reaches every head is a poster beside a
  * workflow that posts on a PR event. `merge_group` is not read: no fleet repo uses a
  * merge queue, and a queue's run carries the queued PR's changes, so it would
  * need judging per PR.
@@ -302,7 +303,7 @@ export function triggerTakesBase(filter: TriggerFilter, branch: string): boolean
  *  - `none`: no trigger; tags only (a `tags`/`tags-ignore` filter and no branch
  *    filter); a list whose literals all fall to `base` or a later `!`
  *    (`[main]`, `['!main']`, `[]`); or `branches-ignore` whose last `**` is
- *    followed by nothing but `!base`.
+ *    followed by no `!` pattern but `!base`.
  *  - `every`: no filter; a `**` that no later `!` narrows except `!base`; or a
  *    `branches-ignore` that is empty, names only `base`, or holds only `!`
  *    patterns.
@@ -362,16 +363,22 @@ const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Whether a push run ran on a PR's head branch: not the base's own push, and
- *  not a tag's. A tag push's run names the tag as its branch (or no branch),
- *  so a run whose name the trigger's `tags` list takes is dropped. Under a
- *  trigger that runs on every tag (no filter at all, or only `tags-ignore`), a
- *  tag cannot be told from a branch by its name, and its run counts as one. */
+ *  not a tag's. A tag push's run names the tag as its branch (or no branch).
+ *  A named run is dropped as a tag's only when the trigger's `tags` list takes
+ *  its name and its branch filter does not, so no push to a branch of that
+ *  name runs it. Where the branch filter takes the name too (`**`, no filter,
+ *  only `tags-ignore`), or either match cannot be evaluated, a tag cannot be
+ *  told from a branch by its name, and its run counts as a branch's. A real
+ *  branch the tags take and the branch filter does not (`v2-redesign` beside
+ *  `tags: ['v*']` and `branches: ['feature/**']`) is dropped too: it has push
+ *  runs of this file only if the filter changed since. */
 const onHeadBranch = (filter: TriggerFilter, base: string) => (r: WorkflowRun) =>
   r.headBranch !== null &&
   r.headBranch !== base &&
   !(
-    filter.tagPatterns &&
-    triggerTakesBase({ paths: false, branches: filter.tagPatterns }, r.headBranch) !== false
+    filter.tagPatterns !== undefined &&
+    triggerTakesBase({ paths: false, branches: filter.tagPatterns }, r.headBranch) === true &&
+    triggerTakesBase(filter, r.headBranch) === false
   );
 
 /** When a route's current failure to start began: the oldest of its newest
@@ -512,13 +519,13 @@ export async function actionsGateVerdict(
     const posts = (wf: ParsedWorkflow) =>
       wf.checkNames.some((n) => contextFromJob(check.context, n));
     const candidates = [...parsed].filter(([, wf]) => postsOnPrHeads(wf, branch) && posts(wf));
-    // A push that reaches only some heads cannot post for every PR, so beside a
-    // workflow that posts on a PR event it is no poster (a new ci.yml beside a
-    // deploy on push to [main, staging]).
+    // A push that reaches only some heads, or whose reach cannot be read, may
+    // not post for every PR, so beside a workflow that posts on a PR event it is
+    // no poster (a new ci.yml beside a deploy on push to [main, staging]).
     const onPr = candidates.some(([, wf]) => runsOnPr(wf));
     const producers = candidates
       .filter(
-        ([, wf]) => !onPr || runsOnPr(wf) || pushReach(wf.triggers.push, branch).kind !== "some",
+        ([, wf]) => !onPr || runsOnPr(wf) || pushReach(wf.triggers.push, branch).kind === "every",
       )
       .map(([path]) => path);
     if (producers.length === 0) {
@@ -617,9 +624,10 @@ async function judgeWorkflow(
     );
 
   // One route's events: the PR events, or push. `taken`: events that reach PRs
-  // into `branch`; `untried`: those with no completed run yet. `failingSince`:
-  // when its newest failure to start began; `startedAt`: its newest start
-  // ("" for none).
+  // into `branch`; `untried`: those with no completed run yet. `failingSince`
+  // (read on the PR route): when the latest of its events' current failures to
+  // start began. `startedAt` (read on the push route, which has one event): the
+  // newest start ("" for none).
   const judgeRoute = async (events: readonly PosterEvent[]) => {
     const bad: Line[] = [];
     const good: Line[] = [];
@@ -695,12 +703,26 @@ async function judgeWorkflow(
         );
       }
       let runs: WorkflowRun[];
+      let read = 0;
       try {
         runs = await deps.workflowRuns(repo, file, event);
+        read = runs.length;
         if (event === "push") runs = runs.filter(onHeadBranch(filter, branch));
       } catch (e) {
         bad.push(
           () => `${event} runs of ${path} unreadable — ${message(e)} (unverified, not clean)`,
+        );
+        continue;
+      }
+      // Only push filters runs: a page it empties holds runs, none on a head branch.
+      if (read > 0 && runs.length === 0) {
+        bad.push(
+          (n) =>
+            `required check ${n}: ` +
+            (read === 1
+              ? `the newest completed push run of ${path} is on ${branch} or a tag, not a head branch`
+              : `the ${read} newest completed push runs of ${path} are all on ${branch} or a tag, none on a head branch`) +
+            `, so whether it starts on PRs' head branches was not judged (unverified, not clean)`,
         );
         continue;
       }
@@ -716,7 +738,7 @@ async function judgeWorkflow(
       }
       const day = v.run.createdAt.slice(0, 10);
       if (v.state === "startup_failure" || v.state === "one_branch") {
-        const since = v.state === "one_branch" ? v.since : failuresBegan(runs, perBranch);
+        const since = failuresBegan(runs, perBranch);
         if (since > failingSince) failingSince = since;
       }
       if (v.state === "startup_failure") {
@@ -757,7 +779,7 @@ async function judgeWorkflow(
             ? `; push runs post it only on PRs from this repo's own branches, so a PR from a ` +
               `fork may not get it`
             : "";
-        if (v.run.createdAt > startedAt) startedAt = v.run.createdAt;
+        startedAt = v.run.createdAt;
         good.push(
           (n) =>
             `required check ${n} starts (${file} on ${event}: newest ${v.run.conclusion} ` +
