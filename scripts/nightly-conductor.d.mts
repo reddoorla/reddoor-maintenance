@@ -31,7 +31,6 @@ export interface Result {
 }
 
 export function nightStart(ms: number): number;
-export function clockDeadline(ms: number): number;
 export function parseOnly(raw: string | undefined): string[];
 export function parseArgs(argv: string[]): Options;
 export function alreadyConducted(
