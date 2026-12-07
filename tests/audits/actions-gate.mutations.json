@@ -213,8 +213,13 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    const passing = judged.find(({ o }) => o.starts);",
-        "replace": "    const passing = judged.every(({ o }) => o.starts) ? judged[0] : undefined;"
+        "find": "    const passing =\n",
+        "replace": "    const passing = judged.every(({ o }) => o.starts) ? judged[0] : undefined;\n    void (\n"
+      },
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      (judged.length === 1 && judged[0]!.o.starts ? judged[0] : undefined);",
+        "replace": "      (judged.length === 1 && judged[0]!.o.starts ? judged[0] : undefined));"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -226,8 +231,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "        unread.length > 0\n",
-        "replace": "        false\n"
+        "find": "    ...(unread.length > 0 ? [`${unread.join(\", \")} could not be read`] : []),\n",
+        "replace": ""
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
