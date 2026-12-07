@@ -105,12 +105,12 @@
   },
   {
     "id": "p1-140-M8-any-event-producer",
-    "why": "Round 1: a job of the required name in a workflow that never runs on a PR counts as a producer again (maintenance's dispatch-only `build`). Re-aimed in round 7 at postsOnPrHeads, which replaced runsOnPr there",
+    "why": "Round 1: a job of the required name in a workflow that never runs on a PR counts as a producer again (maintenance's dispatch-only `build`). Re-aimed in round 7 at postsOnPrHeads, which replaced runsOnPr there. Re-aimed in round 8 at the candidates list",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "          postsOnPrHeads(wf, branch) && wf.checkNames.some((n) => contextFromJob(check.context, n)),",
-        "replace": "          wf.checkNames.some((n) => contextFromJob(check.context, n)),"
+        "find": "postsOnPrHeads(wf, branch) && posts(wf)",
+        "replace": "posts(wf)"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -448,11 +448,11 @@
   },
   {
     "id": "p1-140-M34-push-ignore-all-reaches",
-    "why": "Round 6 finding 2: branches-ignore ending on ** reads as reaching some heads, not none",
+    "why": "Round 6 finding 2: branches-ignore ending on ** reads as reaching some heads, not none. Re-aimed in round 8 at the line that now also lets !base through",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "  if (afterLastAll?.every((p) => !negated(p))) return { kind: \"none\" };",
+        "find": "  if (afterLastAll?.every((p) => !negated(p) || p === `!${base}`)) return { kind: \"none\" };",
         "replace": ""
       }
     ],
@@ -513,11 +513,11 @@
   },
   {
     "id": "p1-140-M39-push-rescue-untried",
-    "why": "Round 7: a push route with no runs yet rescues a PR trigger that cannot start",
+    "why": "Round 7: a push route with no runs yet rescues a PR trigger that cannot start. Re-aimed in round 8: the time rule now holds it, as an untried route has no start time",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    if (pushOutcome.starts && !pushOutcome.untried)",
+        "find": "    if (pushOutcome.starts && push.startedAt > pr.failingSince)",
         "replace": "    if (pushOutcome.starts)"
       }
     ],
@@ -545,6 +545,162 @@
         "file": "src/audits/actions-gate.ts",
         "find": "  if (pr.taken > 0 && (prOutcome.starts || pushReach(wf.triggers.push, branch).kind !== \"every\"))",
         "replace": "  if (pr.taken > 0)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M42-push-base-runs-vote",
+    "why": "Round 7 finding 2: the base branch's own push runs count as a head-branch vote, so a fix merged to main clears PR branches that still cannot start",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  r.headBranch !== base &&",
+        "replace": "  true &&"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M43-push-tag-runs-vote",
+    "why": "Round 7 finding 2: a push of a tag the trigger names counts as a head-branch vote",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    filter.tagPatterns &&\n",
+        "replace": "    false &&\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M44-push-stale-rescue",
+    "why": "Round 7 finding 2: a push start from before the PR route began failing to start rescues it",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "push.startedAt > pr.failingSince",
+        "replace": "push.startedAt > \"\""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M45-some-push-beside-pr-poster",
+    "why": "Round 7 finding 1: a push that reaches only some heads is a poster beside a pull_request poster, so a new ci.yml beside a deploy on [main, staging] reads as two gaps",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const onPr = candidates.some(([, wf]) => runsOnPr(wf));",
+        "replace": "    const onPr = false;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M46-combined-paths-only-true",
+    "why": "Round 7 finding 3: when both routes fail, the workflow reads as failing only on paths, so a push that cannot start folds into the paths pair line",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "pathsOnly: pr.pathsBad + push.pathsBad === bad.length",
+        "replace": "pathsOnly: true"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M47-combined-paths-only-false",
+    "why": "Round 7 finding 3: when both routes fail only on paths filters, the workflow does not read as paths-only, so a paths/paths-ignore pair reads as gaps",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "pathsOnly: pr.pathsBad + push.pathsBad === bad.length",
+        "replace": "pathsOnly: false"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M48-combined-push-lines-dropped",
+    "why": "Round 7 finding 3: when both routes fail, only the PR route's lines are reported",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "const bad = [...pr.bad, ...push.bad];",
+        "replace": "const bad = [...pr.bad];"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M49-push-only-return-dropped",
+    "why": "Round 7 finding 3: a push-only poster with no runs falls through to the combined route and reads silently clean",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (pr.taken === 0) return pushOutcome;\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M50-first-all-not-last",
+    "why": "Round 7 finding 3: the first ** in a push list is read as the last, so ['**', '!dev', '**'] reads as some",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  const lastAll = list.lastIndexOf(\"**\");",
+        "replace": "  const lastAll = list.indexOf(\"**\");"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M51-ignore-all-but-base-some",
+    "why": "Round 7 finding 4: branches-ignore ['**', '!main'] reads as reaching some heads, not none",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (afterLastAll?.every((p) => !negated(p) || p === `!${base}`)) return { kind: \"none\" };",
+        "replace": "  if (afterLastAll?.every((p) => !negated(p))) return { kind: \"none\" };"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M52-negated-all-ignored",
+    "why": "Round 7 finding 4: a later !** is not read as undoing the list, so ['**', '!**'] reads as some",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (lastNone > lastAll) {",
+        "replace": "  if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M53-push-null-branch-votes",
+    "why": "Round 8 fix: a push run with no head branch (a tag's, under some API shapes) counts as a head-branch vote",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  r.headBranch !== null &&",
+        "replace": "  true &&"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],

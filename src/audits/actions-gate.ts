@@ -43,10 +43,15 @@ import { load } from "js-yaml";
  * A `push` run on a PR's head branch posts its checks on that branch's head
  * commit, which is the PR's, so a `push` trigger that reaches head branches is
  * a poster too, judged the same way (state, `paths`, its newest decisive runs
- * per branch, as each push runs its branch's own copy). It covers only PRs
- * from the repo's own branches, so a fork's PR may not get the check. It is
- * read only when the workflow's PR triggers do not take the default branch, or
- * cannot post: while they can, they decide, as before. `merge_group` is not read: no fleet repo uses a
+ * per branch, as each push runs its branch's own copy). Only runs on head
+ * branches count: the default branch's own push runs a copy no open PR
+ * carries, and a tag's runs the tag's. It covers only PRs from the repo's own
+ * branches, so a fork's PR may not get the check. It is read only when the
+ * workflow's PR triggers do not take the default branch, or cannot post and
+ * the push reaches every head: while they can, they decide, as before. Its
+ * starts cover failing PR triggers only when newer than their failures to
+ * start began. A push that reaches only some heads is no poster beside a
+ * workflow that posts on a PR event. `merge_group` is not read: no fleet repo uses a
  * merge queue, and a queue's run carries the queued PR's changes, so it would
  * need judging per PR.
  *
@@ -185,6 +190,8 @@ export type TriggerFilter = {
   paths: boolean;
   /** `push` only: it has a `tags` or `tags-ignore` filter. */
   tags?: boolean | undefined;
+  /** `push` only: its `tags` patterns, the tags whose pushes it runs on. */
+  tagPatterns?: string[] | undefined;
 };
 type ParsedWorkflow = {
   /** Keyed by event; the keys are the events it runs on. */
@@ -227,6 +234,7 @@ export function parseWorkflow(text: string): ParsedWorkflow | null {
         types: stringList(c.types),
         paths: "paths" in c || "paths-ignore" in c,
         tags: (event === "push" && ("tags" in c || "tags-ignore" in c)) || undefined,
+        tagPatterns: event === "push" ? stringList(c.tags) : undefined,
       };
     }
   } else {
@@ -293,11 +301,15 @@ export function triggerTakesBase(filter: TriggerFilter, branch: string): boolean
  *  the PR's head commit. A push to `base` itself posts on no PR's head.
  *  - `none`: no trigger; tags only (a `tags`/`tags-ignore` filter and no branch
  *    filter); a list whose literals all fall to `base` or a later `!`
- *    (`[main]`, `['!main']`, `[]`); or `branches-ignore` ending on `**`.
+ *    (`[main]`, `['!main']`, `[]`); or `branches-ignore` whose last `**` is
+ *    followed by nothing but `!base`.
  *  - `every`: no filter; a `**` that no later `!` narrows except `!base`; or a
- *    `branches-ignore` that names only `base`.
+ *    `branches-ignore` that is empty, names only `base`, or holds only `!`
+ *    patterns.
  *  - `some`: anything else, with the heads (literals) or the patterns it takes.
- *  - `unknown`: a pattern this does not evaluate. */
+ *  - `unknown`: a pattern this does not evaluate.
+ *  A `!**` after the last `**` undoes everything before it, so only what
+ *  follows it is read. */
 export type PushReach =
   { kind: "none" } | { kind: "every" } | { kind: "some"; heads: string } | { kind: "unknown" };
 
@@ -308,7 +320,16 @@ export function pushReach(filter: TriggerFilter | undefined, base: string): Push
   const list = branches ?? branchesIgnore!;
   if (list.some((p) => UNEVALUATED.test(p))) return { kind: "unknown" };
   const negated = (p: string) => p.startsWith("!");
-  const afterLastAll = list.includes("**") ? list.slice(list.lastIndexOf("**") + 1) : null;
+  const lastAll = list.lastIndexOf("**");
+  const lastNone = list.lastIndexOf("!**");
+  if (lastNone > lastAll) {
+    const rest = list.slice(lastNone + 1);
+    return pushReach(
+      branches ? { ...filter, branches: rest } : { ...filter, branchesIgnore: rest },
+      base,
+    );
+  }
+  const afterLastAll = lastAll >= 0 ? list.slice(lastAll + 1) : null;
   if (branches) {
     const positives = branches.filter((p) => !negated(p));
     if (positives.every((p) => !p.includes("*"))) {
@@ -322,7 +343,7 @@ export function pushReach(filter: TriggerFilter | undefined, base: string): Push
   }
   const ignored = branchesIgnore!.filter((p) => p !== base);
   if (ignored.every(negated)) return { kind: "every" };
-  if (afterLastAll?.every((p) => !negated(p))) return { kind: "none" };
+  if (afterLastAll?.every((p) => !negated(p) || p === `!${base}`)) return { kind: "none" };
   return { kind: "some", heads: `branches not matching ${ignored.join(", ")}` };
 }
 
@@ -339,6 +360,39 @@ export function contextFromJob(context: string, checkName: string): boolean {
 const branchName = (r: WorkflowRun) => r.headBranch ?? "(no branch)";
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Whether a push run ran on a PR's head branch: not the base's own push, and
+ *  not a tag's. A tag push's run names the tag as its branch (or no branch),
+ *  so a run whose name the trigger's `tags` list takes is dropped. Under a
+ *  trigger that runs on every tag (no filter at all, or only `tags-ignore`), a
+ *  tag cannot be told from a branch by its name, and its run counts as one. */
+const onHeadBranch = (filter: TriggerFilter, base: string) => (r: WorkflowRun) =>
+  r.headBranch !== null &&
+  r.headBranch !== base &&
+  !(
+    filter.tagPatterns &&
+    triggerTakesBase({ paths: false, branches: filter.tagPatterns }, r.headBranch) !== false
+  );
+
+/** When a route's current failure to start began: the oldest of its newest
+ *  unbroken `startup_failure` runs; per branch, that of each of the two latest
+ *  branches, taking the later, from when both failed. */
+function failuresBegan(runs: WorkflowRun[], perBranch: boolean): string {
+  const decisive = newestFirst(runs).filter(isDecisive);
+  const began = (rs: WorkflowRun[]) => {
+    let since = "";
+    for (const r of rs) {
+      if (r.conclusion !== "startup_failure") break;
+      since = r.createdAt;
+    }
+    return since;
+  };
+  if (!perBranch) return began(decisive);
+  const latest = [...new Set(decisive.map(branchName))].slice(0, 2);
+  return latest
+    .map((b) => began(decisive.filter((r) => branchName(r) === b)))
+    .reduce((a, b) => (a > b ? a : b), "");
+}
 
 /** A required-context list as a gap or note names it. */
 type Line = (named: string) => string;
@@ -455,10 +509,16 @@ export async function actionsGateVerdict(
   // Contexts with the same posting workflows are judged, and named, together.
   const groups = new Map<string, { producers: string[]; contexts: string[] }>();
   for (const check of contexts.values()) {
-    const producers = [...parsed]
+    const posts = (wf: ParsedWorkflow) =>
+      wf.checkNames.some((n) => contextFromJob(check.context, n));
+    const candidates = [...parsed].filter(([, wf]) => postsOnPrHeads(wf, branch) && posts(wf));
+    // A push that reaches only some heads cannot post for every PR, so beside a
+    // workflow that posts on a PR event it is no poster (a new ci.yml beside a
+    // deploy on push to [main, staging]).
+    const onPr = candidates.some(([, wf]) => runsOnPr(wf));
+    const producers = candidates
       .filter(
-        ([, wf]) =>
-          postsOnPrHeads(wf, branch) && wf.checkNames.some((n) => contextFromJob(check.context, n)),
+        ([, wf]) => !onPr || runsOnPr(wf) || pushReach(wf.triggers.push, branch).kind !== "some",
       )
       .map(([path]) => path);
     if (producers.length === 0) {
@@ -526,7 +586,8 @@ export async function actionsGateVerdict(
 
 /** Can one workflow post its checks on a PR into `branch`? Its state, its
  *  trigger's filters, then its newest decisive run of each PR event, and of
- *  push when the PR events take no PR into `branch` or cannot post. */
+ *  push when the PR events take no PR into `branch`, or cannot post and the
+ *  push reaches every head. */
 async function judgeWorkflow(
   repo: string,
   branch: string,
@@ -556,13 +617,17 @@ async function judgeWorkflow(
     );
 
   // One route's events: the PR events, or push. `taken`: events that reach PRs
-  // into `branch`; `untried`: those with no completed run yet.
+  // into `branch`; `untried`: those with no completed run yet. `failingSince`:
+  // when its newest failure to start began; `startedAt`: its newest start
+  // ("" for none).
   const judgeRoute = async (events: readonly PosterEvent[]) => {
     const bad: Line[] = [];
     const good: Line[] = [];
     let taken = 0;
     let pathsBad = 0;
     let untried = 0;
+    let failingSince = "";
+    let startedAt = "";
     for (const event of events) {
       const filter = wf.triggers[event];
       if (!filter) continue;
@@ -575,7 +640,8 @@ async function judgeWorkflow(
             (n) =>
               `required check ${n} comes from ${path}, whose push branch filter this cannot ` +
               `evaluate, so whether its push runs reach PRs' head branches was not judged ` +
-              `(unverified, not clean)`,
+              `(unverified, not clean). Fix: write its push branches with \`*\`, \`**\` and ` +
+              `literal names, not \`?\`, \`+\` or \`[...]\`.`,
           );
           continue;
         }
@@ -631,6 +697,7 @@ async function judgeWorkflow(
       let runs: WorkflowRun[];
       try {
         runs = await deps.workflowRuns(repo, file, event);
+        if (event === "push") runs = runs.filter(onHeadBranch(filter, branch));
       } catch (e) {
         bad.push(
           () => `${event} runs of ${path} unreadable — ${message(e)} (unverified, not clean)`,
@@ -641,10 +708,17 @@ async function judgeWorkflow(
       const v = perBranch ? startVerdictPerBranch(runs) : startVerdict(runs);
       if (v.state === "no_runs") {
         untried++;
-        good.push((n) => `required check ${n} has no completed ${event} run of ${file} yet`);
+        const where = event === "push" ? " on a head branch" : "";
+        good.push(
+          (n) => `required check ${n} has no completed ${event} run of ${file}${where} yet`,
+        );
         continue;
       }
       const day = v.run.createdAt.slice(0, 10);
+      if (v.state === "startup_failure" || v.state === "one_branch") {
+        const since = v.state === "one_branch" ? v.since : failuresBegan(runs, perBranch);
+        if (since > failingSince) failingSince = since;
+      }
       if (v.state === "startup_failure") {
         bad.push(
           (n) =>
@@ -683,6 +757,7 @@ async function judgeWorkflow(
             ? `; push runs post it only on PRs from this repo's own branches, so a PR from a ` +
               `fork may not get it`
             : "";
+        if (v.run.createdAt > startedAt) startedAt = v.run.createdAt;
         good.push(
           (n) =>
             `required check ${n} starts (${file} on ${event}: newest ${v.run.conclusion} ` +
@@ -690,7 +765,7 @@ async function judgeWorkflow(
         );
       }
     }
-    return { taken, bad, good, pathsBad, untried };
+    return { taken, bad, good, pathsBad, untried, failingSince, startedAt };
   };
   const settle = (r: Awaited<ReturnType<typeof judgeRoute>>): Outcome =>
     r.bad.length === 0
@@ -698,7 +773,8 @@ async function judgeWorkflow(
       : { starts: false, lines: r.bad, pathsOnly: r.pathsBad === r.bad.length };
 
   // The PR triggers decide while they can post; the push trigger is read only
-  // when they take no PR into `branch`, or cannot post on one.
+  // when they take no PR into `branch`, or cannot post and the push reaches
+  // every head.
   const pr = await judgeRoute(PR_EVENTS);
   const prOutcome = settle(pr);
   // Beside PR triggers that take `branch`, only a push that reaches every head
@@ -709,7 +785,9 @@ async function judgeWorkflow(
   if (push.taken > 0) {
     const pushOutcome = settle(push);
     if (pr.taken === 0) return pushOutcome;
-    if (pushOutcome.starts && !pushOutcome.untried)
+    // Its starts cover the PR triggers only once newer than their failures to
+    // start began; an untried push has none.
+    if (pushOutcome.starts && push.startedAt > pr.failingSince)
       return {
         starts: true,
         lines: [

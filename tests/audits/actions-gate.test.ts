@@ -338,6 +338,22 @@ describe("pushReach (which PR head branches a push trigger runs on)", () => {
     expect(pushReach(f({ branches: ["fix-?"] }), "main")).toEqual({ kind: "unknown" });
   });
 
+  it("reads a later ** or !** as resetting the list, and ignoring all but the base as none", () => {
+    const f = (o: Partial<TriggerFilter>): TriggerFilter => ({ paths: false, ...o });
+    expect(pushReach(f({ branches: ["**", "!dev", "**"] }), "main")).toEqual({ kind: "every" });
+    expect(pushReach(f({ branchesIgnore: ["**", "!feature/**", "**"] }), "main")).toEqual({
+      kind: "none",
+    });
+    expect(pushReach(f({ branchesIgnore: ["**", "!main"] }), "main")).toEqual({ kind: "none" });
+    expect(pushReach(f({ branches: ["**", "!**"] }), "main")).toEqual({ kind: "none" });
+    expect(pushReach(f({ branches: ["**", "!**", "staging"] }), "main")).toEqual({
+      kind: "some",
+      heads: "staging",
+    });
+    expect(pushReach(f({ branchesIgnore: ["**", "!**"] }), "main")).toEqual({ kind: "every" });
+    expect(pushReach(f({ branchesIgnore: ["!dev"] }), "main")).toEqual({ kind: "every" });
+  });
+
   it("is read from push alone: tags on another event mean nothing", () => {
     expect(parseWorkflow("on:\n  push:\n    tags-ignore: [v1]\n")?.triggers.push?.tags).toBe(true);
     expect(
@@ -1009,8 +1025,144 @@ describe("actionsGateVerdict", () => {
         /only through push to branches not matching staging, so/,
       );
       expect((await verdict("  push:\n    branches: ['fix-?']")).gaps).toEqual([
-        'required check "ci" comes from .github/workflows/ci.yml, whose push branch filter this cannot evaluate, so whether its push runs reach PRs\' head branches was not judged (unverified, not clean)',
+        'required check "ci" comes from .github/workflows/ci.yml, whose push branch filter this cannot evaluate, so whether its push runs reach PRs\' head branches was not judged (unverified, not clean). Fix: write its push branches with `*`, `**` and literal names, not `?`, `+` or `[...]`.',
       ]);
+    });
+
+    const heads = [
+      run("startup_failure", "2026-12-07T05:01:00Z", "claude/b", "u-b"),
+      run("startup_failure", "2026-12-07T05:00:00Z", "renovate/a", "u-a"),
+    ];
+    const headsCannotStart =
+      /^required check "ci" cannot start: the newest decisive push run of \.github\/workflows\/ci\.yml on each of the two latest branches is startup_failure \(2026-12-07, u-b\)/;
+
+    it("its base branch's own push runs, and tag runs, are no vote for PR heads", async () => {
+      // A fix merged to main starts there while the PR branches still carry the broken copy.
+      const onMain = run("success", "2026-12-07T06:00:00Z", "main");
+      expect(
+        (await verdict("  push:", { runs: { "ci.yml:push": [onMain, ...heads] } })).gaps,
+      ).toEqual([expect.stringMatching(headsCannotStart)]);
+      // A release tag runs the tag's copy; its run names the tag, or no branch, as its branch.
+      const tagged = "  push:\n    branches: ['**']\n    tags: ['v*']";
+      const onTag = run("success", "2026-12-07T06:00:00Z", "v1.2.0");
+      expect((await verdict(tagged, { runs: { "ci.yml:push": [onTag, ...heads] } })).gaps).toEqual([
+        expect.stringMatching(headsCannotStart),
+      ]);
+      const noBranch = { ...onTag, headBranch: null };
+      expect(
+        (await verdict("  push:", { runs: { "ci.yml:push": [noBranch, ...heads] } })).gaps,
+      ).toEqual([expect.stringMatching(headsCannotStart)]);
+    });
+
+    it("with no push run on a head branch yet, a push-only poster passes as a new workflow, with a note", async () => {
+      for (const runs of [[], [run("success", "2026-12-07T06:00:00Z", "main")]]) {
+        const v = await verdict("  push:", { runs: { "ci.yml:push": runs } });
+        expect(v.gaps).toEqual([]);
+        expect(v.notes).toEqual([
+          'required check "ci" has no completed push run of ci.yml on a head branch yet',
+        ]);
+      }
+    });
+
+    it("its push runs rescue a failing PR route only when they start on a head branch after the PR runs began failing", async () => {
+      const prBroken = {
+        "ci.yml:pull_request": [
+          run("startup_failure", "2026-12-07T05:01:00Z", "b2", "u-b2"),
+          run("startup_failure", "2026-12-07T05:00:00Z", "a", "u-a"),
+        ],
+      };
+      for (const push of [
+        run("success", "2026-12-01T05:00:00Z", "main"), // the base's, from before the break
+        run("success", "2026-12-07T06:00:00Z", "main"), // the base's, after it
+        run("success", "2026-12-01T05:00:00Z", "feature/old"), // a head's, from before the break
+      ]) {
+        const v = await verdict("  pull_request:\n  push:", {
+          runs: { ...prBroken, "ci.yml:push": [push] },
+        });
+        expect(v.gaps, `${push.headBranch} ${push.createdAt}`).toEqual([
+          expect.stringMatching(
+            /^required check "ci" cannot start: the newest decisive pull_request run of \.github\/workflows\/ci\.yml on each of the two latest PR branches is startup_failure \(2026-12-07, u-b2\)/,
+          ),
+        ]);
+      }
+      const rescued = await verdict("  pull_request:\n  push:", {
+        runs: { ...prBroken, "ci.yml:push": [run("success", "2026-12-07T05:02:00Z", "a")] },
+      });
+      expect(rescued.gaps).toEqual([]);
+    });
+
+    it("when both routes fail, both report, and they fold into a paths pair only when every line is a paths filter", async () => {
+      const files = (aOn: string) => [
+        { path: ".github/workflows/a.yml", sha: "1", text: `on:\n${aOn}\njobs:\n  ci: {}\n` },
+        {
+          path: ".github/workflows/b.yml",
+          sha: "2",
+          text: "on:\n  pull_request:\n    paths-ignore: ['src/**']\njobs:\n  ci: {}\n",
+        },
+      ];
+      const pathsOnly = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: files("  pull_request:\n    paths: ['src/**']\n  push:\n    paths: ['src/**']"),
+          required,
+          runs: {
+            "a.yml:pull_request": [OK_RUN],
+            "a.yml:push": [OK_RUN],
+            "b.yml:pull_request": [OK_RUN],
+          },
+        }),
+      );
+      expect(pathsOnly.gaps).toEqual([
+        'required check "ci" is posted by .github/workflows/a.yml and .github/workflows/b.yml, each only when its listed files change; whether together they cover every PR into main was not judged (unverified, not clean)',
+      ]);
+      const mixed = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: files("  pull_request:\n    paths: ['src/**']\n  push:"),
+          required,
+          runs: {
+            "a.yml:pull_request": [OK_RUN],
+            "a.yml:push": heads,
+            "b.yml:pull_request": [OK_RUN],
+          },
+        }),
+      );
+      expect(mixed.gaps).toEqual([
+        expect.stringMatching(
+          /^required check "ci" comes from \.github\/workflows\/a\.yml, which runs on pull_request only when listed files change/,
+        ),
+        expect.stringMatching(
+          /^required check "ci" cannot start: the newest decisive push run of \.github\/workflows\/a\.yml on each of the two latest branches/,
+        ),
+        expect.stringMatching(
+          /^required check "ci" comes from \.github\/workflows\/b\.yml, which runs on pull_request only when listed files change/,
+        ),
+      ]);
+    });
+
+    it("a push that reaches only some heads is not a poster beside a pull_request poster", async () => {
+      const deps = fakeDeps({
+        files: [
+          {
+            path: ".github/workflows/ci.yml",
+            sha: "1",
+            text: "on: pull_request\njobs:\n  ci: {}\n",
+          },
+          {
+            path: ".github/workflows/deploy.yml",
+            sha: "2",
+            text: "on:\n  push:\n    branches: [main, staging]\njobs:\n  ci: {}\n",
+          },
+        ],
+        required,
+        runs: { "ci.yml:pull_request": [] },
+      });
+      const v = await actionsGateVerdict("reddoorla/x", deps);
+      expect(v.gaps).toEqual([]);
+      expect(v.notes).toEqual([
+        'required check "ci" has no completed pull_request run of ci.yml yet',
+      ]);
+      expect(deps.healthReads).toEqual(["ci.yml"]);
     });
 
     it("is judged like a PR poster: disabled, unregistered, or unable to start", async () => {
@@ -1059,7 +1211,8 @@ describe("actionsGateVerdict", () => {
         ],
       };
       const rescued = await verdict("  pull_request:\n  push:", {
-        runs: { ...prBroken, "ci.yml:push": [OK_RUN] },
+        // A start after both PR branches began failing (round 8: an older one is no rescue).
+        runs: { ...prBroken, "ci.yml:push": [run("success", "2026-12-07T06:00:00Z", "claude/a")] },
       });
       expect(rescued.gaps).toEqual([]);
       expect(rescued.notes[1]).toMatch(
