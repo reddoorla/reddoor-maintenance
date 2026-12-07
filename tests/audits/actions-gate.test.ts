@@ -286,6 +286,25 @@ describe("actionsGateVerdict", () => {
     expect(deps.runReads).toEqual(["ci.yml:pull_request"]);
   });
 
+  it("a required check only a non-PR workflow posts is a gap, not silence", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/x",
+      fakeDeps({
+        files: [
+          {
+            path: ".github/workflows/sync.yml",
+            sha: "2",
+            text: "on: workflow_dispatch\njobs:\n  build: {}\n",
+          },
+        ],
+        required: [{ context: "build", integrationId: GITHUB_ACTIONS_APP_ID }],
+      }),
+    );
+    expect(v.gaps).toEqual([
+      'required check "build" on main is pinned to GitHub Actions, but no workflow that runs on a pull request posts it, so it can never report',
+    ]);
+  });
+
   it("one PR branch that breaks ci.yml does not read as every PR blocked", async () => {
     const v = await actionsGateVerdict(
       "reddoorla/espada",
