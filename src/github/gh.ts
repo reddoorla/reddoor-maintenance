@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultSpawn, type SpawnFn } from "../audits/util/spawn.js";
 import type { ExistingRuleset, RulesetPayload, RulesetRule } from "./rulesets.js";
-import type { PrEvent, RequiredCheck, WorkflowFile, WorkflowRun } from "../audits/actions-gate.js";
+import type {
+  PosterEvent,
+  RequiredCheck,
+  WorkflowFile,
+  WorkflowRun,
+} from "../audits/actions-gate.js";
 
 /** Aggregate CI state of a PR's head commit, normalized from GitHub's rollup. */
 export type CiState = "passing" | "failing" | "pending" | "none";
@@ -228,7 +233,7 @@ export type GitHub = {
   /** One workflow file's newest COMPLETED runs of one event (one page of 30),
    *  newest first. `startup_failure` runs are completed runs, so they are in
    *  this list. Every failure throws: registration is workflowHealth's read. */
-  workflowRuns: (repo: string, file: string, event: PrEvent) => Promise<WorkflowRun[]>;
+  workflowRuns: (repo: string, file: string, event: PosterEvent) => Promise<WorkflowRun[]>;
 };
 
 /** One rule as `rules/branches/{b}` reports it: the rule plus the id of the

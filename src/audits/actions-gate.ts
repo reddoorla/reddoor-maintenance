@@ -38,7 +38,15 @@ import { load } from "js-yaml";
  * branch has run since its failures began, that cannot be told from a
  * fleet-wide break, so it is unverified (a gap, not silence).
  * `pull_request_target` runs the base branch's copy, so its newest decisive
- * run speaks for every PR. `merge_group` is not read: no fleet repo uses a
+ * run speaks for every PR.
+ *
+ * A `push` run on a PR's head branch posts its checks on that branch's head
+ * commit, which is the PR's, so a `push` trigger that reaches head branches is
+ * a poster too, judged the same way (state, `paths`, its newest decisive runs
+ * per branch, as each push runs its branch's own copy). It covers only PRs
+ * from the repo's own branches, so a fork's PR may not get the check. It is
+ * read only when the workflow's PR triggers do not take the default branch, or
+ * cannot post: while they can, they decide, as before. `merge_group` is not read: no fleet repo uses a
  * merge queue, and a queue's run carries the queued PR's changes, so it would
  * need judging per PR.
  *
@@ -71,6 +79,9 @@ const DECISIVE = new Set(["success", "failure", "timed_out", "startup_failure"])
 /** The events on which a workflow posts a check a PR's ruleset waits for. */
 export const PR_EVENTS = ["pull_request", "pull_request_target"] as const;
 export type PrEvent = (typeof PR_EVENTS)[number];
+/** The PR events plus `push`, whose run on a PR's head branch posts on the
+ *  PR's head commit. */
+export type PosterEvent = PrEvent | "push";
 
 export type RequiredCheck = { context: string; integrationId: number | null };
 export type WorkflowFile = { path: string; sha: string };
@@ -96,7 +107,7 @@ export type ActionsGateDeps = {
    *  renovate liveness read, reused. */
   workflowHealth: (repo: string, file: string) => Promise<WorkflowState>;
   /** One workflow's newest COMPLETED runs of one event, newest first. */
-  workflowRuns: (repo: string, file: string, event: PrEvent) => Promise<WorkflowRun[]>;
+  workflowRuns: (repo: string, file: string, event: PosterEvent) => Promise<WorkflowRun[]>;
 };
 
 export type StartVerdict =
@@ -127,7 +138,8 @@ export function startVerdict(runs: WorkflowRun[]): StartVerdict {
     : { state: "starts", run: decisive };
 }
 
-/** For `pull_request` runs, which use each PR's own copy of the workflow: one
+/** For `pull_request` and `push` runs, which use each branch's own copy of
+ *  the workflow: one
  *  PR that breaks the file is that PR's problem, not every PR's. Red when the
  *  newest decisive runs of the two most recent head branches are both
  *  `startup_failure`. When only the newest branch fails, another branch's
@@ -171,9 +183,8 @@ export type TriggerFilter = {
    *  event, which is opened, synchronize and reopened. */
   types?: string[] | undefined;
   paths: boolean;
-  /** A `push` trigger with a `tags` filter and no branch filter, which runs on
-   *  tags only. */
-  tagsOnly?: boolean | undefined;
+  /** `push` only: it has a `tags` or `tags-ignore` filter. */
+  tags?: boolean | undefined;
 };
 type ParsedWorkflow = {
   /** Keyed by event; the keys are the events it runs on. */
@@ -215,9 +226,7 @@ export function parseWorkflow(text: string): ParsedWorkflow | null {
         branchesIgnore: stringList(c["branches-ignore"]),
         types: stringList(c.types),
         paths: "paths" in c || "paths-ignore" in c,
-        tagsOnly:
-          (("tags" in c || "tags-ignore" in c) && !("branches" in c || "branches-ignore" in c)) ||
-          undefined,
+        tags: (event === "push" && ("tags" in c || "tags-ignore" in c)) || undefined,
       };
     }
   } else {
@@ -238,11 +247,14 @@ export function parseWorkflow(text: string): ParsedWorkflow | null {
   return { triggers, checkNames, expressionNames };
 }
 
+/** Filter syntax this does not evaluate. */
+const UNEVALUATED = /[?+[\]]/;
+
 /** One GitHub filter pattern against a branch name, or `null` when the pattern
  *  uses syntax this does not evaluate (`?`, `+`, `[...]`). `*` matches within
  *  one path segment, `**` across them. */
 function globMatches(pattern: string, branch: string): boolean | null {
-  if (/[?+[\]]/.test(pattern)) return null;
+  if (UNEVALUATED.test(pattern)) return null;
   const re = pattern
     .split("**")
     .map((part) =>
@@ -275,6 +287,43 @@ export function triggerTakesBase(filter: TriggerFilter, branch: string): boolean
     return ignored === null ? null : !ignored;
   }
   return true;
+}
+
+/** Which PR head branches a `push` trigger runs on, where its checks land on
+ *  the PR's head commit. A push to `base` itself posts on no PR's head.
+ *  - `none`: no trigger; tags only (a `tags`/`tags-ignore` filter and no branch
+ *    filter); a list whose literals all fall to `base` or a later `!`
+ *    (`[main]`, `['!main']`, `[]`); or `branches-ignore` ending on `**`.
+ *  - `every`: no filter; a `**` that no later `!` narrows except `!base`; or a
+ *    `branches-ignore` that names only `base`.
+ *  - `some`: anything else, with the heads (literals) or the patterns it takes.
+ *  - `unknown`: a pattern this does not evaluate. */
+export type PushReach =
+  { kind: "none" } | { kind: "every" } | { kind: "some"; heads: string } | { kind: "unknown" };
+
+export function pushReach(filter: TriggerFilter | undefined, base: string): PushReach {
+  if (!filter) return { kind: "none" };
+  const { branches, branchesIgnore } = filter;
+  if (!branches && !branchesIgnore) return filter.tags ? { kind: "none" } : { kind: "every" };
+  const list = branches ?? branchesIgnore!;
+  if (list.some((p) => UNEVALUATED.test(p))) return { kind: "unknown" };
+  const negated = (p: string) => p.startsWith("!");
+  const afterLastAll = list.includes("**") ? list.slice(list.lastIndexOf("**") + 1) : null;
+  if (branches) {
+    const positives = branches.filter((p) => !negated(p));
+    if (positives.every((p) => !p.includes("*"))) {
+      const heads = [...new Set(positives)].filter(
+        (h) => h !== base && triggerTakesBase(filter, h) === true,
+      );
+      return heads.length === 0 ? { kind: "none" } : { kind: "some", heads: heads.join(", ") };
+    }
+    if (afterLastAll?.every((p) => !negated(p) || p === `!${base}`)) return { kind: "every" };
+    return { kind: "some", heads: `branches matching ${branches.join(", ")}` };
+  }
+  const ignored = branchesIgnore!.filter((p) => p !== base);
+  if (ignored.every(negated)) return { kind: "every" };
+  if (afterLastAll?.every((p) => !negated(p))) return { kind: "none" };
+  return { kind: "some", heads: `branches not matching ${ignored.join(", ")}` };
 }
 
 /** Does a required context come from this job? A reusable-workflow job posts
@@ -312,15 +361,10 @@ const postsOnOpenPr = (filter: TriggerFilter) =>
 const runsOnPr = (wf: ParsedWorkflow) =>
   PR_EVENTS.some((e) => wf.triggers[e] !== undefined && postsOnOpenPr(wf.triggers[e]!));
 
-/** Whether a workflow's `push` trigger can run on a branch other than `base`,
- *  such as a PR's head branch, where its check lands on the PR's head commit.
- *  Only a branch list naming `base` alone, or tags only, rules that out. */
-const pushesOtherBranches = (wf: ParsedWorkflow, base: string) => {
-  const push = wf.triggers.push;
-  if (!push || push.tagsOnly) return false;
-  if (!push.branches) return true;
-  return !push.branches.every((p) => p === base);
-};
+/** Whether a workflow can post a check on a PR into `base`'s head commit: on
+ *  a PR event, or on a push to a head branch. */
+const postsOnPrHeads = (wf: ParsedWorkflow, base: string) =>
+  runsOnPr(wf) || pushReach(wf.triggers.push, base).kind !== "none";
 
 /** The gap lines for one repo, and notes: checks passing, and failing posters
  *  a passing one covers. Every read has its own guard: one that throws is one "(unverified, not clean)"
@@ -399,7 +443,7 @@ export async function actionsGateVerdict(
   const unknown = [
     ...(unread.length > 0 ? [`${unread.join(", ")} could not be read`] : []),
     ...[...parsed]
-      .filter(([, wf]) => runsOnPr(wf) && wf.expressionNames)
+      .filter(([, wf]) => postsOnPrHeads(wf, branch) && wf.expressionNames)
       .map(([path]) => `${path} names a job with an expression`),
   ];
   // One entry per context (an org ruleset and a repo ruleset can both require it).
@@ -413,37 +457,25 @@ export async function actionsGateVerdict(
   for (const check of contexts.values()) {
     const producers = [...parsed]
       .filter(
-        ([, wf]) => runsOnPr(wf) && wf.checkNames.some((n) => contextFromJob(check.context, n)),
+        ([, wf]) =>
+          postsOnPrHeads(wf, branch) && wf.checkNames.some((n) => contextFromJob(check.context, n)),
       )
       .map(([path]) => path);
     if (producers.length === 0) {
-      const pushers = [...parsed]
-        .filter(
-          ([, wf]) =>
-            pushesOtherBranches(wf, branch) &&
-            wf.checkNames.some((n) => contextFromJob(check.context, n)),
-        )
-        .map(([path]) => path);
       gaps.push(
-        pushers.length > 0
-          ? `required check "${check.context}" on ${branch}: no workflow that runs on a pull ` +
-              `request posts it, but ${pushers.join(" and ")} posts it on push to branches that ` +
-              `may include a PR's head, where it lands on the PR's head commit; whether every PR ` +
-              `into ${branch} gets it (a PR from a fork does not) was not judged (unverified, ` +
-              `not clean)`
-          : unknown.length > 0
-            ? `required check "${check.context}" on ${branch}: no workflow that was read posts it, ` +
+        unknown.length > 0
+          ? `required check "${check.context}" on ${branch}: no workflow that was read posts it, ` +
               `but ${unknown.join(", and ")}, so whether it can report was not ` +
               `judged (unverified, not clean)`
-            : check.integrationId === GITHUB_ACTIONS_APP_ID
-              ? `required check "${check.context}" on ${branch} is pinned to GitHub Actions, but no ` +
-                `workflow in .github/workflows that runs on a pull request posts it, so PRs into ` +
-                `${branch} wait on it forever (unless a dynamic workflow, such as CodeQL default ` +
-                `setup, posts it: this does not read those)`
-              : `required check "${check.context}" on ${branch}: no workflow that runs on a pull ` +
-                `request posts it, and the ruleset pins no app, so whether it can report was not ` +
-                `judged (unverified, not clean). Fix: pin it to its app in the ruleset, or restore ` +
-                `the job that posts it.`,
+          : check.integrationId === GITHUB_ACTIONS_APP_ID
+            ? `required check "${check.context}" on ${branch} is pinned to GitHub Actions, but no ` +
+              `workflow in .github/workflows that runs on a pull request posts it, so PRs into ` +
+              `${branch} wait on it forever (unless a dynamic workflow, such as CodeQL default ` +
+              `setup, posts it: this does not read those)`
+            : `required check "${check.context}" on ${branch}: no workflow that runs on a pull ` +
+              `request posts it, and the ruleset pins no app, so whether it can report was not ` +
+              `judged (unverified, not clean). Fix: pin it to its app in the ruleset, or restore ` +
+              `the job that posts it.`,
       );
       continue;
     }
@@ -493,7 +525,8 @@ export async function actionsGateVerdict(
 }
 
 /** Can one workflow post its checks on a PR into `branch`? Its state, its
- *  trigger's filters, then its newest decisive run of each PR event. */
+ *  trigger's filters, then its newest decisive run of each PR event, and of
+ *  push when the PR events take no PR into `branch` or cannot post. */
 async function judgeWorkflow(
   repo: string,
   branch: string,
@@ -522,110 +555,181 @@ async function judgeWorkflow(
         `reports and PRs into ${branch} wait. Fix: \`gh workflow enable ${file} -R ${repo}\`.`,
     );
 
-  const bad: Line[] = [];
-  const good: Line[] = [];
-  let taken = 0;
-  let pathsBad = 0;
-  let untried = 0;
-  for (const event of PR_EVENTS) {
-    const filter = wf.triggers[event];
-    if (!filter) continue;
-    const takes = triggerTakesBase(filter, branch);
-    if (takes === false) continue;
-    if (!postsOnOpenPr(filter)) continue; // `types: [closed]` posts nothing on an open PR
-    const types = filter.types;
-    taken++;
-    if (takes === null) {
-      bad.push(
-        (n) =>
-          `required check ${n} comes from ${path}, whose ${event} branch filter this ` +
-          `cannot evaluate, so whether it runs on PRs into ${branch} was not judged ` +
-          `(unverified, not clean)`,
-      );
-      continue;
+  // One route's events: the PR events, or push. `taken`: events that reach PRs
+  // into `branch`; `untried`: those with no completed run yet.
+  const judgeRoute = async (events: readonly PosterEvent[]) => {
+    const bad: Line[] = [];
+    const good: Line[] = [];
+    let taken = 0;
+    let pathsBad = 0;
+    let untried = 0;
+    for (const event of events) {
+      const filter = wf.triggers[event];
+      if (!filter) continue;
+      if (event === "push") {
+        const reach = pushReach(filter, branch);
+        if (reach.kind === "none") continue;
+        taken++;
+        if (reach.kind === "unknown") {
+          bad.push(
+            (n) =>
+              `required check ${n} comes from ${path}, whose push branch filter this cannot ` +
+              `evaluate, so whether its push runs reach PRs' head branches was not judged ` +
+              `(unverified, not clean)`,
+          );
+          continue;
+        }
+        if (reach.kind === "some")
+          bad.push(
+            (n) =>
+              `required check ${n} comes from ${path}, which posts it on a PR's head only ` +
+              `through push to ${reach.heads}, so a PR into ${branch} from any other branch has ` +
+              `no check on its head and waits with no red. Fix: post it from a pull_request ` +
+              `trigger, or let its push take every branch.`,
+          );
+      } else {
+        const takes = triggerTakesBase(filter, branch);
+        if (takes === false) continue;
+        if (!postsOnOpenPr(filter)) continue; // `types: [closed]` posts nothing on an open PR
+        const types = filter.types;
+        taken++;
+        if (takes === null) {
+          bad.push(
+            (n) =>
+              `required check ${n} comes from ${path}, whose ${event} branch filter this ` +
+              `cannot evaluate, so whether it runs on PRs into ${branch} was not judged ` +
+              `(unverified, not clean)`,
+          );
+          continue;
+        }
+        const missing = types ? ["opened", "synchronize"].filter((t) => !types.includes(t)) : [];
+        if (types && missing.length > 0) {
+          bad.push(
+            (n) =>
+              `required check ${n} comes from ${path}, which runs on ${event} only for ` +
+              `${types.join(", ")}, not on ${missing.join(" or ")}, so ` +
+              (missing.length === 2
+                ? `a PR that is opened, or gets a new commit,`
+                : missing[0] === "opened"
+                  ? `a newly opened PR, until its next commit,`
+                  : `a PR that gets a new commit`) +
+              ` has no check on its head and waits with no red. Fix: add ` +
+              `${missing.join(" and ")} to its types.`,
+          );
+          continue;
+        }
+      }
+      if (filter.paths) {
+        pathsBad++;
+        bad.push(
+          (n) =>
+            `required check ${n} comes from ${path}, which runs on ${event} only when ` +
+            `listed files change (a paths filter), so a PR into ${branch} that changes none of ` +
+            `them waits on it with no red. Fix: drop the paths filter; skip inside the job instead.`,
+        );
+      }
+      let runs: WorkflowRun[];
+      try {
+        runs = await deps.workflowRuns(repo, file, event);
+      } catch (e) {
+        bad.push(
+          () => `${event} runs of ${path} unreadable — ${message(e)} (unverified, not clean)`,
+        );
+        continue;
+      }
+      const perBranch = event !== "pull_request_target"; // each run uses its branch's own copy
+      const v = perBranch ? startVerdictPerBranch(runs) : startVerdict(runs);
+      if (v.state === "no_runs") {
+        untried++;
+        good.push((n) => `required check ${n} has no completed ${event} run of ${file} yet`);
+        continue;
+      }
+      const day = v.run.createdAt.slice(0, 10);
+      if (v.state === "startup_failure") {
+        bad.push(
+          (n) =>
+            `required check ${n} cannot start: the newest decisive ${event} run of ${path} ` +
+            (perBranch
+              ? `on each of the two latest ${event === "push" ? "" : "PR "}branches `
+              : "") +
+            `is startup_failure (${day}, ${v.run.url}). It posts no check run, so PRs into ` +
+            `${branch} wait with no red; the run page names the cause.`,
+        );
+      } else if (v.state === "one_branch") {
+        bad.push(
+          (n) =>
+            `required check ${n}: every decisive ${event} run of ${path} on ` +
+            `${branchName(v.run)} since ${v.since.slice(0, 10)} is startup_failure (newest ` +
+            `${day}, ${v.run.url}), and no other ${event === "push" ? "" : "PR "}branch has had a ` +
+            `decisive run since, so ` +
+            `whether every PR into ${branch} is blocked was not judged (unverified, not clean). ` +
+            `Fix: open the run page; if the cause is that branch's own edit to ${file}, fix it ` +
+            `there, otherwise fix ${file} on ${branch} or the org's Actions policy.`,
+        );
+      } else if (v.state === "no_verdict") {
+        bad.push(
+          (n) =>
+            `required check ${n}: none of the last ${v.completed} completed ${event} runs of ` +
+            `${path} reached a verdict (newest ${v.run.conclusion}, ${v.run.url}) ` +
+            `(unverified, not clean)`,
+        );
+      } else {
+        const past = v.past
+          ? ` on ${branchName(v.run)}, after ${branchName(v.past.run)} began failing to start ` +
+            `on ${v.past.since.slice(0, 10)}`
+          : "";
+        const fork =
+          event === "push"
+            ? `; push runs post it only on PRs from this repo's own branches, so a PR from a ` +
+              `fork may not get it`
+            : "";
+        good.push(
+          (n) =>
+            `required check ${n} starts (${file} on ${event}: newest ${v.run.conclusion} ` +
+            `${day}${past}${fork})`,
+        );
+      }
     }
-    const missing = types ? ["opened", "synchronize"].filter((t) => !types.includes(t)) : [];
-    if (types && missing.length > 0) {
-      bad.push(
-        (n) =>
-          `required check ${n} comes from ${path}, which runs on ${event} only for ` +
-          `${types.join(", ")}, not on ${missing.join(" or ")}, so ` +
-          (missing.length === 2
-            ? `a PR that is opened, or gets a new commit,`
-            : missing[0] === "opened"
-              ? `a newly opened PR, until its next commit,`
-              : `a PR that gets a new commit`) +
-          ` has no check on its head and waits with no red. Fix: add ` +
-          `${missing.join(" and ")} to its types.`,
-      );
-      continue;
-    }
-    if (filter.paths) {
-      pathsBad++;
-      bad.push(
-        (n) =>
-          `required check ${n} comes from ${path}, which runs on ${event} only when ` +
-          `listed files change (a paths filter), so a PR into ${branch} that changes none of ` +
-          `them waits on it with no red. Fix: drop the paths filter; skip inside the job instead.`,
-      );
-    }
-    let runs: WorkflowRun[];
-    try {
-      runs = await deps.workflowRuns(repo, file, event);
-    } catch (e) {
-      bad.push(() => `${event} runs of ${path} unreadable — ${message(e)} (unverified, not clean)`);
-      continue;
-    }
-    const v = event === "pull_request" ? startVerdictPerBranch(runs) : startVerdict(runs);
-    if (v.state === "no_runs") {
-      untried++;
-      good.push((n) => `required check ${n} has no completed ${event} run of ${file} yet`);
-      continue;
-    }
-    const day = v.run.createdAt.slice(0, 10);
-    if (v.state === "startup_failure") {
-      bad.push(
-        (n) =>
-          `required check ${n} cannot start: the newest decisive ${event} run of ${path} ` +
-          (event === "pull_request" ? "on each of the two latest PR branches " : "") +
-          `is startup_failure (${day}, ${v.run.url}). It posts no check run, so PRs into ` +
-          `${branch} wait with no red; the run page names the cause.`,
-      );
-    } else if (v.state === "one_branch") {
-      bad.push(
-        (n) =>
-          `required check ${n}: every decisive ${event} run of ${path} on ` +
-          `${branchName(v.run)} since ${v.since.slice(0, 10)} is startup_failure (newest ` +
-          `${day}, ${v.run.url}), and no other PR branch has had a decisive run since, so ` +
-          `whether every PR into ${branch} is blocked was not judged (unverified, not clean). ` +
-          `Fix: open the run page; if the cause is that branch's own edit to ${file}, fix it ` +
-          `there, otherwise fix ${file} on ${branch} or the org's Actions policy.`,
-      );
-    } else if (v.state === "no_verdict") {
-      bad.push(
-        (n) =>
-          `required check ${n}: none of the last ${v.completed} completed ${event} runs of ` +
-          `${path} reached a verdict (newest ${v.run.conclusion}, ${v.run.url}) ` +
-          `(unverified, not clean)`,
-      );
-    } else {
-      const past = v.past
-        ? ` on ${branchName(v.run)}, after ${branchName(v.past.run)} began failing to start ` +
-          `on ${v.past.since.slice(0, 10)}`
-        : "";
-      good.push(
-        (n) =>
-          `required check ${n} starts (${file} on ${event}: newest ${v.run.conclusion} ${day}${past})`,
-      );
-    }
+    return { taken, bad, good, pathsBad, untried };
+  };
+  const settle = (r: Awaited<ReturnType<typeof judgeRoute>>): Outcome =>
+    r.bad.length === 0
+      ? { starts: true, lines: r.good, untried: r.untried === r.good.length }
+      : { starts: false, lines: r.bad, pathsOnly: r.pathsBad === r.bad.length };
+
+  // The PR triggers decide while they can post; the push trigger is read only
+  // when they take no PR into `branch`, or cannot post on one.
+  const pr = await judgeRoute(PR_EVENTS);
+  const prOutcome = settle(pr);
+  // Beside PR triggers that take `branch`, only a push that reaches every head
+  // can cover what they cannot post.
+  if (pr.taken > 0 && (prOutcome.starts || pushReach(wf.triggers.push, branch).kind !== "every"))
+    return prOutcome;
+  const push = await judgeRoute(["push"]);
+  if (push.taken > 0) {
+    const pushOutcome = settle(push);
+    if (pr.taken === 0) return pushOutcome;
+    if (pushOutcome.starts && !pushOutcome.untried)
+      return {
+        starts: true,
+        lines: [
+          ...pushOutcome.lines,
+          ...prOutcome.lines.map(
+            (line): Line =>
+              (n) =>
+                `(covered on this repo's own branches by its push runs) ${line(n)}`,
+          ),
+        ],
+      };
+    const bad = [...pr.bad, ...push.bad];
+    return { starts: false, lines: bad, pathsOnly: pr.pathsBad + push.pathsBad === bad.length };
   }
-  if (taken === 0)
+  if (pr.taken === 0)
     return fail(
       (n) =>
         `required check ${n} comes from ${path}, whose pull request triggers exclude PRs ` +
         `into ${branch} (a branch filter), so it never reports there and those PRs wait. ` +
         `Fix: let its trigger take ${branch}.`,
     );
-  if (bad.length === 0) return { starts: true, lines: good, untried: untried === good.length };
-  return { starts: false, lines: bad, pathsOnly: pathsBad === bad.length };
+  return prOutcome;
 }
