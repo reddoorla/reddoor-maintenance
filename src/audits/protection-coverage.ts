@@ -90,8 +90,8 @@ export type ProtectionCoverageDeps = {
   repoTextFile: (repo: string, path: string) => Promise<string | null>;
   defaultBranch: (repo: string) => Promise<string>;
   branchRequiredChecks: (repo: string, branch: string) => Promise<BranchRequiredChecks | null>;
-  /** P1-140's reads (see actions-gate.ts): can each required Actions check on
-   *  the default branch start, and is pull_request_target confined to the
+  /** P1-140's reads (see actions-gate.ts): can each required check on the
+   *  default branch report, and is pull_request_target confined to the
    *  template main-gate. Required for the same reason as the reads above. */
   requiredStatusChecks: ActionsGateDeps["requiredStatusChecks"];
   listWorkflowFiles: ActionsGateDeps["listWorkflowFiles"];
@@ -725,8 +725,9 @@ function cacheTextReads(
  * non_fast_forward + pull_request) AND secret scanning enabled AND a live
  * renovate workflow AND a required status check on every NON-default branch
  * Renovate merges into (renovateBaseBranchVerdict, #892) AND every required
- * Actions check on the default branch able to start, with pull_request_target
- * used only by the template main-gate (actionsGateVerdict, P1-140). Whether a covering
+ * check on the default branch either pinned to another app or posted by a PR
+ * workflow that can start, with pull_request_target used only by the template
+ * main-gate (actionsGateVerdict, P1-140). Whether a covering
  * ruleset also gates the DEFAULT branch on CI is reported as detail, not
  * judged: each repo's required context differs (and
  * reddoor-maintenance deliberately has none pending release-path review), so

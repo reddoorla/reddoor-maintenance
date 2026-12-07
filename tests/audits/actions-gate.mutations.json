@@ -122,8 +122,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    if (health.state !== \"active\") {",
-        "replace": "    if (false) {"
+        "find": "  if (health.state !== \"active\")\n",
+        "replace": "  if (false)\n"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -135,8 +135,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "      const v = event === \"pull_request\" ? startVerdictPerBranch(runs) : startVerdict(runs);",
-        "replace": "      const v = startVerdict(runs);"
+        "find": "    const v = event === \"pull_request\" ? startVerdictPerBranch(runs) : startVerdict(runs);",
+        "replace": "    const v = startVerdict(runs);"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -148,8 +148,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "  if (!second || second.conclusion === \"startup_failure\")",
-        "replace": "  if (true)"
+        "find": "  if (second?.conclusion === \"startup_failure\") return { state: \"startup_failure\", run: first };",
+        "replace": "  if (true) return { state: \"startup_failure\", run: first };"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -163,6 +163,71 @@
         "file": "src/audits/actions-gate.ts",
         "find": "    if (producers.length === 0) {\n",
         "replace": "    if (producers.length === 0 && check.integrationId === null) continue;\n    if (producers.length === 0) {\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M13-old-success-rescues",
+    "why": "Round 2: any other branch's success clears a failing branch, even one from before it broke, so one branch failing for days reads clean",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (!second || second.createdAt < streakStart)\n",
+        "replace": "  if (!second)\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M14-branch-filter-ignored",
+    "why": "Round 2: a trigger's branch filter is not read, so a workflow that skips PRs into main reads as posting its check",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (takes === false) continue;\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M15-paths-filter-ignored",
+    "why": "Round 2: a paths filter is not read, so a required check that most PRs never post reads clean",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (filter.paths) {",
+        "replace": "    if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M16-any-poster-fails",
+    "why": "Round 2: a check is a gap when any one of its posters cannot post it, so a retired duplicate turns a working check red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const passing = judged.find(({ o }) => o.starts);",
+        "replace": "    const passing = judged.every(({ o }) => o.starts) ? judged[0] : undefined;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M17-unread-ignored",
+    "why": "Round 2: a file that could not be read is ignored, so a check it may post reads as definitely never reporting",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "        unread.length > 0\n",
+        "replace": "        false\n"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
