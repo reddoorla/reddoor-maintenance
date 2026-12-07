@@ -398,6 +398,27 @@ describe("actionsGateVerdict", () => {
     );
   });
 
+  it("one PR branch failing for days with no newer start elsewhere is an unverified gap, not a start", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/espada",
+      fakeDeps({
+        runs: {
+          "ci.yml:pull_request": [
+            run("startup_failure", "2026-12-07T06:00:00Z", "claude/x"),
+            run("startup_failure", "2026-12-05T06:00:00Z", "claude/x"),
+            run("success", "2026-12-04T06:00:00Z", "renovate/y"),
+          ],
+          "main-gate.yml:pull_request_target": ALL_RUNS,
+        },
+      }),
+    );
+    expect(v.gaps).toEqual([
+      expect.stringMatching(
+        /^required check "ci \/ ci": every decisive pull_request run of \.github\/workflows\/ci\.yml on claude\/x since 2026-12-05 is startup_failure \(newest 2026-12-07, .*\), and no other PR branch has had a decisive run since, so whether every PR into main is blocked was not judged \(unverified, not clean\)\. Fix: open the run page; if the cause is that branch's own edit to ci\.yml, fix it there, otherwise fix ci\.yml on main or the org's Actions policy\.$/,
+      ),
+    ]);
+  });
+
   it("reads a workflow once and names every context it posts in one line", async () => {
     const deps = fakeDeps({
       files: [

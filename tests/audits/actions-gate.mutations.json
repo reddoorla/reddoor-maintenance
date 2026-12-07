@@ -341,5 +341,18 @@
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
     "expect": "red"
+  },
+  {
+    "id": "p1-140-M26-one-branch-starts",
+    "why": "Round 5: the one-branch outcome is dropped, so a branch failing to start for two days reads as a clean start",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "} else if (v.state === \"one_branch\") {",
+        "replace": "} else if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
   }
 ]
