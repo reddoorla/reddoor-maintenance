@@ -1,5 +1,6 @@
 import { requiresStatusChecks, rulesetGaps, type ExistingRuleset } from "../github/rulesets.js";
 import { isBranchPattern, readRenovateBaseBranches } from "./renovate-base-branches.js";
+import { actionsGateVerdict, type ActionsGateDeps } from "./actions-gate.js";
 import type {
   BranchRequiredChecks,
   BranchRule,
@@ -89,6 +90,12 @@ export type ProtectionCoverageDeps = {
   repoTextFile: (repo: string, path: string) => Promise<string | null>;
   defaultBranch: (repo: string) => Promise<string>;
   branchRequiredChecks: (repo: string, branch: string) => Promise<BranchRequiredChecks | null>;
+  /** P1-140's reads (see actions-gate.ts): can each required Actions check on
+   *  the default branch start, and is pull_request_target confined to the
+   *  template main-gate. Required for the same reason as the reads above. */
+  requiredStatusChecks: ActionsGateDeps["requiredStatusChecks"];
+  listWorkflowFiles: ActionsGateDeps["listWorkflowFiles"];
+  workflowRuns: ActionsGateDeps["workflowRuns"];
 };
 
 export const RENOVATE_WORKFLOW_FILE = "renovate.yml";
@@ -717,7 +724,9 @@ function cacheTextReads(
  * stage-1 gaps (active, empty bypass, default branch covered, deletion +
  * non_fast_forward + pull_request) AND secret scanning enabled AND a live
  * renovate workflow AND a required status check on every NON-default branch
- * Renovate merges into (renovateBaseBranchVerdict, #892). Whether a covering
+ * Renovate merges into (renovateBaseBranchVerdict, #892) AND every required
+ * Actions check on the default branch able to start, with pull_request_target
+ * used only by the template main-gate (actionsGateVerdict, P1-140). Whether a covering
  * ruleset also gates the DEFAULT branch on CI is reported as detail, not
  * judged: each repo's required context differs (and
  * reddoor-maintenance deliberately has none pending release-path review), so
@@ -790,6 +799,9 @@ export async function collectProtectionCoverage(
         getRuleset: reads.getRuleset,
       });
       gaps.push(...base.gaps);
+      const gate = await actionsGateVerdict(repo, baseBranchDeps);
+      gaps.push(...gate.gaps);
+      const notes = [...base.notes, ...gate.notes];
       // MEASUREMENT, not a gap: never pushed into `gaps`, so it cannot change
       // the exit code, the PROTECTION_AUDIT counts, or the tracking issue.
       const outcome = renovateOutcome(await deps.renovateMergeWindow(repo), now);
@@ -800,7 +812,7 @@ export async function collectProtectionCoverage(
         rows.push({
           repo,
           status: "gap",
-          detail: [...live, ...acked, ...base.notes].join(" | "),
+          detail: [...live, ...acked, ...notes].join(" | "),
           renovateOutcome: outcome,
           rulesetBypass: reads.counts(),
         });
@@ -818,7 +830,7 @@ export async function collectProtectionCoverage(
         rows.push({
           repo,
           status: "covered",
-          detail: [coveredDetail, ...base.notes].join("; "),
+          detail: [coveredDetail, ...notes].join("; "),
           renovateOutcome: outcome,
           rulesetBypass: reads.counts(),
         });

@@ -1,0 +1,243 @@
+{
+  "source": "GET repos/reddoorla/espada/actions/workflows/main-gate.yml/runs?status=completed&per_page=100, read 2026-12-07 10:50am PT, trimmed to runs created from 2026-12-02 on and to the fields the verdict reads",
+  "workflow_runs": [
+    {
+      "id": 47752368637,
+      "created_at": "2026-12-07T04:53:23Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47752368637"
+    },
+    {
+      "id": 47692684280,
+      "created_at": "2026-12-06T19:38:27Z",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47692684280"
+    },
+    {
+      "id": 47692682781,
+      "created_at": "2026-12-06T19:38:26Z",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47692682781"
+    },
+    {
+      "id": 47692678154,
+      "created_at": "2026-12-06T19:38:23Z",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47692678154"
+    },
+    {
+      "id": 47692570965,
+      "created_at": "2026-12-06T19:37:17Z",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47692570965"
+    },
+    {
+      "id": 47692553532,
+      "created_at": "2026-12-06T19:37:07Z",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47692553532"
+    },
+    {
+      "id": 47692553370,
+      "created_at": "2026-12-06T19:37:07Z",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47692553370"
+    },
+    {
+      "id": 47692552332,
+      "created_at": "2026-12-06T19:37:06Z",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47692552332"
+    },
+    {
+      "id": 47692497843,
+      "created_at": "2026-12-06T19:36:33Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47692497843"
+    },
+    {
+      "id": 47692486983,
+      "created_at": "2026-12-06T19:36:27Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47692486983"
+    },
+    {
+      "id": 47692435024,
+      "created_at": "2026-12-06T19:35:56Z",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47692435024"
+    },
+    {
+      "id": 47677767119,
+      "created_at": "2026-12-06T17:13:05Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47677767119"
+    },
+    {
+      "id": 47675152554,
+      "created_at": "2026-12-06T16:47:18Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47675152554"
+    },
+    {
+      "id": 47657770666,
+      "created_at": "2026-12-06T13:55:18Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47657770666"
+    },
+    {
+      "id": 47657769796,
+      "created_at": "2026-12-06T13:55:18Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47657769796"
+    },
+    {
+      "id": 47657768707,
+      "created_at": "2026-12-06T13:55:17Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47657768707"
+    },
+    {
+      "id": 47657769305,
+      "created_at": "2026-12-06T13:55:17Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47657769305"
+    },
+    {
+      "id": 47657768544,
+      "created_at": "2026-12-06T13:55:17Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47657768544"
+    },
+    {
+      "id": 47608753763,
+      "created_at": "2026-12-06T04:32:57Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47608753763"
+    },
+    {
+      "id": 47602011499,
+      "created_at": "2026-12-06T03:11:53Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47602011499"
+    },
+    {
+      "id": 47580906164,
+      "created_at": "2026-12-05T23:09:54Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47580906164"
+    },
+    {
+      "id": 47560815945,
+      "created_at": "2026-12-05T19:39:07Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47560815945"
+    },
+    {
+      "id": 47560780766,
+      "created_at": "2026-12-05T19:38:44Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47560780766"
+    },
+    {
+      "id": 47557084647,
+      "created_at": "2026-12-05T19:00:58Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47557084647"
+    },
+    {
+      "id": 47481182877,
+      "created_at": "2026-12-05T04:55:48Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47481182877"
+    },
+    {
+      "id": 47481148935,
+      "created_at": "2026-12-05T04:55:22Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47481148935"
+    },
+    {
+      "id": 47414030242,
+      "created_at": "2026-12-04T19:59:56Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47414030242"
+    },
+    {
+      "id": 47328903630,
+      "created_at": "2026-12-04T11:51:11Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47328903630"
+    },
+    {
+      "id": 47328875096,
+      "created_at": "2026-12-04T11:50:59Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47328875096"
+    },
+    {
+      "id": 47328810362,
+      "created_at": "2026-12-04T11:50:33Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47328810362"
+    },
+    {
+      "id": 47122205660,
+      "created_at": "2026-12-03T14:02:39Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47122205660"
+    },
+    {
+      "id": 47122172471,
+      "created_at": "2026-12-03T14:02:29Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47122172471"
+    },
+    {
+      "id": 47122103059,
+      "created_at": "2026-12-03T14:02:07Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47122103059"
+    },
+    {
+      "id": 47122007236,
+      "created_at": "2026-12-03T14:01:36Z",
+      "status": "completed",
+      "conclusion": "startup_failure",
+      "html_url": "https://github.com/reddoorla/espada/actions/runs/47122007236"
+    }
+  ]
+}

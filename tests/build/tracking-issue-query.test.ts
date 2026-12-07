@@ -162,6 +162,10 @@ async function sweepOutput(
     branchTip: async () => null,
     defaultBranch: async () => "main",
     branchRequiredChecks: async () => null,
+    // P1-140's startup reads: no required check, no workflow file.
+    requiredStatusChecks: async () => [],
+    listWorkflowFiles: async () => [],
+    workflowRuns: async () => null,
   };
   return runProtectionAuditCommand({ org: "reddoorla" }, deps);
 }

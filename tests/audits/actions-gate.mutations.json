@@ -1,0 +1,106 @@
+[
+  {
+    "id": "p1-140-M1-startup-not-decisive",
+    "why": "Brief mutation 1: startup_failure is skipped past like cancelled, so the 12-05 reading must not come out as startup_failure",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "const DECISIVE = new Set([\"success\", \"failure\", \"timed_out\", \"startup_failure\"]);",
+        "replace": "const DECISIVE = new Set([\"success\", \"failure\", \"timed_out\"]);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M2-oldest-run",
+    "why": "Brief mutation 2: the oldest decisive run decides, so the 12-06 recovery still reads red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  const decisive = newestFirst.find((r) => r.conclusion !== null && DECISIVE.has(r.conclusion));",
+        "replace": "  const decisive = [...newestFirst].reverse().find((r) => r.conclusion !== null && DECISIVE.has(r.conclusion));"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M3-no-prt-check",
+    "why": "Brief mutation 3: the pull_request_target check is dropped, so a second workflow on that event reads clean",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      if (wf.events.includes(\"pull_request_target\") && name !== MAIN_GATE_FILE) {",
+        "replace": "      if (false) {"
+      }
+    ],
+    "test": "tests/audits/actions-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M3b-no-allow-list",
+    "why": "Extra: the allow-list is dropped, so the template main-gate itself is flagged on every staging-flow repo",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      if (wf.events.includes(\"pull_request_target\") && name !== MAIN_GATE_FILE) {",
+        "replace": "      if (wf.events.includes(\"pull_request_target\")) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M4-blob-prefix",
+    "why": "Brief mutation 4: the template blob is compared by its short prefix, so a changed main-gate.yml reads clean",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      if (name === MAIN_GATE_FILE && file.sha !== MAIN_GATE_TEMPLATE_BLOB) {",
+        "replace": "      if (name === MAIN_GATE_FILE && !file.sha.startsWith(MAIN_GATE_TEMPLATE_BLOB.slice(0, 7))) {"
+      }
+    ],
+    "test": "tests/audits/actions-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M5-any-app",
+    "why": "Extra: a check pinned to another app is judged as if Actions posted it",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      if (check.integrationId !== null && check.integrationId !== GITHUB_ACTIONS_APP_ID) continue;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/actions-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M6-loose-context",
+    "why": "Extra: a reusable-workflow context matches any job name that is its prefix",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    context.startsWith(`${checkName} / `) ||",
+        "replace": "    context.startsWith(checkName) ||"
+      }
+    ],
+    "test": "tests/audits/actions-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M7-failure-is-red",
+    "why": "Extra: failure is read as cannot-start, so every PR main-gate refuses would turn the sweep red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  return decisive.conclusion === \"startup_failure\"",
+        "replace": "  return decisive.conclusion === \"startup_failure\" || decisive.conclusion === \"failure\""
+      }
+    ],
+    "test": "tests/audits/actions-gate.test.ts",
+    "expect": "red"
+  }
+]
