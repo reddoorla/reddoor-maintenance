@@ -40,7 +40,7 @@ function fakeGitHub(over: GitHubOverrides = {}): { gh: GitHub; calls: string[] }
     // P1-140's startup reads: no required check, no workflow file.
     requiredStatusChecks: async () => [],
     listWorkflowFiles: async () => [],
-    workflowRuns: async () => null,
+    workflowRuns: async () => [],
     openPullRequest: async (repo) => {
       calls.push(`pr:${repo}`);
       return { url: "https://github.com/o/r/pull/1" };

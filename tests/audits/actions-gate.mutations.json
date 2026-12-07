@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "  const decisive = newestFirst.find((r) => r.conclusion !== null && DECISIVE.has(r.conclusion));",
-        "replace": "  const decisive = [...newestFirst].reverse().find((r) => r.conclusion !== null && DECISIVE.has(r.conclusion));"
+        "find": "  const decisive = sorted.find(isDecisive);",
+        "replace": "  const decisive = [...sorted].reverse().find(isDecisive);"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -31,11 +31,11 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "      if (wf.events.includes(\"pull_request_target\") && name !== MAIN_GATE_FILE) {",
-        "replace": "      if (false) {"
+        "find": "    if (wf.events.includes(\"pull_request_target\") && name !== MAIN_GATE_FILE) {",
+        "replace": "    if (false) {"
       }
     ],
-    "test": "tests/audits/actions-gate.test.ts",
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
     "expect": "red"
   },
   {
@@ -44,8 +44,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "      if (wf.events.includes(\"pull_request_target\") && name !== MAIN_GATE_FILE) {",
-        "replace": "      if (wf.events.includes(\"pull_request_target\")) {"
+        "find": "    if (wf.events.includes(\"pull_request_target\") && name !== MAIN_GATE_FILE) {",
+        "replace": "    if (wf.events.includes(\"pull_request_target\")) {"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -57,11 +57,11 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "      if (name === MAIN_GATE_FILE && file.sha !== MAIN_GATE_TEMPLATE_BLOB) {",
-        "replace": "      if (name === MAIN_GATE_FILE && !file.sha.startsWith(MAIN_GATE_TEMPLATE_BLOB.slice(0, 7))) {"
+        "find": "    if (name === MAIN_GATE_FILE && file.sha !== MAIN_GATE_TEMPLATE_BLOB) {",
+        "replace": "    if (name === MAIN_GATE_FILE && !file.sha.startsWith(MAIN_GATE_TEMPLATE_BLOB.slice(0, 7))) {"
       }
     ],
-    "test": "tests/audits/actions-gate.test.ts",
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
     "expect": "red"
   },
   {
@@ -70,11 +70,11 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "      if (check.integrationId !== null && check.integrationId !== GITHUB_ACTIONS_APP_ID) continue;\n",
+        "find": "    if (check.integrationId !== null && check.integrationId !== GITHUB_ACTIONS_APP_ID) continue;\n",
         "replace": ""
       }
     ],
-    "test": "tests/audits/actions-gate.test.ts",
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
     "expect": "red"
   },
   {
@@ -87,7 +87,7 @@
         "replace": "    context.startsWith(checkName) ||"
       }
     ],
-    "test": "tests/audits/actions-gate.test.ts",
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
     "expect": "red"
   },
   {
@@ -100,7 +100,72 @@
         "replace": "  return decisive.conclusion === \"startup_failure\" || decisive.conclusion === \"failure\""
       }
     ],
-    "test": "tests/audits/actions-gate.test.ts",
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M8-any-event-producer",
+    "why": "Round 1: a job of the required name in a workflow that never runs on a PR counts as a producer again (maintenance's dispatch-only `build`)",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "        wf.events.some((e) => (PR_EVENTS as readonly string[]).includes(e)) &&\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M9-state-unread",
+    "why": "Round 1: a disabled producer is judged by its old runs",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (health.state !== \"active\") {",
+        "replace": "    if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M10-no-per-branch",
+    "why": "Round 1: pull_request runs are judged by the newest run whatever its branch, so one PR that breaks ci.yml reads as every PR blocked",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      const v = event === \"pull_request\" ? startVerdictPerBranch(runs) : startVerdict(runs);",
+        "replace": "      const v = startVerdict(runs);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M11-one-branch-decides",
+    "why": "Round 1: a single PR branch's startup_failure decides, whatever the next branch says",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (!second || second.conclusion === \"startup_failure\")",
+        "replace": "  if (true)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M12-unpinned-silent",
+    "why": "Round 1: an unpinned required check no PR workflow posts is silent again",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (producers.length === 0) {\n",
+        "replace": "    if (producers.length === 0 && check.integrationId === null) continue;\n    if (producers.length === 0) {\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
     "expect": "red"
   }
 ]

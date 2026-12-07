@@ -1376,14 +1376,15 @@ describe("makeGitHub — P1-140's startup reads", () => {
       { context: "main-gate", integrationId: 15368 },
     ]);
     expect(calls[0]!.args.join(" ")).toContain("repos/reddoorla/espada/rules/branches/main");
-    const missing = fakeSpawn({ code: 1, stderr: "gh: Not Found (HTTP 404)" });
-    expect(
-      await makeGitHub({ token: "T", spawn: missing.spawn }).requiredStatusChecks("o/r", "main"),
-    ).toEqual([]);
-    const refused = fakeSpawn({ code: 1, stderr: "gh: Forbidden (HTTP 403)" });
-    await expect(
-      makeGitHub({ token: "T", spawn: refused.spawn }).requiredStatusChecks("o/r", "main"),
-    ).rejects.toThrow(/requiredStatusChecks/);
+  });
+
+  it("requiredStatusChecks throws on a 404: GitHub answers a missing branch 200 [], so a 404 is an unreadable repo", async () => {
+    for (const stderr of ["gh: Not Found (HTTP 404)", "gh: Forbidden (HTTP 403)"]) {
+      const refused = fakeSpawn({ code: 1, stderr });
+      await expect(
+        makeGitHub({ token: "T", spawn: refused.spawn }).requiredStatusChecks("o/r", "main"),
+      ).rejects.toThrow(/requiredStatusChecks/);
+    }
   });
 
   it("listWorkflowFiles keeps yml/yaml with their blob sha, [] without a workflows dir", async () => {
@@ -1406,22 +1407,33 @@ describe("makeGitHub — P1-140's startup reads", () => {
     ).rejects.toThrow(/listWorkflowFiles/);
   });
 
-  it("workflowRuns reads completed runs, null for an unregistered workflow, throws otherwise", async () => {
-    const run = { conclusion: "startup_failure", createdAt: "2026-12-05T19:00:58Z", url: "u" };
+  it("workflowRuns reads one event's completed runs, and throws on any failure", async () => {
+    const run = {
+      conclusion: "startup_failure",
+      createdAt: "2026-12-05T19:00:58Z",
+      url: "u",
+      headBranch: "renovate/main-all-minor-patch",
+    };
     const { spawn, calls } = fakeSpawn({ stdout: JSON.stringify([run]) });
-    expect(await makeGitHub({ token: "T", spawn }).workflowRuns("o/r", "main-gate.yml")).toEqual([
-      run,
-    ]);
-    expect(calls[0]!.args.join(" ")).toContain(
-      "actions/workflows/main-gate.yml/runs?status=completed",
-    );
-    const none = fakeSpawn({ code: 1, stderr: "gh: Not Found (HTTP 404)" });
     expect(
-      await makeGitHub({ token: "T", spawn: none.spawn }).workflowRuns("o/r", "x.yml"),
-    ).toBeNull();
-    const refused = fakeSpawn({ code: 1, stderr: "gh: Forbidden (HTTP 403)" });
-    await expect(
-      makeGitHub({ token: "T", spawn: refused.spawn }).workflowRuns("o/r", "x.yml"),
-    ).rejects.toThrow(/workflowRuns/);
+      await makeGitHub({ token: "T", spawn }).workflowRuns(
+        "o/r",
+        "main-gate.yml",
+        "pull_request_target",
+      ),
+    ).toEqual([run]);
+    expect(calls[0]!.args.join(" ")).toContain(
+      "actions/workflows/main-gate.yml/runs?status=completed&event=pull_request_target&per_page=30",
+    );
+    for (const stderr of ["gh: Not Found (HTTP 404)", "gh: Forbidden (HTTP 403)"]) {
+      const refused = fakeSpawn({ code: 1, stderr });
+      await expect(
+        makeGitHub({ token: "T", spawn: refused.spawn }).workflowRuns(
+          "o/r",
+          "x.yml",
+          "pull_request",
+        ),
+      ).rejects.toThrow(/workflowRuns/);
+    }
   });
 });

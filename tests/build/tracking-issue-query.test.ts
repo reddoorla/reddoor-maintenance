@@ -165,7 +165,7 @@ async function sweepOutput(
     // P1-140's startup reads: no required check, no workflow file.
     requiredStatusChecks: async () => [],
     listWorkflowFiles: async () => [],
-    workflowRuns: async () => null,
+    workflowRuns: async () => [],
   };
   return runProtectionAuditCommand({ org: "reddoorla" }, deps);
 }

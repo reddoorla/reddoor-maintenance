@@ -80,7 +80,7 @@ describe("runProtectionAuditCommand", () => {
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
-      workflowRuns: async () => null,
+      workflowRuns: async () => [],
     };
     const r = await runProtectionAuditCommand({ org: "reddoorla" }, deps);
     expect(r.code).toBe(1);
@@ -115,7 +115,7 @@ describe("runProtectionAuditCommand", () => {
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
-      workflowRuns: async () => null,
+      workflowRuns: async () => [],
     };
     const r = await runProtectionAuditCommand({ org: "reddoorla" }, deps);
     expect(r.code).toBe(0);
@@ -150,7 +150,7 @@ describe("runProtectionAuditCommand", () => {
         // P1-140's startup reads: no required check, no workflow file.
         requiredStatusChecks: async () => [],
         listWorkflowFiles: async () => [],
-        workflowRuns: async () => null,
+        workflowRuns: async () => [],
       }) satisfies ProtectionAuditDeps;
 
     it("an empty org listing exits 1 as unmeasured, and prints no gaps=0 line", async () => {
@@ -226,7 +226,7 @@ describe("runProtectionAuditCommand", () => {
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
-      workflowRuns: async () => null,
+      workflowRuns: async () => [],
     };
     const r = await runProtectionAuditCommand({ org: "reddoorla" }, deps);
     expect(r.code).toBe(1);
@@ -264,7 +264,7 @@ describe("runProtectionAuditCommand", () => {
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
-      workflowRuns: async () => null,
+      workflowRuns: async () => [],
     };
     const r = await runProtectionAuditCommand({ org: "reddoorla" }, deps);
     expect(r.code).toBe(0);
@@ -306,7 +306,7 @@ describe("runProtectionAuditCommand", () => {
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
-      workflowRuns: async () => null,
+      workflowRuns: async () => [],
     };
     const r = await runProtectionAuditCommand({ org: "reddoorla" }, deps);
     expect(r.code).toBe(1);
@@ -357,7 +357,7 @@ describe("runProtectionAuditCommand", () => {
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
-      workflowRuns: async () => null,
+      workflowRuns: async () => [],
     });
     const present = await runProtectionAuditCommand({ org: "reddoorla" }, deps(true));
     const missing = await runProtectionAuditCommand({ org: "reddoorla" }, deps(false));

@@ -165,7 +165,7 @@ describe("fleet-security: protection-audit refuses an empty org listing (#1612)"
     // P1-140's startup reads: no required check, no workflow file.
     requiredStatusChecks: async () => [],
     listWorkflowFiles: async () => [],
-    workflowRuns: async () => null,
+    workflowRuns: async () => [],
   });
 
   it("the step fails on the real command's output for a 200 [] listing", async () => {

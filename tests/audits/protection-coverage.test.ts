@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import {
   collectProtectionCoverage,
@@ -22,10 +21,10 @@ import {
   parseUnknownSections,
   isMachineAuthor,
 } from "../../src/github/gh.js";
+import { ESPADA_MAIN_GATE_RUNS, MAIN_GATE_TEMPLATE_TEXT } from "../fixtures/actions-gate/espada.js";
 import {
   GITHUB_ACTIONS_APP_ID,
   MAIN_GATE_TEMPLATE_BLOB,
-  MAIN_GATE_TEMPLATE_PATH,
   type RequiredCheck,
   type WorkflowFile,
   type WorkflowRun,
@@ -87,7 +86,7 @@ function makeDeps(
     required?: Record<string, RequiredCheck[]>;
     files?: Record<string, WorkflowFile[]>;
     texts?: Record<string, string>; // `owner/repo:path`
-    runs?: Record<string, WorkflowRun[] | null>; // `owner/repo:file`
+    runs?: Record<string, WorkflowRun[]>; // `owner/repo:file:event`
   } = {},
 ): ProtectionCoverageDeps & {
   healthCalls: string[];
@@ -109,8 +108,8 @@ function makeDeps(
     rulesetCalls,
     requiredStatusChecks: async (repo) => gate.required?.[repo] ?? [],
     listWorkflowFiles: async (repo) => gate.files?.[repo] ?? [],
-    workflowRuns: async (repo, file) => {
-      const key = `${repo}:${file}`;
+    workflowRuns: async (repo, file, event) => {
+      const key = `${repo}:${file}:${event}`;
       if (!gate.runs || !(key in gate.runs)) throw new Error(`fixture has no runs for ${key}`);
       return gate.runs[key]!;
     },
@@ -1426,22 +1425,8 @@ describe("a Renovate base branch's required check must not be bypassable (#981)"
 
 describe("collectProtectionCoverage — required checks that cannot start (P1-140)", () => {
   // reddoorla/espada's real main-gate history; see tests/audits/actions-gate.test.ts.
-  const runs = (
-    JSON.parse(
-      readFileSync(
-        new URL("../fixtures/actions-gate/espada-main-gate-runs.json", import.meta.url),
-        "utf8",
-      ),
-    ) as { workflow_runs: Array<{ created_at: string; conclusion: string; html_url: string }> }
-  ).workflow_runs.map((r) => ({
-    conclusion: r.conclusion,
-    createdAt: r.created_at,
-    url: r.html_url,
-  }));
-  const template = readFileSync(
-    new URL(`../../${MAIN_GATE_TEMPLATE_PATH}`, import.meta.url),
-    "utf8",
-  );
+  const runs = ESPADA_MAIN_GATE_RUNS;
+  const template = MAIN_GATE_TEMPLATE_TEXT;
   const gate = (mainGateRuns: typeof runs) => ({
     required: {
       "reddoorla/espada": [{ context: "main-gate", integrationId: GITHUB_ACTIONS_APP_ID }],
@@ -1452,7 +1437,7 @@ describe("collectProtectionCoverage — required checks that cannot start (P1-14
       ],
     },
     texts: { "reddoorla/espada:.github/workflows/main-gate.yml": template },
-    runs: { "reddoorla/espada:main-gate.yml": mainGateRuns },
+    runs: { "reddoorla/espada:main-gate.yml:pull_request_target": mainGateRuns },
   });
   const sweep = (mainGateRuns: typeof runs) =>
     collectProtectionCoverage(
@@ -1483,7 +1468,7 @@ describe("collectProtectionCoverage — required checks that cannot start (P1-14
     const rows = await sweep(runs);
     expect(rows[0]!.status).toBe("covered");
     expect(rows[0]!.detail).toContain(
-      'required check "main-gate" starts (main-gate.yml: newest success',
+      'required check "main-gate" starts (main-gate.yml on pull_request_target: newest success',
     );
   });
 });

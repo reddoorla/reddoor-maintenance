@@ -9,36 +9,30 @@ import {
   MAIN_GATE_TEMPLATE_PATH,
   parseWorkflow,
   startVerdict,
+  startVerdictPerBranch,
   type ActionsGateDeps,
+  type PrEvent,
   type RequiredCheck,
   type WorkflowFile,
   type WorkflowRun,
+  type WorkflowState,
 } from "../../src/audits/actions-gate.js";
+import { ESPADA_MAIN_GATE_RUNS, MAIN_GATE_TEMPLATE_TEXT } from "../fixtures/actions-gate/espada.js";
 
 /** reddoorla/espada's real main-gate runs (see the fixture's `source`). The
- *  three readings #2337 asks for are cuts of that one history:
+ *  readings #2337 asks for are cuts of that one history:
  *   - 12-05: up to the probe run that was still startup_failure at 11:00am PT;
  *   - 12-06: up to the first re-triggered PRs after the org policy landed;
  *   - 12-06 evening: up to a burst of Dependabot PRs the gate refuses (failure);
  *   - today: everything, the newest a Renovate PR it passed at 8:53pm PT 12-06. */
-const fixture = JSON.parse(
-  readFileSync(
-    new URL("../fixtures/actions-gate/espada-main-gate-runs.json", import.meta.url),
-    "utf8",
-  ),
-) as { workflow_runs: Array<{ created_at: string; conclusion: string; html_url: string }> };
-const ALL_RUNS: WorkflowRun[] = fixture.workflow_runs.map((r) => ({
-  conclusion: r.conclusion,
-  createdAt: r.created_at,
-  url: r.html_url,
-}));
+const ALL_RUNS = ESPADA_MAIN_GATE_RUNS;
 const upTo = (iso: string) => ALL_RUNS.filter((r) => r.createdAt <= iso);
 const RUNS_1205 = upTo("2026-12-05T19:00:58Z");
 const RUNS_1206 = upTo("2026-12-06T17:13:05Z");
 const RUNS_REFUSED = upTo("2026-12-06T19:38:27Z");
 const PROBE_1205 = "https://github.com/reddoorla/espada/actions/runs/47557084647";
 
-const TEMPLATE = readFileSync(new URL(`../../${MAIN_GATE_TEMPLATE_PATH}`, import.meta.url), "utf8");
+const TEMPLATE = MAIN_GATE_TEMPLATE_TEXT;
 const CI_YML = `name: ci
 on:
   pull_request:
@@ -52,22 +46,27 @@ const ESPADA_REQUIRED: RequiredCheck[] = [
   { context: "ci / ci", integrationId: null },
   { context: "main-gate", integrationId: GITHUB_ACTIONS_APP_ID },
 ];
-const OK_RUN: WorkflowRun = {
-  conclusion: "success",
-  createdAt: "2026-12-07T04:00:00Z",
-  url: "u-ci",
-};
+const run = (
+  conclusion: string,
+  createdAt: string,
+  headBranch = "b",
+  url = `u-${createdAt}`,
+): WorkflowRun => ({ conclusion, createdAt, url, headBranch });
+const OK_RUN: WorkflowRun = run("success", "2026-12-07T04:00:00Z", "renovate/x", "u-ci");
+const ESPADA_FILES = [
+  { path: ".github/workflows/ci.yml", sha: "61b6a333", text: CI_YML },
+  { path: ".github/workflows/main-gate.yml", sha: MAIN_GATE_TEMPLATE_BLOB, text: TEMPLATE },
+];
 
 function fakeDeps(opts: {
-  files?: Array<WorkflowFile & { text: string | null }>;
+  files?: Array<WorkflowFile & { text: string | null | Error }>;
   required?: RequiredCheck[];
-  runs?: Record<string, WorkflowRun[] | null | Error>;
+  /** Keyed `file:event`. */
+  runs?: Record<string, WorkflowRun[] | Error>;
+  states?: Record<string, WorkflowState>;
   throwOn?: "list" | "required";
 }): ActionsGateDeps & { runReads: string[] } {
-  const files = opts.files ?? [
-    { path: ".github/workflows/ci.yml", sha: "61b6a333", text: CI_YML },
-    { path: ".github/workflows/main-gate.yml", sha: MAIN_GATE_TEMPLATE_BLOB, text: TEMPLATE },
-  ];
+  const files = opts.files ?? ESPADA_FILES;
   const runReads: string[] = [];
   return {
     runReads,
@@ -80,16 +79,27 @@ function fakeDeps(opts: {
       if (opts.throwOn === "list") throw new Error("contents read refused (HTTP 403)");
       return files.map(({ path, sha }) => ({ path, sha }));
     },
-    repoTextFile: async (_repo, path) => files.find((f) => f.path === path)?.text ?? null,
-    workflowRuns: async (_repo, file) => {
-      runReads.push(file);
-      const hit = (opts.runs ?? {})[file];
+    repoTextFile: async (_repo, path) => {
+      const text = files.find((f) => f.path === path)?.text ?? null;
+      if (text instanceof Error) throw text;
+      return text;
+    },
+    workflowHealth: async (_repo, file) =>
+      opts.states?.[file] ?? { present: true, state: "active" },
+    workflowRuns: async (_repo, file, event: PrEvent) => {
+      const key = `${file}:${event}`;
+      runReads.push(key);
+      const hit = (opts.runs ?? {})[key];
       if (hit instanceof Error) throw hit;
-      if (hit === undefined) throw new Error(`fixture has no runs for ${file}`);
+      if (hit === undefined) throw new Error(`fixture has no runs for ${key}`);
       return hit;
     },
   };
 }
+const TODAY_RUNS = {
+  "ci.yml:pull_request": [OK_RUN],
+  "main-gate.yml:pull_request_target": ALL_RUNS,
+};
 
 describe("the main-gate template blob", () => {
   it("is the git blob of the runbook template, in full", () => {
@@ -111,10 +121,9 @@ describe("startVerdict (release-health's verdict, on real espada runs)", () => {
     expect(v.state !== "no_runs" && v.run.url).toBe(PROBE_1205);
   });
 
-  it("reads the 12-06 recovery clean, with 21 startup_failures still older in the window", () => {
+  it("reads the 12-06 recovery clean, with 21 startup_failures older in the capture", () => {
     expect(RUNS_1206.filter((r) => r.conclusion === "startup_failure").length).toBe(21);
     const v = startVerdict(RUNS_1206);
-    expect(v.state).toBe("starts");
     expect(v.state === "starts" && v.run.conclusion).toBe("success");
   });
 
@@ -134,24 +143,57 @@ describe("startVerdict (release-health's verdict, on real espada runs)", () => {
   });
 
   it("skips cancelled and skipped runs past to the newest decisive one", () => {
-    const runs: WorkflowRun[] = [
-      { conclusion: "cancelled", createdAt: "2026-12-06T03:00:00Z", url: "c" },
-      { conclusion: "skipped", createdAt: "2026-12-06T02:00:00Z", url: "s" },
-      { conclusion: "startup_failure", createdAt: "2026-12-06T01:00:00Z", url: "sf" },
+    const runs = [
+      run("cancelled", "2026-12-06T03:00:00Z"),
+      run("skipped", "2026-12-06T02:00:00Z"),
+      run("startup_failure", "2026-12-06T01:00:00Z"),
     ];
     expect(startVerdict(runs)).toEqual({ state: "startup_failure", run: runs[2] });
   });
 
   it("reports a window with no verdict, and no runs at all, as their own states", () => {
-    const cancelled: WorkflowRun[] = [
-      { conclusion: "cancelled", createdAt: "2026-12-06T03:00:00Z", url: "c" },
-    ];
+    const cancelled = [run("cancelled", "2026-12-06T03:00:00Z")];
     expect(startVerdict(cancelled)).toEqual({
       state: "no_verdict",
       completed: 1,
       run: cancelled[0],
     });
     expect(startVerdict([])).toEqual({ state: "no_runs" });
+  });
+});
+
+describe("startVerdictPerBranch (pull_request runs use each PR's own copy)", () => {
+  it("one PR branch that breaks the file is not red while another branch starts", () => {
+    const runs = [
+      run("startup_failure", "2026-12-06T03:00:00Z", "claude/broke-ci"),
+      run("startup_failure", "2026-12-06T02:30:00Z", "claude/broke-ci"),
+      run("success", "2026-12-06T02:00:00Z", "renovate/main-all-minor-patch"),
+    ];
+    expect(startVerdictPerBranch(runs)).toEqual({ state: "starts", run: runs[2] });
+  });
+
+  it("is red when the two most recent branches both cannot start, or the only one cannot", () => {
+    const two = [
+      run("startup_failure", "2026-12-06T03:00:00Z", "a"),
+      run("startup_failure", "2026-12-06T02:00:00Z", "b"),
+      run("success", "2026-12-05T02:00:00Z", "c"),
+    ];
+    expect(startVerdictPerBranch(two)).toEqual({ state: "startup_failure", run: two[0] });
+    const only = [run("startup_failure", "2026-12-06T03:00:00Z", "a")];
+    expect(startVerdictPerBranch(only).state).toBe("startup_failure");
+  });
+
+  it("judges each branch by its own newest decisive run, past cancelled ones", () => {
+    const runs = [
+      run("cancelled", "2026-12-06T04:00:00Z", "a"),
+      run("success", "2026-12-06T03:00:00Z", "a"),
+      run("startup_failure", "2026-12-06T02:00:00Z", "b"),
+    ];
+    expect(startVerdictPerBranch(runs)).toEqual({ state: "starts", run: runs[1] });
+    expect(startVerdictPerBranch([run("cancelled", "2026-12-06T04:00:00Z")]).state).toBe(
+      "no_verdict",
+    );
+    expect(startVerdictPerBranch([])).toEqual({ state: "no_runs" });
   });
 });
 
@@ -168,17 +210,11 @@ describe("parseWorkflow", () => {
     expect(parseWorkflow(CI_YML)?.events).toEqual(["pull_request", "push"]);
   });
 
-  it("accepts the YAML 1.1 reading of `on` as true", () => {
-    expect(parseWorkflow("true:\n  pull_request_target: {}\n")?.events).toEqual([
-      "pull_request_target",
-    ]);
-  });
-
-  it("names jobs by name:, else by id, and leaves out expression names", () => {
+  it("names jobs by name: (a number included), else by id, and leaves out expression names", () => {
     const wf = parseWorkflow(
-      "on: push\njobs:\n  a:\n    name: Build site\n  b: {}\n  c:\n    name: ${{ matrix.os }}\n",
+      "on: push\njobs:\n  a:\n    name: Build site\n  b: {}\n  c:\n    name: ${{ matrix.os }}\n  d:\n    name: 2024\n",
     );
-    expect(wf?.checkNames).toEqual(["Build site", "b"]);
+    expect(wf?.checkNames).toEqual(["Build site", "b", "2024"]);
     expect(parseWorkflow(TEMPLATE)?.checkNames).toEqual(["main-gate"]);
   });
 
@@ -200,40 +236,128 @@ describe("contextFromJob", () => {
 
 describe("actionsGateVerdict", () => {
   it("12-05: one gap line naming the check, the workflow and the run", async () => {
-    const deps = fakeDeps({ runs: { "ci.yml": [OK_RUN], "main-gate.yml": RUNS_1205 } });
+    const deps = fakeDeps({
+      runs: { "ci.yml:pull_request": [OK_RUN], "main-gate.yml:pull_request_target": RUNS_1205 },
+    });
     const v = await actionsGateVerdict("reddoorla/espada", deps);
     expect(v.gaps).toHaveLength(1);
-    expect(v.gaps[0]).toMatch(/^required check "main-gate" cannot start: the newest run of/);
-    expect(v.gaps[0]).toContain(".github/workflows/main-gate.yml is startup_failure");
+    expect(v.gaps[0]).toMatch(
+      /^required check "main-gate" cannot start: the newest decisive pull_request_target run of \.github\/workflows\/main-gate\.yml is startup_failure/,
+    );
     expect(v.gaps[0]).toContain(PROBE_1205);
     expect(v.notes).toEqual([
-      'required check "ci / ci" starts (ci.yml: newest success 2026-12-07)',
+      'required check "ci / ci" starts (ci.yml on pull_request: newest success 2026-12-07)',
     ]);
   });
 
-  it("today: clean, with both checks shown passing", async () => {
-    const deps = fakeDeps({ runs: { "ci.yml": [OK_RUN], "main-gate.yml": ALL_RUNS } });
+  it("today: clean, with both checks shown passing, each read on its PR event only", async () => {
+    const deps = fakeDeps({ runs: TODAY_RUNS });
     const v = await actionsGateVerdict("reddoorla/espada", deps);
     expect(v.gaps).toEqual([]);
     expect(v.notes).toEqual([
-      'required check "ci / ci" starts (ci.yml: newest success 2026-12-07)',
-      'required check "main-gate" starts (main-gate.yml: newest success 2026-12-07)',
+      'required check "ci / ci" starts (ci.yml on pull_request: newest success 2026-12-07)',
+      'required check "main-gate" starts (main-gate.yml on pull_request_target: newest success 2026-12-07)',
     ]);
-    expect(deps.runReads).toEqual(["ci.yml", "main-gate.yml"]);
+    // ci.yml also runs on push; push runs say nothing about whether a PR's check posts.
+    expect(deps.runReads).toEqual(["ci.yml:pull_request", "main-gate.yml:pull_request_target"]);
+  });
+
+  it("a job of the same name in a workflow that never runs on a PR is not a producer", async () => {
+    // Live on reddoor-maintenance: required `build` is a job in ci.yml and in the
+    // dispatch-only fleet-prismic-sync.yml.
+    const deps = fakeDeps({
+      files: [
+        {
+          path: ".github/workflows/ci.yml",
+          sha: "1",
+          text: "on: pull_request\njobs:\n  build: {}\n",
+        },
+        {
+          path: ".github/workflows/sync.yml",
+          sha: "2",
+          text: "on:\n  workflow_dispatch:\n  schedule:\n    - cron: '0 3 * * *'\njobs:\n  build: {}\n",
+        },
+      ],
+      required: [{ context: "build", integrationId: GITHUB_ACTIONS_APP_ID }],
+      runs: { "ci.yml:pull_request": [OK_RUN] },
+    });
+    const v = await actionsGateVerdict("reddoorla/reddoor-maintenance", deps);
+    expect(v.gaps).toEqual([]);
+    expect(deps.runReads).toEqual(["ci.yml:pull_request"]);
+  });
+
+  it("one PR branch that breaks ci.yml does not read as every PR blocked", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/espada",
+      fakeDeps({
+        runs: {
+          "ci.yml:pull_request": [
+            run("startup_failure", "2026-12-07T05:00:00Z", "claude/edits-ci"),
+            run("success", "2026-12-07T04:00:00Z", "renovate/main-all-minor-patch"),
+          ],
+          "main-gate.yml:pull_request_target": ALL_RUNS,
+        },
+      }),
+    );
+    expect(v.gaps).toEqual([]);
+    expect(v.notes[0]).toBe(
+      'required check "ci / ci" starts (ci.yml on pull_request: newest success 2026-12-07)',
+    );
+  });
+
+  it("reads a workflow once and names every context it posts in one line", async () => {
+    const deps = fakeDeps({
+      files: [
+        {
+          path: ".github/workflows/test.yml",
+          sha: "1",
+          text: "on: pull_request\njobs:\n  test:\n    strategy:\n      matrix:\n        node: [22, 24]\n",
+        },
+      ],
+      required: [
+        { context: "test (22)", integrationId: null },
+        { context: "test (24)", integrationId: GITHUB_ACTIONS_APP_ID },
+        { context: "test (24)", integrationId: GITHUB_ACTIONS_APP_ID }, // org + repo ruleset
+      ],
+      runs: { "test.yml:pull_request": [run("startup_failure", "2026-12-06T00:00:00Z")] },
+    });
+    const v = await actionsGateVerdict("reddoorla/x", deps);
+    expect(deps.runReads).toEqual(["test.yml:pull_request"]);
+    expect(v.gaps).toHaveLength(1);
+    expect(v.gaps[0]).toMatch(/^required check "test \(22\)", "test \(24\)" cannot start: /);
+  });
+
+  it("a disabled or unregistered producer is a gap, whatever its old runs say", async () => {
+    const disabled = await actionsGateVerdict(
+      "reddoorla/espada",
+      fakeDeps({
+        runs: TODAY_RUNS,
+        states: { "main-gate.yml": { present: true, state: "disabled_manually" } },
+      }),
+    );
+    expect(disabled.gaps).toEqual([
+      'required check "main-gate" comes from .github/workflows/main-gate.yml, which is disabled_manually, so it never reports and PRs into main wait. Fix: `gh workflow enable main-gate.yml -R reddoorla/espada`.',
+    ]);
+    const unregistered = await actionsGateVerdict(
+      "reddoorla/espada",
+      fakeDeps({ runs: TODAY_RUNS, states: { "main-gate.yml": { present: false } } }),
+    );
+    expect(unregistered.gaps).toEqual([
+      'required check "main-gate" comes from .github/workflows/main-gate.yml, which Actions has not registered (unverified, not clean)',
+    ]);
   });
 
   it("flags a second workflow on pull_request_target, and only that one", async () => {
     const deps = fakeDeps({
       files: [
-        { path: ".github/workflows/ci.yml", sha: "61b6a333", text: CI_YML },
-        { path: ".github/workflows/main-gate.yml", sha: MAIN_GATE_TEMPLATE_BLOB, text: TEMPLATE },
+        ...ESPADA_FILES,
         {
           path: ".github/workflows/preview.yml",
           sha: "b0b0",
           text: "on:\n  pull_request_target:\n    types: [opened]\njobs:\n  preview: {}\n",
         },
       ],
-      runs: { "ci.yml": [OK_RUN], "main-gate.yml": ALL_RUNS },
+      runs: TODAY_RUNS,
     });
     const v = await actionsGateVerdict("reddoorla/espada", deps);
     expect(v.gaps).toHaveLength(1);
@@ -245,72 +369,106 @@ describe("actionsGateVerdict", () => {
   it("flags a main-gate.yml whose blob differs from the template past its short prefix", async () => {
     const drifted = `${MAIN_GATE_TEMPLATE_BLOB.slice(0, 12)}${"0".repeat(28)}`;
     const deps = fakeDeps({
-      files: [
-        { path: ".github/workflows/ci.yml", sha: "61b6a333", text: CI_YML },
-        { path: ".github/workflows/main-gate.yml", sha: drifted, text: TEMPLATE },
-      ],
-      runs: { "ci.yml": [OK_RUN], "main-gate.yml": ALL_RUNS },
+      files: [ESPADA_FILES[0]!, { ...ESPADA_FILES[1]!, sha: drifted }],
+      runs: TODAY_RUNS,
     });
     const v = await actionsGateVerdict("reddoorla/espada", deps);
     expect(v.gaps).toHaveLength(1);
     expect(v.gaps[0]).toMatch(
-      /^\.github\/workflows\/main-gate\.yml is not the runbook's main-gate/,
+      /^\.github\/workflows\/main-gate\.yml differs from the reviewed template \(blob a0ac6eb, template a0ac6eb\)/,
     );
   });
 
-  it("a check pinned to Actions that no workflow posts is a gap; an unpinned one is not judged", async () => {
+  it("a required check no PR workflow posts is a gap; one pinned to another app is not judged", async () => {
     const deps = fakeDeps({
       required: [
         { context: "e2e", integrationId: GITHUB_ACTIONS_APP_ID },
-        { context: "netlify/deploy", integrationId: null },
         { context: "ci / ci", integrationId: 12345 }, // another app's check of the same name
+        { context: "netlify/deploy", integrationId: null },
       ],
       runs: {},
     });
     const v = await actionsGateVerdict("reddoorla/espada", deps);
     expect(v.gaps).toEqual([
-      'required check "e2e" on main is pinned to GitHub Actions, but no workflow in .github/workflows posts it, so it can never report',
+      'required check "e2e" on main is pinned to GitHub Actions, but no workflow that runs on a pull request posts it, so it can never report',
+      'required check "netlify/deploy" on main: no workflow that runs on a pull request posts it, and the ruleset pins no app, so whether it can report was not judged (unverified, not clean). Fix: pin it to its app in the ruleset, or restore the job that posts it.',
     ]);
     expect(deps.runReads).toEqual([]);
   });
 
-  it("an unregistered workflow, a window with no verdict, and a refused read are unverified, not clean", async () => {
-    const unregistered = await actionsGateVerdict(
+  it("an unpinned required check whose job was renamed is a gap, not silence", async () => {
+    // Every site requires `ci / ci` with no app pinned.
+    const renamed = CI_YML.replace("  ci:\n", "  build:\n");
+    const v = await actionsGateVerdict(
       "reddoorla/espada",
-      fakeDeps({ runs: { "ci.yml": [OK_RUN], "main-gate.yml": null } }),
+      fakeDeps({
+        files: [{ path: ".github/workflows/ci.yml", sha: "1", text: renamed }],
+        required: [{ context: "ci / ci", integrationId: null }],
+      }),
     );
-    expect(unregistered.gaps).toEqual([
-      'required check "main-gate" comes from .github/workflows/main-gate.yml, which Actions has not registered (unverified, not clean)',
+    expect(v.gaps).toHaveLength(1);
+    expect(v.gaps[0]).toMatch(
+      /^required check "ci \/ ci" on main: no workflow .* \(unverified, not clean\)/,
+    );
+  });
+
+  it("a window with no verdict names its newest conclusion and is unverified", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/espada",
+      fakeDeps({
+        runs: {
+          "ci.yml:pull_request": [OK_RUN],
+          "main-gate.yml:pull_request_target": [run("cancelled", "2026-12-06T00:00:00Z", "b", "c")],
+        },
+      }),
+    );
+    expect(v.gaps).toEqual([
+      'required check "main-gate": none of the last 1 completed pull_request_target runs of .github/workflows/main-gate.yml reached a verdict (newest cancelled, c) (unverified, not clean)',
+    ]);
+  });
+
+  it("a refused read is one gap naming that read, and the other reads still run", async () => {
+    const list = await actionsGateVerdict("reddoorla/espada", fakeDeps({ throwOn: "list" }));
+    expect(list.gaps).toEqual([
+      "workflow files unreadable — contents read refused (HTTP 403) (unverified, not clean)",
+    ]);
+    const required = await actionsGateVerdict(
+      "reddoorla/espada",
+      fakeDeps({ throwOn: "required" }),
+    );
+    expect(required.gaps).toEqual([
+      "required checks on main unreadable — rules read refused (HTTP 403) (unverified, not clean)",
     ]);
 
-    const cancelled: WorkflowRun = {
-      conclusion: "cancelled",
-      createdAt: "2026-12-06T00:00:00Z",
-      url: "c",
-    };
-    const noVerdict = await actionsGateVerdict(
+    // One file's text and one workflow's runs refused: the other files are still
+    // scanned for pull_request_target, and the other check is still judged.
+    const partial = await actionsGateVerdict(
       "reddoorla/espada",
-      fakeDeps({ runs: { "ci.yml": [OK_RUN], "main-gate.yml": [cancelled] } }),
+      fakeDeps({
+        files: [
+          { path: ".github/workflows/a.yml", sha: "1", text: new Error("blob read refused") },
+          ...ESPADA_FILES,
+          {
+            path: ".github/workflows/z.yml",
+            sha: "2",
+            text: "on: pull_request_target\njobs:\n  z: {}\n",
+          },
+        ],
+        runs: {
+          "ci.yml:pull_request": new Error("runs read refused"),
+          "main-gate.yml:pull_request_target": RUNS_1205,
+        },
+      }),
     );
-    expect(noVerdict.gaps[0]).toMatch(
-      /none of the last 1 completed runs .* \(unverified, not clean\)/,
+    expect(partial.gaps).toHaveLength(4);
+    expect(partial.gaps[0]).toBe(
+      ".github/workflows/a.yml unreadable — blob read refused (unverified, not clean)",
     );
-
-    for (const throwOn of ["list", "required"] as const) {
-      const refused = await actionsGateVerdict("reddoorla/espada", fakeDeps({ throwOn }));
-      expect(refused.gaps).toHaveLength(1);
-      expect(refused.gaps[0]).toMatch(
-        /^required-check startup unverified — .*HTTP 403.*\(unverified, not clean\)$/,
-      );
-    }
-
-    const runsRefused = await actionsGateVerdict(
-      "reddoorla/espada",
-      fakeDeps({ runs: { "ci.yml": [OK_RUN], "main-gate.yml": new Error("runs read refused") } }),
+    expect(partial.gaps[1]).toMatch(/^\.github\/workflows\/z\.yml runs on pull_request_target/);
+    expect(partial.gaps[2]).toBe(
+      "pull_request runs of .github/workflows/ci.yml unreadable — runs read refused (unverified, not clean)",
     );
-    expect(runsRefused.gaps).toEqual([
-      "required-check startup unverified — runs read refused (unverified, not clean)",
-    ]);
+    expect(partial.gaps[3]).toMatch(/^required check "main-gate" cannot start: /);
   });
 
   it("an unparseable workflow is unverified, not skipped", async () => {
