@@ -19,6 +19,7 @@ import {
   isWorkingTreeClean,
 } from "../../util/git.js";
 import { siteLabel } from "../../util/site.js";
+import { renovateConfigCompliant, RENOVATE_CONFIG } from "../sync-configs/renovate-config.js";
 import { readGitHubConfig } from "../../github/config.js";
 import { makeGitHub, ProtectionRefusedError, type GitHub } from "../../github/gh.js";
 import {
@@ -143,6 +144,9 @@ export async function selfUpdating(site: Site, deps: SelfUpdatingDeps = {}): Pro
       if (t.config === RENOVATE_ACTION_CONFIG && renovateActionGaps(current).length === 0) {
         continue;
       }
+      // renovate.json too: a staging-flow site's file also extends
+      // `renovate-staging-flow`, which the template does not (#102 on Mantis).
+      if (t.config === RENOVATE_CONFIG && renovateConfigCompliant(current)) continue;
       drifted.push(t.path);
     }
     if (drifted.length > 0) {

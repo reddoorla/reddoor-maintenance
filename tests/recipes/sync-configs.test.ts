@@ -206,6 +206,25 @@ export default {};
     expect(after).toContain("e09d604f8f803bb527bd8321ed5be06c460b8682");
   });
 
+  it("leaves a staging-flow renovate.json (org preset + renovate-staging-flow) untouched (noop)", async () => {
+    // reddoorla/mantis-landscaping#102: an exact overwrite dropped the
+    // staging-flow preset, pointing Renovate's PRs at `main`.
+    const cwd = await copyFixtureToTmp(drift);
+    const stagingFlow = `{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>reddoorla/.github:renovate-config",
+    "github>reddoorla/.github:renovate-staging-flow"
+  ]
+}
+`;
+    await writeCommitted(cwd, "renovate.json", stagingFlow);
+
+    const result = await syncConfigs({ path: cwd }, { which: ["renovate-config"] });
+    expect(result.status).toBe("noop");
+    expect(await readFile(join(cwd, "renovate.json"), "utf-8")).toBe(stagingFlow);
+  });
+
   it("merges .prettierignore, preserving a site's own entries", async () => {
     // Regression for the same clobber class as svelte.config/netlify.toml:
     // reddoor-starter ignores the Slice Machine-generated
