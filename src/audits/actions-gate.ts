@@ -16,7 +16,8 @@ import { load } from "js-yaml";
  * workflows that post it on a pull request (a job of that name in a workflow
  * that runs on `pull_request` or `pull_request_target`; a nightly job that
  * shares the name posts no PR check), and judges each one: it must be
- * `active`, its trigger must take PRs into the default branch with no `paths`
+ * `active`, its trigger must take PRs into the default branch, run when a PR
+ * is opened and when it gets a new commit (`types`), and carry no `paths`
  * filter (a check skipped by a path filter never reports, and the PR waits),
  * and its newest DECISIVE completed run OF THAT EVENT must have started, with
  * the verdict `release-health.yml` applies to maintenance's own release
@@ -25,7 +26,10 @@ import { load } from "js-yaml";
  * says nothing about whether the workflow can start. `failure` is NOT red here:
  * it means the workflow started, and `main-gate` fails by design on every PR it
  * refuses (Dependabot's, a `claude/` branch). A check is a gap only when no
- * workflow that posts it passes; while one does, the others are notes.
+ * workflow that posts it passes; while one does, the others are notes. A
+ * poster that has never run passes only when it is the only one, and posters
+ * that each fail only on a paths filter (a `paths`/`paths-ignore` pair) are one
+ * unverified line, since together they may cover every PR.
  *
  * `pull_request` is judged per head branch, because such a run uses the PR's
  * own copy of the file: one branch that breaks `ci.yml` blocks only itself. It
@@ -291,13 +295,19 @@ type Line = (named: string) => string;
  *  it does not post. */
 type Outcome = { starts: boolean; lines: Line[]; pathsOnly?: boolean; untried?: boolean };
 
-const runsOnPr = (wf: ParsedWorkflow) => PR_EVENTS.some((e) => e in wf.triggers);
-/** The activity types that put a PR's newest commit under a check. */
+/** The activity types that put a PR's head commit under a check. */
 const POSTING_TYPES = ["opened", "synchronize", "reopened"];
+/** Whether one PR event's trigger runs at all on an open PR's commits: with
+ *  no `types` it does (GitHub's default is the three above); `[closed]` or
+ *  `[labeled]` alone does not. */
+const postsOnOpenPr = (filter: TriggerFilter) =>
+  !filter.types || filter.types.some((t) => POSTING_TYPES.includes(t));
+/** Whether a workflow can post a check on a PR at all. */
+const runsOnPr = (wf: ParsedWorkflow) =>
+  PR_EVENTS.some((e) => wf.triggers[e] !== undefined && postsOnOpenPr(wf.triggers[e]!));
 
 /** The gap lines for one repo, and notes: checks passing, and failing posters
- *  a passing one covers. Every
- *  read has its own guard: one that throws is one "(unverified, not clean)"
+ *  a passing one covers. Every read has its own guard: one that throws is one "(unverified, not clean)"
  *  line naming that read, and later reads still run, except those that need
  *  the file list or the default branch. */
 export async function actionsGateVerdict(
@@ -434,7 +444,10 @@ export async function actionsGateVerdict(
       for (const { o } of judged)
         gaps.push(
           ...o.lines.map((line) =>
-            o.untried ? `${line(named)} (unverified, not clean)` : line(named),
+            o.untried
+              ? `${line(named)}, so it does not clear the check beside a poster that has run ` +
+                `(unverified, not clean)`
+              : line(named),
           ),
         );
       continue;
@@ -490,9 +503,8 @@ async function judgeWorkflow(
     if (!filter) continue;
     const takes = triggerTakesBase(filter, branch);
     if (takes === false) continue;
+    if (!postsOnOpenPr(filter)) continue; // `types: [closed]` posts nothing on an open PR
     const types = filter.types;
-    // `types: [closed]` and the like post nothing while the PR is open.
-    if (types && !types.some((t) => POSTING_TYPES.includes(t))) continue;
     taken++;
     if (takes === null) {
       bad.push(
@@ -503,13 +515,14 @@ async function judgeWorkflow(
       );
       continue;
     }
-    if (types && !types.includes("synchronize")) {
+    const missing = types ? ["opened", "synchronize"].filter((t) => !types.includes(t)) : [];
+    if (types && missing.length > 0) {
       bad.push(
         (n) =>
           `required check ${n} comes from ${path}, which runs on ${event} only for ` +
-          `${types.join(", ")}, not when a PR gets a new commit (no synchronize), so a PR's ` +
-          `newest commit has no check and the PR waits with no red. Fix: add synchronize to ` +
-          `its types.`,
+          `${types.join(", ")}, not on ${missing.join(" or ")}, so a PR that is opened, or ` +
+          `gets a new commit, has no check on its head and waits with no red. Fix: add ` +
+          `${missing.join(" and ")} to its types.`,
       );
       continue;
     }
@@ -521,7 +534,6 @@ async function judgeWorkflow(
           `listed files change (a paths filter), so a PR into ${branch} that changes none of ` +
           `them waits on it with no red. Fix: drop the paths filter; skip inside the job instead.`,
       );
-      continue;
     }
     let runs: WorkflowRun[];
     try {
@@ -553,7 +565,7 @@ async function judgeWorkflow(
           `${day}, ${v.run.url}), and no other PR branch has had a decisive run since, so ` +
           `whether every PR into ${branch} is blocked was not judged (unverified, not clean). ` +
           `Fix: open the run page; if the cause is that branch's own edit to ${file}, fix it ` +
-          `there, otherwise every PR into ${branch} is blocked.`,
+          `there, otherwise fix ${file} on ${branch} or the org's Actions policy.`,
       );
     } else if (v.state === "no_verdict") {
       bad.push(
@@ -576,9 +588,9 @@ async function judgeWorkflow(
   if (taken === 0)
     return fail(
       (n) =>
-        `required check ${n} comes from ${path}, whose pull request triggers never run on an ` +
-        `open PR into ${branch} (a branch filter, or types without opened, synchronize or ` +
-        `reopened), so those PRs wait on it. Fix: let its trigger take ${branch}.`,
+        `required check ${n} comes from ${path}, whose pull request triggers exclude PRs ` +
+        `into ${branch} (a branch filter), so it never reports there and those PRs wait. ` +
+        `Fix: let its trigger take ${branch}.`,
     );
   if (bad.length === 0) return { starts: true, lines: good, untried: untried === good.length };
   return { starts: false, lines: bad, pathsOnly: pathsBad === bad.length };

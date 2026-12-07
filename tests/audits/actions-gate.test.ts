@@ -645,7 +645,7 @@ describe("actionsGateVerdict", () => {
       );
     const ignored = await verdict("on:\n  pull_request:\n    branches-ignore: [main]\n");
     expect(ignored.gaps).toEqual([
-      'required check "build" comes from .github/workflows/ci.yml, whose pull request triggers never run on an open PR into main (a branch filter, or types without opened, synchronize or reopened), so those PRs wait on it. Fix: let its trigger take main.',
+      'required check "build" comes from .github/workflows/ci.yml, whose pull request triggers exclude PRs into main (a branch filter), so it never reports there and those PRs wait. Fix: let its trigger take main.',
     ]);
     expect((await verdict("on:\n  pull_request:\n    branches: [staging]\n")).gaps).toEqual(
       ignored.gaps,
@@ -744,7 +744,7 @@ describe("actionsGateVerdict", () => {
     expect(v.gaps).toHaveLength(2);
     expect(v.gaps[0]).toMatch(/^required check "ci \/ ci" cannot start: /);
     expect(v.gaps[1]).toBe(
-      'required check "ci / ci" has no completed pull_request run of ci-next.yml yet (unverified, not clean)',
+      'required check "ci / ci" has no completed pull_request run of ci-next.yml yet, so it does not clear the check beside a poster that has run (unverified, not clean)',
     );
   });
 
@@ -765,6 +765,22 @@ describe("actionsGateVerdict", () => {
     expect(v.gaps).toEqual([
       'required check "test-20" on main: no workflow that was read posts it, but .github/workflows/ci.yml names a job with an expression, so whether it can report was not judged (unverified, not clean)',
     ]);
+    const nightly = await actionsGateVerdict(
+      "reddoorla/x",
+      fakeDeps({
+        files: [
+          {
+            path: ".github/workflows/nightly.yml",
+            sha: "1",
+            text: "on: schedule\njobs:\n  t:\n    name: test-${{ matrix.node }}\n",
+          },
+        ],
+        required: [{ context: "test-20", integrationId: GITHUB_ACTIONS_APP_ID }],
+      }),
+    );
+    expect(nightly.gaps[0]).toMatch(
+      /^required check "test-20" on main is pinned to GitHub Actions/,
+    );
   });
 
   it("two posters with complementary path filters are unverified, not two gaps", async () => {
@@ -784,11 +800,43 @@ describe("actionsGateVerdict", () => {
           },
         ],
         required: [{ context: "build", integrationId: GITHUB_ACTIONS_APP_ID }],
+        runs: { "ci.yml:pull_request": [OK_RUN], "ci-skip.yml:pull_request": [OK_RUN] },
       }),
     );
     expect(v.gaps).toEqual([
       'required check "build" is posted by .github/workflows/ci.yml and .github/workflows/ci-skip.yml, each only when its listed files change; whether together they cover every PR into main was not judged (unverified, not clean)',
     ]);
+  });
+
+  it("a path-filtered poster that also cannot start is not folded into the pair line", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/x",
+      fakeDeps({
+        files: [
+          {
+            path: ".github/workflows/ci.yml",
+            sha: "1",
+            text: "on:\n  pull_request:\n    paths: ['src/**']\njobs:\n  build: {}\n",
+          },
+          {
+            path: ".github/workflows/ci-skip.yml",
+            sha: "2",
+            text: "on:\n  pull_request:\n    paths-ignore: ['src/**']\njobs:\n  build: {}\n",
+          },
+        ],
+        required: [{ context: "build", integrationId: GITHUB_ACTIONS_APP_ID }],
+        runs: {
+          "ci.yml:pull_request": [
+            run("startup_failure", "2026-12-06T01:00:00Z", "a"),
+            run("startup_failure", "2026-12-06T00:00:00Z", "b"),
+          ],
+          "ci-skip.yml:pull_request": [OK_RUN],
+        },
+      }),
+    );
+    expect(v.gaps).toHaveLength(3);
+    expect(v.gaps.filter((g) => / cannot start: /.test(g))).toHaveLength(1);
+    expect(v.gaps.some((g) => g.includes("whether together they cover"))).toBe(false);
   });
 
   it("reads a trigger's types: one that skips new commits is a gap, one only on close posts nothing", async () => {
@@ -808,12 +856,72 @@ describe("actionsGateVerdict", () => {
         }),
       );
     expect((await verdict("[opened]")).gaps).toEqual([
-      'required check "build" comes from .github/workflows/ci.yml, which runs on pull_request only for opened, not when a PR gets a new commit (no synchronize), so a PR\'s newest commit has no check and the PR waits with no red. Fix: add synchronize to its types.',
+      'required check "build" comes from .github/workflows/ci.yml, which runs on pull_request only for opened, not on synchronize, so a PR that is opened, or gets a new commit, has no check on its head and waits with no red. Fix: add synchronize to its types.',
     ]);
+    expect((await verdict("[synchronize, reopened]")).gaps[0]).toMatch(
+      /only for synchronize, reopened, not on opened, .* Fix: add opened to its types\.$/,
+    );
     expect((await verdict("[closed]")).gaps[0]).toMatch(
-      /whose pull request triggers never run on an open PR into main/,
+      /^required check "build" on main is pinned to GitHub Actions, but no workflow/,
     );
     expect((await verdict("[opened, synchronize, labeled]")).gaps).toEqual([]);
+  });
+
+  it("a workflow that only runs when a PR closes is not a poster beside a new one", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/x",
+      fakeDeps({
+        files: [
+          {
+            path: ".github/workflows/ci.yml",
+            sha: "1",
+            text: "on: pull_request\njobs:\n  build: {}\n",
+          },
+          {
+            path: ".github/workflows/cleanup.yml",
+            sha: "2",
+            text: "on:\n  pull_request:\n    types: [closed]\njobs:\n  build: {}\n",
+          },
+        ],
+        required: [{ context: "build", integrationId: GITHUB_ACTIONS_APP_ID }],
+        runs: { "ci.yml:pull_request": [] },
+      }),
+    );
+    expect(v.gaps).toEqual([]);
+    expect(v.notes).toEqual([
+      'required check "build" has no completed pull_request run of ci.yml yet',
+    ]);
+  });
+
+  it("a poster that started on one event is tried, though another event has no runs", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/espada",
+      fakeDeps({
+        files: [
+          ESPADA_FILES[0]!,
+          {
+            path: ".github/workflows/both.yml",
+            sha: "4",
+            text: "on: [pull_request, pull_request_target]\njobs:\n  ci: {}\n",
+          },
+        ],
+        required: [{ context: "ci / ci", integrationId: null }],
+        runs: {
+          "ci.yml:pull_request": [
+            run("startup_failure", "2026-12-06T01:00:00Z", "a"),
+            run("startup_failure", "2026-12-06T00:00:00Z", "b"),
+          ],
+          "both.yml:pull_request": [],
+          "both.yml:pull_request_target": [OK_RUN],
+        },
+      }),
+    );
+    expect(v.gaps).toEqual([
+      ".github/workflows/both.yml runs on pull_request_target, which only main-gate.yml may use: it runs with the base repo's token on a PR's input. Fix: move it to pull_request; an exception needs a code change in src/audits/actions-gate.ts.",
+    ]);
+    expect(v.notes.some((n) => n.startsWith("(not needed while .github/workflows/both.yml"))).toBe(
+      true,
+    );
   });
 
   it("a repo with no workflows and no required checks reads clean and silent", async () => {

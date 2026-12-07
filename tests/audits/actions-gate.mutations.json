@@ -302,5 +302,44 @@
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
     "expect": "red"
+  },
+  {
+    "id": "p1-140-M23-paths-only-always",
+    "why": "Round 4: every failing poster counts as failing only on paths, so two posters that cannot start fold into one unverified line",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "pathsOnly: pathsBad === bad.length",
+        "replace": "pathsOnly: true"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M24-opened-not-required",
+    "why": "Round 4: a trigger without opened reads as posting, so a newly opened PR waits with no red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "[\"opened\", \"synchronize\"].filter",
+        "replace": "[\"synchronize\"].filter"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M25-close-only-poster",
+    "why": "Round 4: a workflow that runs only when a PR closes counts as a poster again",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "wf.triggers[e] !== undefined && postsOnOpenPr(wf.triggers[e]!)",
+        "replace": "wf.triggers[e] !== undefined"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
   }
 ]
