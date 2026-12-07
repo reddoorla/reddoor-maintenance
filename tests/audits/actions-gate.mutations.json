@@ -354,5 +354,44 @@
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
     "expect": "red"
+  },
+  {
+    "id": "p1-140-M27-push-posters-ignored",
+    "why": "Round 5: a push workflow that posts the check on PR heads is ignored, so the check reads as waiting forever (the round-5 false red)",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "pushesOtherBranches(wf, branch) &&",
+        "replace": "false &&"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M28-push-main-only-counts",
+    "why": "Round 5: a push trigger on the default branch only counts as posting on PR heads, so a check PRs never get reads unverified instead of red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "return !push.branches.every((p) => p === base);",
+        "replace": "return true;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M29-tags-only-counts",
+    "why": "Round 5: a push trigger on tags only counts as posting on PR heads",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "if (!push || push.tagsOnly) return false;",
+        "replace": "if (!push) return false;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
   }
 ]

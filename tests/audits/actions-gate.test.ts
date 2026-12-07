@@ -765,7 +765,7 @@ describe("actionsGateVerdict", () => {
     expect(v.gaps).toHaveLength(2);
     expect(v.gaps[0]).toMatch(/^required check "ci \/ ci" cannot start: /);
     expect(v.gaps[1]).toBe(
-      'required check "ci / ci" has no completed pull_request run of ci-next.yml yet, so it does not clear the check beside a poster that has run (unverified, not clean)',
+      'required check "ci / ci" has no completed pull_request run of ci-next.yml yet, so it does not clear the check beside another poster (unverified, not clean)',
     );
   });
 
@@ -877,15 +877,44 @@ describe("actionsGateVerdict", () => {
         }),
       );
     expect((await verdict("[opened]")).gaps).toEqual([
-      'required check "build" comes from .github/workflows/ci.yml, which runs on pull_request only for opened, not on synchronize, so a PR that is opened, or gets a new commit, has no check on its head and waits with no red. Fix: add synchronize to its types.',
+      'required check "build" comes from .github/workflows/ci.yml, which runs on pull_request only for opened, not on synchronize, so a PR that gets a new commit has no check on its head and waits with no red. Fix: add synchronize to its types.',
     ]);
     expect((await verdict("[synchronize, reopened]")).gaps[0]).toMatch(
-      /only for synchronize, reopened, not on opened, .* Fix: add opened to its types\.$/,
+      /only for synchronize, reopened, not on opened, so a newly opened PR, until its next commit, has no check on its head .* Fix: add opened to its types\.$/,
+    );
+    expect((await verdict("[reopened]")).gaps[0]).toMatch(
+      /only for reopened, not on opened or synchronize, so a PR that is opened, or gets a new commit, has no check on its head .* Fix: add opened and synchronize to its types\.$/,
     );
     expect((await verdict("[closed]")).gaps[0]).toMatch(
       /^required check "build" on main is pinned to GitHub Actions, but no workflow/,
     );
     expect((await verdict("[opened, synchronize, labeled]")).gaps).toEqual([]);
+  });
+
+  it("a check only a push workflow posts is unverified when the push can run on a PR's head branch", async () => {
+    const verdict = (on: string) =>
+      actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: [
+            { path: ".github/workflows/ci.yml", sha: "1", text: `on:\n${on}\njobs:\n  ci: {}\n` },
+          ],
+          required: [{ context: "ci", integrationId: GITHUB_ACTIONS_APP_ID }],
+        }),
+      );
+    const unverified =
+      "required check \"ci\" on main: no workflow that runs on a pull request posts it, but .github/workflows/ci.yml posts it on push to branches that may include a PR's head, where it lands on the PR's head commit; whether every PR into main gets it (a PR from a fork does not) was not judged (unverified, not clean)";
+    expect((await verdict("  push:\n    branches: ['**']")).gaps).toEqual([unverified]);
+    expect((await verdict("  push:")).gaps).toEqual([unverified]);
+    expect((await verdict("  push:\n    branches-ignore: [main]")).gaps).toEqual([unverified]);
+    const forever =
+      /^required check "ci" on main is pinned to GitHub Actions, but no workflow .* wait on it forever/;
+    expect((await verdict("  push:\n    branches: [main]")).gaps).toEqual([
+      expect.stringMatching(forever),
+    ]);
+    expect((await verdict("  push:\n    tags: ['v*']")).gaps).toEqual([
+      expect.stringMatching(forever),
+    ]);
   });
 
   it("a workflow that only runs when a PR closes is not a poster beside a new one", async () => {

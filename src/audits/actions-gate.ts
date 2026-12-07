@@ -171,6 +171,9 @@ export type TriggerFilter = {
    *  event, which is opened, synchronize and reopened. */
   types?: string[] | undefined;
   paths: boolean;
+  /** A `push` trigger with a `tags` filter and no branch filter, which runs on
+   *  tags only. */
+  tagsOnly?: boolean | undefined;
 };
 type ParsedWorkflow = {
   /** Keyed by event; the keys are the events it runs on. */
@@ -212,6 +215,9 @@ export function parseWorkflow(text: string): ParsedWorkflow | null {
         branchesIgnore: stringList(c["branches-ignore"]),
         types: stringList(c.types),
         paths: "paths" in c || "paths-ignore" in c,
+        tagsOnly:
+          (("tags" in c || "tags-ignore" in c) && !("branches" in c || "branches-ignore" in c)) ||
+          undefined,
       };
     }
   } else {
@@ -305,6 +311,16 @@ const postsOnOpenPr = (filter: TriggerFilter) =>
 /** Whether a workflow can post a check on a PR at all. */
 const runsOnPr = (wf: ParsedWorkflow) =>
   PR_EVENTS.some((e) => wf.triggers[e] !== undefined && postsOnOpenPr(wf.triggers[e]!));
+
+/** Whether a workflow's `push` trigger can run on a branch other than `base`,
+ *  such as a PR's head branch, where its check lands on the PR's head commit.
+ *  Only a branch list naming `base` alone, or tags only, rules that out. */
+const pushesOtherBranches = (wf: ParsedWorkflow, base: string) => {
+  const push = wf.triggers.push;
+  if (!push || push.tagsOnly) return false;
+  if (!push.branches) return true;
+  return !push.branches.every((p) => p === base);
+};
 
 /** The gap lines for one repo, and notes: checks passing, and failing posters
  *  a passing one covers. Every read has its own guard: one that throws is one "(unverified, not clean)"
@@ -401,20 +417,33 @@ export async function actionsGateVerdict(
       )
       .map(([path]) => path);
     if (producers.length === 0) {
+      const pushers = [...parsed]
+        .filter(
+          ([, wf]) =>
+            pushesOtherBranches(wf, branch) &&
+            wf.checkNames.some((n) => contextFromJob(check.context, n)),
+        )
+        .map(([path]) => path);
       gaps.push(
-        unknown.length > 0
-          ? `required check "${check.context}" on ${branch}: no workflow that was read posts it, ` +
+        pushers.length > 0
+          ? `required check "${check.context}" on ${branch}: no workflow that runs on a pull ` +
+              `request posts it, but ${pushers.join(" and ")} posts it on push to branches that ` +
+              `may include a PR's head, where it lands on the PR's head commit; whether every PR ` +
+              `into ${branch} gets it (a PR from a fork does not) was not judged (unverified, ` +
+              `not clean)`
+          : unknown.length > 0
+            ? `required check "${check.context}" on ${branch}: no workflow that was read posts it, ` +
               `but ${unknown.join(", and ")}, so whether it can report was not ` +
               `judged (unverified, not clean)`
-          : check.integrationId === GITHUB_ACTIONS_APP_ID
-            ? `required check "${check.context}" on ${branch} is pinned to GitHub Actions, but no ` +
-              `workflow in .github/workflows that runs on a pull request posts it, so PRs into ` +
-              `${branch} wait on it forever (unless a dynamic workflow, such as CodeQL default ` +
-              `setup, posts it: this does not read those)`
-            : `required check "${check.context}" on ${branch}: no workflow that runs on a pull ` +
-              `request posts it, and the ruleset pins no app, so whether it can report was not ` +
-              `judged (unverified, not clean). Fix: pin it to its app in the ruleset, or restore ` +
-              `the job that posts it.`,
+            : check.integrationId === GITHUB_ACTIONS_APP_ID
+              ? `required check "${check.context}" on ${branch} is pinned to GitHub Actions, but no ` +
+                `workflow in .github/workflows that runs on a pull request posts it, so PRs into ` +
+                `${branch} wait on it forever (unless a dynamic workflow, such as CodeQL default ` +
+                `setup, posts it: this does not read those)`
+              : `required check "${check.context}" on ${branch}: no workflow that runs on a pull ` +
+                `request posts it, and the ruleset pins no app, so whether it can report was not ` +
+                `judged (unverified, not clean). Fix: pin it to its app in the ruleset, or restore ` +
+                `the job that posts it.`,
       );
       continue;
     }
@@ -445,7 +474,7 @@ export async function actionsGateVerdict(
         gaps.push(
           ...o.lines.map((line) =>
             o.untried
-              ? `${line(named)}, so it does not clear the check beside a poster that has run ` +
+              ? `${line(named)}, so it does not clear the check beside another poster ` +
                 `(unverified, not clean)`
               : line(named),
           ),
@@ -520,8 +549,13 @@ async function judgeWorkflow(
       bad.push(
         (n) =>
           `required check ${n} comes from ${path}, which runs on ${event} only for ` +
-          `${types.join(", ")}, not on ${missing.join(" or ")}, so a PR that is opened, or ` +
-          `gets a new commit, has no check on its head and waits with no red. Fix: add ` +
+          `${types.join(", ")}, not on ${missing.join(" or ")}, so ` +
+          (missing.length === 2
+            ? `a PR that is opened, or gets a new commit,`
+            : missing[0] === "opened"
+              ? `a newly opened PR, until its next commit,`
+              : `a PR that gets a new commit`) +
+          ` has no check on its head and waits with no red. Fix: add ` +
           `${missing.join(" and ")} to its types.`,
       );
       continue;
