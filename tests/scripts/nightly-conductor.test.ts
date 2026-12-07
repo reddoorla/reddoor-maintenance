@@ -590,6 +590,7 @@ describe("nightly-conductor — clock-missed is judged by the night, whatever ho
         // A pass of about 77 min, so the clock run exists before the check runs.
         pollsToComplete: { "fleet-smoke.yml": 90, "fleet-form-e2e.yml": 60 },
         prior: [
+          clockRunAt("2026-12-01T06:07:09Z"),
           conductedRun(CONDUCTOR, Date.parse("2026-12-03T06:07:09Z"), {
             triggering_actor: { login: "tucksravin" },
           }),
@@ -767,7 +768,7 @@ describe("nightly-conductor — the two alarm gaps (#2326, #2327)", () => {
     const r = await run(failing(gh, "2026-12-04T06:07:00Z", 2), { event: "schedule" });
     expect(r.lines.filter((l) => /previous-night check error=.*502/.test(l))).toHaveLength(2);
     expect(checkFailed(r.lines)).toEqual([
-      "::error::NIGHTLY_CONDUCTOR clock-check-failed: could not check the night from 2026-12-04T06:07:00Z for a clock run; the API failed twice, so whether the clock missed it is unknown",
+      "::error::NIGHTLY_CONDUCTOR clock-check-failed: could not finish checking the night from 2026-12-04T06:07:00Z (its clock run, or the nightlies the conductor dispatched in it); the API failed twice, 30 s apart, so whether that night was missed is unknown",
     ]);
     expect(missLines(r.lines).filter((l) => !l.includes("clock-check-failed"))).toEqual([]);
     expect(r.clockMissed).toBe(false);
@@ -785,6 +786,7 @@ describe("nightly-conductor — the two alarm gaps (#2326, #2327)", () => {
     });
     const r = await run(failing(gh, "2026-12-04T06:07:00Z", 1), { event: "schedule" });
     expect(r.lines.filter((l) => /previous-night check error=.*502/.test(l))).toHaveLength(1);
+    expect(gh.sleeps).toEqual([POLL_SECONDS * 1000]);
     expect(checkFailed(r.lines)).toEqual([]);
     expect(r.code).toBe(0);
   });
@@ -800,7 +802,7 @@ describe("nightly-conductor — the two alarm gaps (#2326, #2327)", () => {
       2,
     );
     expect(checkFailed(r.lines)).toEqual([
-      "::error::NIGHTLY_CONDUCTOR clock-check-failed: could not check the night from 2026-12-05T06:07:00Z for a clock run; the API failed twice, so whether the clock missed it is unknown",
+      "::error::NIGHTLY_CONDUCTOR clock-check-failed: could not finish checking the night from 2026-12-05T06:07:00Z (its clock run, or the nightlies the conductor dispatched in it); the API failed twice, 30 s apart, so whether that night was missed is unknown",
     ]);
     expect(r.clockMissed).toBe(false);
     expect(r.code).toBe(1);

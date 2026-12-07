@@ -19,7 +19,8 @@ export const DISPATCHER = "github-actions[bot]";
 export const CLOCK_UTC = "06:07";
 
 // A night runs from one CLOCK_UTC to the next, so it holds the clock's own pass and
-// any fallback, however late GitHub starts it (13 and 22 h late on 12-01 and 12-02).
+// any fallback that starts within it; a fallback can start so late that it lands in the
+// next night, which the look-back below covers (#2326).
 export function nightStart(ms) {
   const d = new Date(ms);
   const [h, m] = CLOCK_UTC.split(":").map(Number);
@@ -192,20 +193,19 @@ export async function conduct({ fetch, token, repo, only, ref, force, event, now
   let clockMissed = false;
   let checkFailed = false;
   const check = async (what, nightFrom, fn) => {
-    for (let attempt = 1; ; attempt++) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         return await fn();
       } catch (e) {
         say(`NIGHTLY_CONDUCTOR ${what} check error=${e.message} (attempt ${attempt} of 2)`);
-        if (attempt === 2) {
-          checkFailed = true;
-          say(
-            `::error::NIGHTLY_CONDUCTOR clock-check-failed: could not check the night from ${isoZ(nightFrom)} for a clock run; the API failed twice, so whether the clock missed it is unknown`,
-          );
-          return null;
-        }
+        if (attempt === 1) await wait(POLL_SECONDS * 1000);
       }
     }
+    checkFailed = true;
+    say(
+      `::error::NIGHTLY_CONDUCTOR clock-check-failed: could not finish checking the night from ${isoZ(nightFrom)} (its clock run, or the nightlies the conductor dispatched in it); the API failed twice, 30 s apart, so whether that night was missed is unknown`,
+    );
+    return null;
   };
   // No grace for the clock: clockRanSince runs after the whole pass, so it already sees
   // a clock run created minutes late (#2327).
