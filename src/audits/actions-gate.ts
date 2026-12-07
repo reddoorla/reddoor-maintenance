@@ -96,9 +96,9 @@ export type ActionsGateDeps = {
 };
 
 export type StartVerdict =
-  /** `past`: in per-branch mode, a newer run on another branch that could not
-   *  start, which `run` (newer than that branch's failures began) outweighs. */
-  | { state: "starts"; run: WorkflowRun; past?: WorkflowRun }
+  /** `past`: in per-branch mode, the newest run of another branch that could
+   *  not start, whose failures began at `since`; `run` is newer than that. */
+  | { state: "starts"; run: WorkflowRun; past?: { run: WorkflowRun; since: string } }
   | { state: "startup_failure"; run: WorkflowRun }
   /** Per-branch mode: one branch fails to start, and no other branch has run
    *  since its failures began (`since`), so a fleet-wide break cannot be
@@ -129,7 +129,10 @@ export function startVerdict(runs: WorkflowRun[]): StartVerdict {
  *  `startup_failure`. When only the newest branch fails, another branch's
  *  start clears it only if that run is newer than the first of the failing
  *  branch's current failures: an older success predates the break and says
- *  nothing about it (Renovate re-running one branch daily is one vote). */
+ *  nothing about it (Renovate re-running one branch daily is one vote). A
+ *  break that lands after the other branch's start, on a branch that had
+ *  already broken its own copy, still reads as starting; the next run on any
+ *  other branch makes it two failing branches, and red. */
 export function startVerdictPerBranch(runs: WorkflowRun[]): StartVerdict {
   if (runs.length === 0) return { state: "no_runs" };
   const sorted = newestFirst(runs);
@@ -152,7 +155,7 @@ export function startVerdictPerBranch(runs: WorkflowRun[]): StartVerdict {
   }
   if (!second || second.createdAt < streakStart)
     return { state: "one_branch", run: first, since: streakStart };
-  return { state: "starts", run: second, past: first };
+  return { state: "starts", run: second, past: { run: first, since: streakStart } };
 }
 
 /** What one event's trigger lets through: its branch filters (raw patterns)
@@ -160,12 +163,18 @@ export function startVerdictPerBranch(runs: WorkflowRun[]): StartVerdict {
 export type TriggerFilter = {
   branches?: string[] | undefined;
   branchesIgnore?: string[] | undefined;
+  /** The activity types it runs for; absent means GitHub's default for a PR
+   *  event, which is opened, synchronize and reopened. */
+  types?: string[] | undefined;
   paths: boolean;
 };
 type ParsedWorkflow = {
-  events: string[];
+  /** Keyed by event; the keys are the events it runs on. */
   triggers: Record<string, TriggerFilter>;
   checkNames: string[];
+  /** A job whose name is built from an expression, which may post any
+   *  context. */
+  expressionNames: boolean;
 };
 
 const stringList = (v: unknown): string[] | undefined =>
@@ -175,11 +184,11 @@ const stringList = (v: unknown): string[] | undefined =>
       ? v.filter((x): x is string => typeof x === "string")
       : undefined;
 
-/** The events a workflow runs on, each event's filters, and the check-run
+/** The events a workflow runs on with each one's filters, and the check-run
  *  names its jobs post, or `null` when the file is not a YAML mapping this can
  *  read. `on:` takes three shapes (a string, a list, a map). A job's check name
  *  is its `name:` or, without one, its id; a name built from an expression
- *  cannot be known in advance and is left out. */
+ *  cannot be known in advance, so it is left out and flagged. */
 export function parseWorkflow(text: string): ParsedWorkflow | null {
   let doc: unknown;
   try {
@@ -197,6 +206,7 @@ export function parseWorkflow(text: string): ParsedWorkflow | null {
       triggers[event] = {
         branches: stringList(c.branches),
         branchesIgnore: stringList(c["branches-ignore"]),
+        types: stringList(c.types),
         paths: "paths" in c || "paths-ignore" in c,
       };
     }
@@ -205,15 +215,17 @@ export function parseWorkflow(text: string): ParsedWorkflow | null {
   }
   const jobs = map.jobs;
   const checkNames: string[] = [];
+  let expressionNames = false;
   if (jobs !== null && typeof jobs === "object" && !Array.isArray(jobs)) {
     for (const [id, job] of Object.entries(jobs as Record<string, unknown>)) {
       const raw =
         job !== null && typeof job === "object" ? (job as { name?: unknown }).name : undefined;
       const name = typeof raw === "string" || typeof raw === "number" ? String(raw) : id;
-      if (!name.includes("${{")) checkNames.push(name);
+      if (name.includes("${{")) expressionNames = true;
+      else checkNames.push(name);
     }
   }
-  return { events: Object.keys(triggers), triggers, checkNames };
+  return { triggers, checkNames, expressionNames };
 }
 
 /** One GitHub filter pattern against a branch name, or `null` when the pattern
@@ -265,16 +277,26 @@ export function contextFromJob(context: string, checkName: string): boolean {
   );
 }
 
+const branchName = (r: WorkflowRun) => r.headBranch ?? "(no branch)";
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A required-context list as a gap or note names it. */
 type Line = (named: string) => string;
 /** One workflow's judgement as a poster of required checks: whether it can
- *  post them on a PR into the default branch, and the lines that say why. */
-type Outcome = { starts: boolean; lines: Line[] };
+ *  post them on a PR into the default branch, and the lines that say why.
+ *  `pathsOnly`: it fails only because of a paths filter. `untried`: it has no
+ *  completed PR run at all, which clears a check only when it is the sole
+ *  poster (a new workflow); beside a poster that has run, it is evidence that
+ *  it does not post. */
+type Outcome = { starts: boolean; lines: Line[]; pathsOnly?: boolean; untried?: boolean };
 
-/** The gap lines for one repo, and notes that show each check PASSING. Every
+const runsOnPr = (wf: ParsedWorkflow) => PR_EVENTS.some((e) => e in wf.triggers);
+/** The activity types that put a PR's newest commit under a check. */
+const POSTING_TYPES = ["opened", "synchronize", "reopened"];
+
+/** The gap lines for one repo, and notes: checks passing, and failing posters
+ *  a passing one covers. Every
  *  read has its own guard: one that throws is one "(unverified, not clean)"
  *  line naming that read, and later reads still run, except those that need
  *  the file list or the default branch. */
@@ -323,7 +345,7 @@ export async function actionsGateVerdict(
       continue;
     }
     parsed.set(file.path, wf);
-    if (wf.events.includes("pull_request_target") && name !== MAIN_GATE_FILE) {
+    if ("pull_request_target" in wf.triggers && name !== MAIN_GATE_FILE) {
       gaps.push(
         `${file.path} runs on pull_request_target, which only ${MAIN_GATE_FILE} may use: it runs ` +
           `with the base repo's token on a PR's input. Fix: move it to pull_request; an ` +
@@ -347,23 +369,32 @@ export async function actionsGateVerdict(
     return outcomes.get(path)!;
   };
 
-  // Contexts with the same posting workflows are judged, and named, together.
-  const groups = new Map<string, { producers: string[]; contexts: string[] }>();
+  // Workflows that may post a context no job name shows.
+  const unknown = [
+    ...(unread.length > 0 ? [`${unread.join(", ")} could not be read`] : []),
+    ...[...parsed]
+      .filter(([, wf]) => runsOnPr(wf) && wf.expressionNames)
+      .map(([path]) => `${path} names a job with an expression`),
+  ];
+  // One entry per context (an org ruleset and a repo ruleset can both require it).
+  const contexts = new Map<string, RequiredCheck>();
   for (const check of required ?? []) {
     if (check.integrationId !== null && check.integrationId !== GITHUB_ACTIONS_APP_ID) continue;
+    if (!contexts.has(check.context)) contexts.set(check.context, check);
+  }
+  // Contexts with the same posting workflows are judged, and named, together.
+  const groups = new Map<string, { producers: string[]; contexts: string[] }>();
+  for (const check of contexts.values()) {
     const producers = [...parsed]
       .filter(
-        ([, wf]) =>
-          wf.events.some((e) => (PR_EVENTS as readonly string[]).includes(e)) &&
-          wf.checkNames.some((n) => contextFromJob(check.context, n)),
+        ([, wf]) => runsOnPr(wf) && wf.checkNames.some((n) => contextFromJob(check.context, n)),
       )
       .map(([path]) => path);
     if (producers.length === 0) {
-      if (gaps.some((g) => g.startsWith(`required check "${check.context}" on `))) continue;
       gaps.push(
-        unread.length > 0
+        unknown.length > 0
           ? `required check "${check.context}" on ${branch}: no workflow that was read posts it, ` +
-              `but ${unread.join(", ")} could not be read, so whether it can report was not ` +
+              `but ${unknown.join(", and ")}, so whether it can report was not ` +
               `judged (unverified, not clean)`
           : check.integrationId === GITHUB_ACTIONS_APP_ID
             ? `required check "${check.context}" on ${branch} is pinned to GitHub Actions, but no ` +
@@ -379,16 +410,33 @@ export async function actionsGateVerdict(
     }
     const key = producers.join("\n");
     const group = groups.get(key) ?? { producers, contexts: [] };
-    if (!group.contexts.includes(check.context)) group.contexts.push(check.context);
+    group.contexts.push(check.context);
     groups.set(key, group);
   }
 
   for (const { producers, contexts } of groups.values()) {
     const named = contexts.map((c) => `"${c}"`).join(", ");
     const judged = await Promise.all(producers.map((p) => judge(p).then((o) => ({ p, o }))));
-    const passing = judged.find(({ o }) => o.starts);
+    const passing =
+      judged.find(({ o }) => o.starts && !o.untried) ??
+      (judged.length === 1 && judged[0]!.o.starts ? judged[0] : undefined);
+    if (!passing && judged.length > 1 && judged.every(({ o }) => o.pathsOnly)) {
+      // e.g. ci.yml on `paths: [src/**]` and ci-skip.yml on `paths-ignore: [src/**]`:
+      // together they may post on every PR.
+      gaps.push(
+        `required check ${named} is posted by ${producers.join(" and ")}, each only when ` +
+          `its listed files change; whether together they cover every PR into ${branch} was ` +
+          `not judged (unverified, not clean)`,
+      );
+      continue;
+    }
     if (!passing) {
-      for (const { o } of judged) gaps.push(...o.lines.map((line) => line(named)));
+      for (const { o } of judged)
+        gaps.push(
+          ...o.lines.map((line) =>
+            o.untried ? `${line(named)} (unverified, not clean)` : line(named),
+          ),
+        );
       continue;
     }
     for (const { o } of judged) {
@@ -435,11 +483,16 @@ async function judgeWorkflow(
   const bad: Line[] = [];
   const good: Line[] = [];
   let taken = 0;
+  let pathsBad = 0;
+  let untried = 0;
   for (const event of PR_EVENTS) {
     const filter = wf.triggers[event];
     if (!filter) continue;
     const takes = triggerTakesBase(filter, branch);
     if (takes === false) continue;
+    const types = filter.types;
+    // `types: [closed]` and the like post nothing while the PR is open.
+    if (types && !types.some((t) => POSTING_TYPES.includes(t))) continue;
     taken++;
     if (takes === null) {
       bad.push(
@@ -450,7 +503,18 @@ async function judgeWorkflow(
       );
       continue;
     }
+    if (types && !types.includes("synchronize")) {
+      bad.push(
+        (n) =>
+          `required check ${n} comes from ${path}, which runs on ${event} only for ` +
+          `${types.join(", ")}, not when a PR gets a new commit (no synchronize), so a PR's ` +
+          `newest commit has no check and the PR waits with no red. Fix: add synchronize to ` +
+          `its types.`,
+      );
+      continue;
+    }
     if (filter.paths) {
+      pathsBad++;
       bad.push(
         (n) =>
           `required check ${n} comes from ${path}, which runs on ${event} only when ` +
@@ -468,6 +532,7 @@ async function judgeWorkflow(
     }
     const v = event === "pull_request" ? startVerdictPerBranch(runs) : startVerdict(runs);
     if (v.state === "no_runs") {
+      untried++;
       good.push((n) => `required check ${n} has no completed ${event} run of ${file} yet`);
       continue;
     }
@@ -484,9 +549,11 @@ async function judgeWorkflow(
       bad.push(
         (n) =>
           `required check ${n}: every decisive ${event} run of ${path} on ` +
-          `${v.run.headBranch} since ${v.since.slice(0, 10)} is startup_failure (newest ` +
-          `${day}, ${v.run.url}), and no other PR branch has run since, so whether every PR ` +
-          `into ${branch} is blocked was not judged (unverified, not clean)`,
+          `${branchName(v.run)} since ${v.since.slice(0, 10)} is startup_failure (newest ` +
+          `${day}, ${v.run.url}), and no other PR branch has had a decisive run since, so ` +
+          `whether every PR into ${branch} is blocked was not judged (unverified, not clean). ` +
+          `Fix: open the run page; if the cause is that branch's own edit to ${file}, fix it ` +
+          `there, otherwise every PR into ${branch} is blocked.`,
       );
     } else if (v.state === "no_verdict") {
       bad.push(
@@ -497,7 +564,8 @@ async function judgeWorkflow(
       );
     } else {
       const past = v.past
-        ? ` on ${v.run.headBranch}, newer than ${v.past.headBranch}'s own startup_failure`
+        ? ` on ${branchName(v.run)}, after ${branchName(v.past.run)} began failing to start ` +
+          `on ${v.past.since.slice(0, 10)}`
         : "";
       good.push(
         (n) =>
@@ -508,9 +576,10 @@ async function judgeWorkflow(
   if (taken === 0)
     return fail(
       (n) =>
-        `required check ${n} comes from ${path}, whose pull request triggers exclude PRs ` +
-        `into ${branch}, so it never reports there and those PRs wait. Fix: let its trigger ` +
-        `take ${branch}.`,
+        `required check ${n} comes from ${path}, whose pull request triggers never run on an ` +
+        `open PR into ${branch} (a branch filter, or types without opened, synchronize or ` +
+        `reopened), so those PRs wait on it. Fix: let its trigger take ${branch}.`,
     );
-  return bad.length > 0 ? fail(...bad) : { starts: true, lines: good };
+  if (bad.length === 0) return { starts: true, lines: good, untried: untried === good.length };
+  return { starts: false, lines: bad, pathsOnly: pathsBad === bad.length };
 }

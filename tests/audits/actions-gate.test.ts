@@ -177,7 +177,11 @@ describe("startVerdictPerBranch (pull_request runs use each PR's own copy)", () 
       run("success", "2026-12-06T02:45:00Z", "renovate/main-all-minor-patch"),
       run("startup_failure", "2026-12-06T02:30:00Z", "claude/broke-ci"),
     ];
-    expect(startVerdictPerBranch(runs)).toEqual({ state: "starts", run: runs[1], past: runs[0] });
+    expect(startVerdictPerBranch(runs)).toEqual({
+      state: "starts",
+      run: runs[1],
+      past: { run: runs[0], since: "2026-12-06T02:30:00Z" },
+    });
   });
 
   it("is red when the two most recent branches both cannot start", () => {
@@ -212,7 +216,7 @@ describe("startVerdictPerBranch (pull_request runs use each PR's own copy)", () 
     });
   });
 
-  it("keeps fork PRs from runs with no head branch apart from named ones", () => {
+  it("keeps runs with no head branch apart from named ones", () => {
     const runs = [
       run("startup_failure", "2026-12-06T03:00:00Z", "a"),
       { ...run("startup_failure", "2026-12-06T02:00:00Z"), headBranch: null },
@@ -234,17 +238,31 @@ describe("startVerdictPerBranch (pull_request runs use each PR's own copy)", () 
   });
 });
 
+const events = (text: string) => Object.keys(parseWorkflow(text)?.triggers ?? {});
+
 describe("parseWorkflow", () => {
   it("reads all three shapes of on:", () => {
-    expect(parseWorkflow("on: pull_request_target\njobs: {}\n")?.events).toEqual([
-      "pull_request_target",
-    ]);
-    expect(parseWorkflow("on: [push, pull_request_target]\n")?.events).toEqual([
-      "push",
-      "pull_request_target",
-    ]);
-    expect(parseWorkflow(TEMPLATE)?.events).toEqual(["pull_request_target"]);
-    expect(parseWorkflow(CI_YML)?.events).toEqual(["pull_request", "push"]);
+    expect(events("on: pull_request_target\njobs: {}\n")).toEqual(["pull_request_target"]);
+    expect(events("on: [push, pull_request_target]\n")).toEqual(["push", "pull_request_target"]);
+    expect(events(TEMPLATE)).toEqual(["pull_request_target"]);
+    expect(events(CI_YML)).toEqual(["pull_request", "push"]);
+  });
+
+  it("reads each event's types, branch and path filters", () => {
+    expect(parseWorkflow(TEMPLATE)?.triggers.pull_request_target).toEqual({
+      branches: ["main"],
+      branchesIgnore: undefined,
+      types: ["opened", "reopened", "synchronize", "edited", "labeled", "unlabeled"],
+      paths: false,
+    });
+    expect(parseWorkflow("on:\n  pull_request:\n    paths-ignore: [docs/**]\n")?.triggers).toEqual({
+      pull_request: {
+        branches: undefined,
+        branchesIgnore: undefined,
+        types: undefined,
+        paths: true,
+      },
+    });
   });
 
   it("names jobs by name: (a number included), else by id, and leaves out expression names", () => {
@@ -376,7 +394,7 @@ describe("actionsGateVerdict", () => {
     );
     expect(v.gaps).toEqual([]);
     expect(v.notes[0]).toBe(
-      'required check "ci / ci" starts (ci.yml on pull_request: newest success 2026-12-07 on renovate/main-all-minor-patch, newer than claude/edits-ci\'s own startup_failure)',
+      'required check "ci / ci" starts (ci.yml on pull_request: newest success 2026-12-07 on renovate/main-all-minor-patch, after claude/edits-ci began failing to start on 2026-12-07)',
     );
   });
 
@@ -463,6 +481,7 @@ describe("actionsGateVerdict", () => {
     const deps = fakeDeps({
       required: [
         { context: "e2e", integrationId: GITHUB_ACTIONS_APP_ID },
+        { context: "e2e", integrationId: GITHUB_ACTIONS_APP_ID }, // org + repo ruleset
         { context: "ci / ci", integrationId: 12345 }, // another app's check of the same name
         { context: "netlify/deploy", integrationId: null },
       ],
@@ -626,7 +645,7 @@ describe("actionsGateVerdict", () => {
       );
     const ignored = await verdict("on:\n  pull_request:\n    branches-ignore: [main]\n");
     expect(ignored.gaps).toEqual([
-      'required check "build" comes from .github/workflows/ci.yml, whose pull request triggers exclude PRs into main, so it never reports there and those PRs wait. Fix: let its trigger take main.',
+      'required check "build" comes from .github/workflows/ci.yml, whose pull request triggers never run on an open PR into main (a branch filter, or types without opened, synchronize or reopened), so those PRs wait on it. Fix: let its trigger take main.',
     ]);
     expect((await verdict("on:\n  pull_request:\n    branches: [staging]\n")).gaps).toEqual(
       ignored.gaps,
@@ -681,6 +700,120 @@ describe("actionsGateVerdict", () => {
     expect(fresh.notes[1]).toBe(
       'required check "main-gate" has no completed pull_request_target run of main-gate.yml yet',
     );
+  });
+
+  it("judges a workflow once even when it posts checks in two groups", async () => {
+    const deps = fakeDeps({
+      files: [
+        {
+          path: ".github/workflows/ci.yml",
+          sha: "1",
+          text: "on: pull_request\njobs:\n  a: {}\n  b: {}\n",
+        },
+        { path: ".github/workflows/old.yml", sha: "2", text: "on: pull_request\njobs:\n  b: {}\n" },
+      ],
+      required: [
+        { context: "a", integrationId: GITHUB_ACTIONS_APP_ID },
+        { context: "b", integrationId: GITHUB_ACTIONS_APP_ID },
+      ],
+      runs: { "ci.yml:pull_request": [OK_RUN], "old.yml:pull_request": [OK_RUN] },
+    });
+    const v = await actionsGateVerdict("reddoorla/x", deps);
+    expect(v.gaps).toEqual([]);
+    expect(deps.runReads).toEqual(["ci.yml:pull_request", "old.yml:pull_request"]);
+  });
+
+  it("a second poster that has never run does not clear one that cannot start", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/espada",
+      fakeDeps({
+        files: [
+          ESPADA_FILES[0]!,
+          { path: ".github/workflows/ci-next.yml", sha: "3", text: CI_YML },
+        ],
+        required: [{ context: "ci / ci", integrationId: null }],
+        runs: {
+          "ci.yml:pull_request": [
+            run("startup_failure", "2026-12-06T01:00:00Z", "a"),
+            run("startup_failure", "2026-12-06T00:00:00Z", "b"),
+          ],
+          "ci-next.yml:pull_request": [],
+        },
+      }),
+    );
+    expect(v.gaps).toHaveLength(2);
+    expect(v.gaps[0]).toMatch(/^required check "ci \/ ci" cannot start: /);
+    expect(v.gaps[1]).toBe(
+      'required check "ci / ci" has no completed pull_request run of ci-next.yml yet (unverified, not clean)',
+    );
+  });
+
+  it("a job named with an expression leaves a check with no poster unverified", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/x",
+      fakeDeps({
+        files: [
+          {
+            path: ".github/workflows/ci.yml",
+            sha: "1",
+            text: "on: pull_request\njobs:\n  t:\n    name: test-${{ matrix.node }}\n",
+          },
+        ],
+        required: [{ context: "test-20", integrationId: GITHUB_ACTIONS_APP_ID }],
+      }),
+    );
+    expect(v.gaps).toEqual([
+      'required check "test-20" on main: no workflow that was read posts it, but .github/workflows/ci.yml names a job with an expression, so whether it can report was not judged (unverified, not clean)',
+    ]);
+  });
+
+  it("two posters with complementary path filters are unverified, not two gaps", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/x",
+      fakeDeps({
+        files: [
+          {
+            path: ".github/workflows/ci.yml",
+            sha: "1",
+            text: "on:\n  pull_request:\n    paths: ['src/**']\njobs:\n  build: {}\n",
+          },
+          {
+            path: ".github/workflows/ci-skip.yml",
+            sha: "2",
+            text: "on:\n  pull_request:\n    paths-ignore: ['src/**']\njobs:\n  build: {}\n",
+          },
+        ],
+        required: [{ context: "build", integrationId: GITHUB_ACTIONS_APP_ID }],
+      }),
+    );
+    expect(v.gaps).toEqual([
+      'required check "build" is posted by .github/workflows/ci.yml and .github/workflows/ci-skip.yml, each only when its listed files change; whether together they cover every PR into main was not judged (unverified, not clean)',
+    ]);
+  });
+
+  it("reads a trigger's types: one that skips new commits is a gap, one only on close posts nothing", async () => {
+    const verdict = (types: string) =>
+      actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: [
+            {
+              path: ".github/workflows/ci.yml",
+              sha: "1",
+              text: `on:\n  pull_request:\n    types: ${types}\njobs:\n  build: {}\n`,
+            },
+          ],
+          required: [{ context: "build", integrationId: GITHUB_ACTIONS_APP_ID }],
+          runs: { "ci.yml:pull_request": [OK_RUN] },
+        }),
+      );
+    expect((await verdict("[opened]")).gaps).toEqual([
+      'required check "build" comes from .github/workflows/ci.yml, which runs on pull_request only for opened, not when a PR gets a new commit (no synchronize), so a PR\'s newest commit has no check and the PR waits with no red. Fix: add synchronize to its types.',
+    ]);
+    expect((await verdict("[closed]")).gaps[0]).toMatch(
+      /whose pull request triggers never run on an open PR into main/,
+    );
+    expect((await verdict("[opened, synchronize, labeled]")).gaps).toEqual([]);
   });
 
   it("a repo with no workflows and no required checks reads clean and silent", async () => {

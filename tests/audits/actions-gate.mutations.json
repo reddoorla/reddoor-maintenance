@@ -31,7 +31,7 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    if (wf.events.includes(\"pull_request_target\") && name !== MAIN_GATE_FILE) {",
+        "find": "    if (\"pull_request_target\" in wf.triggers && name !== MAIN_GATE_FILE) {",
         "replace": "    if (false) {"
       }
     ],
@@ -44,8 +44,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    if (wf.events.includes(\"pull_request_target\") && name !== MAIN_GATE_FILE) {",
-        "replace": "    if (wf.events.includes(\"pull_request_target\")) {"
+        "find": "    if (\"pull_request_target\" in wf.triggers && name !== MAIN_GATE_FILE) {",
+        "replace": "    if (\"pull_request_target\" in wf.triggers) {"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -109,8 +109,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "        wf.events.some((e) => (PR_EVENTS as readonly string[]).includes(e)) &&\n",
-        "replace": ""
+        "find": "        ([, wf]) => runsOnPr(wf) && wf.checkNames.some((n) => contextFromJob(check.context, n)),",
+        "replace": "        ([, wf]) => wf.checkNames.some((n) => contextFromJob(check.context, n)),"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -228,6 +228,71 @@
         "file": "src/audits/actions-gate.ts",
         "find": "        unread.length > 0\n",
         "replace": "        false\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M18-types-ignored",
+    "why": "Round 3: a trigger's types are not read, so a workflow that never re-runs on a new commit reads as posting its check",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (types && !types.includes(\"synchronize\")) {",
+        "replace": "    if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M19-close-only-posts",
+    "why": "Round 3: a workflow that runs only when a PR closes counts as posting on open PRs",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (types && !types.some((t) => POSTING_TYPES.includes(t))) continue;\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M20-expression-names-ignored",
+    "why": "Round 3: a job named with an expression is ignored, so a check it may post reads as definitely never reporting",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      .filter(([, wf]) => runsOnPr(wf) && wf.expressionNames)",
+        "replace": "      .filter(() => false)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M21-path-pair-red",
+    "why": "Round 3: complementary path-filtered posters each read as a gap, a false red on the usual pattern",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (!passing && judged.length > 1 && judged.every(({ o }) => o.pathsOnly)) {",
+        "replace": "    if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M22-untried-passes",
+    "why": "Round 3: a poster with no runs yet clears the check beside one that cannot start",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      judged.find(({ o }) => o.starts && !o.untried) ??",
+        "replace": "      judged.find(({ o }) => o.starts) ??"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
