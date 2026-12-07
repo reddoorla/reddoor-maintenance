@@ -534,10 +534,17 @@ describe("nightly-conductor — the fallback cron says when the clock missed", (
     expect(r.code).toBe(0);
   });
 
-  it("the clock gets 30 minutes: 06:36Z is still its window, 06:38Z is a miss", async () => {
+  it("the clock gets no grace (#2327): a fallback at 06:36Z or 06:38Z with no clock run that night is a miss", async () => {
     const at = async (t: string) =>
-      warned((await run(fakeGitHub({ start: Date.parse(t) }), { event: "schedule" })).lines);
-    expect(await at("2026-10-09T06:36:00Z")).toBe(false);
+      warned(
+        (
+          await run(
+            fakeGitHub({ start: Date.parse(t), prior: [clockRunAt("2026-10-08T06:07:08Z")] }),
+            { event: "schedule" },
+          )
+        ).lines,
+      );
+    expect(await at("2026-10-09T06:36:00Z")).toBe(true);
     expect(await at("2026-10-09T06:38:00Z")).toBe(true);
   });
 
