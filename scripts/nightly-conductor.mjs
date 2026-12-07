@@ -27,11 +27,7 @@ export function nightStart(ms) {
   return today <= ms ? today : today - 24 * 3600_000;
 }
 
-// The clock gets 30 minutes from the start of the night a run belongs to, so a fallback
-// GitHub starts at 00:31Z still reports the previous night's dead clock.
-export function clockDeadline(ms) {
-  return nightStart(ms) + 30 * 60_000;
-}
+const DAY = 24 * 3600_000;
 const API = "https://api.github.com";
 
 const isoZ = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -100,7 +96,26 @@ export async function alreadyConducted(api, file, { since }) {
 // run queued behind it, and must not take it for the night it is reporting on.
 export async function clockRanSince(api, since) {
   const runs = await dispatchedOnMainSince(api, CONDUCTOR, since);
-  return runs.some((r) => Date.parse(r.created_at) < since + 24 * 3600_000);
+  return runs.some((r) => Date.parse(r.created_at) < since + DAY);
+}
+
+async function conductedIn(api, file, night) {
+  const runs = await dispatchedOnMainSince(api, file, night);
+  return runs.some(
+    (r) => r.triggering_actor?.login === DISPATCHER && Date.parse(r.created_at) < night + DAY,
+  );
+}
+
+// GitHub starts the fallback cron 1 to 22 h late, so the cron meant for one night can
+// start after the next night's clock has already run (#2326). Each fallback therefore
+// also looks back at the night before its own: if that night had no clock run and none
+// of its nightlies ran in it, no fallback reported it, and this one does.
+async function previousNightUnrun(api, night) {
+  const prev = night - DAY;
+  if (await clockRanSince(api, prev)) return [];
+  const unrun = [];
+  for (const n of NIGHTLIES) if (!(await conductedIn(api, n.file, prev))) unrun.push(n.file);
+  return unrun.length === NIGHTLIES.length ? unrun : [];
 }
 
 export async function conduct({ fetch, token, repo, only, ref, force, event, now, sleep, log }) {
@@ -171,19 +186,38 @@ export async function conduct({ fetch, token, repo, only, ref, force, event, now
   say(
     `NIGHTLY_CONDUCTOR_SUMMARY dispatched=${dispatched} completed=${count("completed")} wait_exceeded=${count("wait-exceeded")} skipped=${count("skipped")} dispatch_failed=${count("dispatch-failed")} total=${plan.length}`,
   );
-  let clockMissed =
-    event === "schedule" && dispatched === plan.length && startedAt >= clockDeadline(startedAt);
-  if (clockMissed) {
+  // No grace for the clock: clockRanSince runs after the whole pass, so it already sees
+  // a clock run created minutes late (#2327).
+  let clockMissed = false;
+  if (event === "schedule" && dispatched === plan.length) {
     try {
       clockMissed = !(await clockRanSince(api, night));
     } catch (e) {
       say(`NIGHTLY_CONDUCTOR clock check error=${e.message}; reporting the miss`);
+      clockMissed = true;
+    }
+    if (clockMissed)
+      say(
+        `::error::NIGHTLY_CONDUCTOR clock-missed: the fallback cron dispatched ${dispatched} nightlies for the night from ${isoZ(night)}, which had no clock run, so the Netlify clock had not run them`,
+      );
+  }
+  if (event === "schedule") {
+    let unrun;
+    try {
+      unrun = await previousNightUnrun(api, night);
+    } catch (e) {
+      say(`NIGHTLY_CONDUCTOR previous-night check error=${e.message}; reporting the miss`);
+      unrun = null;
+    }
+    if (unrun === null || unrun.length) {
+      clockMissed = true;
+      say(
+        unrun === null
+          ? `::error::NIGHTLY_CONDUCTOR clock-missed: could not check the night from ${isoZ(night - DAY)} for a clock run or its nightlies`
+          : `::error::NIGHTLY_CONDUCTOR clock-missed: the night from ${isoZ(night - DAY)} had no clock run, and none of its ${unrun.length} nightlies ran in it (${unrun.join(", ")}); this fallback started ${isoZ(startedAt)}, after that night ended`,
+      );
     }
   }
-  if (clockMissed)
-    say(
-      `::error::NIGHTLY_CONDUCTOR clock-missed: the fallback cron dispatched ${dispatched} nightlies for the night from ${isoZ(night)}, which had no clock run, so the Netlify clock had not run them`,
-    );
   return {
     skipped: count("skipped") === plan.length,
     clockMissed,
