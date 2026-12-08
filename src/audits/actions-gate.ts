@@ -516,16 +516,20 @@ export async function actionsGateVerdict(
     const posts = (wf: ParsedWorkflow) =>
       wf.checkNames.some((n) => contextFromJob(check.context, n));
     const candidates = [...parsed].filter(([, wf]) => postsOnPrHeads(wf, branch) && posts(wf));
-    // A push that reaches only some heads, or whose reach cannot be read, may
-    // not post for every PR, so beside a workflow that posts on PRs into
-    // `branch` from a PR event it is no poster (a new ci.yml beside a deploy on
-    // push to [main, staging]); a PR trigger that leaves `branch` out does not
-    // count on either side. One that reaches every head stays a poster there:
-    // it never clears the check, but its red or unverified line still shows.
-    const onPr = candidates.some(([, wf]) => prTakesBase(wf, branch));
+    // A push that reaches only some heads, or whose reach cannot be evaluated,
+    // may not post for every PR. So beside a poster that reaches every PR's
+    // head, it is no poster: a PR poster (a new ci.yml beside a deploy on push
+    // to [main, staging]), or a push that reaches every head (a ci.yml on push
+    // beside the same deploy). A PR trigger that leaves `branch` out, or posts
+    // nothing on an open PR, counts on neither side. A push that reaches every
+    // head stays a poster beside a PR poster: it never clears the check, but
+    // its red or unverified line still shows.
+    const everyHead = candidates.some(
+      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === "every",
+    );
     // A file that reaches `branch` by neither route (a.yml on pull_request:
     // [staging] beside a deploy.yml on push) is no poster while another
-    // candidate reaches it; alone, it is, and reads red.
+    // candidate reaches it; while none does, it is, and reads red.
     const reaches = (wf: ParsedWorkflow) =>
       prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind !== "none";
     const anyReach = candidates.some(([, wf]) => reaches(wf));
@@ -533,7 +537,9 @@ export async function actionsGateVerdict(
       .filter(([, wf]) => !anyReach || reaches(wf))
       .filter(
         ([, wf]) =>
-          !onPr || prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === "every",
+          !everyHead ||
+          prTakesBase(wf, branch) ||
+          pushReach(wf.triggers.push, branch).kind === "every",
       )
       .map(([path]) => path);
     if (producers.length === 0) {
@@ -632,13 +638,15 @@ async function judgeWorkflow(
     );
 
   // Why the PR triggers took no PR into `branch`, when push is read, read from
-  // `pull_request` (else `pull_request_target`, which only main-gate.yml may
-  // use): a branch filter that leaves it out, types that post nothing on an
-  // open PR, or both; with neither event, there is no PR trigger to fix.
+  // `pull_request` (else, in main-gate.yml alone, `pull_request_target`; any
+  // other file's is forbidden, and its own line says to move it): a branch
+  // filter that leaves `branch` out, types that post nothing on an open PR, or
+  // both. With no trigger to read, the Fix is to post it from a pull_request
+  // trigger.
   const prEvent =
     wf.triggers.pull_request !== undefined
       ? "pull_request"
-      : wf.triggers.pull_request_target !== undefined
+      : file === MAIN_GATE_FILE && wf.triggers.pull_request_target !== undefined
         ? "pull_request_target"
         : undefined;
   const prReasons =

@@ -556,8 +556,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    const onPr = candidates.some(([, wf]) => prTakesBase(wf, branch));",
-        "replace": "    const onPr = false;"
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = false;"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -660,8 +660,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "pushReach(wf.triggers.push, branch).kind === \"every\",",
-        "replace": "pushReach(wf.triggers.push, branch).kind !== \"some\","
+        "find": "          prTakesBase(wf, branch) ||\n          pushReach(wf.triggers.push, branch).kind === \"every\",",
+        "replace": "          prTakesBase(wf, branch) ||\n          pushReach(wf.triggers.push, branch).kind !== \"some\","
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -712,8 +712,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "!onPr || prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",",
-        "replace": "!onPr || prTakesBase(wf, branch),"
+        "find": "          !everyHead ||\n          prTakesBase(wf, branch) ||\n          pushReach(wf.triggers.push, branch).kind === \"every\",",
+        "replace": "          !everyHead ||\n          prTakesBase(wf, branch),"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -747,12 +747,12 @@
   },
   {
     "id": "p1-140-M68-onpr-ignores-branch-filter",
-    "why": "Round 11 finding 1: onPr counts any PR trigger, so a ci.yml on pull_request: [staging] drops a some-reach or unknown-reach push poster and the verdict is one false red with the push line hidden",
+    "why": "Round 11 finding 1: everyHead counts any PR trigger, so a ci.yml on pull_request: [staging] drops a some-reach or unknown-reach push poster and the verdict is one false red with the push line hidden",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    const onPr = candidates.some(([, wf]) => prTakesBase(wf, branch));",
-        "replace": "    const onPr = candidates.some(([, wf]) => runsOnPr(wf));"
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(([, wf]) => runsOnPr(wf) || pushReach(wf.triggers.push, branch).kind === \"every\");"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -764,8 +764,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "!onPr || prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",",
-        "replace": "!onPr || runsOnPr(wf) || pushReach(wf.triggers.push, branch).kind === \"every\","
+        "find": "          !everyHead ||\n          prTakesBase(wf, branch) ||\n",
+        "replace": "          !everyHead ||\n          runsOnPr(wf) ||\n"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -773,12 +773,12 @@
   },
   {
     "id": "p1-140-M70-onpr-only-without-push",
-    "why": "Round 11 finding 2 (S10): a PR poster that also has a push trigger (espada s ci.yml) no longer counts, so a some-reach or unknown-reach push becomes a poster beside it",
+    "why": "Round 11 finding 2 (S10): a PR poster that also has a push trigger (espada s ci.yml) no longer counts toward everyHead, so a some-reach or unknown-reach push becomes a poster beside it",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    const onPr = candidates.some(([, wf]) => prTakesBase(wf, branch));",
-        "replace": "    const onPr = candidates.some(([, wf]) => prTakesBase(wf, branch) && wf.triggers.push === undefined);"
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(([, wf]) => (prTakesBase(wf, branch) && wf.triggers.push === undefined) || pushReach(wf.triggers.push, branch).kind === \"every\");"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -786,11 +786,11 @@
   },
   {
     "id": "p1-140-M71-fix-pull-request-only",
-    "why": "Round 11 minor (S1), re-aimed in round 13: the push line s Fix reads only pull_request, so a file on pull_request_target: [staging] plus push is told to add a pull_request trigger",
+    "why": "Round 11 minor (S1), re-aimed in round 14: the push line s Fix never reads pull_request_target, so main-gate.yml on pull_request_target: types: [closed] plus push falls back to 'post it from a pull_request trigger' instead of the types reason",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "      : wf.triggers.pull_request_target !== undefined\n        ? \"pull_request_target\"\n        : undefined;",
+        "find": "      : file === MAIN_GATE_FILE && wf.triggers.pull_request_target !== undefined\n        ? \"pull_request_target\"\n        : undefined;",
         "replace": "      : undefined;"
       }
     ],
@@ -799,7 +799,7 @@
   },
   {
     "id": "p1-140-M72-fix-types-reason-ignored",
-    "why": "Round 11 minor (S2), re-aimed in round 13: the push line s Fix drops the types reason, so types: [closed] on main gets no reason at all",
+    "why": "Round 11 minor (S2), re-aimed in round 13: the push line s Fix drops the types reason, so types: [closed] on main falls back to 'post it from a pull_request trigger'",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
@@ -812,7 +812,7 @@
   },
   {
     "id": "p1-140-M73-fix-every-pr-trigger-is-types",
-    "why": "Round 12, re-aimed in round 13: the push line s Fix drops the branch-filter reason, so pull_request: [staging] gets no reason at all",
+    "why": "Round 12, re-aimed in round 13: the push line s Fix drops the branch-filter reason, so pull_request: [staging] falls back to 'post it from a pull_request trigger'",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
@@ -868,8 +868,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "!onPr || prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",",
-        "replace": "!onPr || PR_EVENTS.some((e) => wf.triggers[e] !== undefined && triggerTakesBase(wf.triggers[e]!, branch) !== false) || pushReach(wf.triggers.push, branch).kind === \"every\","
+        "find": "          !everyHead ||\n          prTakesBase(wf, branch) ||\n",
+        "replace": "          !everyHead ||\n          PR_EVENTS.some((e) => wf.triggers[e] !== undefined && triggerTakesBase(wf.triggers[e]!, branch) !== false) ||\n"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -877,12 +877,12 @@
   },
   {
     "id": "p1-140-M78-onpr-ignores-types",
-    "why": "Round 12 minor (B1): onPr ignores types, so ci.yml on pull_request: types: [closed] plus push hides deploy.yml s some-reach push line",
+    "why": "Round 12 minor (B1): everyHead ignores types, so ci.yml on pull_request: types: [closed] plus push to [main, staging] hides deploy.yml s some-reach push line",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    const onPr = candidates.some(([, wf]) => prTakesBase(wf, branch));",
-        "replace": "    const onPr = candidates.some(([, wf]) => PR_EVENTS.some((e) => wf.triggers[e] !== undefined && triggerTakesBase(wf.triggers[e]!, branch) !== false));"
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(([, wf]) => PR_EVENTS.some((e) => wf.triggers[e] !== undefined && triggerTakesBase(wf.triggers[e]!, branch) !== false) || pushReach(wf.triggers.push, branch).kind === \"every\");"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -916,7 +916,7 @@
   },
   {
     "id": "p1-140-M81-fix-prefers-pull-request-target",
-    "why": "Round 12 minor (F1/L1): the push line s Fix reads pull_request_target first, so pull_request: [staging] beside pull_request_target: types: [closed] is told to add opened and synchronize",
+    "why": "Round 12 minor (F1/L1), re-aimed in round 14: the push line s Fix skips pull_request whenever pull_request_target is present, so ci.yml on pull_request: [staging] beside pull_request_target: types: [closed] loses its branch reason",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
@@ -974,6 +974,110 @@
         "file": "src/audits/actions-gate.ts",
         "find": "`into ${branch}, so it never reports there and those PRs wait. Fix: ${prFix}.`",
         "replace": "`into ${branch}, so it never reports there and those PRs wait. Fix: let its trigger take ${branch}.`"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M86-everyhead-ignores-every-reach-push",
+    "why": "Round 13 finding 1: a push that reaches every head does not count as reaching every head, so ci.yml on push beside deploy.yml on push to [main, staging] adds deploy s false some-reach red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(([, wf]) => prTakesBase(wf, branch));"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M87-reaches-ignores-types",
+    "why": "Round 13 finding 2: reaches ignores types, so a.yml on pull_request: types: [closed] plus pull_request_target: [staging] stays a poster beside deploy.yml on push to [main, staging] and adds a false 'takes no PR into main' red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind !== \"none\";",
+        "replace": "      PR_EVENTS.some((e) => wf.triggers[e] !== undefined && triggerTakesBase(wf.triggers[e]!, branch) !== false) || pushReach(wf.triggers.push, branch).kind !== \"none\";"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M88-no-route-kept-only-when-sole-candidate",
+    "why": "Round 13 finding 3: a file that reaches main by no route is kept only when it is the sole candidate, so a.yml on pull_request: [staging] beside b.yml on pull_request: [dev] reads one generic line instead of two exclude lines",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "!anyReach || reaches(wf))",
+        "replace": "candidates.length === 1 || reaches(wf))"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M89-fix-reads-pull-request-target-anywhere",
+    "why": "Round 13 minor: the push line s Fix reads pull_request_target in any file, so ci.yml on pull_request_target: [staging] plus push is told to let that forbidden trigger take PRs into main",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      : file === MAIN_GATE_FILE && wf.triggers.pull_request_target !== undefined",
+        "replace": "      : wf.triggers.pull_request_target !== undefined"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M90-types-reason-names-pull-request",
+    "why": "Round 13 text survivor: the types reason always names pull_request, so main-gate.yml on pull_request_target: types: [closed] plus push is told to fix a pull_request trigger it does not have",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "[`add opened and synchronize to its \\`${prEvent}\\` types`]",
+        "replace": "[`add opened and synchronize to its \\`pull_request\\` types`]"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M91-empty-tags-read-as-tag-patterns",
+    "why": "Round 13 text survivor: tags: [] counts as having tag patterns, so its emptied-page line names push tag patterns it does not have",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "const tags = filter.tagPatterns?.length",
+        "replace": "const tags = filter.tagPatterns"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M92-plural-emptied-page-drops-tag-patterns",
+    "why": "Round 13 text survivor: the plural emptied-page line drops the tag-pattern wording, so 30 runs on main under tags: ['v*'] read as if no branch could be named like a tag",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "? `are all ${tags}`",
+        "replace": "? `are all on ${branch} or have no branch (a tag's run)`"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M93-unknown-pr-filter-gets-branch-reason",
+    "why": "Round 13 text survivor: a PR branch filter this cannot evaluate gets the branch reason, so pull_request: {branches: ['rel?'], types: [closed]} plus push is told to let its trigger take main as well as the types reason",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "...(triggerTakesBase(wf.triggers[prEvent]!, branch) === false",
+        "replace": "...(triggerTakesBase(wf.triggers[prEvent]!, branch) !== true"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],

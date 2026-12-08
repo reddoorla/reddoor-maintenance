@@ -1155,6 +1155,14 @@ describe("actionsGateVerdict", () => {
       expect((await verdict(tagged, { runs: { "ci.yml:push": one } })).gaps).toEqual([
         'required check "ci": the newest completed push run of .github/workflows/ci.yml is on main, a tag, or a branch named like one of its push tag patterns, so it is not counted as a head branch, and whether it starts on PRs\' head branches was not judged (unverified, not clean)',
       ]);
+      expect((await verdict(tagged, { runs: { "ci.yml:push": thirty } })).gaps).toEqual([
+        'required check "ci": the 30 newest completed push runs of .github/workflows/ci.yml are all on main, a tag, or a branch named like one of its push tag patterns, so none is counted as a head branch, and whether it starts on PRs\' head branches was not judged (unverified, not clean)',
+      ]);
+      // An empty tags list has no patterns, so it reads like no tags.
+      const noTags = "  push:\n    branches: ['**']\n    tags: []";
+      expect((await verdict(noTags, { runs: { "ci.yml:push": one } })).gaps).toEqual([
+        "required check \"ci\": the newest completed push run of .github/workflows/ci.yml is on main or has no branch (a tag's run), so it is not counted as a head branch, and whether it starts on PRs' head branches was not judged (unverified, not clean)",
+      ]);
     });
 
     it("push runs never rescue a PR route: they are not read while a PR trigger takes main", async () => {
@@ -1448,33 +1456,136 @@ describe("actionsGateVerdict", () => {
       expect(alone.gaps).toEqual([
         'required check "ci" comes from .github/workflows/a.yml, whose pull request triggers take no PR into main, so it never reports there and those PRs wait. Fix: let its `pull_request` trigger take PRs into main.',
       ]);
-    });
-
-    it("a PR trigger that posts nothing on an open PR does not hide a some-reach push poster (B1)", async () => {
-      const v = await actionsGateVerdict(
+      // Two such files with no other poster are each still a poster, and each reads red.
+      const bDev = {
+        path: ".github/workflows/b.yml",
+        sha: "3",
+        text: "on:\n  pull_request:\n    branches: [dev]\njobs:\n  ci: {}\n",
+      };
+      const two = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({ files: [aStaging, bDev], required, runs: {} }),
+      );
+      expect(two.gaps).toEqual([
+        'required check "ci" comes from .github/workflows/a.yml, whose pull request triggers take no PR into main, so it never reports there and those PRs wait. Fix: let its `pull_request` trigger take PRs into main.',
+        'required check "ci" comes from .github/workflows/b.yml, whose pull request triggers take no PR into main, so it never reports there and those PRs wait. Fix: let its `pull_request` trigger take PRs into main.',
+      ]);
+      // A PR trigger that takes main but posts nothing on an open PR reaches it by no
+      // route either (round 13 finding 2): beside a some-reach push, a.yml is dropped.
+      const closed = {
+        path: ".github/workflows/a.yml",
+        sha: "1",
+        text: "on:\n  pull_request:\n    types: [closed]\n  pull_request_target:\n    branches: [staging]\njobs:\n  ci: {}\n",
+      };
+      const prtLine = expect.stringMatching(
+        /^\.github\/workflows\/a\.yml runs on pull_request_target, which only main-gate\.yml may use/,
+      );
+      const someDeploy = await actionsGateVerdict(
         "reddoorla/x",
         fakeDeps({
           files: [
-            {
-              path: ".github/workflows/ci.yml",
-              sha: "1",
-              text: "on:\n  pull_request:\n    types: [closed]\n  push:\njobs:\n  ci: {}\n",
-            },
-            {
-              path: ".github/workflows/deploy.yml",
-              sha: "2",
-              text: "on:\n  push:\n    branches: [main, staging]\njobs:\n  ci: {}\n",
-            },
+            closed,
+            { ...deploy, text: "on:\n  push:\n    branches: [main, staging]\njobs:\n  ci: {}\n" },
           ],
+          required,
+          runs: { "deploy.yml:push": [] },
+        }),
+      );
+      expect(someDeploy.gaps).toEqual([
+        prtLine,
+        'required check "ci" comes from .github/workflows/deploy.yml, which posts it on a PR\'s head only through push to staging, so a PR into main from any other branch has no check on its head and waits with no red. Fix: post it from a pull_request trigger, or let its push take every branch.',
+      ]);
+      // And beside a push that reaches every head.
+      const everyDeploy = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: [closed, deploy],
+          required,
+          runs: { "deploy.yml:push": [run("success", "2026-12-06T05:00:00Z", "feature/a")] },
+        }),
+      );
+      expect(everyDeploy.gaps).toEqual([prtLine, deployLine]);
+    });
+
+    it("a PR trigger that posts nothing on an open PR does not hide a some-reach push poster (B1)", async () => {
+      const deploy = (branches: string) => ({
+        path: ".github/workflows/deploy.yml",
+        sha: "2",
+        text: `on:\n  push:\n    branches: ${branches}\njobs:\n  ci: {}\n`,
+      });
+      const ci = (push: string) => ({
+        path: ".github/workflows/ci.yml",
+        sha: "1",
+        text: `on:\n  pull_request:\n    types: [closed]\n${push}\njobs:\n  ci: {}\n`,
+      });
+      const v = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: [ci("  push:\n    branches: [main, staging]"), deploy("[dev]")],
+          required,
+          runs: { "ci.yml:push": [], "deploy.yml:push": [] },
+        }),
+      );
+      expect(v.gaps).toEqual([
+        'required check "ci" comes from .github/workflows/ci.yml, which posts it on a PR\'s head only through push to staging, so a PR into main from any other branch has no check on its head and waits with no red. Fix: add opened and synchronize to its `pull_request` types, or let its push take every branch.',
+        'required check "ci" comes from .github/workflows/deploy.yml, which posts it on a PR\'s head only through push to dev, so a PR into main from any other branch has no check on its head and waits with no red. Fix: post it from a pull_request trigger, or let its push take every branch.',
+      ]);
+      // When ci.yml's push reaches every head, it hides deploy.yml's some-reach line as a PR
+      // poster would (round 13 finding 1): every same-repo PR gets the check on its head.
+      const every = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: [ci("  push:"), deploy("[main, staging]")],
           required,
           runs: { "ci.yml:push": [OK_RUN], "deploy.yml:push": [] },
         }),
       );
-      expect(v.gaps).toEqual([
+      expect(every.gaps).toEqual([
         unverified(
           "newest start 2026-12-07 on renovate/x",
           "add opened and synchronize to its `pull_request` types",
         ),
+      ]);
+    });
+
+    it("a push that reaches every head hides a some-reach push poster, as a PR poster does (round 13 finding 1)", async () => {
+      const ci = {
+        path: ".github/workflows/ci.yml",
+        sha: "1",
+        text: "on: push\njobs:\n  ci: {}\n",
+      };
+      const deploy = (branches: string) => ({
+        path: ".github/workflows/deploy.yml",
+        sha: "2",
+        text: `on:\n  push:\n    branches: ${branches}\njobs:\n  ci: {}\n`,
+      });
+      const v = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: [ci, deploy("[main, staging]")],
+          required,
+          runs: {
+            "ci.yml:push": [run("success", "2026-12-06T05:00:00Z", "feature/a")],
+            "deploy.yml:push": [run("success", "2026-12-06T05:00:00Z", "staging")],
+          },
+        }),
+      );
+      expect(v.gaps).toEqual([unverified("newest start 2026-12-06 on feature/a")]);
+      expect(v.notes).toEqual([]);
+      // Control: beside a push that reaches only some heads too, deploy's line still shows.
+      const some = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: [
+            { ...ci, text: "on:\n  push:\n    branches: [main, dev]\njobs:\n  ci: {}\n" },
+            deploy("[main, staging]"),
+          ],
+          required,
+          runs: { "ci.yml:push": [], "deploy.yml:push": [] },
+        }),
+      );
+      expect(some.gaps).toEqual([
+        'required check "ci" comes from .github/workflows/ci.yml, which posts it on a PR\'s head only through push to dev, so a PR into main from any other branch has no check on its head and waits with no red. Fix: post it from a pull_request trigger, or let its push take every branch.',
         'required check "ci" comes from .github/workflows/deploy.yml, which posts it on a PR\'s head only through push to staging, so a PR into main from any other branch has no check on its head and waits with no red. Fix: post it from a pull_request trigger, or let its push take every branch.',
       ]);
     });
@@ -1517,15 +1628,45 @@ describe("actionsGateVerdict", () => {
     });
 
     it("the push line's Fix names why the PR triggers took no PR into main", async () => {
-      // pull_request_target (no pull_request at all) on a branch filter that leaves main out.
+      // pull_request_target outside main-gate.yml is forbidden, so the Fix does not tell it to
+      // take PRs into main: its own line says to move it to pull_request.
       const target = await verdict("  pull_request_target:\n    branches: [staging]\n  push:");
       expect(target.gaps).toEqual([
         expect.stringMatching(
           /^\.github\/workflows\/ci\.yml runs on pull_request_target, which only main-gate\.yml may use/,
         ),
+        unverified("newest start 2026-12-07 on renovate/x"),
+      ]);
+      // In main-gate.yml, pull_request_target is read, and its types reason names it.
+      const gate = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: [
+            {
+              path: ".github/workflows/main-gate.yml",
+              sha: MAIN_GATE_TEMPLATE_BLOB,
+              text: "on:\n  pull_request_target:\n    types: [closed]\n  push:\njobs:\n  ci: {}\n",
+            },
+          ],
+          required,
+          runs: { "main-gate.yml:push": [OK_RUN] },
+        }),
+      );
+      expect(gate.gaps).toEqual([
         unverified(
           "newest start 2026-12-07 on renovate/x",
-          "let its `pull_request_target` trigger take PRs into main",
+          "add opened and synchronize to its `pull_request_target` types",
+          ".github/workflows/main-gate.yml",
+        ),
+      ]);
+      // A branch filter this cannot evaluate gives no branch reason: only the types reason.
+      expect(
+        (await verdict("  pull_request:\n    branches: ['rel?']\n    types: [closed]\n  push:"))
+          .gaps,
+      ).toEqual([
+        unverified(
+          "newest start 2026-12-07 on renovate/x",
+          "add opened and synchronize to its `pull_request` types",
         ),
       ]);
       // A trigger that takes main but runs only on close posts nothing on an open PR.
