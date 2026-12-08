@@ -556,7 +556,7 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    const onPr = candidates.some(([, wf]) => runsOnPr(wf));",
+        "find": "    const onPr = candidates.some(([, wf]) => prTakesBase(wf, branch));",
         "replace": "    const onPr = false;"
       }
     ],
@@ -712,8 +712,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "([, wf]) => !onPr || runsOnPr(wf) || pushReach(wf.triggers.push, branch).kind === \"every\",",
-        "replace": "([, wf]) => !onPr || runsOnPr(wf),"
+        "find": "!onPr || prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",",
+        "replace": "!onPr || prTakesBase(wf, branch),"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -740,6 +740,97 @@
         "file": "src/audits/actions-gate.ts",
         "find": "newest start ${day} on ${branchName(v.run)}${past}",
         "replace": "newest start ${day} on ${branchName(v.run)}"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M68-onpr-ignores-branch-filter",
+    "why": "Round 11 finding 1: onPr counts any PR trigger, so a ci.yml on pull_request: [staging] drops a some-reach or unknown-reach push poster and the verdict is one false red with the push line hidden",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const onPr = candidates.some(([, wf]) => prTakesBase(wf, branch));",
+        "replace": "    const onPr = candidates.some(([, wf]) => runsOnPr(wf));"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M69-producer-keeps-pr-trigger-off-main",
+    "why": "Round 12 choice: the producer filter keeps any workflow with a PR trigger, so a.yml on pull_request: [staging] plus a some-reach push stays a poster beside a new ci.yml and reads as two gaps",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "!onPr || prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",",
+        "replace": "!onPr || runsOnPr(wf) || pushReach(wf.triggers.push, branch).kind === \"every\","
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M70-onpr-only-without-push",
+    "why": "Round 11 finding 2 (S10): a PR poster that also has a push trigger (espada s ci.yml) no longer counts, so a some-reach or unknown-reach push becomes a poster beside it",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const onPr = candidates.some(([, wf]) => prTakesBase(wf, branch));",
+        "replace": "    const onPr = candidates.some(([, wf]) => prTakesBase(wf, branch) && wf.triggers.push === undefined);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M71-fix-pull-request-only",
+    "why": "Round 11 minor (S1): the push line s Fix counts only pull_request, so a file on pull_request_target: [staging] plus push is told to add a pull_request trigger",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    prFilters.length === 0",
+        "replace": "    !(\"pull_request\" in wf.triggers)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M72-fix-types-reason-ignored",
+    "why": "Round 11 minor (S2): the push line s Fix ignores why the PR trigger took no PR into main, so types: [closed] on main is told to take PRs into main",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      : prFilters.some((f) => triggerTakesBase(f, branch) !== false)",
+        "replace": "      : false"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M73-fix-every-pr-trigger-is-types",
+    "why": "Round 12: the push line s Fix calls every PR trigger a types problem, so pull_request: [staging] is told to add opened and synchronize",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      : prFilters.some((f) => triggerTakesBase(f, branch) !== false)",
+        "replace": "      : true"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M74-push-past-date-is-newest-failure",
+    "why": "Round 11 minor (S3): the push line s past date is the newest failure on the other branch, not when it began failing",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "          ? `, after ${branchName(v.past.run)} began failing to start on ` +\n            v.past.since.slice(0, 10)",
+        "replace": "          ? `, after ${branchName(v.past.run)} began failing to start on ` +\n            v.past.run.createdAt.slice(0, 10)"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],

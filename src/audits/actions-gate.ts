@@ -26,10 +26,11 @@ import { load } from "js-yaml";
  * says nothing about whether the workflow can start. `failure` is NOT red here:
  * it means the workflow started, and `main-gate` fails by design on every PR it
  * refuses (Dependabot's, a `claude/` branch). A check is a gap only when no
- * workflow that posts it passes; while one does, the others are notes. A
- * poster that has never run passes only when it is the only one, and posters
- * that each fail only on a paths filter (a `paths`/`paths-ignore` pair) are one
- * unverified line, since together they may cover every PR.
+ * workflow that posts it passes; while one does, the others are notes. A PR
+ * poster that has never run passes only when it is the only one (a push-only
+ * poster never passes, below), and posters that each fail only on a paths
+ * filter (a `paths`/`paths-ignore` pair) are one unverified line, since
+ * together they may cover every PR.
  *
  * `pull_request` is judged per head branch, because such a run uses the PR's
  * own copy of the file: one branch that breaks `ci.yml` blocks only itself. It
@@ -51,12 +52,12 @@ import { load } from "js-yaml";
  * check (the operator, round 9): they are read only when the workflow's PR
  * triggers take no PR into the default branch, and a push route that starts,
  * or has not run on a head branch yet, is unverified, not clean; one that
- * cannot start, is disabled, or reaches only some heads is red or unverified
- * as before. Only a push that reaches every head is a poster beside a
- * workflow that posts on a PR event, where it adds its red or unverified line
- * and never clears. `merge_group` is not read: no fleet repo uses a
- * merge queue, and a queue's run carries the queued PR's changes, so it would
- * need judging per PR.
+ * cannot start, is disabled, or reaches only some heads is red or unverified.
+ * Only a push that reaches every head is a poster beside a workflow whose PR
+ * trigger posts on PRs into the default branch, where it adds its red or
+ * unverified line and never clears. `merge_group` is not read: no fleet repo
+ * uses a merge queue, and a queue's run carries the queued PR's changes, so it
+ * would need judging per PR.
  *
  * The same reads answer the companion ask from #2337's 12-06 comment. The org
  * Actions policy that cleared the incident allows `pull_request_target` fleet-
@@ -407,6 +408,17 @@ const postsOnOpenPr = (filter: TriggerFilter) =>
 const runsOnPr = (wf: ParsedWorkflow) =>
   PR_EVENTS.some((e) => wf.triggers[e] !== undefined && postsOnOpenPr(wf.triggers[e]!));
 
+/** Whether a workflow posts a check on PRs into `base` from a PR event: a
+ *  trigger that runs on an open PR's commits and whose branch filter does not
+ *  leave `base` out (one this cannot evaluate counts). */
+const prTakesBase = (wf: ParsedWorkflow, base: string) =>
+  PR_EVENTS.some((e) => {
+    const filter = wf.triggers[e];
+    return (
+      filter !== undefined && postsOnOpenPr(filter) && triggerTakesBase(filter, base) !== false
+    );
+  });
+
 /** Whether a workflow can post a check on a PR into `base`'s head commit: on
  *  a PR event, or on a push to a head branch. */
 const postsOnPrHeads = (wf: ParsedWorkflow, base: string) =>
@@ -505,14 +517,16 @@ export async function actionsGateVerdict(
       wf.checkNames.some((n) => contextFromJob(check.context, n));
     const candidates = [...parsed].filter(([, wf]) => postsOnPrHeads(wf, branch) && posts(wf));
     // A push that reaches only some heads, or whose reach cannot be read, may
-    // not post for every PR, so beside a workflow that posts on a PR event it is
-    // no poster (a new ci.yml beside a deploy on push to [main, staging]). One
-    // that reaches every head stays a poster there: it never clears the check,
-    // but its red or unverified line still shows.
-    const onPr = candidates.some(([, wf]) => runsOnPr(wf));
+    // not post for every PR, so beside a workflow that posts on PRs into
+    // `branch` from a PR event it is no poster (a new ci.yml beside a deploy on
+    // push to [main, staging]); a PR trigger that leaves `branch` out does not
+    // count on either side. One that reaches every head stays a poster there:
+    // it never clears the check, but its red or unverified line still shows.
+    const onPr = candidates.some(([, wf]) => prTakesBase(wf, branch));
     const producers = candidates
       .filter(
-        ([, wf]) => !onPr || runsOnPr(wf) || pushReach(wf.triggers.push, branch).kind === "every",
+        ([, wf]) =>
+          !onPr || prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === "every",
       )
       .map(([path]) => path);
     if (producers.length === 0) {
@@ -610,6 +624,15 @@ async function judgeWorkflow(
         `reports and PRs into ${branch} wait. Fix: \`gh workflow enable ${file} -R ${repo}\`.`,
     );
 
+  // Why the PR triggers took no PR into `branch`, when push is read: a branch
+  // filter that leaves it out, or types that post nothing on an open PR.
+  const prFilters = PR_EVENTS.map((e) => wf.triggers[e]).filter((f) => f !== undefined);
+  const prFix =
+    prFilters.length === 0
+      ? `post it from a pull_request trigger.`
+      : prFilters.some((f) => triggerTakesBase(f, branch) !== false)
+        ? `add opened and synchronize to its types.`
+        : `let its pull request trigger take PRs into ${branch}.`;
   // A push route that starts, or has no run on a head branch yet: push runs
   // post only on PRs from this repo's own branches, never on a fork's, and
   // five review rounds found a silent green in every rule that let them clear.
@@ -620,10 +643,7 @@ async function judgeWorkflow(
       `required check ${n} comes from ${path}, which posts it on a PR's head only through ` +
       `push runs on head branches (${start}), and push runs post it only on PRs from this ` +
       `repo's own branches, never a fork's, so whether every PR into ${branch} gets it ` +
-      `was not judged (unverified, not clean). Fix: ` +
-      (PR_EVENTS.some((e) => wf.triggers[e] !== undefined)
-        ? `let its pull request trigger take PRs into ${branch}.`
-        : `post it from a pull_request trigger.`);
+      `was not judged (unverified, not clean). Fix: ${prFix}`;
 
   // One route's events: the PR events, or push. `taken`: events that reach PRs
   // into `branch`; `untried`: those with no completed run yet.
@@ -712,12 +732,15 @@ async function judgeWorkflow(
       if (event === "push") runs = runs.filter(onHeadBranch(filter, branch));
       // Only push filters runs: a page it empties holds runs, none on a head branch.
       if (read > 0 && runs.length === 0) {
+        const where = filter.tagPatterns?.length
+          ? `${branch}, a tag, or a branch named like one of its push tag patterns`
+          : `${branch} or a tag`;
         bad.push(
           (n) =>
             `required check ${n}: ` +
             (read === 1
-              ? `the newest completed push run of ${path} is on ${branch}, a tag, or a branch named like one of its push tag patterns, so it is not counted as a head branch`
-              : `the ${read} newest completed push runs of ${path} are all on ${branch}, a tag, or a branch named like one of its push tag patterns, so none is counted as a head branch`) +
+              ? `the newest completed push run of ${path} is on ${where}; not counted as a head branch`
+              : `the ${read} newest completed push runs of ${path} are all on ${where}; none counted as a head branch`) +
             `, so whether it starts on PRs' head branches was not judged (unverified, not clean)`,
         );
         continue;
