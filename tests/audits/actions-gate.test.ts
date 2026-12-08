@@ -68,6 +68,8 @@ function fakeDeps(opts: {
   runs?: Record<string, WorkflowRun[] | Error>;
   states?: Record<string, WorkflowState | Error>;
   throwOn?: "list" | "required";
+  /** The repo's default branch; every fixture but the round-14 ones is on `main`. */
+  defaultBranch?: string;
 }): ActionsGateDeps & { runReads: string[]; healthReads: string[] } {
   const files = opts.files ?? ESPADA_FILES;
   const runReads: string[] = [];
@@ -75,7 +77,7 @@ function fakeDeps(opts: {
   return {
     runReads,
     healthReads,
-    defaultBranch: async () => "main",
+    defaultBranch: async () => opts.defaultBranch ?? "main",
     requiredStatusChecks: async () => {
       if (opts.throwOn === "required") throw new Error("rules read refused (HTTP 403)");
       return opts.required ?? ESPADA_REQUIRED;
@@ -1146,6 +1148,12 @@ describe("actionsGateVerdict", () => {
       expect((await verdict("  push:", { runs: { "ci.yml:push": thirty } })).gaps).toEqual([
         "required check \"ci\": the 30 newest completed push runs of .github/workflows/ci.yml are all on main or have no branch (a tag's run), so none is counted as a head branch, and whether it starts on PRs' head branches was not judged (unverified, not clean)",
       ]);
+      // A page of 2 to 29 is plural too, not only a full page of 30.
+      expect(
+        (await verdict("  push:", { runs: { "ci.yml:push": thirty.slice(0, 5) } })).gaps,
+      ).toEqual([
+        "required check \"ci\": the 5 newest completed push runs of .github/workflows/ci.yml are all on main or have no branch (a tag's run), so none is counted as a head branch, and whether it starts on PRs' head branches was not judged (unverified, not clean)",
+      ]);
       const one = [run("success", "2026-12-07T06:00:00Z", "main")];
       expect((await verdict("  push:", { runs: { "ci.yml:push": one } })).gaps).toEqual([
         "required check \"ci\": the newest completed push run of .github/workflows/ci.yml is on main or has no branch (a tag's run), so it is not counted as a head branch, and whether it starts on PRs' head branches was not judged (unverified, not clean)",
@@ -1590,6 +1598,119 @@ describe("actionsGateVerdict", () => {
       ]);
     });
 
+    it("a push that reaches every head hides a some-reach push poster from a file that also has a PR trigger (round 14 finding 1)", async () => {
+      const deploy = {
+        path: ".github/workflows/deploy.yml",
+        sha: "2",
+        text: "on:\n  push:\n    branches: [main, staging]\njobs:\n  ci: {}\n",
+      };
+      for (const [pr, fix] of [
+        ["    branches: [staging]", "let its `pull_request` trigger take PRs into main"],
+        ["    types: [closed]", "add opened and synchronize to its `pull_request` types"],
+      ] as const) {
+        const deps = fakeDeps({
+          files: [
+            {
+              path: ".github/workflows/ci.yml",
+              sha: "1",
+              text: `on:\n  pull_request:\n${pr}\n  push:\njobs:\n  ci: {}\n`,
+            },
+            deploy,
+          ],
+          required,
+          runs: {
+            "ci.yml:push": [run("success", "2026-12-06T05:00:00Z", "feature/a")],
+            "deploy.yml:push": [run("success", "2026-12-06T05:00:00Z", "staging")],
+          },
+        });
+        const v = await actionsGateVerdict("reddoorla/x", deps);
+        expect(v.gaps, pr).toEqual([unverified("newest start 2026-12-06 on feature/a", fix)]);
+        expect(v.notes, pr).toEqual([]);
+        expect(deps.healthReads, pr).toEqual(["ci.yml"]);
+      }
+    });
+
+    it("whether a push reaches every head is read over the check's posters, not every workflow (round 14 finding 2)", async () => {
+      const deps = fakeDeps({
+        files: [
+          {
+            path: ".github/workflows/lint.yml",
+            sha: "1",
+            text: "on: push\njobs:\n  lint: {}\n",
+          },
+          {
+            path: ".github/workflows/deploy.yml",
+            sha: "2",
+            text: "on:\n  push:\n    branches: [main, staging]\njobs:\n  ci: {}\n",
+          },
+        ],
+        required,
+        runs: { "deploy.yml:push": [run("success", "2026-12-06T05:00:00Z", "staging")] },
+      });
+      const v = await actionsGateVerdict("reddoorla/x", deps);
+      expect(v.gaps).toEqual([
+        'required check "ci" comes from .github/workflows/deploy.yml, which posts it on a PR\'s head only through push to staging, so a PR into main from any other branch has no check on its head and waits with no red. Fix: post it from a pull_request trigger, or let its push take every branch.',
+      ]);
+      expect(deps.healthReads).toEqual(["deploy.yml"]);
+    });
+
+    it("reads the repo's own default branch, not main (round 14 finding 3)", async () => {
+      const deploy = {
+        path: ".github/workflows/deploy.yml",
+        sha: "2",
+        text: "on:\n  push:\n    branches: [master, staging]\njobs:\n  ci: {}\n",
+      };
+      const ci = (on: string) => ({
+        path: ".github/workflows/ci.yml",
+        sha: "1",
+        text: `on:\n${on}\njobs:\n  ci: {}\n`,
+      });
+      // A PR poster on master hides deploy.yml's some-reach push, and its own red shows alone.
+      const deps = fakeDeps({
+        defaultBranch: "master",
+        files: [ci("  pull_request:\n    branches: [master]"), deploy],
+        required,
+        runs: {
+          "ci.yml:pull_request": [
+            run("startup_failure", "2026-12-07T05:00:00Z", "a", "u-a"),
+            run("startup_failure", "2026-12-07T04:00:00Z", "b", "u-b"),
+          ],
+          "deploy.yml:push": [],
+        },
+      });
+      const v = await actionsGateVerdict("reddoorla/x", deps);
+      expect(v.gaps).toEqual([
+        'required check "ci" cannot start: the newest decisive pull_request run of .github/workflows/ci.yml on each of the two latest PR branches is startup_failure (2026-12-07, u-a). It posts no check run, so PRs into master wait with no red; the run page names the cause.',
+      ]);
+      expect(deps.healthReads).toEqual(["ci.yml"]);
+      // The push line's branch reason names master.
+      const staging = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          defaultBranch: "master",
+          files: [ci("  pull_request:\n    branches: [staging]\n  push:")],
+          required,
+          runs: { "ci.yml:push": [run("success", "2026-12-06T05:00:00Z", "feature/a")] },
+        }),
+      );
+      expect(staging.gaps).toEqual([
+        "required check \"ci\" comes from .github/workflows/ci.yml, which posts it on a PR's head only through push runs on head branches (newest start 2026-12-06 on feature/a), and push runs post it only on PRs from this repo's own branches, never a fork's, so whether every PR into master gets it was not judged (unverified, not clean). Fix: let its `pull_request` trigger take PRs into master.",
+      ]);
+      // A push run on master is the base's own, and the emptied-page line names master.
+      const base = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          defaultBranch: "master",
+          files: [ci("  push:")],
+          required,
+          runs: { "ci.yml:push": [run("success", "2026-12-06T05:00:00Z", "master")] },
+        }),
+      );
+      expect(base.gaps).toEqual([
+        "required check \"ci\": the newest completed push run of .github/workflows/ci.yml is on master or has no branch (a tag's run), so it is not counted as a head branch, and whether it starts on PRs' head branches was not judged (unverified, not clean)",
+      ]);
+    });
+
     it("a PR branch filter this cannot evaluate, or pull_request_target, counts as taking main (A3, A5)", async () => {
       const deploy = {
         path: ".github/workflows/deploy.yml",
@@ -1656,6 +1777,50 @@ describe("actionsGateVerdict", () => {
         unverified(
           "newest start 2026-12-07 on renovate/x",
           "add opened and synchronize to its `pull_request_target` types",
+          ".github/workflows/main-gate.yml",
+        ),
+      ]);
+      // Its branch reason names pull_request_target too.
+      const gateBranch = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: [
+            {
+              path: ".github/workflows/main-gate.yml",
+              sha: MAIN_GATE_TEMPLATE_BLOB,
+              text: "on:\n  pull_request_target:\n    branches: [staging]\n  push:\njobs:\n  ci: {}\n",
+            },
+          ],
+          required,
+          runs: { "main-gate.yml:push": [OK_RUN] },
+        }),
+      );
+      expect(gateBranch.gaps).toEqual([
+        unverified(
+          "newest start 2026-12-07 on renovate/x",
+          "let its `pull_request_target` trigger take PRs into main",
+          ".github/workflows/main-gate.yml",
+        ),
+      ]);
+      // With both PR events, main-gate.yml's reason is read from pull_request, as any file's is.
+      const gateBoth = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files: [
+            {
+              path: ".github/workflows/main-gate.yml",
+              sha: MAIN_GATE_TEMPLATE_BLOB,
+              text: "on:\n  pull_request:\n    branches: [staging]\n  pull_request_target:\n    types: [closed]\n  push:\njobs:\n  ci: {}\n",
+            },
+          ],
+          required,
+          runs: { "main-gate.yml:push": [OK_RUN] },
+        }),
+      );
+      expect(gateBoth.gaps).toEqual([
+        unverified(
+          "newest start 2026-12-07 on renovate/x",
+          "let its `pull_request` trigger take PRs into main",
           ".github/workflows/main-gate.yml",
         ),
       ]);

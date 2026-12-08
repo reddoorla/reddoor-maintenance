@@ -55,7 +55,9 @@ import { load } from "js-yaml";
  * cannot start, is disabled, or reaches only some heads is red or unverified.
  * Only a push that reaches every head is a poster beside a workflow whose PR
  * trigger posts on PRs into the default branch, where it adds its red or
- * unverified line and never clears. `merge_group` is not read: no fleet repo
+ * unverified line and never clears. Beside a PR poster or a push that reaches
+ * every head, a push that reaches only some heads, or whose reach cannot be
+ * evaluated, is no poster. `merge_group` is not read: no fleet repo
  * uses a merge queue, and a queue's run carries the queued PR's changes, so it
  * would need judging per PR.
  *
@@ -517,13 +519,14 @@ export async function actionsGateVerdict(
       wf.checkNames.some((n) => contextFromJob(check.context, n));
     const candidates = [...parsed].filter(([, wf]) => postsOnPrHeads(wf, branch) && posts(wf));
     // A push that reaches only some heads, or whose reach cannot be evaluated,
-    // may not post for every PR. So beside a poster that reaches every PR's
-    // head, it is no poster: a PR poster (a new ci.yml beside a deploy on push
-    // to [main, staging]), or a push that reaches every head (a ci.yml on push
-    // beside the same deploy). A PR trigger that leaves `branch` out, or posts
-    // nothing on an open PR, counts on neither side. A push that reaches every
-    // head stays a poster beside a PR poster: it never clears the check, but
-    // its red or unverified line still shows.
+    // may not post for every PR. So beside a poster that reaches every head
+    // branch, it is no poster: a PR poster (a new ci.yml beside a deploy on
+    // push to [main, staging]), or a push that reaches every head (a ci.yml on
+    // push beside the same deploy), though no push reaches a fork's PR. A PR
+    // trigger that leaves `branch` out, or posts nothing on an open PR, counts
+    // on neither side. A push that reaches every head stays a poster beside a
+    // PR poster: it never clears the check, but its red or unverified line
+    // still shows.
     const everyHead = candidates.some(
       ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === "every",
     );

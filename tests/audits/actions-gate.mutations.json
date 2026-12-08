@@ -877,7 +877,7 @@
   },
   {
     "id": "p1-140-M78-onpr-ignores-types",
-    "why": "Round 12 minor (B1): everyHead ignores types, so ci.yml on pull_request: types: [closed] plus push to [main, staging] hides deploy.yml s some-reach push line",
+    "why": "Round 12 minor (B1): everyHead ignores types. On the B1 test's current input (ci.yml on pull_request: types: [closed] plus push to [main, staging], beside deploy.yml on push to [dev]), the mutant counts ci.yml's closed-only PR trigger as reaching every head and drops both files, so the two some-reach lines become one generic 'no workflow ... posts it' line",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
@@ -1078,6 +1078,110 @@
         "file": "src/audits/actions-gate.ts",
         "find": "...(triggerTakesBase(wf.triggers[prEvent]!, branch) === false",
         "replace": "...(triggerTakesBase(wf.triggers[prEvent]!, branch) !== true"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M94-everyhead-every-push-only-from-push-only-files",
+    "why": "Round 14 finding 1: everyHead counts an every-reach push only from a file with no PR trigger, so ci.yml on pull_request: [staging] plus push, beside deploy.yml on push to [main, staging], adds deploy's false 'waits with no red' line",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || (pushReach(wf.triggers.push, branch).kind === \"every\" && !runsOnPr(wf)),\n    );"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M95-everyhead-over-every-workflow",
+    "why": "Round 14 finding 2: everyHead is read over every parsed workflow, not the candidates, so a lint.yml on push that posts another job drops deploy.yml's some-reach line, and the Fix no longer names deploy",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(",
+        "replace": "    const everyHead = [...parsed].some("
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M96-everyhead-branch-hardcoded-main",
+    "why": "Round 14 finding 3: everyHead reads 'main' in place of the default branch, so on a repo whose default is master, ci.yml on pull_request: [master] no longer hides deploy.yml on push to [master, staging], which adds a false some-reach line",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, \"main\") || pushReach(wf.triggers.push, \"main\").kind === \"every\",\n    );"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M97-branch-reason-into-main",
+    "why": "Round 14 finding 3: the branch reason names main in place of the default branch, so on master the push line's Fix says 'take PRs into main'",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "[`let its \\`${prEvent}\\` trigger take PRs into ${branch}`]",
+        "replace": "[`let its \\`${prEvent}\\` trigger take PRs into main`]"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M98-emptied-page-on-main",
+    "why": "Round 14 finding 3: the emptied-page line names main in place of the default branch, so on master a push run on master reads 'is on main'",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "(tags ? `is ${tags}` : `is on ${branch} or has no branch (a tag's run)`)",
+        "replace": "(tags ? `is ${tags}` : `is on main or has no branch (a tag's run)`)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M99-branch-reason-names-pull-request",
+    "why": "Round 14 minor (the counterpart of M90): the branch reason always names pull_request, so main-gate.yml on pull_request_target: [staging] plus push is told to fix a pull_request trigger it does not have",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "[`let its \\`${prEvent}\\` trigger take PRs into ${branch}`]",
+        "replace": "[`let its \\`pull_request\\` trigger take PRs into ${branch}`]"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M100-plural-emptied-page-below-30-singular",
+    "why": "Round 14 minor: a page of 2 to 29 push runs, none on a head branch, reads with the singular wording ('the newest completed push run ... is on main')",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "            (read === 1\n",
+        "replace": "            (read < 30\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M101-main-gate-reads-target-first",
+    "why": "Round 14 minor: in main-gate.yml the reason is read from pull_request_target even when pull_request is there, so main-gate.yml on pull_request: [staging] and pull_request_target: types: [closed] plus push gets the types reason in place of the branch reason",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    wf.triggers.pull_request !== undefined\n      ? \"pull_request\"",
+        "replace": "    wf.triggers.pull_request !== undefined && file !== MAIN_GATE_FILE\n      ? \"pull_request\""
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
