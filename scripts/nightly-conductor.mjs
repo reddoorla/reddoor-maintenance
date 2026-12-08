@@ -19,7 +19,8 @@ export const DISPATCHER = "github-actions[bot]";
 export const CLOCK_UTC = "06:07";
 
 // A night runs from one CLOCK_UTC to the next, so it holds the clock's own pass and
-// any fallback, however late GitHub starts it (13 and 22 h late on 12-01 and 12-02).
+// any fallback that starts within it; a fallback can start so late that it lands in the
+// next night, which the look-back below covers (#2326).
 export function nightStart(ms) {
   const d = new Date(ms);
   const [h, m] = CLOCK_UTC.split(":").map(Number);
@@ -27,11 +28,7 @@ export function nightStart(ms) {
   return today <= ms ? today : today - 24 * 3600_000;
 }
 
-// The clock gets 30 minutes from the start of the night a run belongs to, so a fallback
-// GitHub starts at 00:31Z still reports the previous night's dead clock.
-export function clockDeadline(ms) {
-  return nightStart(ms) + 30 * 60_000;
-}
+const DAY = 24 * 3600_000;
 const API = "https://api.github.com";
 
 const isoZ = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -100,7 +97,27 @@ export async function alreadyConducted(api, file, { since }) {
 // run queued behind it, and must not take it for the night it is reporting on.
 export async function clockRanSince(api, since) {
   const runs = await dispatchedOnMainSince(api, CONDUCTOR, since);
-  return runs.some((r) => Date.parse(r.created_at) < since + 24 * 3600_000);
+  return runs.some((r) => Date.parse(r.created_at) < since + DAY);
+}
+
+async function conductedIn(api, file, night) {
+  const runs = await dispatchedOnMainSince(api, file, night);
+  return runs.some(
+    (r) => r.triggering_actor?.login === DISPATCHER && Date.parse(r.created_at) < night + DAY,
+  );
+}
+
+// GitHub starts the fallback cron anywhere from under 1 h to over 22 h late, so the cron
+// meant for one night can start after the next night's clock has already run (#2326).
+// Each fallback therefore also looks back at the night before its own: if that night had
+// no clock run and the conductor dispatched none of its nightlies, no fallback reported
+// it, and this one does.
+async function previousNightUnrun(api, night) {
+  const prev = night - DAY;
+  if (await clockRanSince(api, prev)) return [];
+  const unrun = [];
+  for (const n of NIGHTLIES) if (!(await conductedIn(api, n.file, prev))) unrun.push(n.file);
+  return unrun.length === NIGHTLIES.length ? unrun : [];
 }
 
 export async function conduct({ fetch, token, repo, only, ref, force, event, now, sleep, log }) {
@@ -171,24 +188,50 @@ export async function conduct({ fetch, token, repo, only, ref, force, event, now
   say(
     `NIGHTLY_CONDUCTOR_SUMMARY dispatched=${dispatched} completed=${count("completed")} wait_exceeded=${count("wait-exceeded")} skipped=${count("skipped")} dispatch_failed=${count("dispatch-failed")} total=${plan.length}`,
   );
-  let clockMissed =
-    event === "schedule" && dispatched === plan.length && startedAt >= clockDeadline(startedAt);
-  if (clockMissed) {
-    try {
-      clockMissed = !(await clockRanSince(api, night));
-    } catch (e) {
-      say(`NIGHTLY_CONDUCTOR clock check error=${e.message}; reporting the miss`);
+  // A check that fails twice is reported as clock-check-failed, not as a miss: the run
+  // still fails, but the tracker does not say the clock missed when only the API did.
+  let clockMissed = false;
+  let checkFailed = false;
+  const check = async (what, nightFrom, fn) => {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        return await fn();
+      } catch (e) {
+        say(`NIGHTLY_CONDUCTOR ${what} check error=${e.message} (attempt ${attempt} of 2)`);
+        if (attempt === 1) await wait(POLL_SECONDS * 1000);
+      }
+    }
+    checkFailed = true;
+    say(
+      `::error::NIGHTLY_CONDUCTOR clock-check-failed: could not finish checking the night from ${isoZ(nightFrom)} (its clock run, or the nightlies the conductor dispatched in it); the API failed twice, 30 s apart, so whether that night was missed is unknown`,
+    );
+    return null;
+  };
+  // No grace for the clock: clockRanSince runs after the whole pass, so it already sees
+  // a clock run created minutes late (#2327).
+  if (event === "schedule" && dispatched === plan.length) {
+    const ran = await check("clock", night, () => clockRanSince(api, night));
+    if (ran === false) {
+      clockMissed = true;
+      say(
+        `::error::NIGHTLY_CONDUCTOR clock-missed: the fallback cron dispatched ${dispatched} nightlies for the night from ${isoZ(night)}, which had no clock run, so the Netlify clock had not run them`,
+      );
     }
   }
-  if (clockMissed)
-    say(
-      `::error::NIGHTLY_CONDUCTOR clock-missed: the fallback cron dispatched ${dispatched} nightlies for the night from ${isoZ(night)}, which had no clock run, so the Netlify clock had not run them`,
-    );
+  if (event === "schedule") {
+    const unrun = await check("previous-night", night - DAY, () => previousNightUnrun(api, night));
+    if (unrun?.length) {
+      clockMissed = true;
+      say(
+        `::error::NIGHTLY_CONDUCTOR clock-missed: the night from ${isoZ(night - DAY)} had no clock run, and the conductor dispatched none of its ${unrun.length} nightlies (${unrun.join(", ")}); this fallback started ${isoZ(startedAt)}, after that night ended`,
+      );
+    }
+  }
   return {
     skipped: count("skipped") === plan.length,
     clockMissed,
     results,
-    code: count("dispatch-failed") > 0 || clockMissed ? 1 : 0,
+    code: count("dispatch-failed") > 0 || clockMissed || checkFailed ? 1 : 0,
   };
 }
 

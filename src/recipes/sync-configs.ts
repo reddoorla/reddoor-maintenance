@@ -22,6 +22,7 @@ import {
   RENOVATE_ACTION_CONFIG,
 } from "./sync-configs/renovate-action.js";
 import { readTextIfExists } from "../util/fs.js";
+import { renovateConfigCompliant, RENOVATE_CONFIG } from "./sync-configs/renovate-config.js";
 
 export type SyncConfigsOptions = {
   which?: ConfigName[];
@@ -156,6 +157,12 @@ export async function planTemplateDiffs(
       existing !== null &&
       renovateActionGaps(existing).length === 0
     ) {
+      continue;
+    }
+    // renovate.json is compliance-checked as well: a staging-flow site's file
+    // extends `renovate-staging-flow` beside the org preset, and an exact
+    // overwrite would drop it (reddoorla/mantis-landscaping#102, 2026-12-07).
+    if (t.config === RENOVATE_CONFIG && existing !== null && renovateConfigCompliant(existing)) {
       continue;
     }
     // When renovate.yml genuinely IS non-compliant, heal it with the template
