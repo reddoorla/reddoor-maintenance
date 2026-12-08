@@ -655,13 +655,13 @@
     "expect": "red"
   },
   {
-    "id": "p1-140-M61-every-push-beside-pr-poster",
-    "why": "Round 8 minor, re-aimed in round 10: a push-only workflow that reaches every head is a poster beside a pull_request poster again, so a push that cannot start turns a check a new ci.yml posts red, and a PR poster that cannot start gains a push line",
+    "id": "p1-140-M61-unknown-push-beside-pr-poster",
+    "why": "Round 8 minor (restored in round 11 with the 3fea17bb producer rule): a push whose branch filter cannot be evaluated is a poster beside a pull_request poster, so a new ci.yml beside it reads as two gaps",
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "candidates.filter(([, wf]) => !onPr || runsOnPr(wf))",
-        "replace": "candidates.filter(([, wf]) => !onPr || runsOnPr(wf) || pushReach(wf.triggers.push, branch).kind === \"every\")"
+        "find": "pushReach(wf.triggers.push, branch).kind === \"every\",",
+        "replace": "pushReach(wf.triggers.push, branch).kind !== \"some\","
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -701,6 +701,45 @@
         "file": "src/audits/actions-gate.ts",
         "find": "  if (pr.taken > 0) return settle(pr);",
         "replace": "  if (pr.taken > 0 && settle(pr).starts) return settle(pr);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M65-every-push-dropped-beside-pr-poster",
+    "why": "Round 10 findings 1 and 2: a push-only workflow that reaches every head is dropped beside any workflow with a PR trigger, so a staging-only ci.yml hides its line and a never-run ci.yml clears beside a push that cannot start",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "([, wf]) => !onPr || runsOnPr(wf) || pushReach(wf.triggers.push, branch).kind === \"every\",",
+        "replace": "([, wf]) => !onPr || runsOnPr(wf),"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M66-push-paths-not-paths-only",
+    "why": "Round 10 finding 3: a push route s paths filter is not counted as paths-only, so a complementary push paths pair reads as two reds instead of one unverified line",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "        pathsBad++;",
+        "replace": "        if (event !== \"push\") pathsBad++;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M67-push-past-dropped",
+    "why": "Round 10 minor: the push unverified line drops that another branch began failing to start before the newest start",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "newest start ${day} on ${branchName(v.run)}${past}",
+        "replace": "newest start ${day} on ${branchName(v.run)}"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
