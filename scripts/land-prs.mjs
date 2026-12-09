@@ -78,7 +78,9 @@
 //
 // One kind of PR never squashes or rebases: a bring-main PR, a PR into `staging` whose
 // head carries a commit of `main` that `staging` lacks (`staging-bring-main.mjs` makes them).
-// It merges with a merge commit, or the run stops before any check is watched. A squash
+// It merges with a merge commit, or the run stops: before any check is watched, or before
+// the merge if the head only became one while the checks ran. A feature branch into
+// `staging` cut from `main` counts too, and is merged the same way, harmlessly. A squash
 // keeps its tree but drops `main` as a parent, and the promotion PR then conflicts on
 // pnpm-lock.yaml: data-dynamiq#126 squashed on 2026-12-09 and was redone by hand as #127.
 // `bringsMain` says how it is told, and the method is picked again if the head moves.

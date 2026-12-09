@@ -215,8 +215,11 @@ setting or the order below, so this is a runbook rather than a template there.
   enforces it: `node scripts/land-prs.mjs <n> --repo reddoorla/<repo> --base staging`
   sees that the head carries a commit of `main` that `staging` lacks, prints
   `bring-main: …` and `method=merge` (in `--dry-run` too), and merges with a
-  merge commit pinned to the green head, or stops before watching any check
-  when the base allows no merge commit. It never squashes or rebases one. It
+  merge commit pinned to the green head, or stops when the base allows no
+  merge commit (before watching any check, or before the merge if a push made
+  the head one). It never squashes or rebases one. Any PR into `staging` whose
+  head carries such a commit is merged this way, a feature branch cut from
+  `main` included. It
   does not check `staging`'s live tip for you: read it as above first.
 - **Open the promotion PR at once** (head `staging`, base `main`); the
   operator merges it. Say what it carries since the last promotion and what
