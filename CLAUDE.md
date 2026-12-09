@@ -178,7 +178,9 @@ repo's own:
   when it is still there. Attach a fleet repo with `add_repo` before landing
   in it. It picks the merge method per base branch (squash where the repo and
   every ruleset allow, else merge, else rebase) and stops when none is
-  allowed; reddoor-website's `main` allows only `merge`. `--dry-run` prints
+  allowed; reddoor-website's `main` allows only `merge`. A bring-main PR into
+  `staging` (its head carries `main`'s commits) always merges with a merge
+  commit, or stops. `--dry-run` prints
   the method. The proof that it works live: the workspace's `directives/cloud.md`.
 - **`tests/prismic/models/write.test.ts` skips its one refusal case under
   root**, because the container runs as root; CI, which is not, still runs it.

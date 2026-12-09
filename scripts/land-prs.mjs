@@ -76,6 +76,13 @@
 // admin); there the 405 still stops the run, with GitHub's reason. Its required checks
 // are read, from `GET branches/<base>`, for step 3 (#2035).
 //
+// One kind of PR never squashes or rebases: a bring-main PR, a PR into `staging` whose
+// head carries a commit of `main` that `staging` lacks (`staging-bring-main.mjs` makes them).
+// It merges with a merge commit, or the run stops before any check is watched. A squash
+// keeps its tree but drops `main` as a parent, and the promotion PR then conflicts on
+// pnpm-lock.yaml: data-dynamiq#126 squashed on 2026-12-09 and was redone by hand as #127.
+// `bringsMain` says how it is told, and the method is picked again if the head moves.
+//
 // The first stop ends the run (`LAND #N stopped reason=…`, exit 1); later PRs are not
 // touched. --dry-run only views, and prints what it would do.
 //
