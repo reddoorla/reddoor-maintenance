@@ -648,5 +648,122 @@
     "test": "tests/scripts/land-prs.test.ts",
     "expect": "red",
     "why": "Review round 3: a PR merged elsewhere while its required check is cancelled would stop as cancelled instead of being skipped."
+  },
+  {
+    "id": "BM1-never-bring-main",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  return brings ? mb : null;",
+        "replace": "  return null;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "The 2026-12-09 incident: a bring-main PR (data-dynamiq#126) squashes again."
+  },
+  {
+    "id": "BM2-any-base",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (pr.baseRefName !== BRING_MAIN_BASE) return null;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Every PR, main's included, pays two compare reads and could leave today's choice."
+  },
+  {
+    "id": "BM3-identical-brings",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (status === \"ahead\" || status === \"diverged\") return true;\n  if (status === \"behind\" || status === \"identical\") return false;",
+        "replace": "  if (status === \"ahead\" || status === \"diverged\" || status === \"identical\") return true;\n  if (status === \"behind\") return false;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A PR into staging that brings nothing from main would stop squashing."
+  },
+  {
+    "id": "BM4-diverged-ignored",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (status === \"ahead\" || status === \"diverged\") return true;\n  if (status === \"behind\" || status === \"identical\") return false;",
+        "replace": "  if (status === \"ahead\") return true;\n  if (status === \"behind\" || status === \"identical\" || status === \"diverged\") return false;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "diverged is what data-dynamiq#126, #127 and #115 answered; it would squash again."
+  },
+  {
+    "id": "BM5-falls-back",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  const picked = chooseMergeMethod(base.repo, base.rules, [\"merge\"]);",
+        "replace": "  const picked = chooseMergeMethod(base.repo, base.rules);"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A base that forbids merge commits would squash a bring-main instead of stopping."
+  },
+  {
+    "id": "BM6-no-reclassify",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (sha !== methodHead) method = await methodFor(ctx, n, pr, base);\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A head that merged main in during the checks wait would merge with the first head's squash."
+  },
+  {
+    "id": "BM7-compare-wrong-base",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  const toHead = `compare/${BRING_MAIN_FROM}...${head}`;",
+        "replace": "  const toHead = `compare/${BRING_MAIN_BASE}...${head}`;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "The merge base of staging and the head is always in staging, so nothing would ever read as a bring-main."
+  },
+  {
+    "id": "BM8-unknown-status-passes",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (brings === undefined) {",
+        "replace": "  if (brings === 'never') {"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "An unrecognised compare status would read as \"brings nothing\" and squash."
+  },
+  {
+    "id": "BM9-no-merge-base-passes",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (typeof mb !== \"string\" || !/^[0-9a-f]{40}$/.test(mb)) {",
+        "replace": "  if (typeof mb !== \"string\" || !/^[0-9a-f]{40}$/.test(mb)) {\n    return null;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A compare answer with no merge base would read as \"brings nothing\" and squash."
   }
 ]
