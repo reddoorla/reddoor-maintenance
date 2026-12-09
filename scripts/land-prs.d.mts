@@ -64,7 +64,8 @@ export type MergeMethod = "squash" | "merge" | "rebase";
 export const MERGE_METHODS: MergeMethod[];
 
 /** The method to merge with, from `GET repos/{o}/{r}` and the rules in force on the base
- *  (`GET repos/{o}/{r}/rules/branches/{base}`): squash, then merge, then rebase. */
+ *  (`GET repos/{o}/{r}/rules/branches/{base}`): squash, then merge, then rebase, narrowed to
+ *  `only` when given (a bring-main PR passes `["merge"]`). */
 export function chooseMergeMethod(
   repo: Record<string, unknown> | null | undefined,
   rules: Array<{
@@ -72,7 +73,12 @@ export function chooseMergeMethod(
     ruleset_id?: number;
     parameters?: { allowed_merge_methods?: string[] } & Record<string, unknown>;
   }>,
+  only?: MergeMethod[],
 ): { method: MergeMethod; error?: undefined } | { method?: undefined; error: string };
+
+/** Whether `GET compare/{staging}...{mb}`'s status says `mb` has commits `staging` lacks:
+ *  true for `ahead`/`diverged`, false for `behind`/`identical`, undefined otherwise. */
+export function bringsCommits(status: unknown): boolean | undefined;
 
 export const DEFAULT_TIMING: Timing;
 

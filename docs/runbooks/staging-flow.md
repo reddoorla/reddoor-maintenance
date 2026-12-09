@@ -210,10 +210,17 @@ setting or the order below, so this is a runbook rather than a template there.
   text. The merge call cannot pin the base, so a window of seconds remains.
   Merge it as a **merge commit**, never a squash: a squash keeps the resolved
   tree but drops `main` as a parent, so the promotion PR still conflicts
-  (caltex-landing#88 squashed and had to be redone as #89, 2026-10-19).
-  `land-prs.mjs` squashes wherever the base allows it, so merge this one with
-  `PUT pulls/{n}/merge` and `merge_method=merge`, pinned to the green head's
-  `sha`.
+  (caltex-landing#88 squashed and had to be redone as #89, 2026-10-19;
+  data-dynamiq#126 the same way as #127, 2026-12-09). `land-prs.mjs` now
+  enforces it: `node scripts/land-prs.mjs <n> --repo reddoorla/<repo> --base staging`
+  sees that the head carries a commit of `main` that `staging` lacks, prints
+  `bring-main: …` and `method=merge` (in `--dry-run` too), and merges with a
+  merge commit pinned to the green head, or stops when the base allows no
+  merge commit (before watching any check, or before the merge if a push made
+  the head one). It never squashes or rebases one. Any PR into `staging` whose
+  head carries such a commit is merged this way, a feature branch cut from
+  `main` included. It
+  does not check `staging`'s live tip for you: read it as above first.
 - **Open the promotion PR at once** (head `staging`, base `main`); the
   operator merges it. Say what it carries since the last promotion and what
   was checked on the staging URL. `main` requires an up-to-date branch, so if
