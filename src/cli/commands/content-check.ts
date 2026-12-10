@@ -20,6 +20,7 @@ import {
   WORKFLOW_PATH,
   contentCheckWorkflow,
 } from "../../content-check/workflow.js";
+import { fromRenovate, intoMain, privacyGate, SITE_CONFIG } from "../../content-check/privacy.js";
 import { resolvePackageVersion } from "../version.js";
 
 export type ContentCheckOptions = {
@@ -121,5 +122,44 @@ export async function runContentCheckCommand(
     );
   }
   const failed = config.mode === "fail" && !opts.all && shown.length > 0;
-  return { output: lines.join("\n"), code: failed ? 1 : 0 };
+
+  // The privacy placeholder gate: separate from the literal scan and from its
+  // mode, and never under --all, which never fails.
+  let gateFailed = false;
+  if (!opts.all) {
+    const gate = await privacyGate(cwd, env);
+    if (gate.status === "skipped") {
+      const note = `privacy gate skipped for ${gate.page}: ${gate.why}`;
+      // An annotation too, so a pull request shows that this site is not gated.
+      if (inActions) {
+        lines.push(
+          `::notice file=${escapeProp(gate.page)},title=${escapeProp("Privacy gate skipped")}::${escapeData(note)}`,
+        );
+      }
+      lines.push(`note: ${note}`);
+    } else if (gate.status === "missing") {
+      const renovate = intoMain(env) && fromRenovate(env);
+      gateFailed = intoMain(env) && !renovate;
+      const gateLevel = gateFailed ? "error" : "warning";
+      const fields = gate.missing.map((m) => `privacy.${m.field}`).join(", ");
+      const shows = gate.missing.map((m) => m.placeholder).join(", ");
+      const one = gate.missing.length === 1;
+      const dateToo = gate.missing.some((m) => m.field === "effectiveDate");
+      const message =
+        `${gate.page} prints ${shows} because ${SITE_CONFIG} ${fields} ` +
+        `${one ? "is" : "are"} empty${dateToo ? " (the date must be a real YYYY-MM-DD day)" : ""}. ` +
+        (gateFailed
+          ? `Fill ${one ? "it" : "them"} before this reaches main.`
+          : renovate
+            ? `Renovate's pull requests are not held on ${one ? "it" : "them"}; a promotion or feature pull request into main fails until ${one ? "it is" : "they are"} filled.`
+            : `A pull request into main fails until ${one ? "it is" : "they are"} filled.`);
+      if (inActions) {
+        lines.push(
+          `::${gateLevel} file=${escapeProp(SITE_CONFIG)},title=${escapeProp("Privacy policy placeholders")}::${escapeData(message)}`,
+        );
+      }
+      lines.push(`${gateLevel} ${message}`);
+    }
+  }
+  return { output: lines.join("\n"), code: failed || gateFailed ? 1 : 0 };
 }

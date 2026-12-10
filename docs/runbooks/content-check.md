@@ -55,6 +55,20 @@ A branch of a ternary or an `{#if}` is a fallback only when all of these hold:
 
 Only a literal beyond its baseline count is reported. Lines are not in the key, so moving code inside a file reports nothing; renaming a file reports its literals as new until `--write-baseline` re-records them. When the code holds fewer than the baseline, the run says how many entries are stale.
 
+## The privacy placeholder gate
+
+A separate rule from the literal scan, and not softened by `mode` (workspace `decisions/2026-12-10-1959-privacy-lawyer-wording-roalson-values-and-gate.md`, answer 3(a)). The starter's `/privacy` page reads the client's legal name, privacy contact email and effective date from `src/lib/site-config.json` `privacy`; when one is empty it prints `[client legal name]`, `[privacy contact email]` or `[effective date]` instead, as Roalson's live page did from 10-28 to 12-10. The literal scan cannot catch that: the page is exempt, and the bracketed fallbacks are in every site's source, filled or not.
+
+So when a site has a `src/routes/**/privacy/+page.svelte`, the check reads `privacy.legalName`, `privacy.contactEmail` and `privacy.effectiveDate`. One that is empty, only spaces, missing, or (for the date) not a real `YYYY-MM-DD` day:
+
+- **fails a pull request into `main`** (Actions sets `GITHUB_BASE_REF` to `main`), with an `::error` on `site-config.json` naming the fields and the placeholders they print;
+- **warns** on Renovate's pull request into `main` (a head branch starting `renovate/`, Renovate's default prefix): its dependency and security updates do not touch the page and must not be held on it (workspace `decisions/2026-12-10-2056-privacy-part-2-roalson-entity-and-renovate.md`, answer 3(c));
+- **warns** on a pull request into `staging`, on a push, and on a local run, so the gap shows before the promotion.
+
+It reads only `site-config.json` `privacy`. A site that keeps a `site-config.json` but whose `/privacy` takes its values from somewhere else would fail falsely; no such site exists today (LA Homelessness Initiative sets its values in `+page.server.ts` and has no `site-config.json`). If one appears, skip it here by evidence, as MSOT is.
+
+It skips, with a `note:` line, a site that has no `site-config.json` (MSOT's page takes its values from its identity and Prismic) and the starter template itself (`GITHUB_REPOSITORY` `reddoorla/reddoor-starter`), whose empty values are the template (`reddoor-starter-blux` has no privacy page). A skip is also a `::notice` on the pull request. LA Homelessness Initiative is skipped too: its page sets its values in `src/routes/privacy/+page.server.ts`, not in a `site-config.json`. A site made from a starter has its own repo name and is gated. A `site-config.json` that is not JSON is exit 2. `--all` never runs it. It reaches a site only once that site's workflow is re-pinned to a release that has it ("Wiring a site" below).
+
 ## Commands
 
 ```sh
@@ -68,7 +82,7 @@ An `exempt` entry is a glob from the site's root. Write a route as it is on disk
 
 An `ignore` entry wrapped in slashes is always a regex: `"/about/"` hides every literal containing "about", "Learn about us" included; write `"about"` for the exact string. Only the flags `i`, `m`, `s` and `u` apply; `g` and `y` are dropped, and anything else, or a pattern that does not compile, is exit 2.
 
-Exit codes: 0 in warn mode whatever it finds; 1 in fail mode when there is a new literal; 2 when `content-check.json` or the baseline cannot be read as written, including a baseline count that is not a whole number above 0 (`--write-baseline` never writes one; an entry whose literals are gone is dropped, not set to 0). A leading byte-order mark in either file is read past. A file that does not parse is named in a `note:` line and skipped, never a failure; while it stays unparsed, any literal added to it goes unreported, so a `note:` line is worth fixing.
+Exit codes: 0 in warn mode whatever it finds; 1 in fail mode when there is a new literal, and in any mode when the privacy gate fails a pull request into `main`; 2 when `content-check.json` or the baseline cannot be read as written, including a baseline count that is not a whole number above 0 (`--write-baseline` never writes one; an entry whose literals are gone is dropped, not set to 0). A leading byte-order mark in either file is read past. A file that does not parse is named in a `note:` line and skipped, never a failure; while it stays unparsed, any literal added to it goes unreported, so a `note:` line is worth fixing.
 
 ## Wiring a site
 
