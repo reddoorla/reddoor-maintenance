@@ -53,6 +53,8 @@ This is not new behaviour to work around — Slice Machine had the same blindnes
 
 Prismic dashboard → the repository → Settings → API & Security → create a **write token** for the Custom Types API. Two things it is not: not a content/document API token, and not the `PRISMIC_TOKEN` the Prismic CLI uses — that one is an undocumented _user session_ token that cannot bootstrap CI auth and never refreshes from the environment.
 
+**A new repository keeps API & Security closed** until the dashboard's "connect via CLI" onboarding step is done. Do that first with the one sanctioned `prismic init` in §11: from a throwaway starter clone, as the operator, never in the site's repo.
+
 The token is sent as `Authorization: Bearer <token>` plus a `repository: <repositoryName>` header against `https://customtypes.prismic.io`.
 
 **Expiry is undocumented.** Nobody knows whether these tokens expire, so the design assumes they can: an expired token surfaces as a repo that suddenly fails to READ, which the nightly writes as an `unknown` verdict and the digest raises as "Prismic model check could not run" — deliberately different wording from drift, because a dead secret sends you to fix a secret, not a model.
@@ -245,7 +247,31 @@ Slice Machine is deprecated (npm, 2.21.6 on 2026-09-18), replaced by the Type Bu
 
 **Models are still delivered by this pipeline (§1), never by `prismic push`.** `prismic push` and `prismic pull` both delete to match: push refuses a remote delete only without `--force`, and pull `rm -r`s a local slice directory, component code included.
 
-**Do not run `prismic init`.** It is a destructive config rewrite, not an idempotent setup step: it `rm -r`s any local slice directory absent from the remote, rewrites `package.json` and the lockfile, AST-edits `vite.config.ts`, and makes remote writes to the live Prismic repository even under `--no-setup`. A site migrates by hand-writing `prismic.config.json`, as the reference PRs do.
+**Never run `prismic init` in a site repo.** It is a destructive config rewrite, not an idempotent setup step: it `rm -r`s any local slice directory absent from the remote, rewrites `package.json` and the lockfile, AST-edits `vite.config.ts`, and makes remote writes to the live Prismic repository even under `--no-setup`. A site migrates by hand-writing `prismic.config.json`, as the reference PRs do.
+
+**The one sanctioned use: connecting a new Prismic repository, from a throwaway starter clone.** A newly created repository keeps Settings → API & Security closed, so §3's write token cannot be minted, until the dashboard's "connect via CLI" onboarding step is done, and `prismic init` is what does it (found 2026-12-10 in P1-145; no runbook mentioned the gate before). The operator runs it, logged in to his own Prismic account with `PRISMIC_TOKEN` unset in the shell (with it set, `init` acts as whoever that token belongs to, and only a failed check stops it), in a fresh clone of the starter that is deleted afterwards, never in the site's repo:
+
+```bash
+cd "$(mktemp -d)" && git clone --depth 1 https://github.com/reddoorla/reddoor-starter s && cd s
+npx prismic@1.32.1 init --repo <repository> --no-setup
+```
+
+Why that is safe, read from the CLI's 1.32.1 package (`dist/index.mjs` and `dist/adapters-*.mjs`) on 2026-12-10, for an existing repository named with `--repo` and a clone that carries `prismic.config.json` (the starter does):
+
+- **No model is pushed or deleted in Prismic.** `init` never calls the model push. It reads the remote models and writes model files only locally, and here not at all: with a config already present and local models that differ from the new repository's empty remote, it changes no model file and prints `prismic push --force` / `prismic pull --force` hints. Ignore both.
+- **No repository is created, and no guest account.** Both happen only without `--repo`. A session already logged in as a guest, or as anyone without access, fails with a "not found" error for the repository; run `prismic login` as the operator and retry.
+- **Its writes to Prismic are four, each only when not already so:**
+  1. the repository's framework is set to SvelteKit, which also turns on the Type Builder, with no toggle back (operator decision D1 already has it on);
+  2. the slice simulator URL is set to `http://localhost:5173/slice-simulator`, only if none is set;
+  3. a preview named "Development", `http://localhost:5173` with resolver `/api/preview`, is added, only if the repository has no preview yet;
+  4. the onboarding step `connectPrismic` is marked done, which is what opens API & Security.
+
+  None touches a model or a document. Writes 2 and 3 come from the framework adapter's `initProject`, which runs even under `--no-setup`; the first reading of the source on 2026-12-10 missed them. Replace or remove them in the dashboard when the site's real preview is set up. If `init` exits with an error, API & Security stays closed: writes 2 and 3, and write 1 while the Type Builder is off, run first, and a failure in any of them stops `init` before write 4 (with the Type Builder already on, a failed write 1 only warns, and the framework stays unset). Fix the cause and run it again; each write is skipped once done, so a rerun is safe. A failure of write 4 itself is swallowed, so if `init` finishes cleanly and API & Security is still closed, that write is where to look.
+
+- **The starter writes do not run.** A second set of writes (it deletes any "Starter Preview" preview, adds its own, sets the simulator and marks another onboarding step) runs only when Prismic reports the repository as created from one of its starters. A repository created blank in the dashboard is expected not to be one; the source cannot show what Prismic reports, so create the repository blank.
+- **Every effect on files is local**: to a clone that is thrown away, plus the CLI's own login in `~/.prismic`. In this setup most of the ban's list does not even happen: with a config present `init` does no framework scaffolding (`package.json` and `vite.config.ts` are left alone), skips the model files (so no slice directory is removed), and with `--no-setup` installs nothing. What it does change is `prismic.config.json`'s `repositoryName`, the slice index files and `prismicio-types.d.ts`.
+
+The version is pinned because this reading is of 1.32.1. Before using a newer one, read its `init` again: if it pushes or deletes a model, this use is no longer sanctioned.
 
 **The Type Builder is on, and the repo stays authoritative** (operator decision D1, 2026-10-01). An edit made in the Type Builder lands in Prismic first; it reaches the repo as a PR (the pilot did this by hand as reddoor-website#238; since 2026-10-04 the nightly pull-sync in §12 opens that PR). Switching a repository to the Type Builder has no toggle back, and Slice Machine stays offered afterwards, so a site whose Slice Machine packages are not yet removed can still be pushed to from it; the drift check is the guard.
 
