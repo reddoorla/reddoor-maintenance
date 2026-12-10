@@ -157,14 +157,18 @@ describe("anything other than a pull request into main", () => {
     const warning = r.output
       .split("\n")
       .find((l) => l.startsWith("::warning ") && l.includes("privacy.legalName"));
-    expect(warning).toContain("Renovate's pull requests are not held on it;");
+    expect(warning).toContain(
+      "Renovate's pull requests are not held on it; a promotion or feature pull request into main fails until it is filled.",
+    );
 
     const several = await run(site({ privacy: { ...FILLED, legalName: "", contactEmail: "" } }), {
       ...intoMain,
       GITHUB_HEAD_REF: "renovate/main-all-minor-patch",
     });
     expect(several.code).toBe(0);
-    expect(several.output).toContain("Renovate's pull requests are not held on them;");
+    expect(several.output).toContain(
+      "Renovate's pull requests are not held on them; a promotion or feature pull request into main fails until they are filled.",
+    );
   });
 
   it("gives Renovate's pull request into staging the plain warning, not the Renovate one", async () => {

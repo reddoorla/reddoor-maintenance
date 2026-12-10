@@ -99,7 +99,8 @@ export const intoMain = (env: NodeJS.ProcessEnv): boolean => env.GITHUB_BASE_REF
 
 /** Renovate names its branches `renovate/…` (its default `branchPrefix`). This
  *  trusts the head ref alone: a person's branch named `renovate/…` would only
- *  warn here, and it is each site's `main-gate` (docs/runbooks/staging-flow.md),
- *  which also checks the bot's authorship, that keeps such a branch out of `main`. */
+ *  warn here, and on a site that has adopted the staging flow it is `main-gate`
+ *  (docs/runbooks/staging-flow.md), which also checks the bot's authorship,
+ *  that keeps such a branch out of `main`. */
 export const fromRenovate = (env: NodeJS.ProcessEnv): boolean =>
   (env.GITHUB_HEAD_REF ?? "").startsWith("renovate/");
