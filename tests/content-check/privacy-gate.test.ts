@@ -145,6 +145,29 @@ describe("anything other than a pull request into main", () => {
     ).toBe(true);
   });
 
+  // Decision 2026-12-10-2056, answer 3(c): Renovate sends dependency and
+  // security updates straight into main; they do not touch the page.
+  it("does not fail Renovate's pull request into main, but warns and says why", async () => {
+    const r = await run(site({ privacy: { ...FILLED, legalName: "" } }), {
+      ...intoMain,
+      GITHUB_HEAD_REF: "renovate/lock-file-maintenance",
+    });
+    expect(r.code).toBe(0);
+    expect(errors(r.output)).toEqual([]);
+    const warning = r.output
+      .split("\n")
+      .find((l) => l.startsWith("::warning ") && l.includes("privacy.legalName"));
+    expect(warning).toContain("Renovate");
+  });
+
+  it("still fails a promotion and a feature branch into main, and a branch only named like Renovate's", async () => {
+    const dir = site({ privacy: { ...FILLED, legalName: "" } });
+    for (const head of ["staging", "claude/some-feature", "fix/renovate/x", "renovate-config"]) {
+      const r = await run(dir, { ...intoMain, GITHUB_HEAD_REF: head });
+      expect(r.code, head).toBe(1);
+    }
+  });
+
   it("does not fail a push or a local run", async () => {
     const dir = site({ privacy: { ...FILLED, legalName: "" } });
     expect((await run(dir, { GITHUB_ACTIONS: "true", GITHUB_BASE_REF: "" })).code).toBe(0);

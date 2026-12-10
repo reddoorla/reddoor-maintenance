@@ -9,7 +9,9 @@
 // not. So this is a separate rule over the values, not the page's text.
 //
 // It fails only a pull request into `main` (GITHUB_BASE_REF), the promotion
-// that puts the page in front of visitors. Anywhere else it warns.
+// that puts the page in front of visitors, and not Renovate's: its dependency
+// and security updates go straight into `main` and do not touch the page
+// (decision 2026-12-10-2056, answer 3(c)). Anywhere else it warns.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { glob } from "tinyglobby";
@@ -94,3 +96,7 @@ export async function privacyGate(cwd: string, env: NodeJS.ProcessEnv): Promise<
 
 /** Does this run gate a merge into `main`? Only a pull request says its base. */
 export const intoMain = (env: NodeJS.ProcessEnv): boolean => env.GITHUB_BASE_REF === "main";
+
+/** Renovate names its branches `renovate/…` (its default `branchPrefix`). */
+export const fromRenovate = (env: NodeJS.ProcessEnv): boolean =>
+  (env.GITHUB_HEAD_REF ?? "").startsWith("renovate/");

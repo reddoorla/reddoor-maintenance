@@ -20,7 +20,7 @@ import {
   WORKFLOW_PATH,
   contentCheckWorkflow,
 } from "../../content-check/workflow.js";
-import { intoMain, privacyGate, SITE_CONFIG } from "../../content-check/privacy.js";
+import { fromRenovate, intoMain, privacyGate, SITE_CONFIG } from "../../content-check/privacy.js";
 import { resolvePackageVersion } from "../version.js";
 
 export type ContentCheckOptions = {
@@ -138,7 +138,8 @@ export async function runContentCheckCommand(
       }
       lines.push(`note: ${note}`);
     } else if (gate.status === "missing") {
-      gateFailed = intoMain(env);
+      const renovate = intoMain(env) && fromRenovate(env);
+      gateFailed = intoMain(env) && !renovate;
       const gateLevel = gateFailed ? "error" : "warning";
       const fields = gate.missing.map((m) => `privacy.${m.field}`).join(", ");
       const shows = gate.missing.map((m) => m.placeholder).join(", ");
@@ -149,7 +150,9 @@ export async function runContentCheckCommand(
         `${one ? "is" : "are"} empty${dateToo ? " (the date must be a real YYYY-MM-DD day)" : ""}. ` +
         (gateFailed
           ? `Fill ${one ? "it" : "them"} before this reaches main.`
-          : `A pull request into main fails until ${one ? "it is" : "they are"} filled.`);
+          : renovate
+            ? `Renovate's pull requests are not held on ${one ? "it" : "them"}; a promotion or feature pull request into main fails until ${one ? "it is" : "they are"} filled.`
+            : `A pull request into main fails until ${one ? "it is" : "they are"} filled.`);
       if (inActions) {
         lines.push(
           `::${gateLevel} file=${escapeProp(SITE_CONFIG)},title=${escapeProp("Privacy policy placeholders")}::${escapeData(message)}`,
