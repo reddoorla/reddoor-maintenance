@@ -371,7 +371,7 @@
       "tests/content-check/command.test.ts"
     ],
     "expect": "red",
-    "why": "round 1 #8: {upper(\"\u2026\")} is unreported again"
+    "why": "round 1 #8: {upper(\"…\")} is unreported again"
   },
   {
     "id": "drop-local-shown-in-template",
@@ -388,7 +388,7 @@
       "tests/content-check/command.test.ts"
     ],
     "expect": "red",
-    "why": "round 1 #8: const greeting = \"\u2026\"; {greeting} is unreported again"
+    "why": "round 1 #8: const greeting = \"…\"; {greeting} is unreported again"
   },
   {
     "id": "drop-faq-keys",
@@ -830,7 +830,7 @@
       "tests/content-check/command.test.ts"
     ],
     "expect": "red",
-    "why": "round 2 fold: MSOT's `pair = \u2026 ? d.logo : null` is no emptiness test; its partners copy is reported again"
+    "why": "round 2 fold: MSOT's `pair = … ? d.logo : null` is no emptiness test; its partners copy is reported again"
   },
   {
     "id": "else-needs-no-leaf",
@@ -1374,7 +1374,7 @@
       "tests/content-check/command.test.ts"
     ],
     "expect": "red",
-    "why": "round 4 minor 9: a helper named \u2026Or is a fallback helper"
+    "why": "round 4 minor 9: a helper named …Or is a fallback helper"
   },
   {
     "id": "r5-assigned-literal-has-no-local",
@@ -2475,7 +2475,7 @@
       "tests/content-check/command.test.ts"
     ],
     "expect": "red",
-    "why": "round 6 unpinned: Mon\u2013Fri is hours"
+    "why": "round 6 unpinned: Mon–Fri is hours"
   },
   {
     "id": "addr-suite",
@@ -2584,7 +2584,7 @@
     "edits": [
       {
         "file": "src/cli/commands/content-check.ts",
-        "find": "text.length > 120 ? `${text.slice(0, 117)}\u2026` : text",
+        "find": "text.length > 120 ? `${text.slice(0, 117)}…` : text",
         "replace": "text"
       }
     ],
@@ -2653,8 +2653,8 @@
     "edits": [
       {
         "file": "src/cli/commands/content-check.ts",
-        "find": "      gateFailed = intoMain(env);\n",
-        "replace": "      gateFailed = intoMain(env) && config.mode === \"fail\";\n"
+        "find": "      gateFailed = intoMain(env) && !renovate;\n",
+        "replace": "      gateFailed = intoMain(env) && !renovate && config.mode === \"fail\";\n"
       }
     ],
     "test": ["tests/content-check/privacy-gate.test.ts"],
@@ -2725,5 +2725,31 @@
     "test": ["tests/content-check/privacy-gate.test.ts"],
     "expect": "red",
     "why": "only Renovate's own renovate/ prefix is skipped; fix/renovate/x and renovate-config are still gated"
+  },
+  {
+    "id": "privacy-gate-renovate-message-off-main",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "const renovate = intoMain(env) && fromRenovate(env);",
+        "replace": "const renovate = fromRenovate(env);"
+      }
+    ],
+    "test": ["tests/content-check/privacy-gate.test.ts"],
+    "expect": "red",
+    "why": "review round 2 minor: a Renovate pull request into staging gets the default warning, not the Renovate one"
+  },
+  {
+    "id": "privacy-gate-renovate-message-plural",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "not held on ${one ? \"it\" : \"them\"}",
+        "replace": "not held on them"
+      }
+    ],
+    "test": ["tests/content-check/privacy-gate.test.ts"],
+    "expect": "red",
+    "why": "review round 2 nit: the Renovate warning says \"it\" for one field and \"them\" for several"
   }
 ]

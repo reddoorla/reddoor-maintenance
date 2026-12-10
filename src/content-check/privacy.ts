@@ -97,6 +97,9 @@ export async function privacyGate(cwd: string, env: NodeJS.ProcessEnv): Promise<
 /** Does this run gate a merge into `main`? Only a pull request says its base. */
 export const intoMain = (env: NodeJS.ProcessEnv): boolean => env.GITHUB_BASE_REF === "main";
 
-/** Renovate names its branches `renovate/…` (its default `branchPrefix`). */
+/** Renovate names its branches `renovate/…` (its default `branchPrefix`). This
+ *  trusts the head ref alone: a person's branch named `renovate/…` would only
+ *  warn here, and it is each site's `main-gate` (docs/runbooks/staging-flow.md),
+ *  which also checks the bot's authorship, that keeps such a branch out of `main`. */
 export const fromRenovate = (env: NodeJS.ProcessEnv): boolean =>
   (env.GITHUB_HEAD_REF ?? "").startsWith("renovate/");

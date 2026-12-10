@@ -157,7 +157,25 @@ describe("anything other than a pull request into main", () => {
     const warning = r.output
       .split("\n")
       .find((l) => l.startsWith("::warning ") && l.includes("privacy.legalName"));
-    expect(warning).toContain("Renovate");
+    expect(warning).toContain("Renovate's pull requests are not held on it;");
+
+    const several = await run(site({ privacy: { ...FILLED, legalName: "", contactEmail: "" } }), {
+      ...intoMain,
+      GITHUB_HEAD_REF: "renovate/main-all-minor-patch",
+    });
+    expect(several.code).toBe(0);
+    expect(several.output).toContain("Renovate's pull requests are not held on them;");
+  });
+
+  it("gives Renovate's pull request into staging the plain warning, not the Renovate one", async () => {
+    const r = await run(site({ privacy: { ...FILLED, legalName: "" } }), {
+      GITHUB_ACTIONS: "true",
+      GITHUB_BASE_REF: "staging",
+      GITHUB_HEAD_REF: "renovate/staging-lock-file-maintenance",
+    });
+    expect(r.code).toBe(0);
+    expect(r.output).toContain("A pull request into main fails until it is filled.");
+    expect(r.output).not.toContain("Renovate");
   });
 
   it("still fails a promotion and a feature branch into main, and a branch only named like Renovate's", async () => {
