@@ -72,7 +72,7 @@ export async function privacyGate(cwd: string, env: NodeJS.ProcessEnv): Promise<
   }
   let config: unknown;
   try {
-    config = JSON.parse(readFileSync(path, "utf8").replace(/^﻿/, ""));
+    config = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
   } catch (err) {
     throw new ContentCheckConfigError(`${SITE_CONFIG}: not JSON (${(err as Error).message})`);
   }
