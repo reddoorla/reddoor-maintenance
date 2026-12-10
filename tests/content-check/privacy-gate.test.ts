@@ -192,3 +192,62 @@ describe("privacyGate", () => {
     });
   });
 });
+
+describe("review round 1, tests lens: how the gate reports itself", () => {
+  const empty = { ...FILLED, legalName: "" };
+
+  it("never runs under --all, which never fails", async () => {
+    const r = await runContentCheckCommand({
+      cwd: site({ privacy: empty }),
+      env: intoMain,
+      version: "0.118.0",
+      all: true,
+    });
+    expect(r.code).toBe(0);
+    expect(r.output).not.toContain("privacy.");
+  });
+
+  it("logs a plain error line on main, ending in what to do before main", async () => {
+    const r = await run(site({ privacy: empty }), intoMain);
+    const line = r.output
+      .split("\n")
+      .find((l) => l.startsWith("error ") && l.includes("privacy.legalName"));
+    expect(line).toBeDefined();
+    expect(line).toContain("Fill it before this reaches main.");
+  });
+
+  it("logs a plain warning line on a local run or a push, with no annotation outside Actions", async () => {
+    for (const env of [{}, { GITHUB_BASE_REF: "" }]) {
+      const r = await run(site({ privacy: empty }), env);
+      const line = r.output
+        .split("\n")
+        .find((l) => l.startsWith("warning ") && l.includes("privacy.legalName"));
+      expect(line).toContain("A pull request into main fails until it is filled.");
+      expect(r.output).not.toMatch(/^::/m);
+    }
+  });
+
+  it("puts the skip notice on the page's file", async () => {
+    const r = await run(site({ config: false }), intoMain);
+    expect(r.output).toContain("::notice file=src/routes/privacy/+page.svelte,");
+  });
+
+  it("gates a repo whose name only starts like the starter's", async () => {
+    const dir = site({ privacy: empty });
+    for (const repo of ["reddoorla/reddoor-starter-blux", "reddoorla/reddoor-starter-client"]) {
+      expect((await run(dir, { ...intoMain, GITHUB_REPOSITORY: repo })).code, repo).toBe(1);
+    }
+  });
+
+  it("trims a padded date as the page does, and fails a non-text value", async () => {
+    expect(
+      (await run(site({ privacy: { ...FILLED, effectiveDate: " 2026-12-10 " } }), intoMain)).code,
+    ).toBe(0);
+    expect((await run(site({ privacy: { ...FILLED, legalName: 123 } }), intoMain)).code).toBe(1);
+  });
+
+  it("finds a nested page that resets its layout", async () => {
+    const route = "src/routes/[[preview=preview]]/privacy/+page@.svelte";
+    expect((await run(site({ route, privacy: empty }), intoMain)).code).toBe(1);
+  });
+});
