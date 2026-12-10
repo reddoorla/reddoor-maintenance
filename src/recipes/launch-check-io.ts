@@ -20,8 +20,10 @@ const SWEEP_REPO = "reddoorla/reddoor-maintenance";
  * A 404 is ambiguous here: the file is absent, or the repo is private, renamed or
  * gone. Only the first may read as "not a Prismic site", or a site we cannot see
  * passes as one that needs no token. So when both config files 404, the repo's
- * `package.json` must answer before null is returned; every fleet site is a
- * SvelteKit repo and carries one.
+ * `package.json` must answer, as a JSON object, before null is returned; every
+ * fleet site is a SvelteKit repo and carries one. A workflow body likewise counts
+ * as read only when it carries a `PRISMIC_TOKEN_` line at all, so an empty or
+ * error page reads `unverified`, never "line missing".
  */
 export function githubRawReads(
   doFetch: typeof fetch,
