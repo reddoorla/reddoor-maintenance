@@ -19,11 +19,18 @@ export const SITE_CONFIG = "src/lib/site-config.json";
 
 /** The privacy route, as the starter writes it, under any route group or
  *  parameter segment (`src/routes/[[preview=preview]]/privacy/+page.svelte`). */
-const PRIVACY_ROUTE = ["src/routes/privacy/+page.svelte", "src/routes/**/privacy/+page.svelte"];
+const PRIVACY_ROUTE = [
+  "src/routes/privacy/+page.svelte",
+  "src/routes/**/privacy/+page.svelte",
+  // A layout reset (`+page@.svelte`, `+page@(group).svelte`) is still the page.
+  "src/routes/privacy/+page@*.svelte",
+  "src/routes/**/privacy/+page@*.svelte",
+];
 
-/** The repos whose empty values ARE the template a site is made from. A site
- *  made from one has its own repo name, and is gated. */
-const TEMPLATES = new Set(["reddoorla/reddoor-starter", "reddoorla/reddoor-starter-blux"]);
+/** The repo whose empty values ARE the template a site is made from. A site
+ *  made from it has its own repo name, and is gated. (reddoor-starter-blux has
+ *  no privacy page, so it never reaches this.) */
+const TEMPLATES = new Set(["reddoorla/reddoor-starter"]);
 
 /** Each field, and what the page prints in its place when it is empty. */
 const FIELDS = [

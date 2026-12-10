@@ -129,18 +129,27 @@ export async function runContentCheckCommand(
   if (!opts.all) {
     const gate = await privacyGate(cwd, env);
     if (gate.status === "skipped") {
-      lines.push(`note: privacy gate skipped for ${gate.page}: ${gate.why}`);
+      const note = `privacy gate skipped for ${gate.page}: ${gate.why}`;
+      // An annotation too, so a pull request shows that this site is not gated.
+      if (inActions) {
+        lines.push(
+          `::notice file=${escapeProp(gate.page)},title=${escapeProp("Privacy gate skipped")}::${escapeData(note)}`,
+        );
+      }
+      lines.push(`note: ${note}`);
     } else if (gate.status === "missing") {
       gateFailed = intoMain(env);
       const gateLevel = gateFailed ? "error" : "warning";
       const fields = gate.missing.map((m) => `privacy.${m.field}`).join(", ");
       const shows = gate.missing.map((m) => m.placeholder).join(", ");
+      const one = gate.missing.length === 1;
+      const dateToo = gate.missing.some((m) => m.field === "effectiveDate");
       const message =
         `${gate.page} prints ${shows} because ${SITE_CONFIG} ${fields} ` +
-        `${gate.missing.length === 1 ? "is" : "are"} empty or not a YYYY-MM-DD date. ` +
+        `${one ? "is" : "are"} empty${dateToo ? " (the date must be a real YYYY-MM-DD day)" : ""}. ` +
         (gateFailed
-          ? "Fill them before this reaches main."
-          : "A pull request into main fails until they are filled.");
+          ? `Fill ${one ? "it" : "them"} before this reaches main.`
+          : `A pull request into main fails until ${one ? "it is" : "they are"} filled.`);
       if (inActions) {
         lines.push(
           `::${gateLevel} file=${escapeProp(SITE_CONFIG)},title=${escapeProp("Privacy policy placeholders")}::${escapeData(message)}`,

@@ -108,6 +108,20 @@ describe("a pull request into main", () => {
     expect(r.code).toBe(1);
   });
 
+  it("finds a page that resets its layout (+page@.svelte)", async () => {
+    const route = "src/routes/privacy/+page@.svelte";
+    const r = await run(site({ route, privacy: { ...FILLED, legalName: "" } }), intoMain);
+    expect(r.code).toBe(1);
+  });
+
+  it("names the date rule only when the date is what is missing", async () => {
+    const name = await run(site({ privacy: { ...FILLED, legalName: "" } }), intoMain);
+    expect(name.output).not.toContain("YYYY-MM-DD");
+    expect(name.output).toContain("privacy.legalName is empty.");
+    const date = await run(site({ privacy: { ...FILLED, effectiveDate: "soon" } }), intoMain);
+    expect(date.output).toContain("YYYY-MM-DD");
+  });
+
   it("fails a warn-mode site: the gate is not a hard-coded literal, so mode does not soften it", async () => {
     // No content-check.json: mode is warn.
     const r = await run(site({ privacy: { ...FILLED, legalName: "" } }), intoMain);
@@ -143,15 +157,19 @@ describe("sites the gate cannot read, by evidence", () => {
     const r = await run(site({ config: false }), intoMain);
     expect(r.code).toBe(0);
     expect(r.output).toContain("note: privacy gate skipped");
+    // Shown on the pull request, not only in the log.
+    expect(
+      r.output
+        .split("\n")
+        .some((l) => l.startsWith("::notice ") && l.includes("privacy gate skipped")),
+    ).toBe(true);
   });
 
   it("skips the starter templates themselves, whose empty values are the template", async () => {
     const dir = site({ privacy: { legalName: "", contactEmail: "", effectiveDate: "" } });
-    for (const repo of ["reddoorla/reddoor-starter", "reddoorla/reddoor-starter-blux"]) {
-      const r = await run(dir, { ...intoMain, GITHUB_REPOSITORY: repo });
-      expect(r.code, repo).toBe(0);
-      expect(r.output).toContain("note: privacy gate skipped");
-    }
+    const r = await run(dir, { ...intoMain, GITHUB_REPOSITORY: "reddoorla/reddoor-starter" });
+    expect(r.code).toBe(0);
+    expect(r.output).toContain("note: privacy gate skipped");
     // A site made from the starter has its own name, and is gated.
     const made = await run(dir, { ...intoMain, GITHUB_REPOSITORY: "reddoorla/new-client" });
     expect(made.code).toBe(1);
