@@ -48,7 +48,7 @@ describe("githubRawReads — readPrismicRepository", () => {
     await expect(r.readPrismicRepository("reddoorla/acme")).rejects.toThrow(/503/);
   });
 
-  it("throws on a placeholder-free but malformed config, as readPrismicConfig does", async () => {
+  it("throws on a malformed config, as readPrismicConfig does", async () => {
     const r = githubRawReads(rawFetch({ [SM]: "{not json" }));
     await expect(r.readPrismicRepository("reddoorla/acme")).rejects.toThrow(/invalid JSON/);
   });
@@ -61,18 +61,40 @@ describe("githubRawReads — readPrismicRepository", () => {
     );
     expect(seen).toEqual([]);
   });
+
+  it("refuses a traversal segment as owner/repo before fetching anything", async () => {
+    const seen: string[] = [];
+    const r = githubRawReads(rawFetch({}, seen));
+    await expect(r.readPrismicRepository("reddoorla/..")).rejects.toThrow(/owner\/repo/);
+    expect(seen).toEqual([]);
+  });
+
+  // A package.json that answers 200 but is not a JSON object is not the repo
+  // either: "no Prismic" needs a real package.json, not whatever a proxy served.
+  it("throws when package.json answers 200 with HTML, not JSON", async () => {
+    const r = githubRawReads(rawFetch({ "reddoorla/acme/HEAD/package.json": "<html>" }));
+    await expect(r.readPrismicRepository("reddoorla/acme")).rejects.toThrow(/is not JSON/);
+  });
+
+  it("throws when package.json parses to an array, not an object", async () => {
+    const r = githubRawReads(rawFetch({ "reddoorla/acme/HEAD/package.json": "[]" }));
+    await expect(r.readPrismicRepository("reddoorla/acme")).rejects.toThrow(/is not JSON/);
+  });
 });
 
 describe("githubRawReads — readSweepWorkflow", () => {
   it("reads the workflow from reddoor-maintenance main", async () => {
     const seen: string[] = [];
+    const body = "PRISMIC_TOKEN_ACME: ${{ secrets.PRISMIC_TOKEN_ACME }}";
     const r = githubRawReads(
       rawFetch(
-        { "reddoorla/reddoor-maintenance/main/.github/workflows/fleet-prismic-sync.yml": "x: 1" },
+        {
+          "reddoorla/reddoor-maintenance/main/.github/workflows/fleet-prismic-sync.yml": body,
+        },
         seen,
       ),
     );
-    expect(await r.readSweepWorkflow(".github/workflows/fleet-prismic-sync.yml")).toBe("x: 1");
+    expect(await r.readSweepWorkflow(".github/workflows/fleet-prismic-sync.yml")).toBe(body);
     expect(seen).toEqual([
       "https://raw.githubusercontent.com/reddoorla/reddoor-maintenance/main/.github/workflows/fleet-prismic-sync.yml",
     ]);
@@ -82,6 +104,29 @@ describe("githubRawReads — readSweepWorkflow", () => {
     const r = githubRawReads(rawFetch({}));
     await expect(r.readSweepWorkflow(".github/workflows/fleet-prismic-sync.yml")).rejects.toThrow(
       /is not on reddoorla\/reddoor-maintenance main/,
+    );
+  });
+
+  it("throws on a 200 with an empty body, not reading it as a sweep with no line", async () => {
+    const r = githubRawReads(
+      rawFetch({
+        "reddoorla/reddoor-maintenance/main/.github/workflows/fleet-prismic-sync.yml": "",
+      }),
+    );
+    await expect(r.readSweepWorkflow(".github/workflows/fleet-prismic-sync.yml")).rejects.toThrow(
+      /without any PRISMIC_TOKEN_ line/,
+    );
+  });
+
+  it("throws on a 200 that is an HTML page, not the workflow", async () => {
+    const r = githubRawReads(
+      rawFetch({
+        "reddoorla/reddoor-maintenance/main/.github/workflows/fleet-prismic-sync.yml":
+          "<html>Not Found</html>",
+      }),
+    );
+    await expect(r.readSweepWorkflow(".github/workflows/fleet-prismic-sync.yml")).rejects.toThrow(
+      /without any PRISMIC_TOKEN_ line/,
     );
   });
 });

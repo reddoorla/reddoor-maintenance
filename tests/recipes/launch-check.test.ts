@@ -121,8 +121,8 @@ describe("launchCheck", () => {
       "ga-tag": "missing",
       privacy: "unverified",
       "search-console": "missing",
-      // The fixture carries no Git repo, so its Prismic config is unread.
-      "prismic-token": "unverified",
+      // The fixture carries no Git repo, so the fleet sweeps cannot clone it.
+      "prismic-token": "missing",
     });
     expect(detailOf(lines, "url")).toContain("is not https://");
     expect(detailOf(lines, "contact")).toContain("recipients-missing");
@@ -808,6 +808,15 @@ describe("hasSweepTokenLine", () => {
       ),
     ).toBe(false);
   });
+
+  it("is false when text trails the secret on the line", () => {
+    expect(
+      hasSweepTokenLine(
+        "PRISMIC_TOKEN_ACME: ${{ secrets.PRISMIC_TOKEN_ACME }}-junk",
+        "PRISMIC_TOKEN_ACME",
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("prismic-token", () => {
@@ -910,9 +919,30 @@ describe("prismic-token", () => {
     expect(stateOf(lines, "prismic-token")).toBe("unverified");
   });
 
-  it("is unverified when the row has no Git repo", async () => {
+  it("is missing when the row has no Git repo, since the sweeps cannot clone it", async () => {
     const lines = await launchCheck(row({ "Git repo": undefined }), goodDeps());
+    expect(stateOf(lines, "prismic-token")).toBe("missing");
+  });
+
+  it("reads the Git repo trimmed, once", async () => {
+    const seen: string[] = [];
+    const lines = await launchCheck(
+      row({ "Git repo": "  reddoorla/example-co  " }),
+      goodDeps({
+        readPrismicRepository: async (gitRepo) => {
+          seen.push(gitRepo);
+          return "acme";
+        },
+      }),
+    );
+    expect(seen).toEqual(["reddoorla/example-co"]);
+    expect(stateOf(lines, "prismic-token")).toBe("ok");
+  });
+
+  it("is unverified, and launchCheck still resolves, when the Prismic name has no token name", async () => {
+    const lines = await launchCheck(row(), goodDeps({ readPrismicRepository: async () => "---" }));
     expect(stateOf(lines, "prismic-token")).toBe("unverified");
+    expect(detailOf(lines, "prismic-token")).toContain("gives no token name");
   });
 
   it("follows the Prismic repository name, not the Git repo name", async () => {

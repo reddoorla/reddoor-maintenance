@@ -691,10 +691,12 @@ const basename = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
 async function checkPrismicToken(row: WebsiteRow, deps: LaunchCheckDeps): Promise<LaunchCheckLine> {
   const gitRepo = row.gitRepo?.trim() ?? "";
   if (gitRepo === "") {
+    // The fleet sweeps clone from the row's Git repo, so a row without one is
+    // never swept: a fact about the site, not about this run.
     return line(
       "prismic-token",
-      "unverified",
-      "the row has no Git repo, so its Prismic config was not read",
+      "missing",
+      `the row has no Git repo, so the fleet sweeps cannot clone this site and its Prismic config was not read. Record it (owner/repo).`,
     );
   }
   let name: string | null;
@@ -711,10 +713,19 @@ async function checkPrismicToken(row: WebsiteRow, deps: LaunchCheckDeps): Promis
     return line(
       "prismic-token",
       "ok",
-      `${gitRepo} has no Prismic repository, so the fleet sweeps need no token for it`,
+      `${gitRepo} has no Prismic repository the fleet sweeps cover (no config, or a placeholder name), so they need no token for it`,
     );
   }
-  const env = prismicTokenEnvName(name);
+  let env: string;
+  try {
+    env = prismicTokenEnvName(name);
+  } catch (e) {
+    return line(
+      "prismic-token",
+      "unverified",
+      `Prismic repository ${JSON.stringify(name)} gives no token name: ${errorText(e)}`,
+    );
+  }
   const texts: Array<{ path: string; text: string }> = [];
   for (const path of PRISMIC_SWEEP_WORKFLOWS) {
     try {
@@ -728,7 +739,7 @@ async function checkPrismicToken(row: WebsiteRow, deps: LaunchCheckDeps): Promis
     return line(
       "prismic-token",
       "missing",
-      `Prismic repository ${name} has no \`${env}: \${{ secrets.${env} }}\` line in ${missing.map(basename).join(" or ")}. Add it to both sweeps and set the secret (docs/runbooks/site-launch.md step 15), or the first nightly sync after launch fails on this site.`,
+      `Prismic repository ${name} has no \`${env}: \${{ secrets.${env} }}\` line in ${missing.map(basename).join(" or ")}. Add it to both sweeps and set the secret (docs/runbooks/site-launch.md step 15), or the first nightly sync after launch fails on this site. (raw.githubusercontent.com caches main for up to 5 minutes, so a line merged just now can still read missing.)`,
     );
   }
   return line(

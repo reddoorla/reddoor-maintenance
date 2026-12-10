@@ -1,6 +1,7 @@
 import type { WebsiteRow } from "../fleet/site-row.js";
 import type { LaunchCheckDeps, SearchRead, StreamRead } from "./launch-check.js";
 import type { PropertyRead } from "../audits/analytics.js";
+import { isOwnerRepo } from "../util/owner-repo.js";
 
 const PAGE_TIMEOUT_MS = 15_000;
 
@@ -26,8 +27,7 @@ export function githubRawReads(
   doFetch: typeof fetch,
 ): Pick<LaunchCheckDeps, "readPrismicRepository" | "readSweepWorkflow"> {
   const raw = async (repo: string, ref: string, path: string): Promise<string | null> => {
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo))
-      throw new Error(`${JSON.stringify(repo)} is not owner/repo`);
+    if (!isOwnerRepo(repo)) throw new Error(`${JSON.stringify(repo)} is not owner/repo`);
     const url = `https://raw.githubusercontent.com/${repo}/${ref}/${path}`;
     const res = await doFetch(url, { signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
     if (res.status === 404) return null;
@@ -39,16 +39,31 @@ export function githubRawReads(
       const { resolvePrismicConfig } = await import("../prismic/models/config.js");
       const cfg = await resolvePrismicConfig((name) => raw(gitRepo, "HEAD", name));
       if (cfg !== null) return cfg.repositoryName;
-      if ((await raw(gitRepo, "HEAD", "package.json")) === null) {
+      const pkg = await raw(gitRepo, "HEAD", "package.json");
+      if (pkg === null) {
         throw new Error(
           `${gitRepo} could not be read at HEAD (no package.json either: private, renamed or gone?)`,
         );
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(pkg);
+      } catch {
+        parsed = undefined;
+      }
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error(`${gitRepo}: package.json at HEAD is not JSON, so the repo was not read`);
       }
       return null;
     },
     readSweepWorkflow: async (path) => {
       const text = await raw(SWEEP_REPO, "main", path);
       if (text === null) throw new Error(`${path} is not on ${SWEEP_REPO} main`);
+      if (!text.includes("PRISMIC_TOKEN_")) {
+        throw new Error(
+          `${path} on ${SWEEP_REPO} main answered without any PRISMIC_TOKEN_ line, so it was not read as the sweep`,
+        );
+      }
       return text;
     },
   };
