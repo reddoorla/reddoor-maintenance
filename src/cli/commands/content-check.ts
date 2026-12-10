@@ -20,6 +20,7 @@ import {
   WORKFLOW_PATH,
   contentCheckWorkflow,
 } from "../../content-check/workflow.js";
+import { intoMain, privacyGate, SITE_CONFIG } from "../../content-check/privacy.js";
 import { resolvePackageVersion } from "../version.js";
 
 export type ContentCheckOptions = {
@@ -121,5 +122,32 @@ export async function runContentCheckCommand(
     );
   }
   const failed = config.mode === "fail" && !opts.all && shown.length > 0;
-  return { output: lines.join("\n"), code: failed ? 1 : 0 };
+
+  // The privacy placeholder gate: separate from the literal scan and from its
+  // mode, and never under --all, which never fails.
+  let gateFailed = false;
+  if (!opts.all) {
+    const gate = await privacyGate(cwd, env);
+    if (gate.status === "skipped") {
+      lines.push(`note: privacy gate skipped for ${gate.page}: ${gate.why}`);
+    } else if (gate.status === "missing") {
+      gateFailed = intoMain(env);
+      const gateLevel = gateFailed ? "error" : "warning";
+      const fields = gate.missing.map((m) => `privacy.${m.field}`).join(", ");
+      const shows = gate.missing.map((m) => m.placeholder).join(", ");
+      const message =
+        `${gate.page} prints ${shows} because ${SITE_CONFIG} ${fields} ` +
+        `${gate.missing.length === 1 ? "is" : "are"} empty or not a YYYY-MM-DD date. ` +
+        (gateFailed
+          ? "Fill them before this reaches main."
+          : "A pull request into main fails until they are filled.");
+      if (inActions) {
+        lines.push(
+          `::${gateLevel} file=${escapeProp(SITE_CONFIG)},title=${escapeProp("Privacy policy placeholders")}::${escapeData(message)}`,
+        );
+      }
+      lines.push(`${gateLevel} ${message}`);
+    }
+  }
+  return { output: lines.join("\n"), code: failed || gateFailed ? 1 : 0 };
 }

@@ -371,7 +371,7 @@
       "tests/content-check/command.test.ts"
     ],
     "expect": "red",
-    "why": "round 1 #8: {upper(\"…\")} is unreported again"
+    "why": "round 1 #8: {upper(\"\u2026\")} is unreported again"
   },
   {
     "id": "drop-local-shown-in-template",
@@ -388,7 +388,7 @@
       "tests/content-check/command.test.ts"
     ],
     "expect": "red",
-    "why": "round 1 #8: const greeting = \"…\"; {greeting} is unreported again"
+    "why": "round 1 #8: const greeting = \"\u2026\"; {greeting} is unreported again"
   },
   {
     "id": "drop-faq-keys",
@@ -830,7 +830,7 @@
       "tests/content-check/command.test.ts"
     ],
     "expect": "red",
-    "why": "round 2 fold: MSOT's `pair = … ? d.logo : null` is no emptiness test; its partners copy is reported again"
+    "why": "round 2 fold: MSOT's `pair = \u2026 ? d.logo : null` is no emptiness test; its partners copy is reported again"
   },
   {
     "id": "else-needs-no-leaf",
@@ -1374,7 +1374,7 @@
       "tests/content-check/command.test.ts"
     ],
     "expect": "red",
-    "why": "round 4 minor 9: a helper named …Or is a fallback helper"
+    "why": "round 4 minor 9: a helper named \u2026Or is a fallback helper"
   },
   {
     "id": "r5-assigned-literal-has-no-local",
@@ -2475,7 +2475,7 @@
       "tests/content-check/command.test.ts"
     ],
     "expect": "red",
-    "why": "round 6 unpinned: Mon–Fri is hours"
+    "why": "round 6 unpinned: Mon\u2013Fri is hours"
   },
   {
     "id": "addr-suite",
@@ -2584,7 +2584,7 @@
     "edits": [
       {
         "file": "src/cli/commands/content-check.ts",
-        "find": "text.length > 120 ? `${text.slice(0, 117)}…` : text",
+        "find": "text.length > 120 ? `${text.slice(0, 117)}\u2026` : text",
         "replace": "text"
       }
     ],
@@ -2595,5 +2595,109 @@
     ],
     "expect": "red",
     "why": "round 6 unpinned: the 120-character annotation cut"
+  },
+  {
+    "id": "privacy-gate-ignores-legal-name",
+    "edits": [
+      {
+        "file": "src/content-check/privacy.ts",
+        "find": "  { field: \"legalName\", placeholder: \"[client legal name]\" },\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/content-check/privacy-gate.test.ts"],
+    "expect": "red",
+    "why": "brief (1): an empty legalName must fail a PR into main"
+  },
+  {
+    "id": "privacy-gate-fails-real-values",
+    "edits": [
+      {
+        "file": "src/content-check/privacy.ts",
+        "find": "  if (typeof value !== \"string\" || value.trim() === \"\") return false;\n",
+        "replace": "  return false;\n"
+      }
+    ],
+    "test": ["tests/content-check/privacy-gate.test.ts"],
+    "expect": "red",
+    "why": "brief (2): real values must pass"
+  },
+  {
+    "id": "privacy-gate-without-a-page",
+    "edits": [
+      {
+        "file": "src/content-check/privacy.ts",
+        "find": "  const page = pages[0];\n",
+        "replace": "  const page = pages[0] ?? \"src/routes/privacy/+page.svelte\";\n"
+      }
+    ],
+    "test": ["tests/content-check/privacy-gate.test.ts"],
+    "expect": "red",
+    "why": "brief (3): a site without /privacy must pass"
+  },
+  {
+    "id": "privacy-gate-on-every-base",
+    "edits": [
+      {
+        "file": "src/content-check/privacy.ts",
+        "find": "env.GITHUB_BASE_REF === \"main\";",
+        "replace": "true;"
+      }
+    ],
+    "test": ["tests/content-check/privacy-gate.test.ts"],
+    "expect": "red",
+    "why": "brief (4): a PR into staging must not fail"
+  },
+  {
+    "id": "privacy-gate-softened-by-warn-mode",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "      gateFailed = intoMain(env);\n",
+        "replace": "      gateFailed = intoMain(env) && config.mode === \"fail\";\n"
+      }
+    ],
+    "test": ["tests/content-check/privacy-gate.test.ts"],
+    "expect": "red",
+    "why": "the gate fails a warn-mode site; mode is the literal scan's"
+  },
+  {
+    "id": "privacy-gate-reads-msot",
+    "edits": [
+      {
+        "file": "src/content-check/privacy.ts",
+        "find": "  if (!existsSync(path)) {\n",
+        "replace": "  if (false) {\n"
+      }
+    ],
+    "test": ["tests/content-check/privacy-gate.test.ts"],
+    "expect": "red",
+    "why": "MSOT has no site-config.json and must not be false-failed"
+  },
+  {
+    "id": "privacy-gate-gates-the-starter",
+    "edits": [
+      {
+        "file": "src/content-check/privacy.ts",
+        "find": "  if (TEMPLATES.has(repo)) {\n",
+        "replace": "  if (false) {\n"
+      }
+    ],
+    "test": ["tests/content-check/privacy-gate.test.ts"],
+    "expect": "red",
+    "why": "the starter's empty values are its template"
+  },
+  {
+    "id": "privacy-gate-accepts-any-date",
+    "edits": [
+      {
+        "file": "src/content-check/privacy.ts",
+        "find": "  return field === \"effectiveDate\" ? printableDate(value.trim()) : true;\n",
+        "replace": "  return true;\n"
+      }
+    ],
+    "test": ["tests/content-check/privacy-gate.test.ts"],
+    "expect": "red",
+    "why": "an unprintable date also prints [effective date]"
   }
 ]
