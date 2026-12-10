@@ -101,7 +101,7 @@ Two destinations, two names, both deliberate:
   `gh secret set PRISMIC_TOKEN_<REPOSITORY NAME> --repo reddoorla/reddoor-maintenance` — per Prismic repository, from the table/command above.
 
   **Minting is only half of it.** A central secret is read by nothing until a matching line exists in the `env:` block of [`.github/workflows/fleet-prismic-drift.yml`](../../.github/workflows/fleet-prismic-drift.yml) and of [`.github/workflows/fleet-prismic-sync.yml`](../../.github/workflows/fleet-prismic-sync.yml) (a test keeps the two lists identical):
-  `PRISMIC_TOKEN_<REPOSITORY NAME>: ${{ secrets.PRISMIC_TOKEN_<REPOSITORY NAME> }}`. Add it in the same change as the mint. `PRISMIC_TOKEN_29_NAVY` was minted without one and sat unread until #746. No test can see this class — nothing in CI can enumerate GitHub secrets — so this step is the only guard.
+  `PRISMIC_TOKEN_<REPOSITORY NAME>: ${{ secrets.PRISMIC_TOKEN_<REPOSITORY NAME> }}`. Add it in the same change as the mint. `PRISMIC_TOKEN_29_NAVY` was minted without one and sat unread until #746. No test can see this class — nothing in CI can enumerate GitHub secrets or read which sites are `maintained` — so the guards are this step and, since 2026-12-10, `launch-check`'s `prismic-token` step, which refuses a launch while either workflow lacks the site's line (it cannot see the secret).
 
 Fleet mode sets `allowGenericToken: false` and refuses `PRISMIC_WRITE_TOKEN` on purpose: one generic token in an environment that iterates every repository would attach the wrong client's credential to every site after the first.
 

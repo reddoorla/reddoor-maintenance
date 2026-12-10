@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
+import { readFile } from "node:fs/promises";
 import {
   LAUNCH_CHECK_STEPS,
   blockingLines,
   formatLaunchCheck,
+  hasSweepTokenLine,
   launchCheck,
   parseAllowMissing,
   type FetchedPage,
@@ -13,6 +15,7 @@ import {
 import { runLaunchCheckCommand } from "../../src/cli/commands/launch-check.js";
 import type { WebsiteRow } from "../../src/fleet/site-row.js";
 import { websiteRowsFrom } from "../_helpers/raw-rows.js";
+import { workflowPath } from "../build/_helpers/workflow-source.js";
 
 const STREAM = "G-ABCDEFGHIJ";
 const OTHER = "G-ZZZZZZZZZZ";
@@ -33,6 +36,7 @@ function row(fields: Record<string, unknown> = {}): WebsiteRow {
         "GA4 property ID": "123456789",
         "Search Console property": "sc-domain:example.com",
         "Header image": [{ url: "", filename: "exampleHeader.jpg", type: "image/jpeg" }],
+        "Git repo": "reddoorla/example-co",
         ...fields,
       },
     },
@@ -79,6 +83,9 @@ function goodDeps(over: Partial<LaunchCheckDeps> = {}): LaunchCheckDeps {
       propertyFound: true,
       property: r.searchConsoleProperty,
     }),
+    readPrismicRepository: async () => "acme",
+    readSweepWorkflow: async () =>
+      "        PRISMIC_TOKEN_ACME: ${{ secrets.PRISMIC_TOKEN_ACME }}\n",
     ...over,
   };
 }
@@ -114,6 +121,8 @@ describe("launchCheck", () => {
       "ga-tag": "missing",
       privacy: "unverified",
       "search-console": "missing",
+      // The fixture carries no Git repo, so its Prismic config is unread.
+      "prismic-token": "unverified",
     });
     expect(detailOf(lines, "url")).toContain("is not https://");
     expect(detailOf(lines, "contact")).toContain("recipients-missing");
@@ -751,6 +760,192 @@ describe("launchCheck", () => {
       );
       expect(stateOf(lines, "search-console")).toBe("ok");
     });
+  });
+});
+
+describe("hasSweepTokenLine", () => {
+  it("is true for the exact mapping", () => {
+    expect(
+      hasSweepTokenLine(
+        "  PRISMIC_TOKEN_ACME: ${{ secrets.PRISMIC_TOKEN_ACME }}\n",
+        "PRISMIC_TOKEN_ACME",
+      ),
+    ).toBe(true);
+  });
+
+  it("is false for another site's secret", () => {
+    expect(
+      hasSweepTokenLine(
+        "PRISMIC_TOKEN_ACME: ${{ secrets.PRISMIC_TOKEN_OTHER }}",
+        "PRISMIC_TOKEN_ACME",
+      ),
+    ).toBe(false);
+  });
+
+  it("is false for a commented-out line", () => {
+    expect(
+      hasSweepTokenLine(
+        "# PRISMIC_TOKEN_ACME: ${{ secrets.PRISMIC_TOKEN_ACME }}",
+        "PRISMIC_TOKEN_ACME",
+      ),
+    ).toBe(false);
+  });
+
+  it("is false for a longer name that ends in the same text", () => {
+    expect(
+      hasSweepTokenLine(
+        "PRISMIC_TOKEN_ACME_2: ${{ secrets.PRISMIC_TOKEN_ACME_2 }}",
+        "PRISMIC_TOKEN_ACME",
+      ),
+    ).toBe(false);
+  });
+
+  it("is false for a longer name that starts with the same text", () => {
+    expect(
+      hasSweepTokenLine(
+        "X_PRISMIC_TOKEN_ACME: ${{ secrets.X_PRISMIC_TOKEN_ACME }}",
+        "PRISMIC_TOKEN_ACME",
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("prismic-token", () => {
+  const SWEEPS = {
+    drift: ".github/workflows/fleet-prismic-drift.yml",
+    sync: ".github/workflows/fleet-prismic-sync.yml",
+  };
+  const line = (name: string) => `        ${name}: \${{ secrets.${name} }}\n`;
+
+  it("is ok when both workflows carry the line", async () => {
+    const lines = await launchCheck(row(), goodDeps());
+    expect(stateOf(lines, "prismic-token")).toBe("ok");
+  });
+
+  it("is missing when neither workflow carries the line, and names both files and the env", async () => {
+    const lines = await launchCheck(
+      row(),
+      goodDeps({ readSweepWorkflow: async () => "jobs: {}\n" }),
+    );
+    expect(stateOf(lines, "prismic-token")).toBe("missing");
+    const detail = detailOf(lines, "prismic-token");
+    expect(detail).toContain("fleet-prismic-drift.yml");
+    expect(detail).toContain("fleet-prismic-sync.yml");
+    expect(detail).toContain("PRISMIC_TOKEN_ACME");
+  });
+
+  it("is missing when only the sync workflow lacks the line", async () => {
+    const lines = await launchCheck(
+      row(),
+      goodDeps({
+        readSweepWorkflow: async (path) =>
+          path === SWEEPS.drift ? line("PRISMIC_TOKEN_ACME") : "",
+      }),
+    );
+    expect(stateOf(lines, "prismic-token")).toBe("missing");
+    const detail = detailOf(lines, "prismic-token");
+    expect(detail).toContain("fleet-prismic-sync.yml");
+    expect(detail).not.toContain("fleet-prismic-drift.yml");
+  });
+
+  it("is missing when the line maps to another site's secret", async () => {
+    const lines = await launchCheck(
+      row(),
+      goodDeps({
+        readSweepWorkflow: async () =>
+          "        PRISMIC_TOKEN_ACME: ${{ secrets.PRISMIC_TOKEN_OTHER }}\n",
+      }),
+    );
+    expect(stateOf(lines, "prismic-token")).toBe("missing");
+  });
+
+  it("is missing when the line is commented out", async () => {
+    const lines = await launchCheck(
+      row(),
+      goodDeps({
+        readSweepWorkflow: async () =>
+          "        # PRISMIC_TOKEN_ACME: ${{ secrets.PRISMIC_TOKEN_ACME }}\n",
+      }),
+    );
+    expect(stateOf(lines, "prismic-token")).toBe("missing");
+  });
+
+  it("is ok, and reads no workflow, when the repo has no Prismic repository", async () => {
+    let read = 0;
+    const lines = await launchCheck(
+      row(),
+      goodDeps({
+        readPrismicRepository: async () => null,
+        readSweepWorkflow: async () => {
+          read++;
+          return "";
+        },
+      }),
+    );
+    expect(stateOf(lines, "prismic-token")).toBe("ok");
+    expect(read).toBe(0);
+  });
+
+  it("is unverified when the Prismic config cannot be read", async () => {
+    const lines = await launchCheck(
+      row(),
+      goodDeps({
+        readPrismicRepository: async () => {
+          throw new Error("404");
+        },
+      }),
+    );
+    expect(stateOf(lines, "prismic-token")).toBe("unverified");
+  });
+
+  it("is unverified when a sweep workflow cannot be read", async () => {
+    const lines = await launchCheck(
+      row(),
+      goodDeps({
+        readSweepWorkflow: async () => {
+          throw new Error("503");
+        },
+      }),
+    );
+    expect(stateOf(lines, "prismic-token")).toBe("unverified");
+  });
+
+  it("is unverified when the row has no Git repo", async () => {
+    const lines = await launchCheck(row({ "Git repo": undefined }), goodDeps());
+    expect(stateOf(lines, "prismic-token")).toBe("unverified");
+  });
+
+  it("follows the Prismic repository name, not the Git repo name", async () => {
+    const lines = await launchCheck(
+      row(),
+      goodDeps({
+        readPrismicRepository: async () => "48bb12d1",
+        readSweepWorkflow: async () => line("PRISMIC_TOKEN_48BB12D1"),
+      }),
+    );
+    expect(stateOf(lines, "prismic-token")).toBe("ok");
+  });
+
+  // Every Prismic repository the fleet's sweeps carry, read from the REAL workflow
+  // files on disk. mantis-landscaping is the site whose missing line this step
+  // exists for (#2361): its line is the one that was missing on 2026-12-09.
+  it.each([
+    "mantis-landscaping",
+    "msot",
+    "48bb12d1",
+    "vida-legacy",
+    "williamson-construction",
+    "roalson-interests",
+  ])("reads ok against the live sweep workflows for %s", async (repoName) => {
+    const lines = await launchCheck(
+      row(),
+      goodDeps({
+        readPrismicRepository: async () => repoName,
+        readSweepWorkflow: async (path) =>
+          readFile(workflowPath(path.slice(path.lastIndexOf("/") + 1)), "utf-8"),
+      }),
+    );
+    expect(stateOf(lines, "prismic-token"), detailOf(lines, "prismic-token")).toBe("ok");
   });
 });
 

@@ -6,6 +6,7 @@ import { siteHostnames } from "../client/site-host.js";
 import { isCalendarDate } from "../dashboard/site-details.js";
 import { addMonths, MONTHS } from "../reports/due.js";
 import { isPreLaunch } from "../fleet/site-row.js";
+import { prismicTokenEnvName } from "../prismic/models/token.js";
 
 /**
  * Is this site ready to launch?
@@ -35,6 +36,7 @@ export const LAUNCH_CHECK_STEPS = [
   "ga-tag",
   "privacy",
   "search-console",
+  "prismic-token",
 ] as const;
 
 export type LaunchCheckStep = (typeof LAUNCH_CHECK_STEPS)[number];
@@ -72,6 +74,14 @@ export type LaunchCheckDeps = {
   now?: () => Date;
   /** The Search Console lookup `fetchSearch` runs, AS ONE SUBJECT. */
   readSearch: (row: WebsiteRow, subject: string) => Promise<SearchRead>;
+  /** The site's Prismic repository name, read from its own repo on GitHub
+   *  (`slicemachine.config.json`, then `prismic.config.json`) by the rules of
+   *  `resolvePrismicConfig`; null when the repo is not a Prismic site. Throws
+   *  when the config could not be read. */
+  readPrismicRepository: (gitRepo: string) => Promise<string | null>;
+  /** The text of a reddoor-maintenance workflow file on `main`, by repo-relative path.
+   *  Throws when it could not be read. */
+  readSweepWorkflow: (path: string) => Promise<string>;
 };
 
 const line = (step: LaunchCheckStep, state: LaunchCheckState, detail: string): LaunchCheckLine => ({
@@ -656,6 +666,78 @@ async function checkSearchConsole(
   return line("search-console", "ok", `${recorded} answers for ${subjects.join(", ")}`);
 }
 
+/** The two fleet Prismic sweeps. Each reads one `PRISMIC_TOKEN_<NAME>` env line per
+ *  Prismic repository, and a site with no line fails its first night as `maintained`
+ *  (mantis-landscaping, 2026-12-09, #2361). */
+export const PRISMIC_SWEEP_WORKFLOWS = [
+  ".github/workflows/fleet-prismic-drift.yml",
+  ".github/workflows/fleet-prismic-sync.yml",
+] as const;
+
+/** Whether `text` carries `envName: ${{ secrets.envName }}` as an env line. Only that
+ *  exact mapping counts: a line mapping one site's name to another's secret would send
+ *  the wrong client's credential. */
+export function hasSweepTokenLine(text: string, envName: string): boolean {
+  const name = envName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^\\s*${name}:\\s*\\$\\{\\{\\s*secrets\\.${name}\\s*\\}\\}\\s*$`, "m").test(
+    text,
+  );
+}
+
+/** The last path segment, for naming a workflow file in a message. */
+const basename = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** Whether the site's Prismic repository has its token line in both fleet sweeps. */
+async function checkPrismicToken(row: WebsiteRow, deps: LaunchCheckDeps): Promise<LaunchCheckLine> {
+  const gitRepo = row.gitRepo?.trim() ?? "";
+  if (gitRepo === "") {
+    return line(
+      "prismic-token",
+      "unverified",
+      "the row has no Git repo, so its Prismic config was not read",
+    );
+  }
+  let name: string | null;
+  try {
+    name = await deps.readPrismicRepository(gitRepo);
+  } catch (e) {
+    return line(
+      "prismic-token",
+      "unverified",
+      `${gitRepo}: the Prismic config could not be read: ${errorText(e)}`,
+    );
+  }
+  if (name === null) {
+    return line(
+      "prismic-token",
+      "ok",
+      `${gitRepo} has no Prismic repository, so the fleet sweeps need no token for it`,
+    );
+  }
+  const env = prismicTokenEnvName(name);
+  const texts: Array<{ path: string; text: string }> = [];
+  for (const path of PRISMIC_SWEEP_WORKFLOWS) {
+    try {
+      texts.push({ path, text: await deps.readSweepWorkflow(path) });
+    } catch (e) {
+      return line("prismic-token", "unverified", `${path} could not be read: ${errorText(e)}`);
+    }
+  }
+  const missing = texts.filter((t) => !hasSweepTokenLine(t.text, env)).map((t) => t.path);
+  if (missing.length > 0) {
+    return line(
+      "prismic-token",
+      "missing",
+      `Prismic repository ${name} has no \`${env}: \${{ secrets.${env} }}\` line in ${missing.map(basename).join(" or ")}. Add it to both sweeps and set the secret (docs/runbooks/site-launch.md step 15), or the first nightly sync after launch fails on this site.`,
+    );
+  }
+  return line(
+    "prismic-token",
+    "ok",
+    `both fleet Prismic sweeps read ${env} (Prismic repository ${name}). Whether the secret itself is set cannot be read here: check step 15 was done.`,
+  );
+}
+
 /** Run every step against the row and the live site. Never throws for a
  *  step: an error inside one is that step's `unverified`. */
 export async function launchCheck(
@@ -683,6 +765,7 @@ export async function launchCheck(
     await checkGaTag(row, deps, subjects, home),
     await checkPrivacy(row, deps, home),
     await checkSearchConsole(row, deps, subjects),
+    await checkPrismicToken(row, deps),
   ];
 }
 
