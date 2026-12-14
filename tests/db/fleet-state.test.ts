@@ -71,6 +71,7 @@ const RICH: RawRecord = {
     "Report recipients (To)": "owner@acme.example.com",
     "Report recipients (CC)": "studio@reddoorla.com",
     "Reddoor contact": "tim@reddoorla.com",
+    "Forms From": "forms@roalson.com",
     "Copy — Intro": "Here's your monthly report.",
     "Copy — Contact": "Reply any time.",
     "Copy — Footer": "— the reddoor team",

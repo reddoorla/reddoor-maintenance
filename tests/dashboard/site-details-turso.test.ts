@@ -117,6 +117,14 @@ describe("site-details writes to Turso", () => {
     warn.mockRestore();
   });
 
+  it("writes formsFrom to sites.forms_from", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await seedSite("recSite6", "roalson");
+    expect((await post("roalson", "formsFrom", "forms@roalson.com")).status).toBe(200);
+    expect((await siteRow("recSite6"))?.forms_from).toBe("forms@roalson.com");
+    warn.mockRestore();
+  });
+
   it("a minted site_<ULID> id is served too", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await seedSite("site_01K5F0RZ2N9Q7M3V8T4H6XW1AB", "epsilon");

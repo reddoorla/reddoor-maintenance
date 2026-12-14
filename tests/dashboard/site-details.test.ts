@@ -506,3 +506,32 @@ describe("the webhook URLs are checked at save, with the forwarders' rule", () =
     });
   }
 });
+
+describe("formsFrom is checked at save, with the send path's rule", () => {
+  // The same predicate the forms code applies before using the address
+  // (forms/notify.ts isVerifiedSenderAddress), so an address that saves is one
+  // the next submission will actually send from.
+  const status = async (v: string) => {
+    const { deps, writes } = harness();
+    const r = await setSiteDetail(deps, "acme", "formsFrom", v);
+    return { status: r.status, writes };
+  };
+
+  it("writes a verified-domain address to the Forms From column", async () => {
+    const r = await status("  forms@roalson.com ");
+    expect(r.status).toBe("updated");
+    expect(r.writes).toEqual([{ id: "recA", column: "Forms From", value: "forms@roalson.com" }]);
+  });
+
+  it("refuses an address on an unverified domain, and writes nothing", async () => {
+    expect(await status("forms@unverified.example")).toEqual({ status: "invalid", writes: [] });
+    expect(await status("forms@mail.roalson.com")).toEqual({ status: "invalid", writes: [] });
+    expect(await status("not an address")).toEqual({ status: "invalid", writes: [] });
+  });
+
+  it("clears with an empty value, which sends from forms@reddoorla.com again", async () => {
+    const r = await status("   ");
+    expect(r.status).toBe("updated");
+    expect(r.writes).toEqual([{ id: "recA", column: "Forms From", value: "" }]);
+  });
+});

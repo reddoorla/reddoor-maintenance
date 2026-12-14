@@ -111,6 +111,7 @@ export interface SitesTable {
   report_recipients_to: string | null;
   report_recipients_cc: string | null;
   reddoor_contact: string | null;
+  forms_from: string | null;
   copy_intro: string | null;
   copy_contact: string | null;
   copy_footer: string | null;

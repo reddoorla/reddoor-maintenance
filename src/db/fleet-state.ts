@@ -127,6 +127,7 @@ function rowFromJoined(r: JoinedRow): WebsiteRow {
     reportRecipientsTo: str(r.report_recipients_to),
     reportRecipientsCc: str(r.report_recipients_cc),
     reddoorContact: str(r.reddoor_contact),
+    formsFrom: str(r.forms_from),
     acceptedWatchConditions: parseAwc(r.accepted_watch_conditions),
     headerImage:
       headerFilename !== null && headerType !== null
@@ -234,6 +235,7 @@ const SITE_COLUMNS = [
   "sites.report_recipients_to",
   "sites.report_recipients_cc",
   "sites.reddoor_contact",
+  "sites.forms_from",
   "sites.copy_intro",
   "sites.copy_contact",
   "sites.copy_footer",
