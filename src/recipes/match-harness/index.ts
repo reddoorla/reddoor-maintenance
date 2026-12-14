@@ -35,6 +35,11 @@ export type MatchHarnessOptions = {
   cand?: string;
   /** Breakpoint matrix. Defaults to the fleet's 1440 / 834 / 390. */
   matrix?: number[];
+  /** ms of page time page-diff grants at each scroll step, written as
+   *  `scrollPageTime` into a NEW harness.json only (it is the site's file).
+   *  250 for a Blux reference, which loads its photos and reveals from timers
+   *  (reddoorla/the-tower-burbank#20). Absent: no key, the old capture. */
+  scrollPageTime?: number;
 };
 
 export type MatchHarnessDeps = {
@@ -50,7 +55,7 @@ export type MatchHarnessDeps = {
   resolvePrettier?: (repoRoot: string) => Promise<string | null>;
 };
 
-type Plan = { ref: string; cand: string; matrix: number[] };
+type Plan = { ref: string; cand: string; matrix: number[]; scrollPageTime?: number };
 
 /** The route's one `dev` import, as the generated template ships it (kit 2). */
 const KIT2_DEV_IMPORT = 'import { dev } from "$app/environment";';
@@ -308,6 +313,7 @@ export async function matchHarness(
           ref: opts.ref.replace(/\/$/, ""),
           cand: opts.cand ?? "http://localhost:5173",
           matrix: opts.matrix ?? [1440, 834, 390],
+          ...(opts.scrollPageTime !== undefined ? { scrollPageTime: opts.scrollPageTime } : {}),
         },
       };
     },
@@ -365,7 +371,15 @@ export async function matchHarness(
           seed.ref = planned.ref;
           seed.cand = planned.cand;
           seed.matrix = planned.matrix;
-          template = JSON.stringify(seed, null, 2) + "\n";
+          // After maxHeightDelta, beside the other capture settings, rather
+          // than appended after `pages` where nobody reading the file looks.
+          const ordered: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(seed)) {
+            ordered[k] = v;
+            if (k === "maxHeightDelta" && planned.scrollPageTime !== undefined)
+              ordered.scrollPageTime = planned.scrollPageTime;
+          }
+          template = JSON.stringify(ordered, null, 2) + "\n";
         }
         const existing = await readTextIfExists(target);
         if (kitMajor === "unreadable" && f.rel === MATCH_ROUTE_SERVER_RELATIVE) {

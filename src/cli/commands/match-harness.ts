@@ -12,6 +12,8 @@ export type MatchHarnessCommandOptions = {
   /** cac type-coerces a numeric option value, so this arrives as a NUMBER for
    *  `--matrix 1440` and a string only when it contains a comma or a letter. */
   matrix?: string | number;
+  /** Arrives as a NUMBER from cac for `--scroll-page-time 250`. */
+  scrollPageTime?: string | number;
   fleet?: string;
   workdir?: string;
   cwd?: string;
@@ -77,11 +79,27 @@ export async function runMatchHarnessCommand(
     };
   }
 
+  // Same shape as --matrix: branch on presence, and refuse a value that is not
+  // a number of ms rather than write it, since harness.mjs would refuse the
+  // site's whole gate at load.
+  const rawSpt = opts.scrollPageTime === undefined ? undefined : String(opts.scrollPageTime);
+  const scrollPageTime = rawSpt === undefined ? undefined : Number(rawSpt);
+  if (
+    scrollPageTime !== undefined &&
+    (rawSpt?.trim() === "" || !Number.isFinite(scrollPageTime) || scrollPageTime < 0)
+  ) {
+    return {
+      output: `match-harness: --scroll-page-time "${rawSpt}" is not a number of ms`,
+      code: 1,
+    };
+  }
+
   const results = await runRecipeOverSites("match-harness", sites, (s) =>
     matchHarness(s, {
       ref: opts.ref ?? "",
       ...(opts.cand !== undefined ? { cand: opts.cand } : {}),
       ...(matrix !== undefined ? { matrix } : {}),
+      ...(scrollPageTime !== undefined ? { scrollPageTime } : {}),
     }),
   );
 
