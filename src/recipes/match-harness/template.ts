@@ -4828,7 +4828,11 @@ describe("site-pages documents vs slice models", () => {
  *  Sourced from scripts/match-harness-previous/<version>/ — the TAGGED
  *  release bodies, never re-derived from the source site. */
 export const MATCH_HARNESS_PREVIOUS: Readonly<Record<string, readonly string[]>> = {
-  "matching/harness.mjs": [HARNESS_MJS_PREV_0_124_0, HARNESS_MJS_PREV_0_95_0, HARNESS_MJS_PREV_0_95_1],
+  "matching/harness.mjs": [
+    HARNESS_MJS_PREV_0_124_0,
+    HARNESS_MJS_PREV_0_95_0,
+    HARNESS_MJS_PREV_0_95_1,
+  ],
   "matching/gate.sh": [GATE_SH_PREV_0_124_0, GATE_SH_PREV_0_95_0],
   "matching/strikes.mjs": [STRIKES_MJS_PREV_0_124_0, STRIKES_MJS_PREV_0_95_1],
   "matching/next.mjs": [NEXT_MJS_PREV_0_95_0, NEXT_MJS_PREV_0_95_1],

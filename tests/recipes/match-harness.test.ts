@@ -3124,33 +3124,34 @@ export const ACCEPTED = [
     expect(code).toBe(0);
   });
 
-  const BAD_SCROLL_CONFIG: Array<{ what: string; harness: Record<string, unknown>; why: RegExp }> = [
-    {
-      what: "a scrollPageTime given as a string",
-      harness: { scrollPageTime: "250" },
-      why: /scrollPageTime "250" must be a number of ms/,
-    },
-    {
-      what: "a negative scrollPageTime",
-      harness: { scrollPageTime: -1 },
-      why: /scrollPageTime -1 must be a number of ms/,
-    },
-    {
-      what: "a scrollSteps of 0",
-      harness: { scrollPageTime: 250, scrollSteps: 0 },
-      why: /scrollSteps 0 must be a positive integer/,
-    },
-    {
-      what: "a fractional scrollSteps",
-      harness: { scrollPageTime: 250, scrollSteps: 2.5 },
-      why: /scrollSteps 2\.5 must be a positive integer/,
-    },
-    {
-      what: "scrollSteps with no scroll page time",
-      harness: { scrollSteps: 40 },
-      why: /scrollSteps is set but scrollPageTime is 0/,
-    },
-  ];
+  const BAD_SCROLL_CONFIG: Array<{ what: string; harness: Record<string, unknown>; why: RegExp }> =
+    [
+      {
+        what: "a scrollPageTime given as a string",
+        harness: { scrollPageTime: "250" },
+        why: /scrollPageTime "250" must be a number of ms/,
+      },
+      {
+        what: "a negative scrollPageTime",
+        harness: { scrollPageTime: -1 },
+        why: /scrollPageTime -1 must be a number of ms/,
+      },
+      {
+        what: "a scrollSteps of 0",
+        harness: { scrollPageTime: 250, scrollSteps: 0 },
+        why: /scrollSteps 0 must be a positive integer/,
+      },
+      {
+        what: "a fractional scrollSteps",
+        harness: { scrollPageTime: 250, scrollSteps: 2.5 },
+        why: /scrollSteps 2\.5 must be a positive integer/,
+      },
+      {
+        what: "scrollSteps with no scroll page time",
+        harness: { scrollSteps: 40 },
+        why: /scrollSteps is set but scrollPageTime is 0/,
+      },
+    ];
 
   for (const bad of BAD_SCROLL_CONFIG) {
     it(`gate.sh refuses to start on ${bad.what}, before any run`, async () => {
@@ -3170,7 +3171,9 @@ export const ACCEPTED = [
     await writeSpec(cwd, ["home"]);
     await patchHarness(cwd, { scrollPageTime: 250 });
     const { code, out } = await gate(cwd, "ok");
-    expect(out).toMatch(/page-diff — PASS {2}\(threshold=0\.1, scroll-page-time=250ms x 80 steps\)/);
+    expect(out).toMatch(
+      /page-diff — PASS {2}\(threshold=0\.1, scroll-page-time=250ms x 80 steps\)/,
+    );
     expect(out).toMatch(/ALL DONE \(smoke\) — 1 of 1 page\(s\) measured/);
     expect(code).toBe(0);
     const report = JSON.parse(
