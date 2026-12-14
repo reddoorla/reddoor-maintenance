@@ -38,8 +38,8 @@ importers:
         specifier: ^1.59.1
         version: 1.65.2
       cac:
-        specifier: ^6.7.14
-        version: 6.7.14
+        specifier: ^7.0.0
+        version: 7.1.1
       eslint:
         specifier: ^10.3.0
         version: 10.16.0
@@ -3917,6 +3917,7 @@ packages:
   posthtml-render@3.1.0:
     resolution: {integrity: sha512-5IPX1glY48NCvG/pUPDRInaE3uwkFQ4yTlrJInwor/7NA6kQ4gjCBPov3cTrz6xIKDWPQenCeFgSihXCS4LEKQ==}
     engines: {node: '>=12'}
+    deprecated: Upgrade to posthtml-render 3.1.1 or later. Version 3.1.0 can drop closing tags after <plaintext> with posthtml-parser 0.11 or 0.12.
 
   posthtml@0.16.7:
     resolution: {integrity: sha512-7Hc+IvlQ7hlaIfQFZnxlRl0jnpWq2qwibORBhQYIb0QbNtuicc5ZxvKkVT71HJ4Py1wSZ/3VR1r8LfkCtoCzhw==}
