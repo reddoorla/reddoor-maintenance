@@ -112,31 +112,49 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   Rounds 3 onward review the previous round's fix diff and the code that
   calls it, with the lenses that diff needs, not the whole PR again; a fix
   that reaches code outside the PR's earlier diff widens the round to that
-  code. When a round's real findings were introduced by the previous round's
-  fix, say so in the PR body, and prefer a redesign within the brief's scope
-  (remove the mechanism, narrow the input, rewrite over a library) to
-  patching the patch. At a stop, the question's first option is that cut or
-  redesign, and "fix and another round" comes after it. A cut that drops
-  scope the brief asked for is a fork: it is asked, never taken. Why: in 9 of
-  20 reviewed PRs, later rounds were regressions of the last fix (#2319's
+  code. When rounds 1 and 2 were full three-lens rounds, a clean fix-scoped
+  round closes `AUTONOMY.md`'s 3-lens review. When a round's real findings
+  were introduced by the previous round's fix, say so in the PR body, and
+  prefer a redesign within the brief's scope (remove the mechanism, narrow
+  the input, rewrite over a library) to patching the patch. A cut that
+  removes an earlier round's fix reopens that finding: name it in the PR
+  body, and the next round checks it. A cut that drops scope the brief asked
+  for is a fork: it is asked, never taken. At a stop, the cut or redesign is
+  the first option listed (your pick and its reason still come first), and
+  "fix and another round" comes after it. The unasked sixth round above uses
+  this rule's scope, and it is not open when round five's findings came from
+  round four's fix: then the worker asks. Why: in 9 of the 20 reviewed PRs
+  the audit sampled, later rounds were regressions of the last fix (#2319's
   rounds 3 to 5 ended with a password printed in an error), and every chain
-  that ended, ended on a cut or a redesign (reddoorla/julia-johnson#10, P1-140 round 9,
-  reddoorla/reddoor-website#380 round 8).
+  in the sample that ended, ended on a cut or a redesign
+  (reddoorla/julia-johnson#10, #2346 round 9, reddoorla/reddoor-website#380
+  round 8).
 
 - **`decision` is a label outside the severity scale** (the operator,
-  2026-12-14, R2 of the same report). A finding that would reopen a choice
-  the brief, a decision file or the operator already made, or that needs
-  content or input no live page has today, is labelled `decision`. It does
-  not make a round dirty. It goes into the PR body, and a new one into a
-  decision file for the operator. A reproduced behaviour defect is never a
-  `decision`. Every lens prompt lists the brief's settled choices under
-  "Settled; do not re-rate". The shepherd plugin's labels map in: MUST is
-  `blocker` to `major` as the worker rates it, SHOULD is `minor` or above as
-  the worker judges, ASK and OUTSIDE are `decision`. Why:
-  reddoorla/roalson-interests#413's round 1 rated "major" the prices still
-  readable in Prismic, a choice its brief made, while calling it "not a code
-  defect"; reddoorla/julia-johnson#10's rounds 6 to 8 (about $24) chased a caption case
-  no photo has.
+  2026-12-14, R2 of the same report). It covers two kinds of finding, and
+  neither makes a round dirty:
+  - **A re-rated settled choice**: the finding would reopen a choice the
+    brief, a decision file or the operator already made. The PR body records
+    it with the line that settled it, and the PR can land.
+  - **An open choice**: the finding raises a product or design choice no one
+    has made, or a case that needs site content no live page has today. A
+    choice no one has made is a fork (`AUTONOMY.md` stop condition 1): it
+    goes to a decision file, is asked, and the PR waits for the answer. A
+    content case no live page has is filed as an issue and does not hold
+    the PR.
+
+  The content case covers only content a site renders, never a security,
+  credential or data-loss finding, nor input from a user, the network or a
+  CLI argument. A defect reproduced with live content or user input is never
+  a `decision`; one reproducible only with content no live page has can be.
+  When the worker relabels a reviewer's finding as `decision`, the PR body
+  quotes the reviewer's label beside the reason. Every lens prompt lists the
+  brief's settled choices under "Settled; do not re-rate". The shepherd
+  plugin's labels map in: MUST is `blocker` to `major`, SHOULD is `major`
+  unless the reviewer's own text calls it cosmetic or non-behavioural, and
+  ASK and OUTSIDE are `decision`. Why: reddoorla/roalson-interests#413's
+  round 1 rated "major" the prices still readable in Prismic, a choice its
+  brief made, while calling it "not a code defect".
 
 - **The mutations are named before the code.** A brief lists the mutations the
   worker commits to running against its own tests. Run each, record whether a
