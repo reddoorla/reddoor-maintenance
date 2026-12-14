@@ -1,5 +1,24 @@
 # @reddoorla/maintenance
 
+## 0.124.0
+
+### Minor Changes
+
+- e4d2bdf: `content-check` gains the privacy placeholder gate. A site with a `/privacy` page whose `src/lib/site-config.json` `privacy.legalName`, `privacy.contactEmail` or `privacy.effectiveDate` is empty (or whose date is not a real `YYYY-MM-DD` day) now fails a pull request into `main`, in any `mode` (Renovate's `renovate/…` pull requests only warn), with an error naming the fields and the placeholders the page would print. Into `staging`, on a push and locally it warns. A site with no `site-config.json` (MSOT) and the two starter templates are skipped with a `note:` line. No site runs it yet: a site gets it only when its `.github/workflows/content-check.yml` is re-pinned to this release with `content-check --init`, one PR per site (every site's workflow is pinned to 0.118.0 today, and some sites have no workflow at all). That rollout is separate work.
+
+  Roalson's live `/privacy` showed `[client legal name]`, `[privacy contact email]` and `[effective date]` from its 10-28 promotion to 12-10, and the literal scan, which exempts legal pages, could not see it.
+
+- a6484da: A site's form emails can come from its own domain. The new `sites.forms_from` column (migration `0067_sites_forms_from`, "Forms From", editable in Site details) names the address; both the team notification ("<Site> Forms <address>") and the visitor acknowledgement ("<Site> <address>") use it, with display names and Reply-To unchanged. It is used only when it is one bare address on a domain in `VERIFIED_SENDER_DOMAINS` (`src/forms/sender.ts`: `reddoorla.com`, `roalson.com`). The dashboard refuses any other value at save, and the send path falls back to `forms@reddoorla.com` with a warning, so mail never goes out From a domain that would fail DMARC. Adding a domain is a PR, made after Resend reads it `verified`. Unset, every site sends from `forms@reddoorla.com` as before.
+- 22aec32: `launch-check` gains a ninth step, `prismic-token`. For a site with a Prismic repository, it reads the repository name from the site's own `slicemachine.config.json` or `prismic.config.json` on GitHub, then checks that both fleet Prismic sweeps (`fleet-prismic-drift.yml` and `fleet-prismic-sync.yml`) carry its `PRISMIC_TOKEN_<NAME>: ${{ secrets.PRISMIC_TOKEN_<NAME> }}` line on reddoor-maintenance `main`. A missing line reads `missing`, and a failed read reads `unverified`, so `launch` stops until the line exists or the step is named in `--allow-missing`. A site with no Prismic repository the sweeps cover reads `ok`; a row with no Git repo reads `missing`. Whether the secret itself is set cannot be read here and stays a runbook step (`site-launch.md` step 15).
+
+  Mantis Landscaping went live on 2026-12-09 without its line, and the next night's sync failed on it (#2361).
+
+### Patch Changes
+
+- 5eb3798: The Lighthouse audit's `@lhci/cli` range (`LHCI_VERSION`) is now read from this package's own `package.json` at load, instead of being written out a second time by hand. Before this, a Renovate bump of `@lhci/cli` left the hand-written range behind: the installed copy fell outside it, and every run went to `npx` instead of the version this package installs. If `package.json` cannot be read, the audit now reports an error for that site, where it would have run whatever `npx` resolves.
+
+  Renovate's #2339 (`^0.16.0` to `^0.17.0`) failed `build` four nights running on this.
+
 ## 0.123.0
 
 ### Minor Changes
