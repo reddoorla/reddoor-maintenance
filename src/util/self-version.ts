@@ -20,27 +20,46 @@ import { dirname, join } from "node:path";
  * explicitly or fail loudly).
  */
 export function selfPackageVersion(callerImportMetaUrl: string): string {
+  return readSelfPackageJson(callerImportMetaUrl)?.version ?? "0.0.0";
+}
+
+type SelfPackageJson = {
+  name?: string;
+  version?: string;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+};
+
+/** This package's own package.json, found by the walk-up described above, or
+ *  undefined when none is reachable or it cannot be read. */
+function readSelfPackageJson(callerImportMetaUrl: string): SelfPackageJson | undefined {
   try {
     let dir = dirname(fileURLToPath(callerImportMetaUrl));
     while (true) {
       const candidate = join(dir, "package.json");
       if (existsSync(candidate)) {
-        const raw = readFileSync(candidate, "utf-8");
-        const pkg = JSON.parse(raw) as { name?: string; version?: string };
+        const pkg = JSON.parse(readFileSync(candidate, "utf-8")) as SelfPackageJson;
         // Only accept OUR package.json — keep walking past random ancestor
         // package.jsons (the consumer's own, anything in node_modules) that
         // happen to sit above the bundle.
-        if (pkg.name === "@reddoorla/maintenance") {
-          return pkg.version ?? "0.0.0";
-        }
+        if (pkg.name === "@reddoorla/maintenance") return pkg;
       }
       const parent = dirname(dir);
-      if (parent === dir) return "0.0.0";
+      if (parent === dir) return undefined;
       dir = parent;
     }
   } catch {
-    return "0.0.0";
+    return undefined;
   }
+}
+
+/** The range this package's own package.json declares for `name`, from
+ *  `dependencies` or `devDependencies`, or undefined when it declares none or
+ *  is unreachable. Lets a pin in code follow the one Renovate bumps, instead of
+ *  restating it by hand (P1-155: `LHCI_VERSION` drifted at the 0.17 minor). */
+export function selfDependencyRange(callerImportMetaUrl: string, name: string): string | undefined {
+  const pkg = readSelfPackageJson(callerImportMetaUrl);
+  return pkg?.dependencies?.[name] ?? pkg?.devDependencies?.[name];
 }
 
 /** Caret-pinned range against this package's own version: e.g. "^0.6.2". */
