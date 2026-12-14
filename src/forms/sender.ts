@@ -24,8 +24,11 @@ export const FORMS_FROM = "forms@reddoorla.com";
 export const VERIFIED_SENDER_DOMAINS: readonly string[] = ["reddoorla.com", "roalson.com"];
 
 /** One bare address: no display name, no angle brackets, no whitespace, no
- *  comma, so a stored value can never smuggle a second header or recipient. */
-const BARE_ADDRESS_RE = /^[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)$/;
+ *  comma, so a stored value can never smuggle a second header or recipient.
+ *  The local part is a dot-atom (no leading, trailing or doubled dot): Resend
+ *  refuses such a From, and a refused From would lose the lead's email. */
+const BARE_ADDRESS_RE =
+  /^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)$/;
 
 /** True when `addr` (already trimmed) is one bare address on a verified domain. */
 export function isVerifiedSenderAddress(addr: string): boolean {

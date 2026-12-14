@@ -619,9 +619,26 @@ describe("per-site From address (sites.forms_from)", () => {
     ["a header-injection attempt", "forms@roalson.com>\r\nBcc: x@evil.example"],
     ["two addresses", "forms@roalson.com, other@roalson.com"],
     ["no address at all", "roalson.com"],
+    ["a leading dot in the local part", ".@roalson.com"],
+    ["a doubled dot in the local part", "a..b@roalson.com"],
+    ["a trailing dot in the local part", "forms.@roalson.com"],
   ])("refuses %s", (_label, formsFrom) => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(formsFromAddress(roalson({ formsFrom }))).toBe("forms@reddoorla.com");
+  });
+
+  it("the emails actually sent carry the site's address (through makeNotify)", async () => {
+    const sent: Array<{ from: string }> = [];
+    const notify = makeNotify(async (input) => {
+      sent.push(input);
+      return { messageId: `m${sent.length}` };
+    });
+    const outcome = await notify(roalson({ formsFrom: "forms@roalson.com" }), lead());
+    expect(outcome.status).toBe("sent");
+    expect(sent.map((s) => s.from)).toEqual([
+      "Roalson Interests Forms <forms@roalson.com>",
+      "Roalson Interests <forms@roalson.com>",
+    ]);
   });
 
   it("accepts a verified domain in any letter case, and trims", () => {

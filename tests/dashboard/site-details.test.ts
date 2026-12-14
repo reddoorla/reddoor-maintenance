@@ -509,7 +509,7 @@ describe("the webhook URLs are checked at save, with the forwarders' rule", () =
 
 describe("formsFrom is checked at save, with the send path's rule", () => {
   // The same predicate the forms code applies before using the address
-  // (forms/notify.ts isVerifiedSenderAddress), so an address that saves is one
+  // (forms/sender.ts isVerifiedSenderAddress), so an address that saves is one
   // the next submission will actually send from.
   const status = async (v: string) => {
     const { deps, writes } = harness();
