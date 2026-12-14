@@ -331,6 +331,8 @@ reddoor-maint match-harness --fleet turso --ref https://client.webflow.io --matr
 
 `--ref` is **required**. The harness gates against a live reference; with no reference it can only ever report an absence of errors, so the recipe refuses instead of installing something that goes green on nothing. `--cand` defaults to `http://localhost:5173` and `--matrix` to `1440,834,390`.
 
+`--scroll-page-time <ms>` writes `scrollPageTime` into a new `harness.json`, so the gate gives the reference that much page time at each scroll step (`page-diff --scroll-page-time`, claude-skills#30). Use 250 for a Blux reference, which loads its photos and reveals from timers and otherwise captures blank below the hero. An existing `harness.json` is the site's and is never rewritten: add the key by hand, with a LEDGER line (#2382).
+
 What lands, and who owns it:
 
 | Installed                                                                                                           | Owner                                             |
