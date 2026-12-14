@@ -868,4 +868,11 @@ export const MIGRATIONS: Migration[] = [
     id: "0066_reports_leads_previous",
     sql: `ALTER TABLE reports ADD COLUMN leads_previous INTEGER;`,
   },
+  {
+    // 2026-12-14 (Roalson): the address a site's form emails come from, when
+    // its domain is verified in Resend (forms/sender.ts). NULL sends from
+    // forms@reddoorla.com, as every site did before. Add-only.
+    id: "0067_sites_forms_from",
+    sql: `ALTER TABLE sites ADD COLUMN forms_from TEXT;`,
+  },
 ];

@@ -31,6 +31,7 @@ export function makeWebsiteRow(over: Partial<WebsiteRow> = {}): WebsiteRow {
     reportRecipientsTo: null,
     reportRecipientsCc: null,
     reddoorContact: null,
+    formsFrom: null,
     acceptedWatchConditions: [],
     headerImage: null,
     pScore: null,

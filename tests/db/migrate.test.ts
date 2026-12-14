@@ -73,6 +73,7 @@ describe("runMigrations", () => {
       "0064_sites_reddoor_contact",
       "0065_reports_leads_current",
       "0066_reports_leads_previous",
+      "0067_sites_forms_from",
     ]);
     const tables = await client.execute(
       "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
@@ -157,6 +158,7 @@ describe("runMigrations", () => {
       "0064_sites_reddoor_contact",
       "0065_reports_leads_current",
       "0066_reports_leads_previous",
+      "0067_sites_forms_from",
     ]);
   });
 
@@ -245,6 +247,7 @@ describe("runMigrations", () => {
       "0064_sites_reddoor_contact",
       "0065_reports_leads_current",
       "0066_reports_leads_previous",
+      "0067_sites_forms_from",
     ]);
   });
 
@@ -336,6 +339,7 @@ describe("runMigrations", () => {
       "0064_sites_reddoor_contact",
       "0065_reports_leads_current",
       "0066_reports_leads_previous",
+      "0067_sites_forms_from",
     ]);
   });
 });

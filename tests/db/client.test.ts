@@ -101,6 +101,7 @@ describe("openDb", () => {
       "0064_sites_reddoor_contact",
       "0065_reports_leads_current",
       "0066_reports_leads_previous",
+      "0067_sites_forms_from",
     ]);
     await db.destroy();
   });

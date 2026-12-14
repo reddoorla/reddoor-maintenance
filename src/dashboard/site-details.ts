@@ -6,6 +6,7 @@ import { isOwnerRepo } from "../util/owner-repo.js";
 import { isHttpUrl, isPublicHttpsUrl } from "../util/url.js";
 import { normalizeSearchConsoleProperty } from "../reports/search/property.js";
 import { SUBMISSION_FORM_TYPES } from "../forms/types.js";
+import { isVerifiedSenderAddress } from "../forms/sender.js";
 
 /**
  * Status options the editor offers, expressed as the values the "Status" column
@@ -68,7 +69,8 @@ type FieldKind =
   | "bool"
   | "multiselect"
   | "secret"
-  | "searchConsoleProperty";
+  | "searchConsoleProperty"
+  | "formsFrom";
 export type EditableField = {
   column: string;
   kind: FieldKind;
@@ -92,6 +94,10 @@ export const EDITABLE_SITE_FIELDS: Record<string, EditableField> = {
   reportRecipientsTo: { column: "Report recipients (To)", kind: "emails" },
   reportRecipientsCc: { column: "Report recipients (CC)", kind: "emails" },
   reddoorContact: { column: "Reddoor contact", kind: "emails" },
+  // The sender of the site's form emails. Checked at save with the predicate
+  // the send path applies (forms/sender.ts), so only a Resend-verified domain
+  // saves; empty clears it back to forms@reddoorla.com.
+  formsFrom: { column: "Forms From", kind: "formsFrom" },
   copyIntro: { column: "Copy — Intro", kind: "text", maxLen: 2000 },
   copyContact: { column: "Copy — Contact", kind: "text", maxLen: 2000 },
   copyFooter: { column: "Copy — Footer", kind: "text", maxLen: 2000 },
@@ -225,6 +231,8 @@ export function normalizeFieldValue(f: EditableField, raw: string): CellValue | 
       return v.length <= (f.maxLen ?? 500) ? v : null;
     case "searchConsoleProperty":
       return v === "" ? "" : normalizeSearchConsoleProperty(v);
+    case "formsFrom":
+      return v === "" ? "" : isVerifiedSenderAddress(v) ? v : null;
     case "text":
       return v.length <= (f.maxLen ?? 500) ? v : null;
   }
