@@ -119,11 +119,10 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   the input, rewrite over a library) to patching the patch. A cut that
   removes an earlier round's fix reopens that finding: name it in the PR
   body, and the next round checks it. A cut that drops scope the brief asked
-  for is a fork: it is asked, never taken. At a stop, the cut or redesign is
-  the first option listed (your pick and its reason still come first), and
-  "fix and another round" comes after it. The unasked sixth round above uses
-  this rule's scope, and it is not open when round five's findings came from
-  round four's fix: then the worker asks. Why: in 9 of the 20 reviewed PRs
+  for is a fork: it is asked, never taken. At a stop, list your pick first;
+  if it is not the cut or redesign, that is the next option, before "fix and
+  another round". The unasked sixth round above looks at the round-five fix
+  as this rule scopes it. Why: in 9 of the 20 reviewed PRs
   the audit sampled, later rounds were regressions of the last fix (#2319's
   rounds 3 to 5 ended with a password printed in an error), and every chain
   in the sample that ended, ended on a cut or a redesign
@@ -144,8 +143,8 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
     the PR.
 
   The content case covers only content a site renders, never a security,
-  credential or data-loss finding, nor input from a user, the network or a
-  CLI argument. A defect reproduced with live content or user input is never
+  credential or data-loss finding, nor input from a site visitor, a form
+  submitter, the network or a CLI argument. A defect reproduced with live content or user input is never
   a `decision`; one reproducible only with content no live page has can be.
   When the worker relabels a reviewer's finding as `decision`, the PR body
   quotes the reviewer's label beside the reason. Every lens prompt lists the
@@ -154,7 +153,9 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   unless the reviewer's own text calls it cosmetic or non-behavioural, and
   ASK and OUTSIDE are `decision`. Why: reddoorla/roalson-interests#413's
   round 1 rated "major" the prices still readable in Prismic, a choice its
-  brief made, while calling it "not a code defect".
+  brief made, while calling it "not a code defect"; and
+  reddoorla/julia-johnson#10's rounds 6 to 8 (about $24) chased a caption
+  case no photo has.
 
 - **The mutations are named before the code.** A brief lists the mutations the
   worker commits to running against its own tests. Run each, record whether a

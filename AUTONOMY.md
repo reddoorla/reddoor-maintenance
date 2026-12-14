@@ -45,7 +45,8 @@ Local + reversible-remote. The agent does these freely:
 - Turso **writes** (idempotent, restorable from the nightly backup) from the audit
   pipeline.
 - Behavior-changing `feat` merges — allowed unattended **only** when CI is green
-  AND a 3-lens adversarial review is clean. Logged in the journal so the arc is
+  AND a 3-lens adversarial review is clean (from round 3, a clean
+  fix-scoped round closes it: `CLAUDE.md`'s review-rounds rules). Logged in the journal so the arc is
   reviewable after the fact.
 
 ### 🔴 RED — never autonomous (human checkpoint, every time)
@@ -132,7 +133,7 @@ safe:
    distinct lenses; **every real finding is folded in before merge**, except
    that a round whose findings are all minors files them as issues instead,
    and a `decision` goes to the PR body or, when it is an open choice, to the
-   operator
+   operator, or to an issue for a content case no live page has
    (`CLAUDE.md` → "Worker sessions ask a blocking question once, with all its
    context") (this loop has caught a Ctrl-C regression, a stale-`dist` hole, and a misleading-error
    gap in recent work).
