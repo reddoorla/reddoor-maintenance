@@ -42,7 +42,11 @@ describe("lhciInvocation (which lhci the audit runs)", () => {
     });
 
     // Control: the same package at a version inside the range is run directly.
-    writeFileSync(pkgPath, JSON.stringify({ version: "0.16.4", bin: { lhci: "./src/cli.js" } }));
+    // The floor of LHCI_VERSION itself, so the control follows package.json's
+    // range at each lhci minor instead of naming one (P1-155).
+    const inRange = LHCI_VERSION.replace(/^\^/, "");
+    expect(satisfiesCaret(inRange, LHCI_VERSION)).toBe(true);
+    writeFileSync(pkgPath, JSON.stringify({ version: inRange, bin: { lhci: "./src/cli.js" } }));
     expect(lhciInvocation(CONFIG, () => pkgPath, {})).toEqual({
       cmd: process.execPath,
       args: [join(pkgDir, "src/cli.js"), "autorun", `--config=${CONFIG}`],
@@ -69,6 +73,17 @@ describe("lhciInvocation (which lhci the audit runs)", () => {
   it("ignores an empty REDDOOR_LHCI_BIN", () => {
     const inv = lhciInvocation(CONFIG, undefined, { REDDOOR_LHCI_BIN: "" });
     expect(inv.cmd).toBe(process.execPath);
+  });
+
+  it("fails loudly, naming the cause, when the @lhci/cli range cannot be read", () => {
+    // P1-155: LHCI_VERSION is read from package.json. If that read finds
+    // nothing, running `npx @lhci/cli@` (whatever npm resolves) would be the
+    // silent drift the pin exists to stop, so the audit errors instead.
+    expect(() => lhciInvocation(CONFIG, undefined, {}, "")).toThrow(/@lhci\/cli.*package\.json/);
+    // The test seam still wins, since it names its own lhci.
+    expect(lhciInvocation(CONFIG, undefined, { REDDOOR_LHCI_BIN: "/tmp/fake-lhci" }, "").cmd).toBe(
+      "/tmp/fake-lhci",
+    );
   });
 
   it("pins LHCI_VERSION to the range package.json declares for @lhci/cli", () => {

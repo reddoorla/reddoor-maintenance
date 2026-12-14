@@ -14,10 +14,15 @@ import { portInUse, spawnOutput, withPortRetry } from "../util/port-retry.js";
 import { readJsonIfExists } from "../util/fs.js";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { selfDependencyRange } from "../util/self-version.js";
 
-/** The range package.json pins for @lhci/cli. The npx fallback names it, so a
- *  machine without the package installed still runs this version. */
-export const LHCI_VERSION = "^0.16.0";
+/** The range this package's own package.json declares for @lhci/cli, read at
+ *  load so it cannot drift from the one Renovate bumps (P1-155: a hand-written
+ *  "^0.16.0" here sent every run to npx once 0.17 was installed). The npx
+ *  fallback names it, so a machine without the package installed still runs
+ *  this version. Empty when package.json cannot be read; `lhciInvocation`
+ *  then refuses to run. */
+export const LHCI_VERSION: string = selfDependencyRange(import.meta.url, "@lhci/cli") ?? "";
 
 /** Does `version` satisfy the caret range `range` (`^X.Y.Z`), as npm reads it?
  *  `^0.Y.Z` allows only 0.Y.*, at or above Z; `^X.Y.Z` with X > 0 allows X.*.*
@@ -39,16 +44,22 @@ export function satisfiesCaret(version: string | undefined, range: string): bool
  *  and wins: it is the seam a test uses to supply a fake lhci, now that a bare
  *  `npx` on PATH is no longer what runs. Otherwise prefers the @lhci/cli this package resolves,
  *  run under node: `npx @lhci/cli` runs whatever the npm cache holds, which is
- *  not the version the repo pins. Falls back to npx pinned to LHCI_VERSION when
- *  the package is not installed, or resolves outside LHCI_VERSION (a fleet
- *  site's own older copy). */
+ *  not the version the repo pins. Falls back to npx pinned to `range`
+ *  (LHCI_VERSION unless a test passes another) when the package is not
+ *  installed, or resolves outside it (a fleet site's own older copy). Throws
+ *  when `range` is empty: package.json could not be read. */
 export function lhciInvocation(
   configPath: string,
   resolve: (id: string) => string = (id) => createRequire(import.meta.url).resolve(id),
   env: NodeJS.ProcessEnv = process.env,
+  range: string = LHCI_VERSION,
 ): { cmd: string; args: string[] } {
   const tail = ["autorun", `--config=${configPath}`];
   if (env.REDDOOR_LHCI_BIN) return { cmd: env.REDDOOR_LHCI_BIN, args: tail };
+  if (!range)
+    throw new Error(
+      "no @lhci/cli range: @reddoorla/maintenance's package.json could not be read or declares none, so which lhci to run is unknown",
+    );
   try {
     const pkgPath = resolve("@lhci/cli/package.json");
     const pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as {
@@ -58,12 +69,12 @@ export function lhciInvocation(
     const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.lhci;
     // On a fleet site this resolves the site's own @lhci/cli (onboarding pins
     // an older range), so a copy outside the pin is passed over for the npx.
-    if (bin && satisfiesCaret(pkg.version, LHCI_VERSION))
+    if (bin && satisfiesCaret(pkg.version, range))
       return { cmd: process.execPath, args: [join(dirname(pkgPath), bin), ...tail] };
   } catch {
     // Not installed here: fall through to the pinned npx.
   }
-  return { cmd: "npx", args: ["--yes", `@lhci/cli@${LHCI_VERSION}`, ...tail] };
+  return { cmd: "npx", args: ["--yes", `@lhci/cli@${range}`, ...tail] };
 }
 
 type ManifestEntry = {
