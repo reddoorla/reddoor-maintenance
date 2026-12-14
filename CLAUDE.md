@@ -71,8 +71,9 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   `AUTONOMY.md`'s six stop conditions.
 - **Five dirty review rounds, then stop; a minors-only round is clean**
   (the operator, 2026-10-12, Operator decisions 107(a)). Label every finding
-  `blocker`, `critical`, `major`, `minor` or `nit`; a minor is `minor` or
-  `nit`, and anything else, unlabelled included, is a real defect. A
+  `blocker`, `critical`, `major`, `minor` or `nit`, or `decision` (below); a
+  minor is `minor` or `nit`, and anything else but `decision`, unlabelled
+  included, is a real defect. A
   minors-only round is clean: file each minor as an issue in the PR's repo,
   link them from the PR body, and stop reviewing. A minor in a file the PR
   already touches, whose fix needs no new test, is folded in instead (the
@@ -104,6 +105,38 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   while a reproduced behaviour defect is unfixed (a concrete input and the
   wrong output it gives, through the entry point production uses); the
   operator can still choose it.
+
+- **From round 3, a round reviews the previous fix; when that fix caused the
+  finding, offer a cut first** (the operator, 2026-12-14: "take all 3", R1 of
+  the workspace's `audits/2026-12-14-agent-review-practice/report.md`).
+  Rounds 3 onward review the previous round's fix diff and the code that
+  calls it, with the lenses that diff needs, not the whole PR again; a fix
+  that reaches code outside the PR's earlier diff widens the round to that
+  code. When a round's real findings were introduced by the previous round's
+  fix, say so in the PR body, and prefer a redesign within the brief's scope
+  (remove the mechanism, narrow the input, rewrite over a library) to
+  patching the patch. At a stop, the question's first option is that cut or
+  redesign, and "fix and another round" comes after it. A cut that drops
+  scope the brief asked for is a fork: it is asked, never taken. Why: in 9 of
+  20 reviewed PRs, later rounds were regressions of the last fix (#2319's
+  rounds 3 to 5 ended with a password printed in an error), and every chain
+  that ended, ended on a cut or a redesign (reddoorla/julia-johnson#10, P1-140 round 9,
+  reddoorla/reddoor-website#380 round 8).
+
+- **`decision` is a label outside the severity scale** (the operator,
+  2026-12-14, R2 of the same report). A finding that would reopen a choice
+  the brief, a decision file or the operator already made, or that needs
+  content or input no live page has today, is labelled `decision`. It does
+  not make a round dirty. It goes into the PR body, and a new one into a
+  decision file for the operator. A reproduced behaviour defect is never a
+  `decision`. Every lens prompt lists the brief's settled choices under
+  "Settled; do not re-rate". The shepherd plugin's labels map in: MUST is
+  `blocker` to `major` as the worker rates it, SHOULD is `minor` or above as
+  the worker judges, ASK and OUTSIDE are `decision`. Why:
+  reddoorla/roalson-interests#413's round 1 rated "major" the prices still
+  readable in Prismic, a choice its brief made, while calling it "not a code
+  defect"; reddoorla/julia-johnson#10's rounds 6 to 8 (about $24) chased a caption case
+  no photo has.
 
 - **The mutations are named before the code.** A brief lists the mutations the
   worker commits to running against its own tests. Run each, record whether a
