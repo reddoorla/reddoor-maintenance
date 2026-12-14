@@ -79,9 +79,7 @@ describe("lhciInvocation (which lhci the audit runs)", () => {
     // P1-155: LHCI_VERSION is read from package.json. If that read finds
     // nothing, running `npx @lhci/cli@` (whatever npm resolves) would be the
     // silent drift the pin exists to stop, so the audit errors instead.
-    expect(() => lhciInvocation(CONFIG, undefined, {}, "")).toThrow(
-      /@lhci\/cli.*package\.json/,
-    );
+    expect(() => lhciInvocation(CONFIG, undefined, {}, "")).toThrow(/@lhci\/cli.*package\.json/);
     // The test seam still wins, since it names its own lhci.
     expect(lhciInvocation(CONFIG, undefined, { REDDOOR_LHCI_BIN: "/tmp/fake-lhci" }, "").cmd).toBe(
       "/tmp/fake-lhci",
