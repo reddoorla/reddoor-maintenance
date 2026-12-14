@@ -59,7 +59,8 @@ function readSelfPackageJson(callerImportMetaUrl: string): SelfPackageJson | und
  *  restating it by hand (P1-155: `LHCI_VERSION` drifted at the 0.17 minor). */
 export function selfDependencyRange(callerImportMetaUrl: string, name: string): string | undefined {
   const pkg = readSelfPackageJson(callerImportMetaUrl);
-  return pkg?.dependencies?.[name] ?? pkg?.devDependencies?.[name];
+  const range = pkg?.dependencies?.[name] ?? pkg?.devDependencies?.[name];
+  return typeof range === "string" ? range : undefined;
 }
 
 /** Caret-pinned range against this package's own version: e.g. "^0.6.2". */
