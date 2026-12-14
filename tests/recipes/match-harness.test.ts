@@ -225,8 +225,21 @@ if (process.argv.includes("--version")) {
   console.log("page-diff 0.0.0 report-schema 1");
   process.exit(0);
 }
+// The usage line, as the real page-diff prints it when --ref is missing.
+// gate.sh reads it to learn whether this page-diff takes --scroll-page-time;
+// STUB_PD_OLD stands in for a page-diff from before claude-skills#30.
+if (!arg("--ref")) {
+  console.error(
+    process.env.STUB_PD_OLD
+      ? "usage: page-diff --ref <url> --cand <url> [--viewports 1440,390] [--out ./out]"
+      : "usage: page-diff --ref <url> --cand <url> [--viewports 1440,390] [--scroll-page-time 0] [--scroll-steps 80] [--out ./out]",
+  );
+  process.exit(2);
+}
 const mode = process.env.STUB_PD_MODE ?? "ok";
 if (mode === "crash") throw new Error("page.goto: net::ERR_CONNECTION_REFUSED");
+// An old page-diff drops the flag silently, so its report says 0.
+const spt = process.env.STUB_PD_OLD ? 0 : Number(arg("--scroll-page-time") ?? 0);
 
 const out = arg("--out") ?? "./out";
 const rawVw = arg("--viewports") ?? "";
@@ -274,10 +287,16 @@ writeFileSync(
       neutralizeMedia: false,
       maskPhotos: mode === "photos",
       truncated: false,
+      scrollPageTimeMs: spt,
+      scrollSteps: spt > 0 ? Number(arg("--scroll-steps")) : null,
     },
     overallPass,
     regions: kept,
   }),
+);
+console.log(
+  "page-diff — " + (overallPass ? "PASS" : "FAIL") + "  (threshold=" + (arg("--threshold") ?? 0.1) +
+    (spt > 0 ? ", scroll-page-time=" + spt + "ms x " + arg("--scroll-steps") + " steps" : "") + ")",
 );
 process.exit(overallPass ? 0 : 1);
 `;
@@ -466,6 +485,46 @@ describe("recipes/match-harness", () => {
     const cfg = JSON.parse(await read(cwd, "matching/harness.json")) as Record<string, unknown>;
     expect(cfg.cand).toBe("http://localhost:4173");
     expect(cfg.matrix).toEqual([1280, 768]);
+  });
+
+  it("writes scrollPageTime into a new harness.json, after maxHeightDelta, when asked", async () => {
+    // A Blux site needs 250 (reddoorla/the-tower-burbank#20): its reference
+    // loads photos and reveals from timers.
+    const cwd = await copyFixtureToTmp(pristine);
+    await matchHarness(
+      { path: cwd },
+      { ref: "https://ref.test", scrollPageTime: 250 },
+      { spawn: noopSpawn },
+    );
+    const raw = await read(cwd, "matching/harness.json");
+    const cfg = JSON.parse(raw) as Record<string, unknown>;
+    expect(cfg.scrollPageTime).toBe(250);
+    expect(Object.keys(cfg).indexOf("scrollPageTime")).toBe(
+      Object.keys(cfg).indexOf("maxHeightDelta") + 1,
+    );
+    // and the gate reads it
+    const env = await runIn(cwd, "node", ["matching/harness.mjs", "--env"]);
+    expect(env.out).toMatch(/^SCROLL_PAGE_TIME='250'$/m);
+  });
+
+  it("writes no scrollPageTime key without the option — a non-Blux site is as before", async () => {
+    const cwd = await copyFixtureToTmp(pristine);
+    await matchHarness({ path: cwd }, { ref: "https://ref.test" }, { spawn: noopSpawn });
+    const cfg = JSON.parse(await read(cwd, "matching/harness.json")) as Record<string, unknown>;
+    expect("scrollPageTime" in cfg).toBe(false);
+  });
+
+  it("never rewrites an existing site's harness.json to add scrollPageTime", async () => {
+    // harness.json is the SITE's record. A re-run with the option must not
+    // touch it; the site adds the key itself, with a LEDGER line.
+    const cwd = await install();
+    const before = await read(cwd, "matching/harness.json");
+    await matchHarness(
+      { path: cwd },
+      { ref: "https://ref.test", scrollPageTime: 250 },
+      { spawn: noopSpawn },
+    );
+    expect(await read(cwd, "matching/harness.json")).toBe(before);
   });
 
   it("refuses without a usable --ref, and writes nothing", async () => {
@@ -2882,6 +2941,11 @@ export const ACCEPTED = [
     { what: "a --mask-photos probe", meta: { maskPhotos: true }, why: /mask-photos/ },
     { what: "a truncated run", meta: { truncated: true }, why: /truncated/ },
     {
+      what: "a --pin-state diagnostic",
+      meta: { pinState: "document.querySelector('.hero').remove()" },
+      why: /pin-state/,
+    },
+    {
       what: "a run at someone else's threshold",
       meta: { threshold: 0.25 },
       why: /threshold 0\.25 != 0\.1/,
@@ -2951,6 +3015,271 @@ export const ACCEPTED = [
     expect(out).not.toMatch(/would not count/);
     expect(code).toBe(0);
   });
+
+  // --- the scroll page time (harness.json scrollPageTime / scrollSteps)
+  //
+  // A Blux reference loads its photos and reveals from timers, so a capture
+  // that scrolls with the page clock paused compares every band below the hero
+  // with a blank (reddoorla/claude-skills#30; reddoorla/the-tower-burbank#20).
+  // harness.json says how the reference must be loaded; a report taken any
+  // other way must not count, through either caller.
+  const SCROLL_ARMS: Array<{
+    what: string;
+    harness: Record<string, unknown>;
+    meta: Record<string, unknown>;
+    why: RegExp;
+  }> = [
+    {
+      what: "a run with no scroll page time where harness.json sets 250",
+      harness: { scrollPageTime: 250 },
+      meta: {},
+      why: /scroll-page-time 0ms != 250ms/,
+    },
+    {
+      what: "a run at another scroll page time",
+      harness: { scrollPageTime: 250 },
+      meta: { scrollPageTimeMs: 100, scrollSteps: 80 },
+      why: /scroll-page-time 100ms != 250ms/,
+    },
+    {
+      what: "a run at another step count",
+      harness: { scrollPageTime: 250 },
+      meta: { scrollPageTimeMs: 250, scrollSteps: 40 },
+      why: /scroll-steps 40 != 80/,
+    },
+    {
+      what: "a run at the configured time but another configured step count",
+      harness: { scrollPageTime: 250, scrollSteps: 40 },
+      meta: { scrollPageTimeMs: 250, scrollSteps: 80 },
+      why: /scroll-steps 80 != 40/,
+    },
+    {
+      what: "a scrolled run where harness.json sets no scroll page time",
+      harness: {},
+      meta: { scrollPageTimeMs: 250, scrollSteps: 80 },
+      why: /scroll-page-time 250ms != 0ms/,
+    },
+  ];
+
+  for (const arm of SCROLL_ARMS) {
+    it(`--check-run refuses ${arm.what}, and names why`, async () => {
+      const cwd = await install();
+      await patchHarness(cwd, arm.harness);
+      const started = new Date(Date.now() - 60_000).toISOString();
+      await writeReport(cwd, "out-arm-home", allPass(CORPUS), {
+        generatedAt: new Date().toISOString(),
+        viewports: [1440, 834, 390],
+        sections: [],
+        ...arm.meta,
+      });
+      const { code, out } = await runIn(cwd, "node", [
+        "matching/harness.mjs",
+        "--check-run",
+        "home",
+        "matching/out-arm-home",
+        started,
+      ]);
+      expect(out).toMatch(/next\.mjs would not count this run/);
+      expect(out).toMatch(arm.why);
+      expect(code).toBe(2);
+    });
+
+    it(`next.mjs will not score ${arm.what} either`, async () => {
+      const cwd = await install();
+      await patchHarness(cwd, arm.harness);
+      await writeReport(cwd, "out-arm-home", allPass(CORPUS), {
+        generatedAt: new Date().toISOString(),
+        viewports: [1440, 834, 390],
+        sections: [],
+        ...arm.meta,
+      });
+      const { code, out } = await runIn(cwd, "node", ["matching/next.mjs"]);
+      expect(out).toMatch(/no parseable gate run/);
+      expect(out).not.toMatch(/SCORE /);
+      expect(code).toBe(2);
+    });
+  }
+
+  it("--check-run GRANTS a report taken at the configured scroll page time and steps", async () => {
+    // Without this the refusals above are satisfied by a guard that refuses
+    // every scrolled run.
+    const cwd = await install();
+    await patchHarness(cwd, { scrollPageTime: 250 });
+    const started = new Date(Date.now() - 60_000).toISOString();
+    await writeReport(cwd, "out-arm-home", allPass(CORPUS), {
+      generatedAt: new Date().toISOString(),
+      viewports: [1440, 834, 390],
+      sections: [],
+      scrollPageTimeMs: 250,
+      scrollSteps: 80,
+    });
+    const { code, out } = await runIn(cwd, "node", [
+      "matching/harness.mjs",
+      "--check-run",
+      "home",
+      "matching/out-arm-home",
+      started,
+    ]);
+    expect(out).toMatch(/RUN OK/);
+    expect(code).toBe(0);
+  });
+
+  const BAD_SCROLL_CONFIG: Array<{ what: string; harness: Record<string, unknown>; why: RegExp }> = [
+    {
+      what: "a scrollPageTime given as a string",
+      harness: { scrollPageTime: "250" },
+      why: /scrollPageTime "250" must be a number of ms/,
+    },
+    {
+      what: "a negative scrollPageTime",
+      harness: { scrollPageTime: -1 },
+      why: /scrollPageTime -1 must be a number of ms/,
+    },
+    {
+      what: "a scrollSteps of 0",
+      harness: { scrollPageTime: 250, scrollSteps: 0 },
+      why: /scrollSteps 0 must be a positive integer/,
+    },
+    {
+      what: "a fractional scrollSteps",
+      harness: { scrollPageTime: 250, scrollSteps: 2.5 },
+      why: /scrollSteps 2\.5 must be a positive integer/,
+    },
+    {
+      what: "scrollSteps with no scroll page time",
+      harness: { scrollSteps: 40 },
+      why: /scrollSteps is set but scrollPageTime is 0/,
+    },
+  ];
+
+  for (const bad of BAD_SCROLL_CONFIG) {
+    it(`gate.sh refuses to start on ${bad.what}, before any run`, async () => {
+      const cwd = await install();
+      await writeSpec(cwd, ["home"]);
+      // gate() patches ref and refMark over this, keeping the bad key
+      await patchHarness(cwd, bad.harness);
+      const { code, out } = await gate(cwd, "ok");
+      expect(out).toMatch(bad.why);
+      expect(out).not.toMatch(/########## home/);
+      expect(code).toBe(2);
+    });
+  }
+
+  it("gate.sh passes the scroll page time to page-diff, prints its header, and counts the run", async () => {
+    const cwd = await install();
+    await writeSpec(cwd, ["home"]);
+    await patchHarness(cwd, { scrollPageTime: 250 });
+    const { code, out } = await gate(cwd, "ok");
+    expect(out).toMatch(/page-diff — PASS {2}\(threshold=0\.1, scroll-page-time=250ms x 80 steps\)/);
+    expect(out).toMatch(/ALL DONE \(smoke\) — 1 of 1 page\(s\) measured/);
+    expect(code).toBe(0);
+    const report = JSON.parse(
+      await readFile(join(cwd, "matching/out-smoke-home/report.json"), "utf-8"),
+    ) as { meta: { scrollPageTimeMs: number; scrollSteps: number } };
+    expect(report.meta.scrollPageTimeMs).toBe(250);
+    expect(report.meta.scrollSteps).toBe(80);
+  });
+
+  it("gate.sh passes no scroll flag when harness.json sets none — a site's runs are as before", async () => {
+    const cwd = await install();
+    await writeSpec(cwd, ["home"]);
+    const { code, out } = await gate(cwd, "ok");
+    expect(out).toMatch(/page-diff — PASS {2}\(threshold=0\.1\)/);
+    expect(out).toMatch(/ALL DONE/);
+    expect(code).toBe(0);
+    const report = JSON.parse(
+      await readFile(join(cwd, "matching/out-smoke-home/report.json"), "utf-8"),
+    ) as { meta: { scrollPageTimeMs: number } };
+    expect(report.meta.scrollPageTimeMs).toBe(0);
+  });
+
+  it("gate.sh refuses a page-diff that does not take --scroll-page-time, before any run", async () => {
+    // Its argument parser drops an unknown flag silently, so the run would
+    // capture the reference blank and only --check-run would notice.
+    const cwd = await install();
+    await writeSpec(cwd, ["home"]);
+    await patchHarness(cwd, { scrollPageTime: 250 });
+    const { code, out } = await gate(cwd, "ok", ["smoke", "home"], { STUB_PD_OLD: "1" });
+    expect(out).toMatch(/does not take --scroll-page-time/);
+    expect(out).not.toMatch(/########## home/);
+    expect(code).toBe(2);
+  });
+
+  it("strikes.mjs leaves runs at another scroll page time out of a region's history", async () => {
+    // Three blank-reference runs at 0, then one real run at 250, all flat. The
+    // old runs must not make three strikes against the first real one.
+    const cwd = await install();
+    await patchHarness(cwd, { scrollPageTime: 250 });
+    await flatCorpus(cwd); // four runs, no scrollPageTimeMs: taken at 0
+    const control = await runIn(cwd, "node", ["matching/strikes.mjs"]);
+    expect(control.out).toMatch(/clear/);
+    expect(control.code).toBe(0);
+    // the same four, now taken at 250: they are comparable, so the stall shows
+    for (const i of [1, 2, 3, 4]) {
+      const p = join(cwd, "matching", `out-r${i}-home`, "report.json");
+      const j = JSON.parse(await readFile(p, "utf-8")) as { meta: Record<string, unknown> };
+      j.meta.scrollPageTimeMs = 250;
+      j.meta.scrollSteps = 80;
+      await writeFile(p, JSON.stringify(j), "utf-8");
+    }
+    const stalled = await runIn(cwd, "node", ["matching/strikes.mjs"]);
+    expect(stalled.out).toMatch(/STALLED — 1 failing region\(s\)/);
+    expect(stalled.code).toBe(1);
+  });
+
+  it("strikes.mjs leaves an OLD-SCHEMA run at another scroll page time out of the history", async () => {
+    // uncountable() answers "schema" before any other arm. Strikes waives the
+    // schema, so it must still ask the rest: three schema-0 blank-reference
+    // runs must not stall the first real run.
+    const cwd = await install();
+    await patchHarness(cwd, { scrollPageTime: 250 });
+    await flatCorpus(cwd);
+    for (const i of [1, 2, 3]) {
+      const p = join(cwd, "matching", `out-r${i}-home`, "report.json");
+      const j = JSON.parse(await readFile(p, "utf-8")) as { meta: Record<string, unknown> };
+      delete j.meta.schemaVersion;
+      await writeFile(p, JSON.stringify(j), "utf-8");
+    }
+    const p4 = join(cwd, "matching", "out-r4-home", "report.json");
+    const j4 = JSON.parse(await readFile(p4, "utf-8")) as { meta: Record<string, unknown> };
+    j4.meta.scrollPageTimeMs = 250;
+    j4.meta.scrollSteps = 80;
+    await writeFile(p4, JSON.stringify(j4), "utf-8");
+    const { code, out } = await runIn(cwd, "node", ["matching/strikes.mjs"]);
+    expect(out).toMatch(/clear/);
+    expect(code).toBe(0);
+  });
+
+  for (const probe of [
+    { what: "another step count", meta: { scrollPageTimeMs: 250, scrollSteps: 20 } },
+    { what: "a pin", meta: { scrollPageTimeMs: 250, scrollSteps: 80, pinState: "1" } },
+    {
+      what: "a mask, written at an old schema",
+      meta: { scrollPageTimeMs: 250, scrollSteps: 80, mask: ["top"], schemaVersion: 0 },
+    },
+  ])
+    it(`strikes.mjs: a later probe at ${probe.what} does not clear a stall next.mjs still scores`, async () => {
+      // Four comparable flat runs stall; a fifth run the scorer refuses, with
+      // the region apparently fixed, must not read as the improvement.
+      const cwd = await install();
+      await patchHarness(cwd, { scrollPageTime: 250 });
+      await flatCorpus(cwd);
+      for (const i of [1, 2, 3, 4]) {
+        const p = join(cwd, "matching", `out-r${i}-home`, "report.json");
+        const j = JSON.parse(await readFile(p, "utf-8")) as { meta: Record<string, unknown> };
+        j.meta.scrollPageTimeMs = 250;
+        j.meta.scrollSteps = 80;
+        await writeFile(p, JSON.stringify(j), "utf-8");
+      }
+      await writeReport(cwd, "out-r5-home", allPass(CORPUS_ANCHORED), {
+        ref: "https://ref.test/",
+        generatedAt: "2026-09-05T00:00:00.000Z",
+        ...probe.meta,
+      });
+      const { code, out } = await runIn(cwd, "node", ["matching/strikes.mjs"]);
+      expect(out).toMatch(/STALLED — 1 failing region\(s\)/);
+      expect(code).toBe(1);
+    });
 
   it("--check-run refuses a report one second older than the run, not just a 2020 one", async () => {
     // The freshness arm is `at < since`, with no slack. The only stale fixture

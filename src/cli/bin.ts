@@ -609,6 +609,10 @@ cli
   .option("--cand <url>", "Candidate origin (default http://localhost:5173)")
   .option("--matrix <list>", "Breakpoint matrix, comma-separated (default 1440,834,390)")
   .option(
+    "--scroll-page-time <ms>",
+    "ms of page time per scroll step, written to a new harness.json as scrollPageTime (250 for a Blux reference)",
+  )
+  .option(
     "--fleet <inventory>",
     'Inventory file (.json or .mjs/.js), or "turso" to read the fleet roster from the database',
   )
@@ -620,6 +624,7 @@ cli
         ref?: string;
         cand?: string;
         matrix?: string | number;
+        scrollPageTime?: string | number;
         fleet?: string;
         workdir?: string;
         cwd?: string;

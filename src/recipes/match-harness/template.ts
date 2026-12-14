@@ -84,6 +84,45 @@ export const REF_MARK = CFG.refMark;
 export const CAND_MARK = CFG.candMark;
 export const SELF_HOSTS = CFG.selfHosts ?? [];
 
+// HOW THE REFERENCE IS LOADED, both optional and passed by gate.sh to
+// page-diff. Without them page-diff scrolls with the page clock paused, which
+// is right for a page that loads its media from scroll EVENTS and wrong for one
+// that loads them from TIMERS. Blux arms its photo loader from a 200ms scroll
+// debounce and reveals .block-effects from timers, so on the live Tower the
+// default capture loaded 5 of 41 photos, and every band below the hero was
+// compared against a blank. With scroll-page-time 250 it loaded 41 of 41 and
+// 12 of 12 reveals at 1440, 900, 834 and 390 (reddoor-workspace
+// reports/2026-12-14-p1-145-matching-scroll-capture/; claude-skills#30).
+//
+//   scrollPageTime  ms of page time granted at each scroll step; 0 = off
+//   scrollSteps     how many steps the scroll takes (page-diff's default, 80)
+//
+// Both are conditions the pixels were taken under, so uncountable() below
+// refuses a report taken with a different scroll page time or step count, and
+// strikes.mjs leaves such a run out of a region's history: a run without the
+// scroll page time is exactly the blank-below-the-hero capture this setting
+// exists to stop. page-diff's --pin-state is deliberately NOT configurable
+// here: a pin is arbitrary JS run on both pages, so a counted pinned run would
+// be an unledgered mask set in config. It stays a diagnostic.
+// Refused here, at load, rather than passed through: page-diff exits 2 on a
+// bad value, but only after gate.sh has spent the reference check.
+export const SCROLL_PAGE_TIME = CFG.scrollPageTime ?? 0;
+if (
+  !(typeof SCROLL_PAGE_TIME === "number" && Number.isFinite(SCROLL_PAGE_TIME) && SCROLL_PAGE_TIME >= 0)
+)
+  throw new Error(
+    \`harness.json: scrollPageTime \${JSON.stringify(CFG.scrollPageTime)} must be a number of ms, 0 or more\`,
+  );
+export const SCROLL_STEPS = CFG.scrollSteps ?? 80;
+if (!(Number.isInteger(SCROLL_STEPS) && SCROLL_STEPS > 0))
+  throw new Error(
+    \`harness.json: scrollSteps \${JSON.stringify(CFG.scrollSteps)} must be a positive integer\`,
+  );
+if (CFG.scrollSteps !== undefined && SCROLL_PAGE_TIME === 0)
+  throw new Error(
+    "harness.json: scrollSteps is set but scrollPageTime is 0 — page-diff ignores the steps without page time, so the setting would do nothing",
+  );
+
 /** One record per gated page, in harness.json order. \`key\` is the gate key
  *  (out-<TAG>-<key>, the SPEC heading, spec-sections/<key>.md); \`uid\` is the
  *  Prismic uid or null where the page has no /dev/match twin. */
@@ -262,8 +301,18 @@ export function uncountable(m) {
   if ((m.mask?.length ?? 0) > 0) return \`mask=[\${m.mask.join(", ")}]\`;
   if (m.neutralizeMedia) return "neutralize-media";
   if (m.maskPhotos) return "mask-photos";
+  // A pin is arbitrary JS run on both pages before the capture, so a pinned
+  // run is a diagnostic like a mask: page-diff's --pin-state is never passed by
+  // gate.sh, and a run that used it never counts.
+  if (m.pinState) return "pin-state";
   if (m.truncated) return "truncated";
   if (m.threshold !== THRESHOLD) return \`threshold \${m.threshold} != \${THRESHOLD}\`;
+  // A report written before page-diff had the flag carries no
+  // scrollPageTimeMs; it was taken with none, so it reads as 0.
+  const spt = m.scrollPageTimeMs ?? 0;
+  if (spt !== SCROLL_PAGE_TIME) return \`scroll-page-time \${spt}ms != \${SCROLL_PAGE_TIME}ms\`;
+  if (SCROLL_PAGE_TIME > 0 && m.scrollSteps !== SCROLL_STEPS)
+    return \`scroll-steps \${m.scrollSteps} != \${SCROLL_STEPS}\`;
   return null;
 }
 
@@ -421,6 +470,8 @@ if (isMain()) {
       ["PD", PD],
       ["SC", SC],
       ["REPORT_SCHEMA", REPORT_SCHEMA],
+      ["SCROLL_PAGE_TIME", SCROLL_PAGE_TIME],
+      ["SCROLL_STEPS", SCROLL_STEPS],
     ];
     for (const [k, v] of pairs) console.log(\`\${k}=\${q(v)}\`);
   } else if (mode === "--table") {
@@ -479,8 +530,19 @@ export const GATE_SH_TEMPLATE = `#!/usr/bin/env bash
 set -u
 # Everything configurable lives in matching/harness.json; harness.mjs is the one
 # reader. --env emits shell-safe assignments (REF, CAND, MATRIX, VIEWPORTS_SP,
-# THRESHOLD, MAX_HEIGHT_DELTA, PD, SC, REPORT_SCHEMA).
-eval "$(node "$(dirname "$0")/harness.mjs" --env)"
+# THRESHOLD, MAX_HEIGHT_DELTA, PD, SC, REPORT_SCHEMA, SCROLL_PAGE_TIME,
+# SCROLL_STEPS). A bad harness.json value throws there, and an eval
+# of nothing would run the gate on unset variables, so its failure stops here.
+HARNESS_ENV="$(node "$(dirname "$0")/harness.mjs" --env)" || exit 2
+eval "$HARNESS_ENV"
+
+# How the reference is loaded (harness.mjs, "HOW THE REFERENCE IS LOADED").
+# Only what harness.json sets is passed, so a site that sets none of it runs
+# page-diff exactly as before.
+PD_LOAD=()
+if [ "$SCROLL_PAGE_TIME" != "0" ]; then
+  PD_LOAD+=(--scroll-page-time "$SCROLL_PAGE_TIME" --scroll-steps "$SCROLL_STEPS")
+fi
 
 # The skill must be able to write reports this site's scripts can read. Cheap,
 # local, and it fails before any browser starts.
@@ -488,6 +550,17 @@ PD_SCHEMA="$(node "$PD" --version 2>/dev/null | awk '{print $4}')"
 if [ "$PD_SCHEMA" != "$REPORT_SCHEMA" ]; then
   echo "gate.sh: page-diff writes report schema '\${PD_SCHEMA:-none}', this harness reads $REPORT_SCHEMA." >&2
   echo "         Update matching/harness.mjs REPORT_SCHEMA or the matching-a-page skill." >&2
+  exit 2
+fi
+# A page-diff from before claude-skills#30 (c3a80da) does not know
+# --scroll-page-time. Its argument parser drops an unknown flag silently, so
+# the run would capture the reference blank below the first screen and only
+# --check-run would notice, a whole run later. Its usage line names every flag
+# it takes; ask it before spending a run.
+if [ "$SCROLL_PAGE_TIME" != "0" ] && ! node "$PD" 2>&1 | grep -q -- "--scroll-page-time"; then
+  echo "gate.sh: harness.json sets scrollPageTime, and the installed page-diff ($PD)" >&2
+  echo "         does not take --scroll-page-time. Update the matching-a-page skill" >&2
+  echo "         to claude-skills main at c3a80da or later." >&2
   exit 2
 fi
 SPEC="$(dirname "$0")/SPEC.md"
@@ -584,11 +657,16 @@ run() { # tag refpath candpath sections
   node "$PD" --ref "$REF$refpath" --cand "$CAND$candpath" \\
     --viewports "$MATRIX" --threshold "$THRESHOLD" \\
     --sections "$sections" --out "matching/out-$TAG-$page" \\
+    \${PD_LOAD[@]+"\${PD_LOAD[@]}"} \\
     > "matching/out-$TAG-$page.log" 2>&1
   # IMMEDIATELY after the invocation. Any command in between — the echo
   # included — destroys $?.
   local status=$?
   echo "$page exit=$status"
+  # page-diff's own header line, which names the threshold, masks, the clock
+  # when it is off and the scroll page time (lib/report.mjs). Printed here so the
+  # header rule 4 asks for is in the gate's output, not only in the log.
+  grep -m1 '^page-diff — ' "matching/out-$TAG-$page.log" | sed 's/^/  /'
   ATTEMPTED=$((ATTEMPTED + 1))
   # $status may DENY a green; it may never GRANT one, and here it does neither.
   # page-diff exits 1 for a region that legitimately FAILED (page-diff.mjs:227)
@@ -1269,6 +1347,7 @@ import {
   THRESHOLD,
   MAX_HEIGHT_DELTA,
   REPORT_SCHEMA,
+  uncountable,
 } from "./harness.mjs";
 
 // PAUSE SWITCH — see matching/next.mjs for why this is an exit code. Round
@@ -1388,11 +1467,18 @@ for (const run of runs) {
       mm: r.mismatchFraction,
       dh: r.heightDeltaFraction,
       pass: r.pass,
-      // a run with masks/neutralised media is not comparable to a clean one
-      dirty:
-        (run.meta.mask?.length ?? 0) > 0 ||
-        run.meta.neutralizeMedia ||
-        run.meta.maskPhotos,
+      // A run next.mjs would not count is not comparable to one it would: a
+      // mask, neutralised media, a pin, another threshold, a truncated tail,
+      // or another scroll page time (a run from before harness.json set it
+      // captured a timer-loaded reference blank below the first screen).
+      // Asked of uncountable() itself, so the stall history and the score
+      // cannot drift about what counts. The schema is the one thing not
+      // asked: a report from another schema still carries the two fields read
+      // here. It is waived by asking as if the report were current, NOT by
+      // accepting a "schema" answer: uncountable() returns "schema" before
+      // any other arm, so accepting it would wave an old report's mask, pin
+      // or missing scroll page time straight through.
+      dirty: uncountable({ ...run.meta, schemaVersion: REPORT_SCHEMA }) !== null,
     });
   }
 }
@@ -1947,6 +2033,915 @@ export const MATCH_HARNESS_FILES: readonly HarnessFile[] = [
   { rel: SITE_PAGES_JS_RELATIVE, template: SITE_PAGES_JS_TEMPLATE, owner: "site" },
   { rel: SITE_PAGES_TEST_RELATIVE, template: SITE_PAGES_TEST_TEMPLATE, owner: "recipe" },
 ];
+
+const HARNESS_MJS_PREV_0_124_0 = `// The single source for everything the matching gates need to know about this
+// site. DATA lives in matching/harness.json (site-edited); this file is the
+// READ LAYER — edit harness.json, not this. (It is installed and upgraded by
+// the \`reddoor-maint match-harness\` recipe, which owns these bytes: a hand
+// edit here is flagged on the next run and never silently overwritten.)
+//
+// It exists because the page table, the two hosts, the matrix, the threshold
+// and the skill path were hand-copied all over matching/. Re-measured
+// 2026-09-09 AFTER the six-probe conversion, over the 216 tracked scripts under
+// matching/ (214 top-level — 212 .mjs + 2 .sh — plus 2 in states/):
+//
+//   • a hand-typed copy of the page table (three or more gate keys sitting next
+//     to their route): 8 files. Exactly ONE of them, probe-chrome-count.mjs,
+//     still carries all nine rows; probe-anchors.mjs carries five; the other
+//     six are three-row detail triples (team/svc/qa).
+//   • the skill path (~/.claude/skills/matching-a-page): 193 copies
+//   • the viewport matrix (1440/834/390): 51 copies
+//   • REF pointed at a host listed in selfHosts — i.e. comparing the candidate
+//     with itself: 12 scripts, one of which (probe-chrome-count.mjs) is also
+//     the last nine-row table carrier
+//
+// The first bullet read "the nine-row page table: 5 copies — gate.sh,
+// probe-anchor-parity.mjs, sweep-all10.sh, sweep-all16.sh, sweep-final.sh" when
+// it was written here at 922dde3. It was wrong within the hour and wrong on two
+// counts: 4e2cd7b took the table out of gate.sh, and the list never named
+// states/index.mjs or probe-chrome-count.mjs, which were both carrying nine-row
+// copies at the time. A census is a claim about code; it has to be measured
+// against the tree, not recalled.
+//
+//   node matching/harness.mjs --env        shell-safe KEY='value' lines
+//   node matching/harness.mjs --table      key<TAB>ref<TAB>cand<TAB>anchors
+//   node matching/harness.mjs --check-ref  the D11 preflight; exit 2 on failure
+//   node matching/harness.mjs --check-run <page> <out-dir> <startedAt-iso>
+//                                         did THIS run leave a countable report?
+//                                         exit 2 when it did not
+import { readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+// fileURLToPath, not URL#pathname: pathname is percent-encoded, so a checkout
+// under a directory with a space in it would resolve to a path that does not
+// exist. EXPORTED so next.mjs, strikes.mjs and build-spec.mjs take the resolved
+// directory from here instead of each recomputing it — three of them did, all
+// with the rejected form, and the one with teeth was strikes.mjs's PAUSED path:
+// under a percent-encoding checkout \`existsSync\` said false and the pause
+// switch failed OPEN (#47).
+export const DIR = fileURLToPath(new URL(".", import.meta.url));
+const CFG = JSON.parse(readFileSync(join(DIR, "harness.json"), "utf8"));
+
+// A page key is interpolated into a RegExp (specHeadingRe, below) and into
+// gate.sh's \`grep -qE\` — unescaped, in both. Measured: \`specHeadingRe("a.c")\`
+// matched \`## abc\` (a WRONG page's section satisfies the check) and
+// \`specHeadingRe("a(b")\` threw. So the vocabulary is refused ONCE, here, where
+// every consumer reads the table — including gate.sh, which only ever sees keys
+// through \`--table\` — and a bad key is a load-time error naming itself rather
+// than a fail-open pattern three files away (#50). The set is what a gate key
+// already has to be: it names a run dir, a SPEC heading and a spec-sections
+// file.
+const KEY_RE = /^[a-z0-9-]+$/;
+for (const key of Object.keys(CFG.pages ?? {})) {
+  if (!KEY_RE.test(key))
+    throw new Error(
+      \`harness.json: page key \${JSON.stringify(key)} must match \${KEY_RE} — keys are interpolated unescaped into specHeadingRe and gate.sh's grep\`,
+    );
+}
+
+// Env overrides exist for one-off probes only. They are NOT how a site is
+// configured — harness.json is, so that what a gate ran against is committed.
+export const REF = process.env.MATCH_REF ?? CFG.ref;
+export const CAND = process.env.MATCH_CAND ?? process.env.CAND_BASE ?? CFG.cand;
+export const MATRIX = CFG.matrix;
+export const THRESHOLD = CFG.threshold;
+export const MAX_HEIGHT_DELTA = CFG.maxHeightDelta;
+export const REF_MARK = CFG.refMark;
+export const CAND_MARK = CFG.candMark;
+export const SELF_HOSTS = CFG.selfHosts ?? [];
+
+/** One record per gated page, in harness.json order. \`key\` is the gate key
+ *  (out-<TAG>-<key>, the SPEC heading, spec-sections/<key>.md); \`uid\` is the
+ *  Prismic uid or null where the page has no /dev/match twin. */
+export const PAGES = Object.entries(CFG.pages).map(([key, p]) => ({ key, ...p }));
+export const byKey = Object.fromEntries(PAGES.map((p) => [p.key, p]));
+
+/** Can this page's region count be PREDICTED at all? It needs anchors — see
+ *  TOTALS below — AND a matrix to measure them at. Exported beside TOTALS
+ *  rather than left for each consumer to re-derive, because "remember to ask
+ *  first" is exactly what failed: checkRun remembered, next.mjs did not, for
+ *  two releases.
+ *
+ *  \`MATRIX.length > 0\` is not defensive padding. TOTALS is
+ *  \`(anchors + 1) * MATRIX.length\`, so an ANCHORED page with \`matrix: []\`
+ *  yields 0 — truthy-adjacent, arithmetically fatal. Measured on a page with 3
+ *  anchors, an empty matrix and 8 passing regions: without this clause the
+ *  scorer printed \`SCORE 8/0 regions passing\` and \`Backlog is empty — Phases 5
+ *  and 6 are what is left\`, exit 0. The absurd fraction would be questioned;
+ *  the sentence would not. \`pass/0\` is also Infinity, so such a page sorts
+ *  BEST and can never be named \`worst\` — the same ranking bug this change set
+ *  removed for unanchored pages, one input along. */
+export const scorable = (key) =>
+  (byKey[key]?.anchors?.length ?? 0) > 0 && MATRIX.length > 0;
+
+/** WHY a page is not scorable, in the words of the thing that is actually
+ *  missing. A refusal that states a cause it did not check is the shape
+ *  CLAUDE.md names: a field must never be named after something it cannot
+ *  observe. "no anchors" printed for a page carrying three of them sends the
+ *  operator to edit the one part of harness.json that was already right. */
+export const unscorableWhy = (key) =>
+  (byKey[key]?.anchors?.length ?? 0) === 0
+    ? "no anchors"
+    : MATRIX.length === 0
+      ? "matrix is empty"
+      : null;
+
+// DERIVED, never hand-typed: page-diff cuts one region before the first anchor
+// ("top") plus one per anchor, at every viewport. The old hand-written map went
+// stale the moment an anchor list changed, and a wrong denominator makes the
+// score a lie in the flattering direction.
+//
+// THAT IDENTITY HOLDS ONLY WITH ANCHORS. \`splitRegions\` (page-diff.mjs:103-110)
+// only cuts by anchor when there are anchors to cut by; with none it falls back
+// to the page's own <section> boxes, and with none of those to an even four-row
+// grid (lib/regions.mjs:27-35, gridRows = 4, labels \`grid-<r>-<c>\`). So the
+// count is DATA-DEPENDENT, the two pages need not even agree, and no formula
+// over anchors can predict it.
+//
+// \`checkRun\` below already reaches this conclusion — its \`if (secs.length)\`
+// guard declines to assert a region count without anchors, and says why. That
+// fix was applied to the VALIDATOR and never carried to the DENOMINATOR, so
+// next.mjs went on dividing a real pass count by an imaginary total. Measured
+// 2026-09-09 on a seed harness (anchors: [], matrix of 3): page-diff produced
+// 12 grid regions, all passing, and next.mjs printed \`SCORE 12/3 regions
+// passing\` followed by "Backlog is empty — Phases 5 and 6 are what is left",
+// exit 0. On a matrix of 4 the same seed prints \`SCORE 16/4\`. The absurd
+// fraction would have been questioned; the sentence would not.
+//
+// So an unpredictable page gets NO NUMBER — \`null\`, not a plausible-looking
+// integer. That is a SIGNAL, not a barrier: \`a + null\` is \`a\`, so a consumer
+// that sums TOTALS without asking \`scorable()\` still gets a too-small
+// denominator. The barrier is \`scorable()\` plus next.mjs's exit-2 refusal.
+export const TOTALS = Object.fromEntries(
+  PAGES.map((p) => [p.key, scorable(p.key) ? (p.anchors.length + 1) * MATRIX.length : null]),
+);
+
+/** WHY a report's region count is not the one TOTALS predicts for \`page\` —
+ *  as a string — or null when it is, or when the page is not scorable and so
+ *  has no identity to hold (an unanchored page's count is page-diff's own;
+ *  see TOTALS).
+ *
+ *  ONE predicate for two callers, because the identity lived only in checkRun
+ *  and only \`gate.sh --check-run\` asked it: next.mjs gated a report through
+ *  \`uncountable(meta)\` alone, none of whose arms looks at how many regions a
+ *  report carries, so a page whose report came up SHORT — an anchor whose text
+ *  had gone from the rendered page, the ordinary way, is what a slice rename
+ *  does — contributed no failing region, fell through to "Backlog is empty" and
+ *  exited 0 over three regions nobody measured. Same sentence as the
+ *  \`unmeasured\` guard beside it, one level down (#756). */
+export function regionCountWhy(page, report) {
+  const expected = TOTALS[page];
+  if (expected == null) return null;
+  const n = Array.isArray(report?.regions) ? report.regions.length : 0;
+  if (n === expected) return null;
+  return \`\${n} region(s), expected \${expected} = (\${byKey[page].anchors.length} anchors + 1) x \${MATRIX.length} viewport(s)\`;
+}
+
+/** The SPEC.md heading predicate, shared by gate.sh's preflight and
+ *  build-spec.mjs so a section can never build fine and then refuse at the
+ *  gate. Matches the key followed by any non-key character (\`## team\` matches,
+ *  \`## teamfoo\` does not, \`## our-team\` cannot match \`team\`). */
+export const specHeadingRe = (key) => new RegExp(\`^##+ +\${key}([^A-Za-z0-9_-]|$)\`, "m");
+
+export const SKILL_DIR =
+  process.env.MATCHING_SKILL_DIR ?? join(homedir(), ".claude/skills/matching-a-page");
+export const PD = join(SKILL_DIR, "page-diff.mjs");
+export const SC = join(SKILL_DIR, "style-census.mjs");
+export const PLAYWRIGHT = pathToFileURL(join(SKILL_DIR, "node_modules/playwright/index.mjs")).href;
+
+/** The report format this site's scripts can read, so gate.sh can compare it
+ *  with \`page-diff --version\` before spending a run and next.mjs can refuse
+ *  rather than quietly drop a page whose newest report came from another
+ *  schema. Both do that now — gate.sh preflights \`page-diff --version\` against
+ *  this value before spending a run, and next.mjs counts a foreign-schema
+ *  report as MISSING rather than skipping it. (This said "neither does that
+ *  yet" — true at 922dde3 where it was written, false from 4e2cd7b, which
+ *  gave gate.sh the preflight and did not come back here.) Checked 2026-09-09
+ *  against the installed skill: \`page-diff --version\` → \`page-diff 0.1.0
+ *  report-schema 1\`. */
+export const REPORT_SCHEMA = 1;
+
+/**
+ * Fail-closed reference preflight. A 200 is NOT evidence: a host that has been
+ * repointed at our own build answers 200, and so does a staging host serving a
+ * 404 page. Both have happened on a real site — see the dated measurement in
+ * LEDGER.md. A pass here requires an artefact only the reference produces.
+ */
+export async function checkRef() {
+  if (!REF_MARK) {
+    return {
+      ok: false,
+      why: "harness.json refMark is empty — set it to a string only the reference serves (a Webflow site id, a build hash). A 200 is not evidence.",
+    };
+  }
+  const host = new URL(REF).host;
+  if (SELF_HOSTS.includes(host)) return { ok: false, why: \`REF host \${host} is in selfHosts\` };
+  if (host === new URL(CAND).host) return { ok: false, why: \`REF host \${host} equals CAND's host\` };
+  let res;
+  try {
+    res = await fetch(\`\${REF}/\`, { redirect: "manual" });
+  } catch (e) {
+    return { ok: false, why: \`GET \${REF}/ failed: \${e.message}\` };
+  }
+  if (res.status !== 200)
+    return { ok: false, why: \`GET \${REF}/ → HTTP \${res.status}, expected 200\` };
+  const loc = res.headers.get("location");
+  if (loc) return { ok: false, why: \`GET \${REF}/ → \${res.status} redirect to \${loc}\` };
+  const body = await res.text();
+  if (!body.includes(REF_MARK))
+    return {
+      ok: false,
+      why: \`\${REF}/ served 200 but WITHOUT refMark \${JSON.stringify(REF_MARK)} — that is not the reference\`,
+    };
+  if (CAND_MARK && body.includes(CAND_MARK))
+    return {
+      ok: false,
+      why: \`\${REF}/ contains candMark \${JSON.stringify(CAND_MARK)} — REF is serving OUR build\`,
+    };
+  return { ok: true, why: \`\${REF}/ → 200, no redirect, refMark present, candMark absent\` };
+}
+
+/**
+ * Would next.mjs COUNT a run with this meta? Returns the reason it would not,
+ * as a string, or null when it would.
+ *
+ * A reason string and not a boolean, because the two callers must tell the
+ * cases apart: next.mjs treats "schema" as a page BLANKED (it has its own
+ * message and its own exit) and merely skips the rest of the diagnostics,
+ * while gate.sh prints whatever this says.
+ *
+ * It lives HERE rather than inside next.mjs because gate.sh now asks the same
+ * question, and a question asked twice drifts: a gate that greens a run
+ * next.mjs then drops is the same false green one step along. census.sh's
+ * GUARD 2c (census.sh:153-168) records exactly that drift between
+ * style-census's printer and census-count.mjs's parser — a COMPLETE census
+ * reported as 0 mismatches because the two had versioned apart.
+ */
+export function uncountable(m) {
+  // Missing schemaVersion means "written before the field existed" = 0. It is
+  // not an error on its own; it is only fatal when it would blank a page,
+  // which is next.mjs's call to make, not this predicate's.
+  if ((m.schemaVersion ?? 0) !== REPORT_SCHEMA) return "schema";
+  // A masked / media-neutralised run is a DIAGNOSTIC, never the state of the
+  // page. An --mask-photos probe of yfv made \`top\` @834 read 43.9% while the
+  // real gate had it passing at 1.3%.
+  if ((m.mask?.length ?? 0) > 0) return \`mask=[\${m.mask.join(", ")}]\`;
+  if (m.neutralizeMedia) return "neutralize-media";
+  if (m.maskPhotos) return "mask-photos";
+  if (m.truncated) return "truncated";
+  if (m.threshold !== THRESHOLD) return \`threshold \${m.threshold} != \${THRESHOLD}\`;
+  return null;
+}
+
+/**
+ * Did THIS run of page-diff leave a report the scorer will actually count?
+ *
+ * gate.sh cannot use page-diff's exit status for this. page-diff exits 1 for a
+ * region that legitimately FAILED (page-diff.mjs:227) and node exits 1 for the
+ * bare \`throw e\` one line below it, so the status cannot tell a finding from a
+ * crash-before-looking — census.sh:17-32 records the same shape for
+ * style-census. Measured on 29 Navy with the reference alive and no dev
+ * server: every page-diff died in \`page.goto\`, the gate printed \`home exit=1\`
+ * and \`ALL DONE\`, exited 0, and wrote no report at all.
+ *
+ * So the evidence is the artefact only a completed run leaves: the report
+ * next.mjs will read, fresh, over the matrix and anchors the table declares.
+ * Cheapest and most specific arm first.
+ */
+export function checkRun(page, dir, startedAt) {
+  const path = join(dir, "report.json");
+  let report;
+  try {
+    report = JSON.parse(readFileSync(path, "utf8"));
+  } catch (e) {
+    if (e.code === "ENOENT")
+      return { ok: false, why: \`\${path}: no report.json — the run wrote nothing\` };
+    return { ok: false, why: \`\${path}: \${e.message}\` };
+  }
+  const meta = report.meta ?? {};
+
+  const uncount = uncountable(meta);
+  if (uncount)
+    return { ok: false, why: \`\${path}: next.mjs would not count this run (\${uncount})\` };
+
+  // FRESHNESS. lib/report.mjs:45 is \`mkdirSync(outDir, {recursive:true})\` and
+  // nothing ever clears the directory, so a crashed re-run under a tag used
+  // before leaves the PREVIOUS round's report exactly where it was — measured
+  // 2026-09-09, sha unchanged across the crash. Requiring report.json without
+  // this arm reproduces the green one step along. meta.generatedAt is built
+  // after \`finally { await browser.close() }\` (page-diff.mjs:163-176), so it
+  // is an artefact of the run that wrote it and not of the file's mtime.
+  const since = Date.parse(startedAt);
+  // NOT skipped when startedAt is unusable: a fail-open default is the exact
+  // shape this guard exists to stop.
+  if (!Number.isFinite(since))
+    return {
+      ok: false,
+      why: \`startedAt \${JSON.stringify(startedAt)} is not a timestamp — cannot tell this run's report from a previous round's\`,
+    };
+  const at = Date.parse(meta.generatedAt ?? "");
+  if (!Number.isFinite(at))
+    return {
+      ok: false,
+      why: \`\${path}: no usable meta.generatedAt — cannot tell this run's report from a previous round's\`,
+    };
+  if (at < since)
+    return {
+      ok: false,
+      why: \`\${path}: STALE — written \${meta.generatedAt}, this run started \${startedAt}. page-diff never cleared the directory.\`,
+    };
+
+  // COVERAGE — what the run was ASKED for, against the table.
+  const vws = meta.viewports ?? [];
+  if (vws.join(",") !== MATRIX.join(","))
+    return {
+      ok: false,
+      why: \`\${path}: ran viewports [\${vws.join(",")}], harness.json matrix is [\${MATRIX.join(",")}]\`,
+    };
+  const secs = meta.sections ?? [];
+  const want = byKey[page]?.anchors ?? [];
+  if (secs.join("\\0") !== want.join("\\0"))
+    return {
+      ok: false,
+      why: \`\${path}: ran sections [\${secs.join(" | ")}], harness.json anchors are [\${want.join(" | ")}]\`,
+    };
+
+  // ...and what it actually PRODUCED. Every viewport the run says it covered
+  // has to appear in the regions. Deliberately compared against the run's own
+  // meta.viewports and not against MATRIX: the arm above owns "the run used the
+  // wrong matrix", and folding the two together would make either one
+  // unfalsifiable on its own.
+  if (!Array.isArray(report.regions) || report.regions.length === 0)
+    return { ok: false, why: \`\${path}: no regions — nothing was compared\` };
+  const seen = new Set(report.regions.map((r) => r.viewport));
+  const missing = vws.filter((v) => !seen.has(v));
+  if (missing.length)
+    return {
+      ok: false,
+      why: \`\${path}: no region at viewport(s) [\${missing.join(",")}] — the run covered [\${[...seen].join(",")}]\`,
+    };
+
+  // With anchors the region count is an exact identity: page-diff cuts one
+  // region before the first anchor plus one per anchor, at every viewport
+  // (regionsFromAnchors, page-diff.mjs:105-109). Measured over the 298 clean
+  // gate-shaped runs in the corpus this harness was cut from, all of them
+  // anchored: regions.length === (sections + 1) * viewports holds 298/298,
+  // while regions.length === TOTALS[page] holds only 260/298 — the 38 are
+  // legitimately narrower HAND rounds. So the two arms ABOVE hold the run's own
+  // matrix and anchors to the table, and only then is the count asked of
+  // regionCountWhy, whose prediction is the table's: at this point the two
+  // derivations are the same number, and a HAND round has already been refused
+  // by name for its narrower matrix or anchors, not for the count that follows.
+  //
+  // WITHOUT anchors there is no such identity, and asserting one is a FALSE
+  // REFUSAL of the shape every new site starts in. page-diff falls back to each
+  // page's own <section> boxes and, with none, an even four-row grid
+  // (splitRegions, page-diff.mjs:103-110), so the count is data-dependent and
+  // the two pages need not even agree. Measured 2026-09-09 against the real
+  // page-diff on a seed harness (anchors: [], matrix of 4): 16 regions labelled
+  // grid-0-0 … grid-3-0, not the 4 this identity predicted. The 298/298 above
+  // was measured over anchored runs only and never covered this case.
+  // regionCountWhy returns null for such a page (TOTALS is null there), which
+  // is the \`if (secs.length)\` guard this used to carry, kept in one place.
+  const count = regionCountWhy(page, report);
+  if (count) return { ok: false, why: \`\${path}: \${count}\` };
+
+  // A green that STATES what it is made of, so a green over nothing reads
+  // differently from a green over the matrix (census.sh:219's habit).
+  return {
+    ok: true,
+    why: \`\${report.regions.length} region(s) over \${vws.length} viewport(s), written \${meta.generatedAt}\`,
+  };
+}
+
+// CLI. Both sides go through realpathSync. \`import.meta.url\` is ALREADY the
+// resolved real path (node resolves symlinks unless --preserve-symlinks) while
+// process.argv[1] is the path as typed, so a plain pathToFileURL compare goes
+// false the moment any component of the invoked path is a symlink — and then
+// the CLI prints nothing and exits 0, which every caller reads as success.
+// page-diff.mjs:184-189 records exactly that defect and the same fix: "The
+// pathToFileURL compare that replaced the old template string is still false
+// whenever ANY component of the invoked path is a symlink — which is how this
+// skill is installed now (~/.claude/skills/matching-a-page -> the claude-skills
+// checkout). isMain() resolves the real path on both sides."
+const isMain = () => {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+  } catch {
+    return false;
+  }
+};
+
+if (isMain()) {
+  const mode = process.argv[2];
+  const q = (v) => \`'\${String(v).replace(/'/g, \`'\\\\''\`)}'\`;
+  if (mode === "--env") {
+    const pairs = [
+      ["REF", REF],
+      ["CAND", CAND],
+      ["MATRIX", MATRIX.join(",")],
+      ["VIEWPORTS_SP", MATRIX.join(" ")],
+      ["THRESHOLD", THRESHOLD],
+      ["MAX_HEIGHT_DELTA", MAX_HEIGHT_DELTA],
+      ["PD", PD],
+      ["SC", SC],
+      ["REPORT_SCHEMA", REPORT_SCHEMA],
+    ];
+    for (const [k, v] of pairs) console.log(\`\${k}=\${q(v)}\`);
+  } else if (mode === "--table") {
+    for (const p of PAGES) console.log([p.key, p.ref, p.cand, p.anchors.join(",")].join("\\t"));
+  } else if (mode === "--check-ref") {
+    const r = await checkRef();
+    console.log(\`\${r.ok ? "REF OK" : "REF REFUSED"} — \${r.why}\`);
+    process.exit(r.ok ? 0 : 2);
+  } else if (mode === "--check-run") {
+    // startedAt is REQUIRED, never defaulted: an optional one is a fail-open
+    // door in the one guard that decides whether a page was measured at all.
+    const [page, dir, startedAt] = process.argv.slice(3);
+    if (!page || !dir || !startedAt) {
+      console.error("usage: harness.mjs --check-run <page> <out-dir> <startedAt-iso>");
+      process.exit(2);
+    }
+    const r = checkRun(page, dir, startedAt);
+    console.log(\`\${r.ok ? "RUN OK" : "NO RUN"} — \${r.why}\`);
+    process.exit(r.ok ? 0 : 2);
+  } else {
+    console.error("usage: harness.mjs --env | --table | --check-ref | --check-run");
+    process.exit(2);
+  }
+}
+`;
+
+const GATE_SH_PREV_0_124_0 = `#!/usr/bin/env bash
+# The matching gate. This file is generic — everything specific to a site lives
+# in matching/harness.json (the data) and matching/LEDGER.md (the why). It is
+# installed and upgraded by the \`reddoor-maint match-harness\` recipe, which
+# owns these bytes: a hand edit here is flagged on the next run, never
+# silently overwritten.
+#
+#   bash matching/gate.sh <round-tag> [page ...]
+#
+# Runs page-diff for every page in the table (or just the named ones) at the
+# full breakpoint matrix and writes matching/out-<round-tag>-<page>/.
+#
+# The matrix, the anchor lists, the reference and the candidate are DATA. Why a
+# site chose them — which live breakpoint band hid what, why an anchor is a
+# heading and not a button label — belongs in matching/LEDGER.md, which is dated
+# and append-only, because JSON holds no comments.
+#
+# NO MASKS and the threshold from harness.json everywhere: the numbers stay
+# honest and a known floor stays visible as its own region. A media-neutralised
+# secondary read is \`node "$PD" ... --neutralize-media\`; next.mjs ignores such
+# runs on purpose (next.mjs:57-64).
+#
+# PREFLIGHT (see the matching rules in CLAUDE.md): a page with no section in
+# matching/SPEC.md has not had Phase 1 done, and its geometry must not be
+# touched. Skipping the spec is how a reference's root-font ladder and its
+# per-component height ladders get found reactively, after the region has
+# already failed several rounds. This refuses the run instead of trusting anyone
+# to remember.
+set -u
+# Everything configurable lives in matching/harness.json; harness.mjs is the one
+# reader. --env emits shell-safe assignments (REF, CAND, MATRIX, VIEWPORTS_SP,
+# THRESHOLD, MAX_HEIGHT_DELTA, PD, SC, REPORT_SCHEMA).
+eval "$(node "$(dirname "$0")/harness.mjs" --env)"
+
+# The skill must be able to write reports this site's scripts can read. Cheap,
+# local, and it fails before any browser starts.
+PD_SCHEMA="$(node "$PD" --version 2>/dev/null | awk '{print $4}')"
+if [ "$PD_SCHEMA" != "$REPORT_SCHEMA" ]; then
+  echo "gate.sh: page-diff writes report schema '\${PD_SCHEMA:-none}', this harness reads $REPORT_SCHEMA." >&2
+  echo "         Update matching/harness.mjs REPORT_SCHEMA or the matching-a-page skill." >&2
+  exit 2
+fi
+SPEC="$(dirname "$0")/SPEC.md"
+TAG="\${1:?usage: gate.sh <round-tag> [page ...]}"
+# The tag must not contain a hyphen. Output dirs are "out-<TAG>-<page>", and
+# next.mjs recovers the page with /^out-[^-]+-(.+)$/ — it splits on the FIRST
+# hyphen, so a tag like "r-forms-2026-08-07" yields the page key
+# "forms-2026-08-07-yfv" and that run is silently never counted. It cannot split
+# on the last hyphen instead, because page keys have hyphens of their own
+# ("our-team", "ask-the-doctor"). Failing here is the cheap end of that: a
+# mis-tagged round otherwise LOOKS green because next.mjs keeps reading an older
+# report for the page you just changed. (Cost this once, 2026-08-07.)
+case "$TAG" in
+  *-*)
+    echo "gate.sh: round tag must not contain a hyphen (got '$TAG')." >&2
+    echo "         out-<TAG>-<page> is parsed on the first hyphen, so a" >&2
+    echo "         hyphenated tag hides the run from next.mjs. Try '\${TAG//-/}'." >&2
+    exit 2
+    ;;
+esac
+shift || true
+WANT=("$@")
+
+# What this round actually measured. These are read by the terminal block far
+# below, and the page loop is \`done < <(...)\` — process substitution, NOT a
+# pipe — precisely so they survive it (gate.sh's own note at the loop, and
+# census.sh:193-198, record the same trap). Converting that loop to a pipe
+# would leave every counter here reading 0, which is the green this file now
+# exists to stop.
+MEASURED=0
+ATTEMPTED=0
+UNMEASURED=""
+SEEN=""
+
+# Fail closed on the reference before spending a single run. A 200 is NOT
+# evidence: a production host that has cut over to OUR build answers 200, and
+# every region then scores near zero against itself. --check-ref requires an
+# artefact only the reference serves (harness.json refMark) and refuses a
+# redirect, a host listed in selfHosts, and a body carrying candMark. Measured
+# on the site this harness was cut from, 2026-09-09 AFTER the consolidation:
+# 12 of its 214 top-level matching scripts still assign REF a host listed in
+# selfHosts — i.e. compare the candidate with itself. It was 33 of 229 before.
+# (This comment read "33 of its 230" while sitting in the post-consolidation
+# tree, contradicting harness.mjs's 12 three files away.)
+if ! node "$(dirname "$0")/harness.mjs" --check-ref; then
+  echo "gate.sh: refusing to gate against an unverified reference." >&2
+  exit 2
+fi
+
+# Set SPEC_OPTIONAL=1 only for a read-only baseline sweep of pages you are not
+# about to edit. It is recorded in the round tag so the exemption is visible.
+SPEC_OPTIONAL="\${SPEC_OPTIONAL:-0}"
+
+has_spec() { # page
+  # NB: the obvious \`( |$|\\b)\` guard is rejected by ugrep as an empty
+  # subexpression, and a preflight that errors out fails CLOSED — it refused all
+  # 9 pages while SPEC.md was complete. Match the page key followed by any
+  # non-key character (so \`## team\` matches but \`## teamfoo\` does not; \`##
+  # our-team\` cannot match \`team\` because the key must follow the spaces).
+  [ -f "$SPEC" ] && grep -qE "^##+ +$1([^A-Za-z0-9_-]|$)" "$SPEC"
+}
+
+run() { # tag refpath candpath sections
+  local page="$1" refpath="$2" candpath="$3" sections="$4"
+  # BEFORE the WANT filter, so the known-page list stays complete even when
+  # WANT matches nothing and there is a typo to name. Mirrors census.sh:107.
+  SEEN="$SEEN $page"
+  if [ \${#WANT[@]} -gt 0 ]; then
+    local hit=0
+    for w in "\${WANT[@]}"; do [ "$w" = "$page" ] && hit=1; done
+    [ $hit -eq 1 ] || return 0
+  fi
+  if ! has_spec "$page"; then
+    if [ "$SPEC_OPTIONAL" = "1" ]; then
+      echo "########## $page ##########"
+      echo "WARNING: no '## $page' section in matching/SPEC.md — Phase 1 not done."
+      echo "         Running anyway because SPEC_OPTIONAL=1 (baseline read only)."
+      echo "         Do NOT apply geometry fixes off this run."
+    else
+      echo "########## $page ##########"
+      echo "REFUSED: no '## $page' section in matching/SPEC.md."
+      echo "         Phase 1 (section census + per-section spec, read from"
+      echo "         matching/spec/) comes before geometry."
+      echo "         See CLAUDE.md rule 2. SPEC_OPTIONAL=1 for a baseline read."
+      FAILED_PREFLIGHT=1
+      return 0
+    fi
+  fi
+  echo "########## $page ##########"
+  # Same clock source and same format as page-diff's own meta.generatedAt, so
+  # the freshness comparison below is between two ISO strings from one clock.
+  local started
+  started="$(node -e 'process.stdout.write(new Date().toISOString())')"
+  node "$PD" --ref "$REF$refpath" --cand "$CAND$candpath" \\
+    --viewports "$MATRIX" --threshold "$THRESHOLD" \\
+    --sections "$sections" --out "matching/out-$TAG-$page" \\
+    > "matching/out-$TAG-$page.log" 2>&1
+  # IMMEDIATELY after the invocation. Any command in between — the echo
+  # included — destroys $?.
+  local status=$?
+  echo "$page exit=$status"
+  ATTEMPTED=$((ATTEMPTED + 1))
+  # $status may DENY a green; it may never GRANT one, and here it does neither.
+  # page-diff exits 1 for a region that legitimately FAILED (page-diff.mjs:227)
+  # and node exits 1 for the bare \`throw e\` below it, so the status cannot tell
+  # a finding from a crash before it looked — and a matching round's steady
+  # state IS a failing gate, so denying on it would break every normal round.
+  # Measured on 29 Navy with the reference alive and no dev server: \`home
+  # exit=1\`, \`ALL DONE\`, exit 0, and no matching/out-*-home/ written at all.
+  # What only a completed run leaves is the report next.mjs will count.
+  # census.sh:17-32 is the same argument for style-census.
+  local evidence
+  if evidence="$(node "$(dirname "$0")/harness.mjs" --check-run "$page" "matching/out-$TAG-$page" "$started" 2>&1)"; then
+    MEASURED=$((MEASURED + 1))
+  else
+    UNMEASURED="$UNMEASURED $page"
+    echo "  NOT MEASURED: $evidence"
+  fi
+}
+
+# The page table is matching/harness.json. Process substitution, NOT a pipe:
+# a pipe would run this loop in a subshell and FAILED_PREFLIGHT would not
+# survive to the check below, so a refused page would exit 0.
+while IFS=$'\\t' read -r key refpath candpath anchors; do
+  run "$key" "$refpath" "$candpath" "$anchors"
+done < <(node "$(dirname "$0")/harness.mjs" --table)
+
+# BOTH kinds of incompleteness are reported in one run: a page refused before
+# it ran, and a page that ran and left nothing countable. Exiting on the first
+# would hide the second from an operator who then fixes only what was printed.
+INCOMPLETE=0
+if [ -n "$UNMEASURED" ]; then
+  echo
+  echo "GATE INCOMPLETE ($TAG) — $((ATTEMPTED - MEASURED)) of $ATTEMPTED page(s) produced no"
+  echo "countable report:$UNMEASURED"
+  echo "Those pages have NOT been measured. next.mjs drops an unreported page from"
+  echo "BOTH sides of the score, so the pages that did report would read as the"
+  echo "whole site. Full runs: matching/out-$TAG-<page>.log"
+  INCOMPLETE=1
+fi
+if [ "\${FAILED_PREFLIGHT:-0}" = "1" ]; then
+  echo
+  echo "GATE INCOMPLETE ($TAG) — one or more pages were refused for a missing"
+  echo "SPEC.md section. Those pages have NOT been measured; do not report a"
+  echo "score for them."
+  INCOMPLETE=1
+fi
+if [ "$INCOMPLETE" = "1" ]; then
+  exit 2
+fi
+# A green over ZERO pages is still a green. Measured: \`gate.sh nosuch
+# nosuchpage\` printed ALL DONE and exited 0 having run nothing and printed no
+# page header at all. census.sh:199-209 refuses exactly this shape, and
+# strikes.mjs:147-156 was written because a typo silently greened rule 3 on six
+# of nine pages.
+if [ "$ATTEMPTED" -eq 0 ]; then
+  if [ -n "$SEEN" ]; then
+    echo "gate.sh: \\"\${WANT[*]:-}\\" matches no page — refusing to report ALL DONE." >&2
+    echo "         known pages:$SEEN" >&2
+  else
+    echo "gate.sh: the page table is empty — refusing to report ALL DONE." >&2
+    echo "         node matching/harness.mjs --table printed no rows; check" >&2
+    echo "         \\"pages\\" in matching/harness.json." >&2
+  fi
+  exit 2
+fi
+# A green that STATES what it is made of (census.sh:219), so a green over
+# nothing cannot read like a green over the table.
+echo "ALL DONE ($TAG) — $MEASURED of $ATTEMPTED page(s) measured, each one counted."
+`;
+
+const STRIKES_MJS_PREV_0_124_0 = `// The 3-strike rule, made countable.
+//
+//   node matching/strikes.mjs [page]
+//
+// The matching skill says: "A region that has not improved after 3 fix ->
+// re-run cycles: stop. Present the three attempts. Do not widen the threshold,
+// mask it, or reclassify it — a stuck region means your model of it is wrong."
+//
+// That rule was blown twice on this project (services \`top\`, yfv \`top\`) purely
+// because nobody was counting. This reads every matching/out-*/report.json,
+// reconstructs each region's history in chronological order, and prints the
+// regions that are OUT OF STRIKES. Exit 1 when any exist, so a round that
+// starts by running this cannot quietly attempt a fourth cycle.
+//
+// WHAT THIS ACTUALLY MEASURES (read before trusting a number): report.json
+// cannot record INTENT, so a "cycle" here is any completed gate run in which
+// the region was still failing and did not improve by IMPROVE_PP. Runs aimed at
+// a different region on the same page therefore count too. That makes this a
+// STALL detector, not a literal attempt counter — "this has been failing,
+// unchanged, across N gate runs while you were working on this page." That is
+// the more useful discipline number anyway, and it is honest about being an
+// upper bound. Improvement resets the count: real progress earns a fresh start.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { FLOORS, ACCEPTED } from "./floors.mjs";
+import {
+  DIR,
+  PAGES,
+  THRESHOLD,
+  MAX_HEIGHT_DELTA,
+  REPORT_SCHEMA,
+} from "./harness.mjs";
+
+// PAUSE SWITCH — see matching/next.mjs for why this is an exit code. Round
+// protocol step 1 is "run strikes.mjs; the stalled regions are the agenda", so
+// this is the second door into the backlog and has to be shut too. Exits 0:
+// there are no strikes to spend when no round is being played.
+//
+// DIR is harness.mjs's fileURLToPath'd directory, not URL#pathname: pathname
+// percent-encodes, so under a checkout path with a space this \`existsSync\` was
+// false and the pause switch failed OPEN — an agenda handed out mid-pause (#47).
+const PAUSED = join(DIR, "PAUSED");
+if (existsSync(PAUSED)) {
+  console.log("MATCHING PAUSED — no agenda, and none is to be inferred.\\n");
+  console.log(readFileSync(PAUSED, "utf8").trimEnd());
+  process.exit(0);
+}
+
+const IMPROVE_PP = 0.01; // 1 percentage point = the smallest move worth calling progress
+const MAX_STRIKES = 3;
+const only = process.argv[2] ?? null;
+
+// The gate key for a report, from its ref path. Deriving it by string surgery
+// disagreed with the gate on exactly six of the nine rows — yfv, contact, atd,
+// svc, qa and team (measured 2026-09-09 against harness.json); the table knows.
+// keyOf (below) stays as the fallback for a run whose ref was rewritten.
+const pageOf = (ref) => {
+  const path = new URL(ref).pathname.replace(/\\/$/, "") || "/";
+  return PAGES.find((p) => p.ref === path)?.key ?? null;
+};
+
+const runs = [];
+const unreadable = [];
+for (const dir of readdirSync(DIR).filter((d) => d.startsWith("out-"))) {
+  let report;
+  try {
+    report = JSON.parse(readFileSync(join(DIR, dir, "report.json"), "utf8"));
+  } catch {
+    continue; // not a completed run dir
+  }
+  if (!report.meta?.ref || !Array.isArray(report.regions)) continue;
+  // A report from another schema is still usable for a STALL count as long as
+  // it carries the two fields this reads. Anything else is counted and named,
+  // never silently dropped — an under-counted history reads as "clear".
+  const usable = report.regions.every(
+    (r) =>
+      typeof r.mismatchFraction === "number" && typeof r.pass === "boolean",
+  );
+  if (!usable) {
+    unreadable.push(\`\${dir} (schema \${report.meta.schemaVersion ?? 0})\`);
+    continue;
+  }
+  runs.push({
+    dir,
+    at: report.meta.generatedAt,
+    meta: report.meta,
+    regions: report.regions,
+  });
+}
+
+// The failure mode of a stall detector is always "clear", which is exactly the
+// answer that stops nobody. A corpus this could not read is not a clean one.
+if (runs.length === 0) {
+  console.error(
+    \`strikes: no parseable gate run under matching/ — refusing to report "clear".\` +
+      (unreadable.length
+        ? \`\\n         \${unreadable.length} report(s) unreadable at schema \${REPORT_SCHEMA}: \${unreadable.slice(0, 5).join(", ")}\`
+        : ""),
+  );
+  process.exit(2);
+}
+if (unreadable.length) {
+  console.error(
+    \`strikes: ignored \${unreadable.length} unreadable report(s) — the history below is incomplete.\` +
+      \`\\n         \${unreadable.slice(0, 5).join(", ")}\`,
+  );
+}
+
+runs.sort((a, b) => a.at.localeCompare(b.at));
+
+// The gate page KEY, recovered from the run dir the way next.mjs does it
+// (out-<TAG>-<page>, split on the first hyphen — the tag is hyphen-free by
+// gate.sh's own preflight). \`pageOf\` now returns that same key off the table,
+// so the two vocabularies agree and the round protocol in CLAUDE.md — "run
+// \`strikes.mjs <page>\` with the key you just passed to gate.sh", which until
+// 2026-08-13 silently matched nothing — works either way. This stays because
+// a dir key is not always a gate key: 69 of this corpus's 377 run dirs are
+// hand-named probes (out-band3, out-390masked), and FLOORS matches on it.
+const keyOf = (dir) => /^out-[^-]+-(.+)$/.exec(dir)?.[1] ?? null;
+
+// key -> chronological list of {dir, at, mm, pass, masked}
+const history = new Map();
+// Regions the OPERATOR accepted, by key — counted so the skip is visible, never
+// silent (next.mjs prints them under their own heading for the same reason).
+const acceptedKeys = new Set();
+for (const run of runs) {
+  const page = pageOf(run.meta.ref) ?? keyOf(run.dir) ?? "unknown";
+  const gateKey = keyOf(run.dir);
+  if (only && page !== only && gateKey !== only) continue;
+  for (const r of run.regions) {
+    // A DECLARED FLOOR is flat by definition — reporting it as stalled is noise
+    // that hides a real stall. It stays in the LEDGER; it does not belong here.
+    if (FLOORS.some((fl) => fl.match(r, gateKey || page))) continue;
+    const key = \`\${page}|\${r.viewport}|\${r.label}\`;
+    // An operator-ACCEPTED region will not move either — that is what accepting
+    // it meant — so it is flat by definition too. Left in, it tripped this
+    // detector on every run from the decision onward, and the one lever that
+    // silenced it was the reclassification rule 3 forbids: moving the entry to
+    // FLOORS (reddoorla/reddoor-maintenance#772).
+    if (ACCEPTED.some((a) => a.match(r, gateKey || page))) {
+      acceptedKeys.add(key);
+      continue;
+    }
+    if (!history.has(key)) history.set(key, []);
+    history.get(key).push({
+      dir: run.dir,
+      at: run.at,
+      mm: r.mismatchFraction,
+      dh: r.heightDeltaFraction,
+      pass: r.pass,
+      // a run with masks/neutralised media is not comparable to a clean one
+      dirty:
+        (run.meta.mask?.length ?? 0) > 0 ||
+        run.meta.neutralizeMedia ||
+        run.meta.maskPhotos,
+    });
+  }
+}
+
+// A name that matches no run must NOT report "clear". This check exists to stop
+// work on a stalled region, so failing open is the one thing it may never do —
+// a typo'd or wrong-vocabulary page silently greened rule 3 for six of the nine
+// pages. Fail loud instead, and say what the vocabulary is — the TABLE's keys,
+// which is all a user should ever type. This used to list every name seen in
+// the corpus (pageOf AND keyOf of every run dir): 26 names on this site, of
+// which 9 were pages, 3 were a retired vocabulary each backed by one legacy run
+// that read as *clear*, and 14 were probe dirs. keyOf stays as the LOOKUP
+// fallback for exactly those dirs; it was never the vocabulary (#48).
+if (only && history.size === 0) {
+  console.error(
+    \`strikes: "\${only}" matches no gate run — refusing to report "clear".\\n\` +
+      \`         known pages: \${PAGES.map((p) => p.key).sort().join(", ")}\`,
+  );
+  process.exit(2);
+}
+
+if (acceptedKeys.size)
+  console.log(
+    \`strikes: \${acceptedKeys.size} region(s) skipped as operator-accepted (floors.mjs ACCEPTED).\`,
+  );
+
+const stuck = [];
+for (const [key, all] of history) {
+  const h = all.filter((e) => !e.dirty); // compare like with like
+  if (h.length === 0) continue;
+  const last = h[h.length - 1];
+  if (last.pass) continue;
+
+  let best = Infinity;
+  let strikes = 0;
+  let sinceIdx = 0;
+  for (let i = 0; i < h.length; i++) {
+    if (h[i].mm < best - IMPROVE_PP) {
+      best = Math.min(best, h[i].mm);
+      strikes = 0;
+      sinceIdx = i;
+    } else {
+      best = Math.min(best, h[i].mm);
+      strikes++;
+    }
+  }
+  if (strikes >= MAX_STRIKES) stuck.push({ key, strikes, h, sinceIdx, last });
+}
+
+// Triage order: the worst-matching region that has never moved is the one whose
+// model is most wrong. Sorting by strike count instead would put a 0.3% region
+// that only fails on height above a 76% region that fails on everything.
+stuck.sort((a, b) => b.last.mm - a.last.mm);
+
+if (stuck.length === 0) {
+  console.log(
+    \`strikes: clear — no failing region has stalled for \${MAX_STRIKES}+ gate runs\` +
+      (only ? \` on \${only}\` : "") +
+      ".",
+  );
+  process.exit(0);
+}
+
+const why = (e) => {
+  const reasons = [];
+  if (e.mm > THRESHOLD) reasons.push(\`pixels \${(e.mm * 100).toFixed(1)}%\`);
+  if (Math.abs(e.dh ?? 0) > MAX_HEIGHT_DELTA)
+    reasons.push(\`height \${((e.dh ?? 0) * 100).toFixed(1)}%\`);
+  return reasons.join(" + ") || "marginal";
+};
+
+console.log(
+  \`STALLED — \${stuck.length} failing region(s) have not moved in \${MAX_STRIKES}+ gate runs.\\n\` +
+    \`These need a new model or the operator, not another attempt. Worst first:\\n\`,
+);
+for (const { key, strikes, h, sinceIdx, last } of stuck.slice(0, 20)) {
+  const [page, vw, label] = key.split("|");
+  console.log(
+    \`\${page} @\${vw}  "\${label}"  — \${why(last)}, flat across \${strikes} runs\`,
+  );
+  const window = h.slice(Math.max(0, sinceIdx));
+  const shown = window.length > 4 ? [window[0], ...window.slice(-3)] : window;
+  for (const [i, e] of shown.entries()) {
+    const gap =
+      window.length > 4 && i === 1
+        ? \`    ... \${window.length - 4} more ...\\n\`
+        : "";
+    console.log(
+      gap +
+        \`    \${(e.mm * 100).toFixed(1).padStart(5)}%  \${e.at.slice(0, 16).replace("T", " ")}  \${e.dir}\`,
+    );
+  }
+  console.log();
+}
+if (stuck.length > 20) console.log(\`... and \${stuck.length - 20} more.\\n\`);
+console.log(
+  "Per the matching skill: present the attempts to the operator.\\n" +
+    "Do NOT widen the threshold, add a mask, or reclassify them as a floor.",
+);
+process.exit(1);
+`;
 
 const HARNESS_MJS_PREV_0_95_0 = `// The single source for everything the matching gates need to know about this
 // site. DATA lives in matching/harness.json (site-edited); this file is the
@@ -3833,11 +4828,11 @@ describe("site-pages documents vs slice models", () => {
  *  Sourced from scripts/match-harness-previous/<version>/ — the TAGGED
  *  release bodies, never re-derived from the source site. */
 export const MATCH_HARNESS_PREVIOUS: Readonly<Record<string, readonly string[]>> = {
-  "matching/harness.mjs": [HARNESS_MJS_PREV_0_95_0, HARNESS_MJS_PREV_0_95_1],
-  "matching/gate.sh": [GATE_SH_PREV_0_95_0],
+  "matching/harness.mjs": [HARNESS_MJS_PREV_0_124_0, HARNESS_MJS_PREV_0_95_0, HARNESS_MJS_PREV_0_95_1],
+  "matching/gate.sh": [GATE_SH_PREV_0_124_0, GATE_SH_PREV_0_95_0],
+  "matching/strikes.mjs": [STRIKES_MJS_PREV_0_124_0, STRIKES_MJS_PREV_0_95_1],
   "matching/next.mjs": [NEXT_MJS_PREV_0_95_0, NEXT_MJS_PREV_0_95_1],
   "matching/census.sh": [CENSUS_SH_PREV_0_95_1],
-  "matching/strikes.mjs": [STRIKES_MJS_PREV_0_95_1],
   "matching/build-spec.mjs": [BUILD_SPEC_MJS_PREV_0_95_1],
   "src/routes/dev/match/[uid]/+page.server.ts": [MATCH_ROUTE_SERVER_PREV_0_95_1],
   "src/lib/site-pages.test.ts": [SITE_PAGES_TEST_PREV_0_95_1],
