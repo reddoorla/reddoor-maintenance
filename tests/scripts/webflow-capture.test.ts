@@ -677,7 +677,7 @@ describe("capture.mjs against a local server", () => {
     const key = "AIza" + pick(35);
     const site = `data-wf-site="s1"`;
     const bodies: Record<string, string> = {
-      "/": `<html ${site}><script src="/js/maps.js"></script><iframe src="https://www.google.com/maps/embed/v1/place?key=${key}"></iframe></html>`,
+      "/": `<html ${site}><script src="/js/maps.js"></script><iframe src="/maps/embed/v1/place?key=${key}"></iframe></html>`,
       "/js/maps.js": `window.MAPS_KEY = "${key}";`,
     };
     const server = createServer((req, res) => {

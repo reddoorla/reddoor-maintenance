@@ -5,11 +5,13 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const script = resolve(__dirname, "../../scripts/hooks/install-git-hooks.mjs");
-// Every case runs as a developer's install would, with CI unset, whatever
-// environment the suite itself runs in.
-const { CI: _ci, ...devEnv } = process.env;
+// Every case runs as a fresh developer's install would, with CI unset and no
+// global or system git config (a global core.hooksPath would otherwise
+// decide the outcome), whatever environment the suite itself runs in.
+const { CI: _ci, ...rest } = process.env;
+const devEnv = { ...rest, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  execFileSync("git", args, { cwd, encoding: "utf8", env: devEnv }).trim();
 const hooksPath = (cwd: string) => {
   try {
     return git(cwd, "config", "--get", "core.hooksPath");
