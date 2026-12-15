@@ -1,0 +1,3 @@
+# 2026-12-15 — the Burbank Portfolio's Prismic token in both fleet sweeps (P1-145)
+
+`PRISMIC_TOKEN_THE_BURBANK_PORTFOLIO` joins the `env:` of `fleet-prismic-drift.yml` and `fleet-prismic-sync.yml`, before `THE_POINTE`, so the Burbank Portfolio's first night as a maintained site does not fail the way Mantis's did (#2361). It is Done-when 6 of the native brief (`plans/2026-12-10-p1-145-tbp-blux/briefs/the-burbank-portfolio.md` in the home base); the site's own work and journal are in reddoorla/the-burbank-portfolio. Setting the secret here is the operator's: this session cannot read Actions secrets, so whether it is set is not known. The site repo's own copy of the token works (its `prismic-models / dry` job read the repository on reddoorla/the-burbank-portfolio#4).
