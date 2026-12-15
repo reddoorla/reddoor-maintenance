@@ -10,6 +10,7 @@ import { finalize } from "./finalize.js";
 import { extractMapConfig } from "../grid/extract-map.js";
 import { validateExtraSlots } from "./extra-slots.js";
 import type { FrozenResult } from "./types.js";
+import { redactSecrets } from "../../util/redact-secrets.js";
 
 export type {
   Slot,
@@ -111,14 +112,20 @@ export async function emitFrozen(
   const style = join(frozenDir, `${uid}.style.css`);
   const fonts = join(frozenDir, `${uid}.fonts.json`);
   const manifest = join(outDir, `${site}.slots.json`);
-  await writeFile(template, result.templateHtml, "utf-8");
-  await writeFile(style, result.styleCss, "utf-8");
-  await writeFile(fonts, JSON.stringify(result.manifest.fontLinks, null, 2), "utf-8");
-  await writeFile(manifest, JSON.stringify(result.manifest, null, 2), "utf-8");
+  // The frozen page is a copy of a third-party Blux export, and the export
+  // carries that site's own keys (the-pointe's Maps key reached both starters
+  // this way). Every emitted file is stripped before it is stored, the JSON
+  // ones too: slots carry the export's URLs and text, and its meta image URL
+  // (reddoor-workspace P1-148).
+  const put = (path: string, text: string) => writeFile(path, redactSecrets(text).text, "utf-8");
+  await put(template, result.templateHtml);
+  await put(style, result.styleCss);
+  await put(fonts, JSON.stringify(result.manifest.fontLinks, null, 2));
+  await put(manifest, JSON.stringify(result.manifest, null, 2));
   const imageBoxes = join(frozenDir, `${uid}.image-boxes.json`);
-  await writeFile(imageBoxes, `${JSON.stringify(result.imageBoxes, null, 2)}\n`, "utf-8");
+  await put(imageBoxes, `${JSON.stringify(result.imageBoxes, null, 2)}\n`);
   if (!result.mapConfig) return { template, style, fonts, manifest, imageBoxes };
   const map = join(frozenDir, `${uid}.map.json`);
-  await writeFile(map, JSON.stringify(result.mapConfig, null, 2), "utf-8");
+  await put(map, JSON.stringify(result.mapConfig, null, 2));
   return { template, style, fonts, manifest, imageBoxes, map };
 }
