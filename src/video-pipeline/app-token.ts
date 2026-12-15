@@ -10,8 +10,8 @@ import { createPrivateKey, createSign } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { REPO_NAME } from "./dispatch.js";
 
-/** An App id (digits) or an App client id (`Iv…`): GitHub accepts either as the JWT's `iss`. */
-export const APP_ID = /^[A-Za-z0-9]+$/;
+/** An App id (digits) or an App client id (`Iv23li…`, or the older `Iv1.…`): GitHub accepts either as the JWT's `iss`. */
+export const APP_ID = /^[A-Za-z0-9.]+$/;
 
 const GITHUB = "https://api.github.com";
 
@@ -19,10 +19,11 @@ const b64url = (value: string | Buffer): string => Buffer.from(value).toString("
 
 /**
  * A PEM as Netlify may hand it over: a value pasted on one line keeps its newlines as
- * the two characters `\n`. A key that already has real newlines is returned unchanged.
+ * the two characters `\n`, sometimes with a real newline at the end. No PEM holds a
+ * backslash, so every `\n` pair becomes a newline.
  */
 export function normalizePrivateKey(pem: string): string {
-  return pem.includes("\n") ? pem : pem.replace(/\\n/g, "\n");
+  return pem.replace(/\\n/g, "\n");
 }
 
 /** The key as a KeyObject, or null when it does not parse. Node's parse error is dropped: it is no use to a reader and is not promised to omit key bytes. */

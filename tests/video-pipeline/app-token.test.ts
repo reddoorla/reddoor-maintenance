@@ -4,6 +4,7 @@ import {
   appJwt,
   installationToken,
   normalizePrivateKey,
+  APP_ID,
 } from "../../src/video-pipeline/app-token.js";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -46,6 +47,16 @@ describe("app-token: appJwt", () => {
 
   it("normalizePrivateKey leaves a real PEM alone", () => {
     expect(normalizePrivateKey(PEM)).toBe(PEM);
+  });
+
+  it("a flattened key with a real newline at the end still parses", () => {
+    const flat = `${PEM.trim().replace(/\n/g, "\\n")}\n`;
+    expect(() => appJwt({ appId: "1", privateKey: flat, now: NOW })).not.toThrow();
+  });
+
+  it("an older client id with a dot is an App id", () => {
+    expect(APP_ID.test("Iv1.8a61f9b3a7aba766")).toBe(true);
+    expect(APP_ID.test("12 3")).toBe(false);
   });
 });
 

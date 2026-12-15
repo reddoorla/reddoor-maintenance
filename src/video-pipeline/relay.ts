@@ -138,7 +138,9 @@ export async function handlePrismicWebhook(
       );
       dispatched.push(key);
     } catch (err) {
-      failed.push(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      // dispatchEncode's errors name the key already; a failed App mint does not.
+      failed.push(message.startsWith(`dispatch ${key}:`) ? message : `${key}: ${message}`);
     }
   }
   if (failed.length > 0) return json(502, { dispatched, skipped, refused, failed });

@@ -503,6 +503,10 @@ describe("relay: dispatch through a GitHub App", () => {
     expect(out.dispatched).toEqual([]);
     expect(out.failed).toHaveLength(2);
     expect(out.failed[0]).toMatch(/HTTP 401/);
+    expect(out.failed).toEqual([
+      expect.stringMatching(new RegExp(`^${videoKey(SITE, PLAYER_URL)}: GitHub App`)),
+      expect.stringMatching(new RegExp(`^${videoKey(SITE, BG_URL)}: GitHub App`)),
+    ]);
     const lookup = (h.fetch.mock.calls as unknown as [string, RequestInit][]).find(([u]) =>
       String(u).endsWith("/installation"),
     )!;

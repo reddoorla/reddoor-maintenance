@@ -5,6 +5,6 @@ export * from "./manifest.js";
 export * from "./classify.js";
 export * from "./webhook.js";
 export * from "./dispatch.js";
-export * from "./app-token.js";
+export { installationToken } from "./app-token.js";
 export * from "./relay.js";
 export * from "./stuck.js";
