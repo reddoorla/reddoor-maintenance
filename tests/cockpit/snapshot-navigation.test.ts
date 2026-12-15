@@ -21,6 +21,7 @@ import { expectedNight, HEALTH_CHECK_NAMES } from "../../cockpit/src/lib/overvie
 import {
   BAR_MS,
   BAR_STAGGER_MS,
+  COUNT_MS,
   FEED_MS,
   INTRO_MS,
   MAX_MOTION_MS,
@@ -4335,6 +4336,17 @@ describe("the overview's motion, in a browser (P1-87 PR 8a)", () => {
   const motionReady = async (page: Page) => {
     await page.locator('.ov-first[data-motion-ready="true"]').waitFor({ state: "attached" });
   };
+  /** P1-161: the page's script time stands still from its first line until the test steps it
+   *  with `page.clock.runFor`. `Date`, `performance.now()`, timers and animation frames are
+   *  Playwright's fakes, so a runner that stalls between two test steps moves no count, no
+   *  frame and no intro timer: `performance.now()` reads about 0 at mount however late the
+   *  script runs, and the intro's `data-intro` stays on until its timer is stepped past. CSS
+   *  animations still run on real time, so a test that reads one reads only its timing. */
+  const pausedClock = async (page: Page) => {
+    const t0 = Date.now();
+    await page.clock.install({ time: t0 });
+    await page.clock.pauseAt(t0);
+  };
   /** Every bar's row: its name, its inline style, and the timing of its fill and unknown spans. */
   const barRows = (page: Page) =>
     page.locator(".ov-checks-list > li.ov-check").evaluateAll((lis) =>
@@ -4709,11 +4721,15 @@ describe("the overview's motion, in a browser (P1-87 PR 8a)", () => {
 
   it("the fail-safe never reveals the final number over a running count (item 4, review round 1 C)", async () => {
     const page = await signedIn();
+    // P1-161: on a paused clock the count waits for the test, so a stalled runner can no longer
+    // let it end (or skip it) before the wait below sees it running.
+    await pausedClock(page);
     await sampleFigure(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${origin}/`);
     await motionReady(page);
-    // Wait for the first countable figure's count to be running (data-counting, digits in it).
+    await page.clock.runFor(COUNT_MS / 3);
+    // The first countable figure's count is running (data-counting, digits in it).
     await page.waitForFunction(() => {
       const p = document.querySelector<HTMLElement>(".ov-num[data-countable]");
       return (
@@ -4728,6 +4744,8 @@ describe("the overview's motion, in a browser (P1-87 PR 8a)", () => {
       for (const a of f?.getAnimations() ?? [])
         if ((a as CSSAnimation).animationName === "ov-failsafe") a.finish();
     });
+    // The rest of the count, frame by frame: the sampler reads each.
+    await page.clock.runFor(COUNT_MS);
     await figuresSettled(page);
     const frames = await figureFrames(page);
     expect(
@@ -4780,6 +4798,9 @@ describe("the overview's motion, in a browser (P1-87 PR 8a)", () => {
 
   it("every animation on the overview ends by MAX_MOTION_MS, except the ticker's (item 3)", async () => {
     const page = await signedIn();
+    // P1-161: the intro's timer (INTRO_MS) cannot fire on a paused clock, so `data-intro`, and with
+    // it every intro animation, is still on when the list is read, however slow the runner.
+    await pausedClock(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${origin}/`);
     await motionReady(page);
@@ -4853,12 +4874,45 @@ describe("the overview's motion, in a browser (P1-87 PR 8a)", () => {
         }),
     );
 
+  /** P1-161: `countFrames` on a paused clock (`pausedClock`). Each step is one frame of the page's
+   *  clock, and each read follows the step, so it sees what that frame wrote, as `countFrames`' own
+   *  frame does. No frame can run before the first step, so none passes unread however slowly the
+   *  runner gets here. It stops as `countFrames` does: every figure counted, or 3 s of page time. */
+  const steppedCountFrames = async (page: Page) => {
+    const out: TileFrame[][] = [];
+    for (let ms = 0; ms < 3000; ms += 16) {
+      await page.clock.runFor(16);
+      const { tiles, pending } = await page.evaluate(() => ({
+        tiles: [...document.querySelectorAll<HTMLElement>(".ov-tiles > .ov-tile")].map((t) => {
+          const num = t.querySelector<HTMLElement>(".ov-num")!;
+          return {
+            counting: num.hasAttribute("data-counting"),
+            counted: num.hasAttribute("data-counted"),
+            countable: num.hasAttribute("data-countable"),
+            unknown: num.classList.contains("unknown"),
+            digits: num.querySelector(".ov-num-count")?.textContent ?? "",
+            copy: (t.querySelector(":scope > .visually-hidden")?.textContent ?? "").replace(
+              /\s+/g,
+              "",
+            ),
+            text: (num.textContent ?? "").replace(/\s+/g, ""),
+          };
+        }),
+        pending: document.querySelectorAll(".ov-num:not([data-counted])[data-countable]").length,
+      }));
+      out.push(tiles);
+      if (pending === 0) break;
+    }
+    return out;
+  };
+
   it("counts each measured figure up once, from 0, to the model's own string (item 4)", async () => {
     const page = await signedIn();
+    await pausedClock(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${origin}/`);
     await motionReady(page);
-    const frames = await countFrames(page);
+    const frames = await steppedCountFrames(page);
     const first = frames[0]!;
     const model = first.map((t) => t.copy);
     // Measured from the model's own words (digits, with commas where they group), not from a marker.
