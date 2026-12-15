@@ -17,6 +17,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    # P1-161 PROBE (not for merge): five identical copies, five chances to catch the flake per run.
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4, 5]
     steps:
       # fetch-depth: 0 so the tags are present. `pnpm
       # check:match-harness-snapshots` compares every shipped match-harness body
