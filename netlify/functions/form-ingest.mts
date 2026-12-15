@@ -83,6 +83,7 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
           TURNSTILE_SECRET_KEY: typeof process.env.TURNSTILE_SECRET_KEY === "string",
           TURNSTILE_SECRET_KEY_2: typeof process.env.TURNSTILE_SECRET_KEY_2 === "string",
           TURNSTILE_SECRET_KEY_3: typeof process.env.TURNSTILE_SECRET_KEY_3 === "string",
+          TURNSTILE_SECRET_KEY_4: typeof process.env.TURNSTILE_SECRET_KEY_4 === "string",
         },
       },
       { status: 200 },
@@ -177,10 +178,13 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
     // in the same change. TURNSTILE_SECRET_KEY_3 ("Site Forms 3") was added
     // 2026-09-04 because "Forms 1" was full at the 10-hostname cap and "Site
     // Forms 2" had one slot left fleet-wide — see docs/runbooks/turnstile-widgets.md.
+    // TURNSTILE_SECRET_KEY_4 ("Site Forms 4") was added 2026-12-15 when "Site
+    // Forms 3" filled; its first site is FIT Health Club (P1-145).
     const turnstileSecrets = [
       process.env.TURNSTILE_SECRET_KEY,
       process.env.TURNSTILE_SECRET_KEY_2,
       process.env.TURNSTILE_SECRET_KEY_3,
+      process.env.TURNSTILE_SECRET_KEY_4,
     ];
     if (!turnstileSecrets.some((s) => s?.trim()) && !warnedTurnstileUnset) {
       console.warn(
