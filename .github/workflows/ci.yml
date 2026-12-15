@@ -102,12 +102,11 @@ jobs:
       # tests here nor in fleet-lighthouse.yml (lighthouse-only, deployed URLs,
       # /tmp workdir). It's backstopped by the gitignore entry + try/finally in
       # src/audits/a11y.ts. (2026-06-10 autonomy hardening.)
-      - name: P1-161 PROBE (not for merge) upload the sampler
+      # The session's token cannot read this run's artifacts, so the telemetry goes into the log.
+      - name: P1-161 PROBE (not for merge) print the sampler
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: p1-161-probe
-          path: /tmp/p1-161/
+        run: |
+          for f in tests.log ps.log vmstat.log; do echo "=== p1-161 $f"; cat "/tmp/p1-161/$f" || true; done
 
       - name: Working tree clean after build + tests
         run: |
