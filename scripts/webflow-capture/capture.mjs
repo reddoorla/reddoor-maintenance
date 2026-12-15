@@ -20,6 +20,8 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+// Importing a .ts file needs Node 22.18 or later (type stripping); .nvmrc pins 24.
+import { redactSecrets, redactSecretsInBuffer } from "../../src/util/redact-secrets.ts";
 import {
   exclusionFor,
   extractFromFile,
@@ -76,6 +78,21 @@ rmSync(join(out, "files"), { recursive: true, force: true });
 // pathConflict has already refused every clash it can see; anything the
 // filesystem still refuses is returned as a failure to record, never thrown, so
 // a run always ends with its manifest written.
+// Third-party pages carry their own keys (an old site's Maps key, sometimes
+// worse). A stored reference needs the page's shape, never a working key, so
+// text is redacted before it is written or hashed (reddoor-workspace P1-148).
+// Only counts by kind are recorded, never a value.
+const redacted = {};
+const redact = (buf) => {
+  const r = redactSecretsInBuffer(buf);
+  for (const [k, n] of Object.entries(r.counts)) redacted[k] = (redacted[k] ?? 0) + n;
+  return r.buf;
+};
+// A URL is recorded, named and logged by its redacted form, and fetched by
+// its real one: a key-gated asset (a Maps static image) needs the key to
+// load, and the stored page that references it holds the redacted URL, which
+// is what check.mjs re-derives the file name from.
+const redactUrl = (s) => redactSecrets(String(s)).text;
 const write = (rel, buf) => {
   const abs = join(out, rel);
   try {
@@ -112,10 +129,15 @@ while (frontier.length) {
   await sleep(PAGE_PAUSE_MS);
   const finalPath = r.finalUrl ? normalizePagePath(new URL(r.finalUrl).pathname) : path;
   if (r.status !== 200 || new URL(r.finalUrl).origin !== origin || finalPath !== path) {
-    pageFailures.push(`${path}: ${r.status}${r.finalUrl !== url ? ` -> ${r.finalUrl}` : ""}`);
+    pageFailures.push(
+      redactUrl(`${path}: ${r.status}${r.finalUrl !== url ? ` -> ${r.finalUrl}` : ""}`),
+    );
     continue;
   }
+  // References are read from the page as served, so assets are fetched by
+  // their real URLs; only the redacted bytes are stored.
   const html = r.buf.toString("utf8");
+  r.buf = redact(r.buf);
   const id = /data-wf-site="([^"]+)"/.exec(html)?.[1] ?? null;
   if (path === "/") siteId = id;
   const file = pageToLocal(path);
@@ -154,14 +176,15 @@ while (queue.length) {
   const meta = refs.get(url);
   const reason = exclusionFor(url);
   if (reason) {
-    excluded.push({ url, reason, from: [...new Set(meta.from)].slice(0, 5) });
+    excluded.push({ url: redactUrl(url), reason, from: [...new Set(meta.from)].slice(0, 5) });
     continue;
   }
-  const file = urlToLocal(url);
+  const shown = redactUrl(url);
+  const file = urlToLocal(shown);
   const had = claimed.has(file);
-  const owner = pathConflict(claimed, file, url);
+  const owner = pathConflict(claimed, file, shown);
   if (owner) {
-    failed.push({ url, status: "collision", note: `${file} clashes with ${owner}` });
+    failed.push({ url: shown, status: "collision", note: `${file} clashes with ${owner}` });
     continue;
   }
   if (had) continue;
@@ -169,20 +192,25 @@ while (queue.length) {
   await sleep(FILE_PAUSE_MS);
   if (r.status !== 200 || r.buf.length === 0) {
     failed.push({
-      url,
+      url: shown,
       status: r.status,
-      note: r.error ?? `${r.buf.length} bytes`,
+      note: r.error ? redactUrl(r.error) : `${r.buf.length} bytes`,
       from: meta.from.slice(0, 3),
     });
     continue;
   }
+  // Every body is redacted, not only those isTextFile names: an extensionless
+  // loader (/maps/api/js?…), an .svg, .html or .map is text too. latin1 keeps
+  // the bytes around a match exact, so a binary with no match is untouched.
+  const raw = r.buf;
+  r.buf = redact(r.buf);
   const writeError = write(file, r.buf);
   if (writeError) {
-    failed.push({ url, status: "write", note: writeError, from: meta.from.slice(0, 3) });
+    failed.push({ url: shown, status: "write", note: writeError, from: meta.from.slice(0, 3) });
     continue;
   }
   files.push({
-    url,
+    url: shown,
     file,
     status: r.status,
     bytes: r.buf.length,
@@ -192,7 +220,7 @@ while (queue.length) {
   });
   if (files.length % 25 === 0) console.error(`files: ${files.length} (queue ${queue.length})`);
   if (isTextFile(url)) {
-    for (const x of extractFromFile(url, r.buf.toString("utf8"))) {
+    for (const x of extractFromFile(url, raw.toString("utf8"))) {
       addRef(x.url, { where: file, kind: x.kind });
       if (!done.has(x.url)) queue.push(x.url);
     }
@@ -205,7 +233,7 @@ const capturedAt = new Date().toISOString();
 writeFileSync(
   join(out, "manifest.json"),
   JSON.stringify(
-    { ref: origin, siteId, capturedAt, pages, files, excluded, failed, pageFailures },
+    { ref: origin, siteId, capturedAt, pages, files, excluded, failed, pageFailures, redacted },
     null,
     2,
   ) + "\n",
@@ -232,7 +260,8 @@ const md = [
   `Captured ${capturedAt} by \`scripts/webflow-capture/capture.mjs\`. Webflow site id \`${siteId}\`.`,
   "",
   "Every page reachable by same-origin links from `/`, and every file those pages load, recursively",
-  "(stylesheet `url()`s, runtime script loads, Lottie images), byte for byte and unrewritten.",
+  "(stylesheet `url()`s, runtime script loads, Lottie images), byte for byte and unrewritten, except",
+  "that credential-shaped strings are replaced with `REDACTED-<kind>` (counts by kind in `manifest.redacted`).",
   "`manifest.json` maps each URL to its file with its sha256. Re-prove it offline with",
   "`node scripts/webflow-capture/check.mjs <this directory>`.",
   "",

@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { randomInt } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,5 +59,63 @@ describe("emitFrozen", () => {
 
     expect(paths.map).toBe(join(out, "frozen", "home.map.json"));
     expect(JSON.parse(readFileSync(paths.map!, "utf-8"))).toEqual(mapConfig);
+  });
+
+  it("stores no third-party key from the export (reddoor-workspace P1-148)", async () => {
+    const pick = (n: number) =>
+      Array.from(
+        { length: n },
+        () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[randomInt(62)],
+      ).join("");
+    const key = "AIza" + pick(35);
+    const out = mkdtempSync(join(tmpdir(), "emit-"));
+    const paths = await emitFrozen(out, {
+      ...base,
+      templateHtml: `<div id="burbank_map"><iframe src="https://www.google.com/maps/embed/v1/place?key=${key}&q=x"></iframe></div>`,
+      styleCss: `.map{background:url("https://maps.googleapis.com/maps/api/staticmap?key=${key}")}`,
+    });
+    for (const p of [paths.template, paths.style]) {
+      const stored = readFileSync(p, "utf8");
+      expect(stored).not.toContain(key);
+      expect(stored).toContain("REDACTED-gcp-api-key");
+    }
+  });
+
+  it("stores no key in any emitted JSON: slots, fonts, image boxes, map (reddoor-workspace P1-148)", async () => {
+    const key =
+      "AIza" +
+      Array.from({ length: 35 }, () => "abcdefghijklmnop0123456789"[randomInt(26)]).join("");
+    const out = mkdtempSync(join(tmpdir(), "emit-"));
+    const paths = await emitFrozen(out, {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        fontLinks: [`https://fonts.example/css?family=X&key=${key}`],
+        metaImageUrl: `https://maps.googleapis.com/maps/api/staticmap?key=${key}`,
+        slots: [
+          {
+            key: "s0.i0",
+            kind: "image",
+            url: `https://cdn.example/a.jpg?key=${key}`,
+            section: "s0",
+          },
+          { key: "s0.t0", kind: "text", text: `Our key is ${key}`, section: "s0" },
+        ],
+      },
+      imageBoxes: { viewport: 1440, boxes: { [`s0.i0?key=${key}`]: { w: 1, h: 1, source: 1 } } },
+      mapConfig: {
+        mountId: "burbank_map",
+        mid: key,
+        layers: [],
+        toggles: [],
+        styles: [],
+      },
+    });
+    for (const p of [paths.manifest, paths.fonts, paths.imageBoxes, paths.map!]) {
+      const stored = readFileSync(p, "utf8");
+      expect(stored, p).not.toContain(key);
+      expect(stored, p).toContain("REDACTED-gcp-api-key");
+      expect(() => JSON.parse(stored), p).not.toThrow();
+    }
   });
 });
