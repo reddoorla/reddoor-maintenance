@@ -211,7 +211,9 @@ encode does not encode twice; `--force` re-encodes into a new version directory.
 
 Site code imports `@reddoorla/maintenance/video-pipeline` (node:crypto only):
 `handlePrismicWebhook(req, cfg)` is the relay (its `cfg.site` must match the same
-`[a-z][a-z0-9-]*` rule, or it answers `500`), and `resolveVideo(url, { site, mediaBase, fetch })`
+`[a-z][a-z0-9-]*` rule, or it answers `500`; it dispatches with `cfg.app`, a GitHub App's id and
+private key from `VIDEO_DISPATCH_APP_ID` and `VIDEO_DISPATCH_APP_KEY`, when either is set, and
+otherwise with the `cfg.dispatchToken` PAT), and `resolveVideo(url, { site, mediaBase, fetch })`
 reads a video's manifest and falls back to the Prismic URL.
 
 A site's build logs stuck videos and never fails on them: only the hourly `stuck` run goes red, so a
