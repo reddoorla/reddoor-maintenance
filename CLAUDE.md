@@ -71,8 +71,9 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   `AUTONOMY.md`'s six stop conditions.
 - **Five dirty review rounds, then stop; a minors-only round is clean**
   (the operator, 2026-10-12, Operator decisions 107(a)). Label every finding
-  `blocker`, `critical`, `major`, `minor` or `nit`; a minor is `minor` or
-  `nit`, and anything else, unlabelled included, is a real defect. A
+  `blocker`, `critical`, `major`, `minor` or `nit`, or `decision` (below); a
+  minor is `minor` or `nit`, and anything else but `decision`, unlabelled
+  included, is a real defect. A
   minors-only round is clean: file each minor as an issue in the PR's repo,
   link them from the PR body, and stop reviewing. A minor in a file the PR
   already touches, whose fix needs no new test, is folded in instead (the
@@ -104,6 +105,57 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   while a reproduced behaviour defect is unfixed (a concrete input and the
   wrong output it gives, through the entry point production uses); the
   operator can still choose it.
+
+- **From round 3, a round reviews the previous fix; when that fix caused the
+  finding, offer a cut first** (the operator, 2026-12-14: "take all 3", R1 of
+  the workspace's `audits/2026-12-14-agent-review-practice/report.md`).
+  Rounds 3 onward review the previous round's fix diff and the code that
+  calls it, with the lenses that diff needs, not the whole PR again; a fix
+  that reaches code outside the PR's earlier diff widens the round to that
+  code. When rounds 1 and 2 were full three-lens rounds, a clean fix-scoped
+  round closes `AUTONOMY.md`'s 3-lens review. When a round's real findings
+  were introduced by the previous round's fix, say so in the PR body, and
+  prefer a redesign within the brief's scope (remove the mechanism, narrow
+  the input, rewrite over a library) to patching the patch. A cut that
+  removes an earlier round's fix reopens that finding: name it in the PR
+  body, and the next round checks it. A cut that drops scope the brief asked
+  for is a fork: it is asked, never taken. At a stop, list your pick first;
+  if it is not the cut or redesign, that is the next option, before "fix and
+  another round". The unasked sixth round above looks at the round-five fix
+  as this rule scopes it. Why: in 9 of the 20 reviewed PRs
+  the audit sampled, later rounds were regressions of the last fix (#2319's
+  rounds 3 to 5 ended with a password printed in an error), and every chain
+  in the sample that ended, ended on a cut or a redesign
+  (reddoorla/julia-johnson#10, #2346 round 9, reddoorla/reddoor-website#380
+  round 8).
+
+- **`decision` is a label outside the severity scale** (the operator,
+  2026-12-14, R2 of the same report). It covers two kinds of finding, and
+  neither makes a round dirty:
+  - **A re-rated settled choice**: the finding would reopen a choice the
+    brief, a decision file or the operator already made. The PR body records
+    it with the line that settled it, and the PR can land.
+  - **An open choice**: the finding raises a product or design choice no one
+    has made, or a case that needs site content no live page has today. A
+    choice no one has made is a fork (`AUTONOMY.md` stop condition 1): it
+    goes to a decision file, is asked, and the PR waits for the answer. A
+    content case no live page has is filed as an issue and does not hold
+    the PR.
+
+  The content case covers only content a site renders, never a security,
+  credential or data-loss finding, nor input from a site visitor, a form
+  submitter, the network or a CLI argument. A defect reproduced with live content or user input is never
+  a `decision`; one reproducible only with content no live page has can be.
+  When the worker relabels a reviewer's finding as `decision`, the PR body
+  quotes the reviewer's label beside the reason. Every lens prompt lists the
+  brief's settled choices under "Settled; do not re-rate". The shepherd
+  plugin's labels map in: MUST is `blocker` to `major`, SHOULD is `major`
+  unless the reviewer's own text calls it cosmetic or non-behavioural, and
+  ASK and OUTSIDE are `decision`. Why: reddoorla/roalson-interests#413's
+  round 1 rated "major" the prices still readable in Prismic, a choice its
+  brief made, while calling it "not a code defect"; and
+  reddoorla/julia-johnson#10's rounds 6 to 8 (about $24) chased a caption
+  case no photo has.
 
 - **The mutations are named before the code.** A brief lists the mutations the
   worker commits to running against its own tests. Run each, record whether a
@@ -178,7 +230,9 @@ repo's own:
   when it is still there. Attach a fleet repo with `add_repo` before landing
   in it. It picks the merge method per base branch (squash where the repo and
   every ruleset allow, else merge, else rebase) and stops when none is
-  allowed; reddoor-website's `main` allows only `merge`. `--dry-run` prints
+  allowed; reddoor-website's `main` allows only `merge`. A bring-main PR into
+  `staging` (its head carries a commit of `main` that `staging` lacks) always merges with a merge
+  commit, or stops. `--dry-run` prints
   the method. The proof that it works live: the workspace's `directives/cloud.md`.
 - **`tests/prismic/models/write.test.ts` skips its one refusal case under
   root**, because the container runs as root; CI, which is not, still runs it.

@@ -3,6 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultSpawn, type SpawnFn } from "../audits/util/spawn.js";
 import type { ExistingRuleset, RulesetPayload, RulesetRule } from "./rulesets.js";
+import type {
+  PosterEvent,
+  RequiredCheck,
+  WorkflowFile,
+  WorkflowRun,
+} from "../audits/actions-gate.js";
 
 /** Aggregate CI state of a PR's head commit, normalized from GitHub's rollup. */
 export type CiState = "passing" | "failing" | "pending" | "none";
@@ -213,6 +219,21 @@ export type GitHub = {
    *  only read access (`…/protection` needs Administration). Every other
    *  failure THROWS, so a refusal can never arrive as "no required check". */
   branchRequiredChecks: (repo: string, branch: string) => Promise<BranchRequiredChecks | null>;
+  /** Every `required_status_checks` context the ACTIVE rulesets apply to one
+   *  branch, from `rules/branches/{b}` (GitHub's own evaluation, as above),
+   *  with the app each is pinned to (`integrationId`, `null` for any source).
+   *  P1-140's startup check. A branch with no rules (or no such branch) is
+   *  `[]`, which GitHub answers with 200; every failure throws, a 404 included,
+   *  since that means the repo itself could not be read. */
+  requiredStatusChecks: (repo: string, branch: string) => Promise<RequiredCheck[]>;
+  /** Files directly in `.github/workflows` with their git blob sha, or `[]`
+   *  when the directory is absent. The sha is what P1-140 compares against the
+   *  main-gate template. */
+  listWorkflowFiles: (repo: string) => Promise<WorkflowFile[]>;
+  /** One workflow file's newest COMPLETED runs of one event (one page of 30),
+   *  newest first. `startup_failure` runs are completed runs, so they are in
+   *  this list. Every failure throws: registration is workflowHealth's read. */
+  workflowRuns: (repo: string, file: string, event: PosterEvent) => Promise<WorkflowRun[]>;
 };
 
 /** One rule as `rules/branches/{b}` reports it: the rule plus the id of the
@@ -1061,6 +1082,78 @@ export function makeGitHub(deps: { token: string; spawn?: SpawnFn }): GitHub {
           return Number.isSafeInteger(id) && id > 0 ? { type, ruleset_id: id } : { type };
         });
       return { rules, classicContexts };
+    },
+    async requiredStatusChecks(repo, branch) {
+      assertUrlSegment("path", repo);
+      assertUrlSegment("branch", branch);
+      const r = await spawn(
+        "gh",
+        [
+          "api",
+          "--paginate",
+          `repos/${repo}/rules/branches/${branch}?per_page=100`,
+          "--jq",
+          '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]? | "\\(.context)\\t\\(.integration_id // "")"',
+        ],
+        { env, timeoutMs: 60_000 },
+      );
+      if (r.code !== 0) {
+        throw new Error(`requiredStatusChecks(${repo}:${branch}) failed: ${r.stderr.trim()}`);
+      }
+      return r.stdout
+        .split("\n")
+        .filter((l) => l.trim().length > 0)
+        .map((l): RequiredCheck => {
+          const tab = l.lastIndexOf("\t");
+          const id = Number(l.slice(tab + 1).trim() || NaN);
+          return {
+            context: l.slice(0, tab),
+            integrationId: Number.isSafeInteger(id) && id > 0 ? id : null,
+          };
+        });
+    },
+    async listWorkflowFiles(repo) {
+      assertUrlSegment("path", repo);
+      const r = await spawn(
+        "gh",
+        [
+          "api",
+          `repos/${repo}/contents/.github/workflows`,
+          "--jq",
+          '.[] | select(.type=="file") | "\\(.path)\\t\\(.sha)"',
+        ],
+        { env, timeoutMs: 60_000 },
+      );
+      if (r.code !== 0) {
+        if (/HTTP 404/.test(r.stderr)) return [];
+        throw new Error(`listWorkflowFiles(${repo}) failed: ${r.stderr.trim()}`);
+      }
+      return r.stdout
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => /\.ya?ml\t/.test(l))
+        .map((l) => {
+          const [path, sha] = l.split("\t") as [string, string];
+          return { path, sha };
+        });
+    },
+    async workflowRuns(repo, file, event) {
+      assertUrlSegment("path", repo);
+      assertUrlSegment("path", file);
+      const r = await spawn(
+        "gh",
+        [
+          "api",
+          `repos/${repo}/actions/workflows/${file}/runs?status=completed&event=${event}&per_page=30`,
+          "--jq",
+          "[.workflow_runs[] | {conclusion, createdAt: .created_at, url: .html_url, headBranch: .head_branch}]",
+        ],
+        { env, timeoutMs: 60_000 },
+      );
+      if (r.code !== 0) {
+        throw new Error(`workflowRuns(${repo}/${file}) failed: ${r.stderr.trim()}`);
+      }
+      return JSON.parse(r.stdout.trim() || "[]") as WorkflowRun[];
     },
     async workflowHealth(repo, filename) {
       // spawn-direct for the workflow GET: 404 (file not registered as a

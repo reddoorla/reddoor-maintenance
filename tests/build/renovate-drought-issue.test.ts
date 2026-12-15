@@ -98,6 +98,10 @@ async function sweep(repos: Repo[]): Promise<{ output: string; code: number }> {
     branchTip: async () => null,
     defaultBranch: async () => "main",
     branchRequiredChecks: async () => null,
+    // P1-140's startup reads: no required check, no workflow file.
+    requiredStatusChecks: async () => [],
+    listWorkflowFiles: async () => [],
+    workflowRuns: async () => [],
   };
   return runProtectionAuditCommand({ org: "reddoorla" }, deps);
 }

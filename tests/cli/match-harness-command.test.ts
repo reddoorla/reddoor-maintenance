@@ -127,6 +127,35 @@ describe("cli: match-harness", () => {
     expect(existsSync(join(cwd, "matching"))).toBe(false);
   });
 
+  it("forwards --scroll-page-time into the site's harness.json", async () => {
+    const cwd = await copyFixtureToTmp(pristine);
+    const { code } = cli(
+      cwd,
+      "match-harness",
+      "--ref",
+      "https://ref.test",
+      "--scroll-page-time",
+      "250",
+    );
+    expect(code).toBe(0);
+    expect((await harnessJson(cwd)).scrollPageTime).toBe(250);
+  });
+
+  for (const bad of ["abc", "-5"])
+    it(`refuses --scroll-page-time ${bad}, before touching the site`, async () => {
+      const cwd = await copyFixtureToTmp(pristine);
+      const { out, code } = cli(
+        cwd,
+        "match-harness",
+        "--ref",
+        "https://ref.test",
+        `--scroll-page-time=${bad}`,
+      );
+      expect(out).toContain(`match-harness: --scroll-page-time "${bad}" is not a number of ms`);
+      expect(code).toBe(1);
+      expect(existsSync(join(cwd, "matching"))).toBe(false);
+    });
+
   // An inventory that names nobody is not an installed fleet (#738 item 5).
   // Measured on this branch BEFORE the refusal existed: this exact invocation
   // printed one empty line and exited 0 — `runRecipeOverSites` joins zero rows

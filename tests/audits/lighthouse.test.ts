@@ -329,6 +329,50 @@ describe("audits/lighthouse", () => {
     });
   });
 
+  // #2312: vite 8.4 refuses a second `vite dev` for the same project, so the
+  // checkout-mode server died beside the a11y audit's or the smoke gate's in
+  // an all-audits run. vite 8.3 rejects the flag, so it follows the version.
+  describe("vite 8.4 command lock (#2312)", () => {
+    async function startCommandFor(version: string): Promise<string> {
+      const cwd = await tmpSite();
+      await mkdir(join(cwd, "node_modules", "vite"), { recursive: true });
+      await writeFile(
+        join(cwd, "node_modules", "vite", "package.json"),
+        JSON.stringify({ name: "vite", version }),
+      );
+      let captured: string | undefined;
+      const spawn: SpawnFn = async (_cmd, args, opts): Promise<SpawnResult> => {
+        const cfgArg = args.find((a) => a.startsWith("--config="));
+        if (cfgArg) {
+          const cfg = JSON.parse(await readFile(cfgArg.slice("--config=".length), "utf-8")) as {
+            ci: { collect: { startServerCommand: string } };
+          };
+          captured = cfg.ci.collect.startServerCommand;
+        }
+        const dir = opts?.cwd ?? process.cwd();
+        await mkdir(join(dir, ".lighthouseci"), { recursive: true });
+        await writeFile(
+          join(dir, ".lighthouseci", "lhr-1.json"),
+          JSON.stringify({ requestedUrl: "x", categories: { performance: { score: 1 } } }),
+          "utf-8",
+        );
+        await writeFile(join(dir, ".lighthouseci", "assertion-results.json"), "[]", "utf-8");
+        return { code: 0, stdout: "", stderr: "" };
+      };
+      await lighthouseAudit({ site: { path: cwd }, spawn });
+      expect(captured).toBeDefined();
+      return captured!;
+    }
+
+    it("passes --bypass-lock when the site's vite is 8.4", async () => {
+      expect(await startCommandFor("8.4.0")).toMatch(/--strictPort --bypass-lock$/);
+    });
+
+    it("never passes --bypass-lock to vite 8.3, which rejects it", async () => {
+      expect(await startCommandFor("8.3.8")).not.toContain("--bypass-lock");
+    });
+  });
+
   // Regression for the caltex 2026-05-28 incident: zombie vite processes on
   // 5173 caused the audit to silently probe a stale server. Hardening pins
   // the dev server to a freshly-allocated port and forces `--strictPort` so

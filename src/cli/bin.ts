@@ -166,6 +166,35 @@ cli
   );
 
 cli
+  .command(
+    "design-rules [...targets]",
+    "Check pages against the encoded design-review rules (R2 reduced motion, R9 heading levels). Exit 1 on a fail, 2 when unmeasured.",
+  )
+  .option(
+    "--base <url>",
+    "Resolve path targets against this url, and add package.json#reddoor.a11yRoutes",
+  )
+  .option("--rule <id>", "Run only this rule (R2, R9); repeat for more. Default: every rule")
+  .option("--json", "Every outcome and finding as JSON")
+  .action(
+    async (
+      targets: string[],
+      opts: {
+        base?: string;
+        rule?: string | string[];
+        json?: boolean;
+        cwd?: string;
+        verbose?: boolean;
+      },
+    ) =>
+      runOrExit(
+        async () =>
+          (await import("./commands/design-rules.js")).runDesignRulesCommand(targets, opts),
+        opts,
+      ),
+  );
+
+cli
   .command("sync-configs [site]", "Sync canonical configs into a site.")
   .option("--only <names>", "Comma-separated config names (e.g. eslint,prettier)")
   .option("--dry", "Print diff without writing")
@@ -580,6 +609,10 @@ cli
   .option("--cand <url>", "Candidate origin (default http://localhost:5173)")
   .option("--matrix <list>", "Breakpoint matrix, comma-separated (default 1440,834,390)")
   .option(
+    "--scroll-page-time <ms>",
+    "ms of page time per scroll step, written to a new harness.json as scrollPageTime (250 for a Blux reference)",
+  )
+  .option(
     "--fleet <inventory>",
     'Inventory file (.json or .mjs/.js), or "turso" to read the fleet roster from the database',
   )
@@ -591,6 +624,7 @@ cli
         ref?: string;
         cand?: string;
         matrix?: string | number;
+        scrollPageTime?: string | number;
         fleet?: string;
         workdir?: string;
         cwd?: string;
@@ -856,6 +890,14 @@ cli
     "What the site should get a visitor to do: book, enquire, call, visit, buy, demo or partner. Defaults to what the model reads off the site.",
   )
   .option("--no-probes", "Skip the live AI-visibility probes (tier 3).")
+  .option(
+    "--reviews",
+    'Also ask "<name> reviews". Off by default: what comes back is reputational material nobody has checked, so use it only for a report a person reads before it goes out.',
+  )
+  .option(
+    "--technical",
+    "Run only the unpaid stages a Technical report reads: skips analyze, probes and accuracy, so no model tokens are spent.",
+  )
   .option("--out <file>", "Also write the rendered report to this file.")
   .option("--json", "Print the raw result JSON instead of the report summary.")
   .option(
@@ -878,6 +920,7 @@ cli
         goal?: string;
         competitors?: string;
         probes?: boolean;
+        technical?: boolean;
         out?: string;
         json?: boolean;
         email?: boolean;
@@ -888,6 +931,40 @@ cli
       runOrExit(
         async () =>
           (await import("./commands/prospect-audit.js")).runProspectAuditCommand(url, opts),
+        opts,
+      ),
+  );
+
+cli
+  .command(
+    "prospect-audit-review",
+    "Approve a prospect audit report (its link goes live), withdraw one (it 404s), or point it at a newer one.",
+  )
+  // A flag, not a positional, and written --token=<token>: about one token in
+  // 64 starts with "-", which cac reads as an option when it stands alone.
+  .option("--token <token>", "The report's token. Write it as --token=<token>.")
+  .option("--approve", "Make the report's link live. Read it first.")
+  .option("--withdraw", "Take the report down: its link 404s for everyone.")
+  .option(
+    "--supersede-by <token>",
+    "The newer report for the same site, already approved. Write it as --supersede-by=<token>.",
+  )
+  .option("--partial", "Approve a partial run anyway. A partial run is normally not sent.")
+  .option("--by <name>", "Who is doing this. Recorded on the row.")
+  .action(
+    async (opts: {
+      token?: unknown;
+      approve?: boolean;
+      withdraw?: boolean;
+      partial?: boolean;
+      supersedeBy?: unknown;
+      by?: unknown;
+      cwd?: string;
+      verbose?: boolean;
+    }) =>
+      runOrExit(
+        async () =>
+          (await import("./commands/prospect-audit-review.js")).runProspectAuditReviewCommand(opts),
         opts,
       ),
   );
@@ -1153,6 +1230,28 @@ cli
       ),
   );
 
+cli
+  .command(
+    "content-check",
+    "Warn on NEW hard-coded visitor-facing content in src/routes and src/lib (P1-120).",
+  )
+  .option("--write-baseline", "Record today's literals in content-check.baseline.json")
+  .option("--all", "List every literal, ignoring the baseline (never fails)")
+  .option("--init", "Write the CI workflow, content-check.json and the baseline into a site")
+  .action(
+    async (opts: {
+      cwd?: string;
+      writeBaseline?: boolean;
+      all?: boolean;
+      init?: boolean;
+      verbose?: boolean;
+    }) =>
+      runOrExit(
+        async () => (await import("./commands/content-check.js")).runContentCheckCommand(opts),
+        opts,
+      ),
+  );
+
 cli.help();
 cli.version(version);
 
@@ -1163,7 +1262,18 @@ cli.version(version);
 // `--help`, and `--version` do NOT trigger it: they have no leading positional
 // or are handled before this fires). Turn that into a clear stderr error +
 // non-zero exit. process.argv[2] is the first positional, i.e. the bad command.
+let matchedACommand = false;
+for (const c of cli.commands) {
+  for (const name of [c.name, ...c.aliasNames]) {
+    cli.on(`command:${name}`, () => (matchedACommand = true));
+  }
+}
 cli.on("command:*", () => {
+  // `<command> <arg> --help`: cac prints the help and drops the matched
+  // command, which leaves the argument looking like an unknown command.
+  // A name that really is no command is still an error.
+  // cac emits `command:<name>` when it matches one, before --help drops it.
+  if (cli.options.help && matchedACommand) return;
   const unknown = cli.args[0] ?? process.argv[2] ?? "";
   console.error(
     `error: unknown command '${unknown}'. Run 'reddoor-maint --help' to see available commands.`,
@@ -1171,4 +1281,18 @@ cli.on("command:*", () => {
   process.exit(1);
 });
 
-cli.parse();
+// cac checks a command's flags (an unknown option, a value missing) only when
+// it runs the command, and throws a CACError past the action. design-rules
+// promises exit 64 for a usage error, and its callers read 1 as "a page failed
+// a rule", so its flag errors are mapped to 64 here. Every other command keeps
+// cac's own behaviour.
+cli.parse(process.argv, { run: false });
+try {
+  await cli.runMatchedCommand();
+} catch (err) {
+  if (cli.matchedCommandName === "design-rules" && (err as Error)?.name === "CACError") {
+    console.error(`${(err as Error).message}. Run 'reddoor-maint design-rules --help'.`);
+    process.exit(64);
+  }
+  throw err;
+}

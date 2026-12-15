@@ -78,10 +78,9 @@ const PLACEHOLDER_REPOSITORY_NAMES: readonly string[] = [
  * exhausted does a sentinel yield null.
  */
 export async function readPrismicConfig(repoRoot: string): Promise<PrismicConfig | null> {
-  for (const name of CONFIG_FILES) {
-    let raw: string;
+  return resolvePrismicConfig(async (name) => {
     try {
-      raw = await readFile(join(repoRoot, name), "utf-8");
+      return await readFile(join(repoRoot, name), "utf-8");
     } catch (e) {
       // ENOENT is the ONLY error that means "this repo does not have this
       // file". EACCES, EISDIR (a directory named slicemachine.config.json),
@@ -89,9 +88,21 @@ export async function readPrismicConfig(repoRoot: string): Promise<PrismicConfig
       // and falling through on those would walk to the next candidate name and
       // then to `return null`, i.e. "not a Prismic site", silently removing a
       // live site from every sweep that calls this.
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw new Error(`${name}: present but unreadable (${(e as Error).message})`, { cause: e });
     }
+  });
+}
+
+/** Read a site's Prismic config through `read`, which returns a candidate file's text, or
+ *  null when that file is absent, and throws when it is present but unreadable. Same rules
+ *  as {@link readPrismicConfig}; that function is this one over the local disk. */
+export async function resolvePrismicConfig(
+  read: (name: string) => Promise<string | null>,
+): Promise<PrismicConfig | null> {
+  for (const name of CONFIG_FILES) {
+    const raw = await read(name);
+    if (raw === null) continue;
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);

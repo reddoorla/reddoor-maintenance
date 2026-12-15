@@ -5,11 +5,11 @@ import {
   CLOCK_UTC,
   CONDUCTOR,
   DISPATCHER,
-  GUARD_HOURS,
   NIGHTLIES,
   POLL_SECONDS,
   FETCH_TIMEOUT_MS,
   conduct,
+  nightStart,
   outputLines,
   parseArgs,
   parseOnly,
@@ -17,7 +17,7 @@ import {
 } from "../../scripts/nightly-conductor.mjs";
 import { workflowPath } from "../build/_helpers/workflow-source.js";
 
-const T0 = Date.parse("2026-10-09T06:07:00Z");
+const T0 = Date.parse("2026-10-09T09:07:00Z");
 const HOUR = 3600_000;
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
@@ -69,7 +69,8 @@ function fakeGitHub(
             r.file === list[1] &&
             (!q.get("event") || r.event === q.get("event")) &&
             (!q.get("branch") || r.head_branch === q.get("branch")) &&
-            Date.parse(r.created_at) >= since,
+            Date.parse(r.created_at) >= since &&
+            Date.parse(r.created_at) <= now,
         ),
       });
     }
@@ -151,6 +152,10 @@ const conductedRun = (file: string, created: number, over: Partial<Run> = {}) =>
   triggering_actor: { login: DISPATCHER },
   ...over,
 });
+// The clock's own run of the conductor for a night (#2326: a fallback checks the night
+// before its own, so a fixture for a quiet night needs the clock run that night had).
+const clockRunAt = (created: string) =>
+  conductedRun(CONDUCTOR, Date.parse(created), { triggering_actor: { login: "tucksravin" } });
 
 describe("nightly-conductor — the order and the waits", () => {
   it("dispatches every nightly in order, each only after the one before it completed", async () => {
@@ -291,17 +296,30 @@ describe("nightly-conductor — the order and the waits", () => {
 });
 
 describe("nightly-conductor — each nightly at most once a day", () => {
-  it("the window is 12 h: a conducted run 11 h ago is skipped, one 13 h ago is not", async () => {
-    expect(GUARD_HOURS).toBe(12);
+  it("the night starts at the clock's 06:07Z: a run from 06:07:00Z counts, one from 06:06:59Z or 05:30Z does not", async () => {
+    expect(nightStart(Date.parse("2026-10-09T06:07:00Z"))).toBe(Date.parse("2026-10-09T06:07:00Z"));
+    expect(nightStart(Date.parse("2026-10-09T06:06:59Z"))).toBe(Date.parse("2026-10-08T06:07:00Z"));
+    expect(nightStart(Date.parse("2026-10-10T05:59:00Z"))).toBe(Date.parse("2026-10-09T06:07:00Z"));
     const gh = fakeGitHub({
+      start: Date.parse("2026-10-09T06:07:08Z"),
       prior: [
-        conductedRun("fleet-db-backup.yml", T0 - 11 * HOUR),
-        conductedRun("fleet-prismic-drift.yml", T0 - 13 * HOUR),
+        conductedRun("fleet-db-backup.yml", Date.parse("2026-10-09T06:07:00Z")),
+        conductedRun("fleet-prismic-drift.yml", Date.parse("2026-10-09T06:06:59Z")),
+        conductedRun("fleet-prismic-sync.yml", Date.parse("2026-10-09T05:30:00Z")),
       ],
     });
     const r = await run(gh);
     expect(dispatched(gh)).toEqual(ALL.filter((f) => f !== "fleet-db-backup.yml"));
     expect(r.results.find((x) => x.file === "fleet-db-backup.yml")!.outcome).toBe("skipped");
+  });
+
+  it("a run from 06:07Z still counts at 05:59Z the next morning, nearly 24 h later", async () => {
+    const gh = fakeGitHub({
+      start: Date.parse("2026-10-10T05:59:00Z"),
+      prior: [conductedRun("fleet-db-backup.yml", Date.parse("2026-10-09T06:07:10Z"))],
+    });
+    await run(gh);
+    expect(dispatched(gh)).toEqual(ALL.filter((f) => f !== "fleet-db-backup.yml"));
   });
 
   it("a second fire the same morning dispatches nothing, and says it skipped everything", async () => {
@@ -330,7 +348,10 @@ describe("nightly-conductor — each nightly at most once a day", () => {
   it("the fallback cron after a conducted night dispatches the pull-sync no second time", async () => {
     const gh = fakeGitHub({
       start: Date.parse("2026-10-09T09:00:00Z"),
-      prior: ALL.map((f) => conductedRun(f, Date.parse("2026-10-09T06:10:00Z"))),
+      prior: [
+        clockRunAt("2026-10-08T06:07:08Z"),
+        ...ALL.map((f) => conductedRun(f, Date.parse("2026-10-09T06:10:00Z"))),
+      ],
     });
     const r = await run(gh, { event: "schedule" });
     expect(dispatched(gh)).toEqual([]);
@@ -381,12 +402,120 @@ describe("nightly-conductor — each nightly at most once a day", () => {
   });
 });
 
+describe("nightly-conductor — one pass per night, replaying 12-01 to 12-03 (P1-138)", () => {
+  const at = (t: string) => Date.parse(t);
+  const MIN = 60_000;
+  // The eight nightlies a pass dispatched, ten minutes apart from its first dispatch.
+  const pass = (first: string) => ALL.map((f, i) => conductedRun(f, at(first) + i * 10 * MIN));
+  const clockRun = (created: string, over: Partial<Run> = {}) =>
+    conductedRun(CONDUCTOR, at(created), {
+      triggering_actor: { login: "tucksravin" },
+      ...over,
+    });
+  const summary = (skipped: number) =>
+    `NIGHTLY_CONDUCTOR_SUMMARY dispatched=${ALL.length - skipped} completed=${ALL.length - skipped} wait_exceeded=0 skipped=${skipped} dispatch_failed=0 total=${ALL.length}`;
+
+  it("12-01: the fallback that started 13 h 14 min after the clock skips the night the clock ran, and raises no clock-missed", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-01T19:20:57Z"),
+      prior: [
+        clockRun("2026-12-01T06:07:09Z"),
+        ...pass("2026-12-01T06:07:20Z"),
+        clockRun("2026-11-30T06:07:10Z"),
+      ],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(dispatched(gh)).toEqual([]);
+    expect(r.lines.at(-1)).toBe(summary(8));
+    expect(r.lines[0]).toBe(
+      "NIGHTLY fleet-db-backup.yml skipped: run 501 (created 2026-12-01T06:07:20Z) was dispatched by the conductor this night (since 2026-12-01T06:07:00Z)",
+    );
+    expect(r.clockMissed).toBe(false);
+    expect(r.code).toBe(0);
+  });
+
+  it("12-02: the clock dispatches all 8, not skipped by the 12-01 fallback's afternoon runs", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-02T06:07:08Z"),
+      prior: [
+        clockRun("2026-12-01T06:07:09Z"),
+        ...pass("2026-12-01T06:07:20Z"),
+        clockRun("2026-12-01T19:20:57Z", { event: "schedule" }),
+        ...pass("2026-12-01T19:21:05Z"),
+      ],
+    });
+    const r = await run(gh);
+    expect(dispatched(gh)).toEqual(ALL);
+    expect(r.lines.at(-1)).toBe(summary(0));
+  });
+
+  it("night of 12-02: the fallback that started 22 h 14 min late skips what the 12-02 clock ran", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-03T00:31:33Z"),
+      prior: [
+        clockRun("2026-12-01T06:07:09Z"),
+        clockRun("2026-12-02T06:07:08Z"),
+        ...pass("2026-12-02T06:07:20Z"),
+      ],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(dispatched(gh)).toEqual([]);
+    expect(r.lines.at(-1)).toBe(summary(8));
+    expect(r.clockMissed).toBe(false);
+  });
+
+  it("12-03: the clock dispatches all 8 although the late fallback ran them at 00:31Z to 02:11Z", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-03T06:07:08Z"),
+      prior: [
+        clockRun("2026-12-02T06:07:08Z"),
+        clockRun("2026-12-03T00:31:33Z", { event: "schedule" }),
+        ...pass("2026-12-03T00:31:40Z"),
+      ],
+    });
+    const r = await run(gh);
+    expect(dispatched(gh)).toEqual(ALL);
+    expect(r.lines.at(-1)).toBe(summary(0));
+  });
+
+  it("clock-missed needs no clock run that night: on 12-01's timings, a fallback that must dispatch all 8 after a clock run whose dispatches all failed raises nothing", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-01T19:20:57Z"),
+      prior: [clockRun("2026-11-30T06:07:10Z"), clockRun("2026-12-01T06:07:09Z")],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(dispatched(gh)).toEqual(ALL);
+    expect(r.lines.some((l) => l.includes("clock-missed"))).toBe(false);
+    expect(r.clockMissed).toBe(false);
+    expect(r.code).toBe(0);
+  });
+
+  it("with no clock run that night, the same fallback raises clock-missed; a clock run from the night before, on a branch, or by schedule does not count", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-01T19:20:57Z"),
+      prior: [
+        clockRun("2026-11-30T06:07:10Z"),
+        clockRun("2026-12-01T06:07:09Z", { head_branch: "claude/x" }),
+        clockRun("2026-12-01T11:38:35Z", { event: "schedule" }),
+      ],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(dispatched(gh)).toEqual(ALL);
+    expect(r.lines.some((l) => l.includes("clock-missed"))).toBe(true);
+    expect(r.clockMissed).toBe(true);
+    expect(r.code).toBe(1);
+  });
+});
+
 describe("nightly-conductor — the fallback cron says when the clock missed", () => {
   const warned = (lines: string[]) => lines.some((l) => l.includes("clock-missed"));
 
   it("warns when a scheduled run had to dispatch after the clock's time", async () => {
     expect(CLOCK_UTC).toBe("06:07");
-    const gh = fakeGitHub({ start: Date.parse("2026-10-09T09:30:00Z") });
+    const gh = fakeGitHub({
+      start: Date.parse("2026-10-09T09:30:00Z"),
+      prior: [clockRunAt("2026-10-08T06:07:08Z")],
+    });
     const r = await run(gh, { event: "schedule" });
     expect(warned(r.lines)).toBe(true);
     expect(r.clockMissed).toBe(true);
@@ -396,9 +525,12 @@ describe("nightly-conductor — the fallback cron says when the clock missed", (
   it("a late run that re-dispatches only what the clock's pass failed to start is not a clock miss", async () => {
     const gh = fakeGitHub({
       start: Date.parse("2026-10-09T09:30:00Z"),
-      prior: ALL.filter((f) => f !== "fleet-smoke.yml").map((f) =>
-        conductedRun(f, Date.parse("2026-10-09T06:08:00Z")),
-      ),
+      prior: [
+        clockRunAt("2026-10-08T06:07:08Z"),
+        ...ALL.filter((f) => f !== "fleet-smoke.yml").map((f) =>
+          conductedRun(f, Date.parse("2026-10-09T06:08:00Z")),
+        ),
+      ],
     });
     const r = await run(gh, { event: "schedule" });
     expect(dispatched(gh)).toEqual(["fleet-smoke.yml"]);
@@ -406,23 +538,274 @@ describe("nightly-conductor — the fallback cron says when the clock missed", (
     expect(r.code).toBe(0);
   });
 
-  it("the clock gets 30 minutes: 06:36Z is still its window, 06:38Z is a miss", async () => {
+  it("the clock gets no grace (#2327): a fallback at 06:36Z or 06:38Z with no clock run that night is a miss", async () => {
     const at = async (t: string) =>
-      warned((await run(fakeGitHub({ start: Date.parse(t) }), { event: "schedule" })).lines);
-    expect(await at("2026-10-09T06:36:00Z")).toBe(false);
+      warned(
+        (
+          await run(
+            fakeGitHub({ start: Date.parse(t), prior: [clockRunAt("2026-10-08T06:07:08Z")] }),
+            { event: "schedule" },
+          )
+        ).lines,
+      );
+    expect(await at("2026-10-09T06:36:00Z")).toBe(true);
     expect(await at("2026-10-09T06:38:00Z")).toBe(true);
   });
 
-  it("does not warn when the fallback simply fired first, found nothing to do, or a person ran it", async () => {
-    const early = fakeGitHub({ start: Date.parse("2026-10-09T04:10:00Z") });
-    expect(warned((await run(early, { event: "schedule" })).lines)).toBe(false);
+  it("does not warn when the fallback found nothing to do, or a person ran it", async () => {
     const late = fakeGitHub({
       start: Date.parse("2026-10-09T09:30:00Z"),
-      prior: ALL.map((f) => conductedRun(f, Date.parse("2026-10-09T06:08:00Z"))),
+      prior: [
+        clockRunAt("2026-10-08T06:07:08Z"),
+        ...ALL.map((f) => conductedRun(f, Date.parse("2026-10-09T06:08:00Z"))),
+      ],
     });
     expect(warned((await run(late, { event: "schedule" })).lines)).toBe(false);
     const byHand = fakeGitHub({ start: Date.parse("2026-10-09T09:30:00Z") });
     expect(warned((await run(byHand)).lines)).toBe(false);
+  });
+});
+
+describe("nightly-conductor — clock-missed is judged by the night, whatever hour the fallback starts (P1-138)", () => {
+  const warned = (lines: string[]) => lines.some((l) => l.includes("clock-missed"));
+
+  it("a fallback at 00:31:33Z or 04:10Z with no clock run that night warns, and fails the run", async () => {
+    for (const t of ["2026-12-03T00:31:33Z", "2026-10-09T04:10:00Z"]) {
+      const prior = [clockRunAt("2026-10-07T06:07:08Z"), clockRunAt("2026-12-01T06:07:09Z")];
+      const r = await run(fakeGitHub({ start: Date.parse(t), prior }), { event: "schedule" });
+      expect(
+        r.results.filter((x) => x.outcome === "completed"),
+        t,
+      ).toHaveLength(ALL.length);
+      expect(warned(r.lines), t).toBe(true);
+      expect(r.clockMissed, t).toBe(true);
+      expect(r.code, t).toBe(1);
+    }
+  });
+
+  it("a fallback from 05:00Z still running when the next night's clock run is created at 06:07:09Z still warns", async () => {
+    const r = await run(
+      fakeGitHub({
+        start: Date.parse("2026-12-03T05:00:00Z"),
+        // A pass of about 77 min, so the clock run exists before the check runs.
+        pollsToComplete: { "fleet-smoke.yml": 90, "fleet-form-e2e.yml": 60 },
+        prior: [
+          clockRunAt("2026-12-01T06:07:09Z"),
+          conductedRun(CONDUCTOR, Date.parse("2026-12-03T06:07:09Z"), {
+            triggering_actor: { login: "tucksravin" },
+          }),
+        ],
+      }),
+      { event: "schedule" },
+    );
+    expect(r.results.filter((x) => x.outcome === "completed")).toHaveLength(ALL.length);
+    expect(r.lines).toContain(
+      "::error::NIGHTLY_CONDUCTOR clock-missed: the fallback cron dispatched 8 nightlies for the night from 2026-12-02T06:07:00Z, which had no clock run, so the Netlify clock had not run them",
+    );
+    expect(r.clockMissed).toBe(true);
+    expect(r.code).toBe(1);
+  });
+
+  it("a fallback at 04:10Z after a night the clock ran dispatches nothing and does not warn", async () => {
+    const gh = fakeGitHub({
+      start: Date.parse("2026-10-09T04:10:00Z"),
+      prior: [
+        clockRunAt("2026-10-07T06:07:08Z"),
+        conductedRun(CONDUCTOR, Date.parse("2026-10-08T06:07:08Z"), {
+          triggering_actor: { login: "tucksravin" },
+        }),
+        ...ALL.map((f) => conductedRun(f, Date.parse("2026-10-08T06:07:20Z"))),
+      ],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(dispatched(gh)).toEqual([]);
+    expect(warned(r.lines)).toBe(false);
+    expect(r.code).toBe(0);
+  });
+});
+
+describe("nightly-conductor — the two alarm gaps (#2326, #2327)", () => {
+  const at = (t: string) => Date.parse(t);
+  const MIN = 60_000;
+  const pass = (first: string) => ALL.map((f, i) => conductedRun(f, at(first) + i * 10 * MIN));
+  const clockRun = (created: string) =>
+    conductedRun(CONDUCTOR, at(created), { triggering_actor: { login: "tucksravin" } });
+  const missLines = (lines: string[]) => lines.filter((l) => l.includes("clock-missed"));
+
+  it("#2326: the clock dead on night D and working on D+1, a fallback starting 15:17Z on D+1 reports night D and names its eight nightlies", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-05T15:17:00Z"),
+      prior: [
+        clockRun("2026-12-03T06:07:08Z"),
+        ...pass("2026-12-03T06:07:20Z"),
+        clockRun("2026-12-05T06:07:08Z"),
+        ...pass("2026-12-05T06:07:20Z"),
+      ],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(dispatched(gh)).toEqual([]);
+    expect(r.skipped).toBe(true);
+    expect(missLines(r.lines)).toEqual([
+      `::error::NIGHTLY_CONDUCTOR clock-missed: the night from 2026-12-04T06:07:00Z had no clock run, and the conductor dispatched none of its 8 nightlies (${ALL.join(", ")}); this fallback started 2026-12-05T15:17:00Z, after that night ended`,
+    ]);
+    expect(r.clockMissed).toBe(true);
+    expect(r.code).toBe(1);
+  });
+
+  it("#2326: with the clock dead on D+1 too, the same fallback runs D+1's eight and reports both nights", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-05T15:17:00Z"),
+      prior: [clockRun("2026-12-03T06:07:08Z"), ...pass("2026-12-03T06:07:20Z")],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(dispatched(gh)).toEqual(ALL);
+    const lines = missLines(r.lines);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("for the night from 2026-12-05T06:07:00Z, which had no clock run");
+    expect(lines[1]).toContain("the night from 2026-12-04T06:07:00Z had no clock run");
+    expect(r.code).toBe(1);
+  });
+
+  it("#2326: a night whose own fallback ran its nightlies is not reported again the next day", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-05T10:30:00Z"),
+      prior: [
+        clockRun("2026-12-03T06:07:08Z"),
+        ...pass("2026-12-03T06:07:20Z"),
+        ...pass("2026-12-04T10:30:10Z"),
+        clockRun("2026-12-05T06:07:08Z"),
+        ...pass("2026-12-05T06:07:20Z"),
+      ],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(dispatched(gh)).toEqual([]);
+    expect(missLines(r.lines)).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  it("#2326: a clock run in the night before, or one of its nightlies the conductor ran, clears it", async () => {
+    for (const prior of [[clockRun("2026-12-04T06:07:09Z")], [pass("2026-12-04T19:00:00Z")[5]!]]) {
+      const gh = fakeGitHub({
+        start: at("2026-12-05T15:17:00Z"),
+        prior: [...prior, clockRun("2026-12-05T06:07:08Z"), ...pass("2026-12-05T06:07:20Z")],
+      });
+      const r = await run(gh, { event: "schedule" });
+      expect(missLines(r.lines)).toEqual([]);
+      expect(r.code).toBe(0);
+    }
+  });
+
+  it("#2326: a person's or a branch's run of a nightly in the night before does not clear it", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-05T15:17:00Z"),
+      prior: [
+        conductedRun("fleet-smoke.yml", at("2026-12-04T12:00:00Z"), {
+          triggering_actor: { login: "tucksravin" },
+        }),
+        conductedRun("fleet-db-backup.yml", at("2026-12-04T12:00:00Z"), {
+          head_branch: "claude/x",
+        }),
+        clockRun("2026-12-05T06:07:08Z"),
+        ...pass("2026-12-05T06:07:20Z"),
+      ],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(missLines(r.lines)).toHaveLength(1);
+    expect(r.code).toBe(1);
+  });
+
+  it("#2327: a dead clock and a fallback starting 06:20Z report the miss and fail the run", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-05T06:20:00Z"),
+      prior: [clockRun("2026-12-04T06:07:09Z"), ...pass("2026-12-04T06:07:20Z")],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(r.results.filter((x) => x.outcome === "completed")).toHaveLength(ALL.length);
+    expect(missLines(r.lines)).toEqual([
+      "::error::NIGHTLY_CONDUCTOR clock-missed: the fallback cron dispatched 8 nightlies for the night from 2026-12-05T06:07:00Z, which had no clock run, so the Netlify clock had not run them",
+    ]);
+    expect(r.clockMissed).toBe(true);
+    expect(r.code).toBe(1);
+  });
+
+  it("#2327: a clock run created at 06:40Z, while a 06:20Z fallback's pass is still going, is no miss", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-05T06:20:00Z"),
+      // fleet-smoke takes 30 min, so the pass ends after 06:40Z; the fake lists a run
+      // only once its created_at has passed.
+      pollsToComplete: { "fleet-smoke.yml": 60 },
+      prior: [
+        clockRun("2026-12-04T06:07:09Z"),
+        ...pass("2026-12-04T06:07:20Z"),
+        clockRun("2026-12-05T06:40:00Z"),
+      ],
+    });
+    const r = await run(gh, { event: "schedule" });
+    expect(gh.now()).toBeGreaterThan(at("2026-12-05T06:40:00Z"));
+    expect(dispatched(gh)).toEqual(ALL);
+    expect(missLines(r.lines)).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  // Fails the listing of conductor runs since `since`, `times` times, then answers.
+  const failing = (gh: ReturnType<typeof fakeGitHub>, since: string, times: number) => {
+    let left = times;
+    const fetch: FetchLike = async (url, init) =>
+      url.includes(`/workflows/${CONDUCTOR}/runs`) &&
+      url.includes(encodeURIComponent(`>=${since}`)) &&
+      left-- > 0
+        ? { ok: false, status: 502, text: async () => "bad gateway" }
+        : gh.fetch(url, init);
+    return { ...gh, fetch };
+  };
+  const checkFailed = (lines: string[]) => lines.filter((l) => l.includes("clock-check-failed"));
+
+  it("a check of the night before that fails twice fails the run as clock-check-failed, not clock-missed", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-05T15:17:00Z"),
+      prior: [clockRun("2026-12-05T06:07:08Z"), ...pass("2026-12-05T06:07:20Z")],
+    });
+    const r = await run(failing(gh, "2026-12-04T06:07:00Z", 2), { event: "schedule" });
+    expect(r.lines.filter((l) => /previous-night check error=.*502/.test(l))).toHaveLength(2);
+    expect(checkFailed(r.lines)).toEqual([
+      "::error::NIGHTLY_CONDUCTOR clock-check-failed: could not finish checking the night from 2026-12-04T06:07:00Z (its clock run, or the nightlies the conductor dispatched in it); the API failed twice, 30 s apart, so whether that night was missed is unknown",
+    ]);
+    expect(missLines(r.lines).filter((l) => !l.includes("clock-check-failed"))).toEqual([]);
+    expect(r.clockMissed).toBe(false);
+    expect(r.code).toBe(1);
+  });
+
+  it("one failed check of the night before is retried, and a healthy night stays green", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-05T15:17:00Z"),
+      prior: [
+        clockRun("2026-12-04T06:07:09Z"),
+        clockRun("2026-12-05T06:07:08Z"),
+        ...pass("2026-12-05T06:07:20Z"),
+      ],
+    });
+    const r = await run(failing(gh, "2026-12-04T06:07:00Z", 1), { event: "schedule" });
+    expect(r.lines.filter((l) => /previous-night check error=.*502/.test(l))).toHaveLength(1);
+    expect(gh.sleeps).toEqual([POLL_SECONDS * 1000]);
+    expect(checkFailed(r.lines)).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  it("a check of the fallback's own night that fails twice fails the run as clock-check-failed", async () => {
+    const gh = fakeGitHub({
+      start: at("2026-12-05T06:20:00Z"),
+      prior: [clockRun("2026-12-04T06:07:09Z"), ...pass("2026-12-04T06:07:20Z")],
+    });
+    const r = await run(failing(gh, "2026-12-05T06:07:00Z", 2), { event: "schedule" });
+    expect(dispatched(gh)).toEqual(ALL);
+    expect(r.lines.filter((l) => /NIGHTLY_CONDUCTOR clock check error=.*502/.test(l))).toHaveLength(
+      2,
+    );
+    expect(checkFailed(r.lines)).toEqual([
+      "::error::NIGHTLY_CONDUCTOR clock-check-failed: could not finish checking the night from 2026-12-05T06:07:00Z (its clock run, or the nightlies the conductor dispatched in it); the API failed twice, 30 s apart, so whether that night was missed is unknown",
+    ]);
+    expect(r.clockMissed).toBe(false);
+    expect(r.code).toBe(1);
   });
 });
 

@@ -105,7 +105,6 @@ const COCKPIT_READS: Record<string, Matcher> = {
   listNewSubmissions: and(has('from "submissions"'), param("new"), not(has("count("))),
   readCockpitRollup: and(has('from "digest_state"'), param("cockpit_rollup")),
   listFleetEvents: has('from "fleet_events"'),
-  countAutoSpamSince: and(has('from "submissions"'), param("spam_auto")),
   countUnreplayedDeadLettersBySlug: and(has('from "submission_deadletter"'), has("count(")),
   oldestUnreplayedDeadLetterBySlug: and(has('from "submission_deadletter"'), has("min(")),
   readLatestDeps: has('from "fleet_daily"'),
@@ -115,7 +114,13 @@ const COCKPIT_READS: Record<string, Matcher> = {
 const SITE_READS: Record<string, Matcher> = {
   listSubmissionsForSite: and(has('from "submissions"'), has("select *")),
   screenOutBuckets: has('from "spam_screenouts"'),
-  screenOutMarkedSpam: and(has('from "submissions"'), param("spam")),
+  screenOutMarkedSpam: and(
+    has('from "submissions"'),
+    param("spam"),
+    not(has('select "submitted_at"')),
+  ),
+  // P1-127: the leads panel. It binds "spam" too, so it is told apart by its one column.
+  listLeadTimestampsForSite: and(has('from "submissions"'), has('select "submitted_at"')),
   countNotifyBouncedForSite: and(has('from "submissions"'), param("bounced")),
   countUnreplayedDeadLettersForSlug: and(has('from "submission_deadletter"'), has("count(")),
   oldestUnreplayedDeadLetterForSlug: and(has('from "submission_deadletter"'), has("min(")),
@@ -150,10 +155,14 @@ async function seedSubmission(id: string, siteId: string, over: Record<string, u
       site_id: siteId,
       form_type: "contact",
       name: "Pat",
-      email: "pat@example.com",
+      // A real sender: an example.* address is a test sender, never a lead (#2296).
+      email: "pat@patmail.com",
       status: "new",
       notify_status: "sent",
       submitted_at: "2026-10-19T10:00:00.000Z",
+      // From recA's own page (`seedSite` gives it https://acme.example.com), so the
+      // non-spam rows are leads (#2296).
+      source_url: "https://acme.example.com/contact",
       ...over,
     } as never)
     .execute();
@@ -195,7 +204,10 @@ async function seedEverything() {
   await writeDigestState(db, { "vuln:recA": { metric: 1, firstFlaggedAt: "2026-10-19" } });
   await writeCockpitRollup(db, {
     spamTotals: { honeypot: 3, tooFast: 2, markedSpam: 1 },
-    notifyBounces: { recA: { total: 1, permanent: 1 } },
+    // At NOTIFY_BOUNCE_THRESHOLD, so the roll-up raises an alarm on / and its failed
+    // read shows: since the spam totals left the model (the follow-up to #2248), the
+    // bounce counts are all the roll-up gives the cockpit.
+    notifyBounces: { recA: { total: 2, permanent: 2 } },
     windowDays: { screenOuts: 7, bounces: 14 },
     computedAt: "2026-10-20T06:00:00.000Z",
   });
@@ -264,7 +276,8 @@ describe("round trips per load", () => {
   it("/ reads everything in one wave", async () => {
     const w = waves();
     await loadCockpitModel(db.withPlugin(w.plugin), NOW, BASE);
-    expect(w.count()).toBe(10);
+    // 9 since the auto-filtered count left the model (the follow-up to #2248).
+    expect(w.count()).toBe(9);
     expect(w.depth()).toBe(1);
   });
 
@@ -272,7 +285,7 @@ describe("round trips per load", () => {
     const w = waves();
     const data = await loadSiteDashboard(db.withPlugin(w.plugin), "acme", NOW, BASE);
     expect(data?.site.name).toBe("Acme");
-    expect(w.count()).toBe(10);
+    expect(w.count()).toBe(11); // 10 + the leads panel's read (P1-127)
     expect(w.depth()).toBe(2);
   });
 

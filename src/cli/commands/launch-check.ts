@@ -14,7 +14,9 @@ export type LaunchCheckCommandDeps = {
 /**
  * `launch-check <site>` — the launch readiness check on its own, so the PM
  * pass and the cockpit can ask it without starting a launch. Reads only:
- * Turso, the live site, and Google's read APIs. Exit 0 when every step is
+ * Turso, the live site, Google's read APIs, and public files on
+ * raw.githubusercontent.com (the site's Prismic config and the fleet sweep
+ * workflows). Exit 0 when every step is
  * `ok`, 1 otherwise.
  */
 export async function runLaunchCheckCommand(

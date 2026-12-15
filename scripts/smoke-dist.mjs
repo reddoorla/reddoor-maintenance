@@ -11,7 +11,9 @@
 //   - missing re-exports on dist/index.js
 //   - CLI subcommand dynamic-import paths broken by bundling
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { promisify } from "node:util";
 import {
   cpSync,
   existsSync,
@@ -334,6 +336,9 @@ const expectedSubcommands = [
   "match-harness",
   "health-endpoint",
   "smoke-suite",
+  // P1-120: its scanner imports svelte/compiler, a runtime dependency since
+  // this command; a bundling slip would show here first.
+  "content-check",
 ];
 
 await check("CLI --help exits 0 and lists all expected commands", () => {
@@ -409,7 +414,6 @@ const requiredExports = [
   // bundled assets — present so the asset-resolution regression can be reproduced
   "loadBundledImages",
   "CHECK_CID",
-  "BLURRED_CID",
   // header-image plate + headline overlays — each its own dist copy, each its
   // own ENOENT exposure
   "loadPlate",
@@ -446,16 +450,13 @@ await check("selfPackageVersion via dist returns real version from arbitrary cwd
   if (out !== pkgVersion) throw new Error(`expected '${pkgVersion}', got '${out}'`);
 });
 
-await check("loadBundledImages returns two non-empty buffers without ENOENT", async () => {
-  const { check: checkPng, blurred } = await mod.loadBundledImages();
+await check("loadBundledImages returns a non-empty buffer without ENOENT", async () => {
+  const { check: checkPng } = await mod.loadBundledImages();
   if (!(checkPng.bytes instanceof Uint8Array) || checkPng.bytes.byteLength === 0) {
     throw new Error("check.png loaded but empty");
   }
-  if (!(blurred.bytes instanceof Uint8Array) || blurred.bytes.byteLength === 0) {
-    throw new Error("blurredTests.jpg loaded but empty");
-  }
-  if (checkPng.cid !== mod.CHECK_CID || blurred.cid !== mod.BLURRED_CID) {
-    throw new Error(`CID mismatch: ${checkPng.cid}, ${blurred.cid}`);
+  if (checkPng.cid !== mod.CHECK_CID) {
+    throw new Error(`CID mismatch: ${checkPng.cid}`);
   }
 });
 
@@ -506,7 +507,6 @@ const shippedAssets = [
   "dist/reports/header-image/assets/headline-announcement.png",
   "dist/reports/header-image/assets/headline-launch.png",
   "dist/reports/maintenance-email/assets/check.png",
-  "dist/reports/maintenance-email/assets/blurredTests.jpg",
 ];
 for (const rel of shippedAssets) {
   await check(`${rel} is present in the PUBLISHED dist/ layout`, () => {
@@ -613,6 +613,61 @@ await check("smoke/index.js measure() runs in a page as built", async () => {
     if (fine.cut.length !== 0) throw new Error(`a fine page gave ${JSON.stringify(fine)}`);
   } finally {
     await browser.close();
+  }
+});
+
+// The command as a site's CI runs it: from dist, against the dirty fixture.
+// Vitest runs the scanner from source, so only this proves svelte/compiler
+// resolves for the built package and the scan still finds every literal.
+await check("CLI content-check runs from dist and finds the dirty fixture's literals", () => {
+  const fixture = resolve(repoRoot, "tests/fixtures/content-check/dirty");
+  const out = execFileSync(
+    process.execPath,
+    [distBin, "content-check", "--all", "--cwd", fixture],
+    {
+      encoding: "utf-8",
+      env: { ...process.env, GITHUB_ACTIONS: "" },
+    },
+  );
+  if (!out.includes("content-check: 24 hard-coded literal(s), baseline ignored")) {
+    throw new Error(`unexpected output:\n${out}`);
+  }
+});
+
+// A site runs this command from its own install, which has no devDependencies.
+// It is run, not loaded: the rules reach the browser through a lazy import
+// that `--help` never touches. Async, so this process can serve the page.
+await check("CLI design-rules runs from dist with devDependencies blocked", async () => {
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>t</h1><h4>skip</h4><div id="m">m</div></main>' +
+        '<script>document.getElementById("m").animate([{transform:"none"},{transform:"translateX(80px)"}],{duration:800,iterations:Infinity});</script></body></html>',
+    );
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    const result = await promisify(execFile)(
+      process.execPath,
+      ["--import", devDepBlocker, distBin, "design-rules", "--json", url],
+      { encoding: "utf-8", timeout: 120_000 },
+    ).catch((e) => e);
+    let outcomes = [];
+    try {
+      outcomes = JSON.parse(result.stdout || "[]");
+    } catch {
+      // Not JSON (UNMEASURED, a crash): the throw below says what came out.
+    }
+    // Both rules, so each one's in-page sampler and imports run as built.
+    const verdicts = outcomes.map((o) => `${o.rule} ${o.status}`).join(", ");
+    if (result.code !== 1 || verdicts !== "R2 fail, R9 fail") {
+      throw new Error(
+        `want exit 1 and R2 and R9 failing, got [${verdicts}] exit ${result.code ?? 0}:\n${result.stdout}${result.stderr}`,
+      );
+    }
+  } finally {
+    await new Promise((done) => server.close(done));
   }
 });
 

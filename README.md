@@ -64,7 +64,12 @@ reddoor-maint svelte-codemods [site]
 reddoor-maint upgrade svelte-4-to-5 [site]
 
 reddoor-maint video <input>     # background-video master -> web renditions (+ optional Prismic upload)
+
+reddoor-maint design-rules [url|path…] [--base <url>] [--rule R2] [--json]
+                                # design-review rules R2 (reduced motion) and R9 (heading levels)
 ```
+
+`design-rules` checks pages that are already being served (a `vite preview`, a deploy preview, the live site) in Playwright's Chromium. A target that is not an http(s) url is a path under `--base`, which keeps its own path (`--base http://localhost:4173/app` checks `/contact` at `/app/contact`, and refuses a `..` that climbs out of it); `--base` also adds the routes listed in the site's `package.json#reddoor.a11yRoutes` (a `package.json` it cannot read, or an `a11yRoutes` that is not a list, adds none, as for the a11y audit). It exits 1 when a page fails a rule, 2 when nothing failed but something was unmeasured (a page that did not answer 2xx, the browser not launching, no page to check), 0 only when every check passed, and 64 on a usage error. The rules are in `docs/design-review-rules-2026-09.md`.
 
 `[site]` defaults to `process.cwd()`. Add `--fleet path/to/inventory.json` (or `.mjs` / `.js`) to run across every site in an inventory instead. `--cwd <path>` overrides the working directory for any command.
 
@@ -72,8 +77,9 @@ Standalone, outside the `[site]` loop above (it audits an external URL, not a fl
 
 - `prospect-audit <url>` — AEO/SEO audit an external prospect's site and publish
   a shareable report. Flags: `--business <name>`, `--competitors <list>`,
-  `--no-probes`, `--out <file>`, `--json`. Needs `ANTHROPIC_API_KEY` (or the
-  standard Anthropic auth chain) and, for tier 3, `PERPLEXITY_API_KEY`;
+  `--no-probes`, `--technical` (only the unpaid stages, no model tokens),
+  `--out <file>`, `--json`. Needs `ANTHROPIC_API_KEY` (or the
+  standard Anthropic auth chain; not with `--technical`) and, for tier 3, `PERPLEXITY_API_KEY`;
   persistence and the shareable link need the Turso vars.
 
 ### Common flags
@@ -324,6 +330,8 @@ reddoor-maint match-harness --fleet turso --ref https://client.webflow.io --matr
 ```
 
 `--ref` is **required**. The harness gates against a live reference; with no reference it can only ever report an absence of errors, so the recipe refuses instead of installing something that goes green on nothing. `--cand` defaults to `http://localhost:5173` and `--matrix` to `1440,834,390`.
+
+`--scroll-page-time <ms>` writes `scrollPageTime` into a new `harness.json`, so the gate gives the reference that much page time at each scroll step (`page-diff --scroll-page-time`, claude-skills#30). Use 250 for a Blux reference, which loads its photos and reveals from timers and otherwise captures blank below the hero. An existing `harness.json` is the site's and is never rewritten: add the key by hand, with a LEDGER line (#2382).
 
 What lands, and who owns it:
 

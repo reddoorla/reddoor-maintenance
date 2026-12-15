@@ -94,6 +94,51 @@ describe("the emitted spec's error allowlists", () => {
   });
 });
 
+// #2312: the R1.1 template replaces the shared base's webServer whenever the
+// central smoke audit sets REDDOOR_SMOKE_PORT, so it must carry the vite 8.4
+// lock bypass itself or that path loses it. The check is inline, not imported
+// from the package: the recipe writes this file into a checkout whose
+// installed @reddoorla/maintenance may predate any export it would name.
+describe("the emitted config's vite 8.4 lock bypass (#2312)", () => {
+  it("appends the version-gated flag to its own webServer command", () => {
+    expect(PLAYWRIGHT_CONFIG_TEMPLATE).toContain(
+      "command: `npm run vite:dev -- --port ${smokePort} --strictPort${lockBypass}`",
+    );
+    expect(PLAYWRIGHT_CONFIG_TEMPLATE).toContain(
+      'const lockBypass = viteHasCommandLock() ? " --bypass-lock" : "";',
+    );
+  });
+
+  it("imports nothing from the package but its default export", () => {
+    expect(PLAYWRIGHT_CONFIG_TEMPLATE).toContain(
+      'import base from "@reddoorla/maintenance/configs/playwright-a11y";',
+    );
+    expect(PLAYWRIGHT_CONFIG_TEMPLATE).not.toMatch(/import base, \{/);
+  });
+
+  it("decides the flag by the installed vite version", async () => {
+    // Evaluate the template's own check against fixture installs.
+    const body = PLAYWRIGHT_CONFIG_TEMPLATE.match(
+      /function viteHasCommandLock\(\): boolean \{[\s\S]*?\n\}/,
+    )![0];
+    const { readFileSync } = await import("node:fs");
+    const check = new Function(
+      "readFileSync",
+      `${body.replace(": boolean", "")}; return viteHasCommandLock();`,
+    ) as (r: typeof readFileSync) => boolean;
+    const reading = (version: string | null) =>
+      ((path: string) => {
+        expect(path).toBe("node_modules/vite/package.json");
+        if (version === null) throw new Error("ENOENT");
+        return JSON.stringify({ version });
+      }) as unknown as typeof readFileSync;
+    expect(check(reading("8.4.0"))).toBe(true);
+    expect(check(reading("9.0.0"))).toBe(true);
+    expect(check(reading("8.3.8"))).toBe(false);
+    expect(check(reading(null))).toBe(false);
+  });
+});
+
 describe("recipes/smoke-suite", () => {
   it("applies on a site without the suite: writes specs + R1.1 config + script split", async () => {
     const cwd = await copyFixtureToTmp(pristine); // has @playwright/test, no config, no tests/smoke

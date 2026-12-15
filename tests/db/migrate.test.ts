@@ -65,6 +65,15 @@ describe("runMigrations", () => {
       "0056_sites_form_webhook",
       "0057_sites_form_webhook_types",
       "0058_reports_due_on",
+      "0059_prospect_audits_approved_at",
+      "0060_prospect_audits_approved_by",
+      "0061_prospect_audits_withdrawn_at",
+      "0062_prospect_audits_withdrawn_by",
+      "0063_prospect_audits_superseded_by",
+      "0064_sites_reddoor_contact",
+      "0065_reports_leads_current",
+      "0066_reports_leads_previous",
+      "0067_sites_forms_from",
     ]);
     const tables = await client.execute(
       "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
@@ -141,6 +150,15 @@ describe("runMigrations", () => {
       "0056_sites_form_webhook",
       "0057_sites_form_webhook_types",
       "0058_reports_due_on",
+      "0059_prospect_audits_approved_at",
+      "0060_prospect_audits_approved_by",
+      "0061_prospect_audits_withdrawn_at",
+      "0062_prospect_audits_withdrawn_by",
+      "0063_prospect_audits_superseded_by",
+      "0064_sites_reddoor_contact",
+      "0065_reports_leads_current",
+      "0066_reports_leads_previous",
+      "0067_sites_forms_from",
     ]);
   });
 
@@ -221,6 +239,15 @@ describe("runMigrations", () => {
       "0056_sites_form_webhook",
       "0057_sites_form_webhook_types",
       "0058_reports_due_on",
+      "0059_prospect_audits_approved_at",
+      "0060_prospect_audits_approved_by",
+      "0061_prospect_audits_withdrawn_at",
+      "0062_prospect_audits_withdrawn_by",
+      "0063_prospect_audits_superseded_by",
+      "0064_sites_reddoor_contact",
+      "0065_reports_leads_current",
+      "0066_reports_leads_previous",
+      "0067_sites_forms_from",
     ]);
   });
 
@@ -304,6 +331,15 @@ describe("runMigrations", () => {
       "0056_sites_form_webhook",
       "0057_sites_form_webhook_types",
       "0058_reports_due_on",
+      "0059_prospect_audits_approved_at",
+      "0060_prospect_audits_approved_by",
+      "0061_prospect_audits_withdrawn_at",
+      "0062_prospect_audits_withdrawn_by",
+      "0063_prospect_audits_superseded_by",
+      "0064_sites_reddoor_contact",
+      "0065_reports_leads_current",
+      "0066_reports_leads_previous",
+      "0067_sites_forms_from",
     ]);
   });
 });

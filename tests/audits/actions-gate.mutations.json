@@ -1,0 +1,1190 @@
+[
+  {
+    "id": "p1-140-M1-startup-not-decisive",
+    "why": "Brief mutation 1: startup_failure is skipped past like cancelled, so the 12-05 reading must not come out as startup_failure",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "const DECISIVE = new Set([\"success\", \"failure\", \"timed_out\", \"startup_failure\"]);",
+        "replace": "const DECISIVE = new Set([\"success\", \"failure\", \"timed_out\"]);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M2-oldest-run",
+    "why": "Brief mutation 2: the oldest decisive run decides, so the 12-06 recovery still reads red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  const decisive = sorted.find(isDecisive);",
+        "replace": "  const decisive = [...sorted].reverse().find(isDecisive);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M3-no-prt-check",
+    "why": "Brief mutation 3: the pull_request_target check is dropped, so a second workflow on that event reads clean",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (\"pull_request_target\" in wf.triggers && name !== MAIN_GATE_FILE) {",
+        "replace": "    if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M3b-no-allow-list",
+    "why": "Extra: the allow-list is dropped, so the template main-gate itself is flagged on every staging-flow repo",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (\"pull_request_target\" in wf.triggers && name !== MAIN_GATE_FILE) {",
+        "replace": "    if (\"pull_request_target\" in wf.triggers) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M4-blob-prefix",
+    "why": "Brief mutation 4: the template blob is compared by its short prefix, so a changed main-gate.yml reads clean",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (name === MAIN_GATE_FILE && file.sha !== MAIN_GATE_TEMPLATE_BLOB) {",
+        "replace": "    if (name === MAIN_GATE_FILE && !file.sha.startsWith(MAIN_GATE_TEMPLATE_BLOB.slice(0, 7))) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M5-any-app",
+    "why": "Extra: a check pinned to another app is judged as if Actions posted it",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (check.integrationId !== null && check.integrationId !== GITHUB_ACTIONS_APP_ID) continue;\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M6-loose-context",
+    "why": "Extra: a reusable-workflow context matches any job name that is its prefix",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    context.startsWith(`${checkName} / `) ||",
+        "replace": "    context.startsWith(checkName) ||"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M7-failure-is-red",
+    "why": "Extra: failure is read as cannot-start, so every PR main-gate refuses would turn the sweep red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  return decisive.conclusion === \"startup_failure\"",
+        "replace": "  return decisive.conclusion === \"startup_failure\" || decisive.conclusion === \"failure\""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M8-any-event-producer",
+    "why": "Round 1: a job of the required name in a workflow that never runs on a PR counts as a producer again (maintenance's dispatch-only `build`). Re-aimed in round 7 at postsOnPrHeads, which replaced runsOnPr there. Re-aimed in round 8 at the candidates list",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "postsOnPrHeads(wf, branch) && posts(wf)",
+        "replace": "posts(wf)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M9-state-unread",
+    "why": "Round 1: a disabled producer is judged by its old runs",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (health.state !== \"active\")\n",
+        "replace": "  if (false)\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M10-no-per-branch",
+    "why": "Round 1: pull_request runs are judged by the newest run whatever its branch, so one PR that breaks ci.yml reads as every PR blocked. Re-aimed in round 7: the per-branch choice is now the perBranch flag",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      const v = perBranch ? startVerdictPerBranch(runs) : startVerdict(runs);",
+        "replace": "      const v = startVerdict(runs);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M11-one-branch-decides",
+    "why": "Round 1: a single PR branch's startup_failure decides, whatever the next branch says",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (second?.conclusion === \"startup_failure\") return { state: \"startup_failure\", run: first };",
+        "replace": "  if (true) return { state: \"startup_failure\", run: first };"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M12-unpinned-silent",
+    "why": "Round 1: an unpinned required check no PR workflow posts is silent again",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (producers.length === 0) {\n",
+        "replace": "    if (producers.length === 0 && check.integrationId === null) continue;\n    if (producers.length === 0) {\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M13-old-success-rescues",
+    "why": "Round 2: any other branch's success clears a failing branch, even one from before it broke, so one branch failing for days reads clean",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (!second || second.createdAt < streakStart)\n",
+        "replace": "  if (!second)\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M14-branch-filter-ignored",
+    "why": "Round 2: a trigger's branch filter is not read, so a workflow that skips PRs into main reads as posting its check",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (takes === false) continue;\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M15-paths-filter-ignored",
+    "why": "Round 2: a paths filter is not read, so a required check that most PRs never post reads clean",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (filter.paths) {",
+        "replace": "    if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M16-any-poster-fails",
+    "why": "Round 2: a check is a gap when any one of its posters cannot post it, so a retired duplicate turns a working check red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const passing =\n",
+        "replace": "    const passing = judged.every(({ o }) => o.starts) ? judged[0] : undefined;\n    void (\n"
+      },
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      (judged.length === 1 && judged[0]!.o.starts ? judged[0] : undefined);",
+        "replace": "      (judged.length === 1 && judged[0]!.o.starts ? judged[0] : undefined));"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M17-unread-ignored",
+    "why": "Round 2: a file that could not be read is ignored, so a check it may post reads as definitely never reporting",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    ...(unread.length > 0 ? [`${unread.join(\", \")} could not be read`] : []),\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M18-types-ignored",
+    "why": "Round 3: a trigger's types are not read, so a workflow that never re-runs on a new commit reads as posting its check",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (types && missing.length > 0) {",
+        "replace": "    if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M19-close-only-posts",
+    "why": "Round 3: an event whose types post nothing on an open PR (closed) is read for runs and judged as if it posted",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (!postsOnOpenPr(filter)) continue;",
+        "replace": "    if (false) continue;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M20-expression-names-ignored",
+    "why": "Round 3: a job named with an expression is ignored, so a check it may post reads as definitely never reporting. Re-aimed in round 7 at postsOnPrHeads",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      .filter(([, wf]) => postsOnPrHeads(wf, branch) && wf.expressionNames)",
+        "replace": "      .filter(() => false)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M21-path-pair-red",
+    "why": "Round 3: complementary path-filtered posters each read as a gap, a false red on the usual pattern",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (!passing && judged.length > 1 && judged.every(({ o }) => o.pathsOnly)) {",
+        "replace": "    if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M22-untried-passes",
+    "why": "Round 3: a poster with no runs yet clears the check beside one that cannot start",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      judged.find(({ o }) => o.starts && !o.untried) ??",
+        "replace": "      judged.find(({ o }) => o.starts) ??"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M23-paths-only-always",
+    "why": "Round 4: every failing poster counts as failing only on paths, so two posters that cannot start fold into one unverified line. Re-aimed in round 7 at settle(), which now holds the count",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "pathsOnly: r.pathsBad === r.bad.length",
+        "replace": "pathsOnly: true"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M24-opened-not-required",
+    "why": "Round 4: a trigger without opened reads as posting, so a newly opened PR waits with no red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "[\"opened\", \"synchronize\"].filter",
+        "replace": "[\"synchronize\"].filter"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M25-close-only-poster",
+    "why": "Round 4: a workflow that runs only when a PR closes counts as a poster again",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "wf.triggers[e] !== undefined && postsOnOpenPr(wf.triggers[e]!)",
+        "replace": "wf.triggers[e] !== undefined"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M26-one-branch-starts",
+    "why": "Round 5: the one-branch outcome is dropped, so a branch failing to start for two days reads as a clean start",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "} else if (v.state === \"one_branch\") {",
+        "replace": "} else if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M27-push-posters-ignored",
+    "why": "Round 5, re-aimed in round 7: a push workflow that reaches PR heads is never a poster, so a check only it posts reads as waiting forever (the round-5 false red)",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  runsOnPr(wf) || pushReach(wf.triggers.push, base).kind !== \"none\";",
+        "replace": "  runsOnPr(wf);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M28-push-base-only-counts",
+    "why": "Round 5, re-aimed in round 7: a push to the default branch counts as reaching a PR head, so a check PRs never get is not a gap",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "        (h) => h !== base && triggerTakesBase(filter, h) === true,",
+        "replace": "        (h) => triggerTakesBase(filter, h) === true,"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M29-tags-only-counts",
+    "why": "Round 5, re-aimed in round 7: a push on tags only counts as reaching every PR head",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (!branches && !branchesIgnore) return filter.tags ? { kind: \"none\" } : { kind: \"every\" };",
+        "replace": "  if (!branches && !branchesIgnore) return { kind: \"every\" };"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M30-tags-ignore-dropped",
+    "why": "Round 6 X2: tags-ignore is not read as a tag filter, so a push on tags only reaches every PR head",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "        tags: (event === \"push\" && (\"tags\" in c || \"tags-ignore\" in c)) || undefined,",
+        "replace": "        tags: (event === \"push\" && \"tags\" in c) || undefined,"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M31-push-health-unread",
+    "why": "Round 6 finding 1: a disabled push poster is judged by its runs, not read as red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (health.state !== \"active\")",
+        "replace": "  if (health.state !== \"active\" && !wf.triggers.push)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M32-push-runs-unread",
+    "why": "Round 6 finding 1: a push poster's runs are not read, so one that cannot start passes as untried",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "        runs = await deps.workflowRuns(repo, file, event);",
+        "replace": "        runs = event === \"push\" ? [] : await deps.workflowRuns(repo, file, event);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M33-push-literal-negation-ignored",
+    "why": "Round 6 finding 2: a later ! in a literal push list is ignored, so [main, staging, '!staging'] reaches staging",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "        (h) => h !== base && triggerTakesBase(filter, h) === true,",
+        "replace": "        (h) => h !== base,"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M34-push-ignore-all-reaches",
+    "why": "Round 6 finding 2: branches-ignore ending on ** reads as reaching some heads, not none. Re-aimed in round 8 at the line that now also lets !base through",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (afterLastAll?.every((p) => !negated(p) || p === `!${base}`)) return { kind: \"none\" };",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M35-push-wildcard-every",
+    "why": "Round 6 X7: a ** list narrowed by any later ! still reads as reaching every head",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    if (afterLastAll?.every((p) => !negated(p) || p === `!${base}`)) return { kind: \"every\" };",
+        "replace": "    if (afterLastAll) return { kind: \"every\" };"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M36-push-some-not-gap",
+    "why": "Round 6 finding 2: a push list that reaches only some heads is not a gap",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "        if (reach.kind === \"some\")",
+        "replace": "        if (false)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M37-push-side-of-pr-file-ignored",
+    "why": "Round 6 finding 3: the push side of a file whose pull_request trigger excludes main is ignored",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  const push = await judgeRoute([\"push\"]);",
+        "replace": "  const push = await judgeRoute(runsOnPr(wf) ? [] : [\"push\"]);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M38-push-expression-names-ignored",
+    "why": "Round 6 finding 4: an expression-named job in a push workflow is not counted as unknown",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      .filter(([, wf]) => postsOnPrHeads(wf, branch) && wf.expressionNames)",
+        "replace": "      .filter(([, wf]) => runsOnPr(wf) && wf.expressionNames)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M40-push-not-per-branch",
+    "why": "Round 7: push runs are judged by the newest run whatever its branch, though each push runs its branch's own copy",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      const perBranch = event !== \"pull_request_target\"; // each run uses its branch's own copy",
+        "replace": "      const perBranch = event === \"pull_request\";"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M42-push-base-runs-vote",
+    "why": "Round 7 finding 2: the base branch's own push runs count as a head-branch vote, so a fix merged to main clears PR branches that still cannot start",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  r.headBranch !== base &&",
+        "replace": "  true &&"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M43-push-tag-runs-vote",
+    "why": "Round 7 finding 2: a push of a tag the trigger names counts as a head-branch vote. Re-aimed in round 9 at the rewritten tag test, which now also needs the branch filter not to take the name",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    filter.tagPatterns !== undefined &&\n",
+        "replace": "    false &&\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M45-some-push-beside-pr-poster",
+    "why": "Round 7 finding 1: a push that reaches only some heads is a poster beside a pull_request poster, so a new ci.yml beside a deploy on [main, staging] reads as two gaps",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = false;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M50-first-all-not-last",
+    "why": "Round 7 finding 3: the first ** in a push list is read as the last, so ['**', '!dev', '**'] reads as some",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  const lastAll = list.lastIndexOf(\"**\");",
+        "replace": "  const lastAll = list.indexOf(\"**\");"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M51-ignore-all-but-base-some",
+    "why": "Round 7 finding 4: branches-ignore ['**', '!main'] reads as reaching some heads, not none",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (afterLastAll?.every((p) => !negated(p) || p === `!${base}`)) return { kind: \"none\" };",
+        "replace": "  if (afterLastAll?.every((p) => !negated(p))) return { kind: \"none\" };"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M52-negated-all-ignored",
+    "why": "Round 7 finding 4: a later !** is not read as undoing the list, so ['**', '!**'] reads as some",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (lastNone > lastAll) {",
+        "replace": "  if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M53-push-null-branch-votes",
+    "why": "Round 8 fix: a push run with no head branch (a tag's, under some API shapes) counts as a head-branch vote",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  r.headBranch !== null &&",
+        "replace": "  true &&"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M54-tag-drop-ignores-branches",
+    "why": "Round 8 finding 1: a run whose name the tags take is dropped even when the branch filter takes it too, so tags ['*'] or ['**'] beside branches ['**'] drop every branch run and read untried",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    triggerTakesBase(filter, r.headBranch) === false\n",
+        "replace": "    true\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M55-unevaluable-tag-drops",
+    "why": "Round 8 finding 1: a tag match that cannot be evaluated (GitHub's own v[0-9]+ example) drops the run",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "r.headBranch) === true &&",
+        "replace": "r.headBranch) !== false &&"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M56-emptied-page-untried",
+    "why": "Round 8 finding 2: a push page the filter empties (30 newest runs all startup_failure on main) reads untried, and a sole untried poster passes",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      if (read > 0 && runs.length === 0) {",
+        "replace": "      if (false) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M61-unknown-push-beside-pr-poster",
+    "why": "Round 8 minor (restored in round 11 with the 3fea17bb producer rule): a push whose branch filter cannot be evaluated is a poster beside a pull_request poster, so a new ci.yml beside it reads as two gaps",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "          prTakesBase(wf, branch) ||\n          pushReach(wf.triggers.push, branch).kind === \"every\",",
+        "replace": "          prTakesBase(wf, branch) ||\n          pushReach(wf.triggers.push, branch).kind !== \"some\","
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M62-push-start-clears",
+    "why": "Round 10 (the operator, D): a push route that starts clears the check again, so round 9 finding 1 (29 startup_failure on main, an 11-01 success on feature/x) reads clean",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  return pushOutcome.starts ? fail(...pushOutcome.lines) : pushOutcome;",
+        "replace": "  return pushOutcome;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M63-untried-push-clears",
+    "why": "Round 10 (D): a push-only poster with no push run on a head branch yet passes as a new workflow again",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  return pushOutcome.starts ? fail(...pushOutcome.lines) : pushOutcome;",
+        "replace": "  return pushOutcome.starts && !pushOutcome.untried ? fail(...pushOutcome.lines) : pushOutcome;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M64-push-read-for-failing-pr",
+    "why": "Round 10 (D): a PR route that cannot start falls through to the push route, whose line replaces the PR route red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  if (pr.taken > 0) return settle(pr);",
+        "replace": "  if (pr.taken > 0 && settle(pr).starts) return settle(pr);"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M65-every-push-dropped-beside-pr-poster",
+    "why": "Round 10 findings 1 and 2: a push-only workflow that reaches every head is dropped beside any workflow with a PR trigger, so a staging-only ci.yml hides its line and a never-run ci.yml clears beside a push that cannot start",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "          !everyHead ||\n          prTakesBase(wf, branch) ||\n          pushReach(wf.triggers.push, branch).kind === \"every\",",
+        "replace": "          !everyHead ||\n          prTakesBase(wf, branch),"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M66-push-paths-not-paths-only",
+    "why": "Round 10 finding 3: a push route s paths filter is not counted as paths-only, so a complementary push paths pair reads as two reds instead of one unverified line",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "        pathsBad++;",
+        "replace": "        if (event !== \"push\") pathsBad++;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M67-push-past-dropped",
+    "why": "Round 10 minor: the push unverified line drops that another branch began failing to start before the newest start",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "newest start ${day} on ${branchName(v.run)}${past}",
+        "replace": "newest start ${day} on ${branchName(v.run)}"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M68-onpr-ignores-branch-filter",
+    "why": "Round 11 finding 1: everyHead counts any PR trigger, so a ci.yml on pull_request: [staging] drops a some-reach or unknown-reach push poster and the verdict is one false red with the push line hidden",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(([, wf]) => runsOnPr(wf) || pushReach(wf.triggers.push, branch).kind === \"every\");"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M69-producer-keeps-pr-trigger-off-main",
+    "why": "Round 12 choice: the producer filter keeps any workflow with a PR trigger, so a.yml on pull_request: [staging] plus a some-reach push stays a poster beside a new ci.yml and reads as two gaps",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "          !everyHead ||\n          prTakesBase(wf, branch) ||\n",
+        "replace": "          !everyHead ||\n          runsOnPr(wf) ||\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M70-onpr-only-without-push",
+    "why": "Round 11 finding 2 (S10): a PR poster that also has a push trigger (espada s ci.yml) no longer counts toward everyHead, so a some-reach or unknown-reach push becomes a poster beside it",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(([, wf]) => (prTakesBase(wf, branch) && wf.triggers.push === undefined) || pushReach(wf.triggers.push, branch).kind === \"every\");"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M71-fix-pull-request-only",
+    "why": "Round 11 minor (S1), re-aimed in round 14: the push line s Fix never reads pull_request_target, so main-gate.yml on pull_request_target: types: [closed] plus push falls back to 'post it from a pull_request trigger' instead of the types reason",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      : file === MAIN_GATE_FILE && wf.triggers.pull_request_target !== undefined\n        ? \"pull_request_target\"\n        : undefined;",
+        "replace": "      : undefined;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M72-fix-types-reason-ignored",
+    "why": "Round 11 minor (S2), re-aimed in round 13: the push line s Fix drops the types reason, so types: [closed] on main falls back to 'post it from a pull_request trigger'",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "          ...(postsOnOpenPr(wf.triggers[prEvent]!)\n            ? []\n            : [`add opened and synchronize to its \\`${prEvent}\\` types`]),\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M73-fix-every-pr-trigger-is-types",
+    "why": "Round 12, re-aimed in round 13: the push line s Fix drops the branch-filter reason, so pull_request: [staging] falls back to 'post it from a pull_request trigger'",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "...(triggerTakesBase(wf.triggers[prEvent]!, branch) === false",
+        "replace": "...(false"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M74-push-past-date-is-newest-failure",
+    "why": "Round 11 minor (S3): the push line s past date is the newest failure on the other branch, not when it began failing",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "          ? `, after ${branchName(v.past.run)} began failing to start on ` +\n            v.past.since.slice(0, 10)",
+        "replace": "          ? `, after ${branchName(v.past.run)} began failing to start on ` +\n            v.past.run.createdAt.slice(0, 10)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M75-producer-keeps-file-reaching-main-by-no-route",
+    "why": "Round 12 finding 1: the producer filter keeps a file that reaches main by neither a PR trigger nor push, so a.yml on pull_request: [staging] beside deploy.yml on push reads a false red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      .filter(([, wf]) => !anyReach || reaches(wf))\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M76-no-route-file-dropped-even-alone",
+    "why": "Round 13 control: a file that reaches main by no route is dropped even when no candidate reaches main, so a.yml on pull_request: [staging] alone loses its exclude line",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "!anyReach || reaches(wf))",
+        "replace": "reaches(wf))"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M77-producer-term-ignores-types",
+    "why": "Round 12 finding 2 (C1): the producer term ignores types, so a.yml on pull_request: types: [closed] plus a some-reach push stays a poster beside a never-run ci.yml and reads as two gaps",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "          !everyHead ||\n          prTakesBase(wf, branch) ||\n",
+        "replace": "          !everyHead ||\n          PR_EVENTS.some((e) => wf.triggers[e] !== undefined && triggerTakesBase(wf.triggers[e]!, branch) !== false) ||\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M78-onpr-ignores-types",
+    "why": "Round 12 minor (B1): everyHead ignores types. On the B1 test's current input (ci.yml on pull_request: types: [closed] plus push to [main, staging], beside deploy.yml on push to [dev]), the mutant counts ci.yml's closed-only PR trigger as reaching every head and drops both files, so the two some-reach lines become one generic 'no workflow ... posts it' line",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(([, wf]) => PR_EVENTS.some((e) => wf.triggers[e] !== undefined && triggerTakesBase(wf.triggers[e]!, branch) !== false) || pushReach(wf.triggers.push, branch).kind === \"every\");"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M79-unknown-pr-filter-takes-no-base",
+    "why": "Round 12 minor (A3): a PR branch filter this cannot evaluate counts as not taking main, so ci.yml on pull_request: ['rel?'] is dropped and deploy.yml s some-reach line shows instead of the cannot-evaluate line",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "filter !== undefined && postsOnOpenPr(filter) && triggerTakesBase(filter, base) !== false",
+        "replace": "filter !== undefined && postsOnOpenPr(filter) && triggerTakesBase(filter, base) === true"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M80-prtakesbase-pull-request-only",
+    "why": "Round 12 minor (A5): prTakesBase reads only pull_request, so a never-run ci.yml on pull_request_target is dropped beside deploy.yml s some-reach push",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "const prTakesBase = (wf: ParsedWorkflow, base: string) =>\n  PR_EVENTS.some((e) => {",
+        "replace": "const prTakesBase = (wf: ParsedWorkflow, base: string) =>\n  ([\"pull_request\"] as const).some((e) => {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M81-fix-prefers-pull-request-target",
+    "why": "Round 12 minor (F1/L1), re-aimed in round 14: the push line s Fix skips pull_request whenever pull_request_target is present, so ci.yml on pull_request: [staging] beside pull_request_target: types: [closed] loses its branch reason",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "  const prEvent =\n    wf.triggers.pull_request !== undefined",
+        "replace": "  const prEvent =\n    wf.triggers.pull_request_target === undefined && wf.triggers.pull_request !== undefined"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M82-fix-gives-one-reason",
+    "why": "Round 13: the push line s Fix gives only the first reason, so pull_request: {branches: [staging], types: [closed]} is not told to add opened and synchronize",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": ": prReasons.join(\", and \");",
+        "replace": ": prReasons[0]!;"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M83-pr-past-date-is-newest-failure",
+    "why": "Round 12 nit (mirror of M74): the pull_request starts note s past date is the newest failure on the other branch, not when it began failing",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "          ? ` on ${branchName(v.run)}, after ${branchName(v.past.run)} began failing to start ` +\n            `on ${v.past.since.slice(0, 10)}`",
+        "replace": "          ? ` on ${branchName(v.run)}, after ${branchName(v.past.run)} began failing to start ` +\n            `on ${v.past.run.createdAt.slice(0, 10)}`"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M84-some-reach-fix-fixed",
+    "why": "Round 12 minor (F2): the some-reach push line keeps one fixed Fix, so a file on pull_request: [staging] plus push to [main, staging] is told to post from a pull_request trigger it already has",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "no red. Fix: ${prFix}, or let its push take every branch.`",
+        "replace": "no red. Fix: post it from a pull_request trigger, or let its push take every branch.`"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M85-exclude-fix-fixed",
+    "why": "Round 12 minor (L6): the exclude line keeps its fixed Fix, whatever kept the PR triggers off main",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "`into ${branch}, so it never reports there and those PRs wait. Fix: ${prFix}.`",
+        "replace": "`into ${branch}, so it never reports there and those PRs wait. Fix: let its trigger take ${branch}.`"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M86-everyhead-ignores-every-reach-push",
+    "why": "Round 13 finding 1: a push that reaches every head does not count as reaching every head, so ci.yml on push beside deploy.yml on push to [main, staging] adds deploy s false some-reach red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(([, wf]) => prTakesBase(wf, branch));"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M87-reaches-ignores-types",
+    "why": "Round 13 finding 2: reaches ignores types, so a.yml on pull_request: types: [closed] plus pull_request_target: [staging] stays a poster beside deploy.yml on push to [main, staging] and adds a false 'takes no PR into main' red",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind !== \"none\";",
+        "replace": "      PR_EVENTS.some((e) => wf.triggers[e] !== undefined && triggerTakesBase(wf.triggers[e]!, branch) !== false) || pushReach(wf.triggers.push, branch).kind !== \"none\";"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M88-no-route-kept-only-when-sole-candidate",
+    "why": "Round 13 finding 3: a file that reaches main by no route is kept only when it is the sole candidate, so a.yml on pull_request: [staging] beside b.yml on pull_request: [dev] reads one generic line instead of two exclude lines",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "!anyReach || reaches(wf))",
+        "replace": "candidates.length === 1 || reaches(wf))"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M89-fix-reads-pull-request-target-anywhere",
+    "why": "Round 13 minor: the push line s Fix reads pull_request_target in any file, so ci.yml on pull_request_target: [staging] plus push is told to let that forbidden trigger take PRs into main",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      : file === MAIN_GATE_FILE && wf.triggers.pull_request_target !== undefined",
+        "replace": "      : wf.triggers.pull_request_target !== undefined"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M90-types-reason-names-pull-request",
+    "why": "Round 13 text survivor: the types reason always names pull_request, so main-gate.yml on pull_request_target: types: [closed] plus push is told to fix a pull_request trigger it does not have",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "[`add opened and synchronize to its \\`${prEvent}\\` types`]",
+        "replace": "[`add opened and synchronize to its \\`pull_request\\` types`]"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M91-empty-tags-read-as-tag-patterns",
+    "why": "Round 13 text survivor: tags: [] counts as having tag patterns, so its emptied-page line names push tag patterns it does not have",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "const tags = filter.tagPatterns?.length",
+        "replace": "const tags = filter.tagPatterns"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M92-plural-emptied-page-drops-tag-patterns",
+    "why": "Round 13 text survivor: the plural emptied-page line drops the tag-pattern wording, so 30 runs on main under tags: ['v*'] read as if no branch could be named like a tag",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "? `are all ${tags}`",
+        "replace": "? `are all on ${branch} or have no branch (a tag's run)`"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M93-unknown-pr-filter-gets-branch-reason",
+    "why": "Round 13 text survivor: a PR branch filter this cannot evaluate gets the branch reason, so pull_request: {branches: ['rel?'], types: [closed]} plus push is told to let its trigger take main as well as the types reason",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "...(triggerTakesBase(wf.triggers[prEvent]!, branch) === false",
+        "replace": "...(triggerTakesBase(wf.triggers[prEvent]!, branch) !== true"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M94-everyhead-every-push-only-from-push-only-files",
+    "why": "Round 14 finding 1: everyHead counts an every-reach push only from a file with no PR trigger, so ci.yml on pull_request: [staging] plus push, beside deploy.yml on push to [main, staging], adds deploy's false 'waits with no red' line",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || (pushReach(wf.triggers.push, branch).kind === \"every\" && !runsOnPr(wf)),\n    );"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M95-everyhead-over-every-workflow",
+    "why": "Round 14 finding 2: everyHead is read over every parsed workflow, not the candidates, so a lint.yml on push that posts another job drops deploy.yml's some-reach line, and the Fix no longer names deploy",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(",
+        "replace": "    const everyHead = [...parsed].some("
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M96-everyhead-branch-hardcoded-main",
+    "why": "Round 14 finding 3: everyHead reads 'main' in place of the default branch, so on a repo whose default is master, ci.yml on pull_request: [master] no longer hides deploy.yml on push to [master, staging], which adds a false some-reach line",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, branch) || pushReach(wf.triggers.push, branch).kind === \"every\",\n    );",
+        "replace": "    const everyHead = candidates.some(\n      ([, wf]) => prTakesBase(wf, \"main\") || pushReach(wf.triggers.push, \"main\").kind === \"every\",\n    );"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M97-branch-reason-into-main",
+    "why": "Round 14 finding 3: the branch reason names main in place of the default branch, so on master the push line's Fix says 'take PRs into main'",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "[`let its \\`${prEvent}\\` trigger take PRs into ${branch}`]",
+        "replace": "[`let its \\`${prEvent}\\` trigger take PRs into main`]"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M98-emptied-page-on-main",
+    "why": "Round 14 finding 3: the emptied-page line names main in place of the default branch, so on master a push run on master reads 'is on main'",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "(tags ? `is ${tags}` : `is on ${branch} or has no branch (a tag's run)`)",
+        "replace": "(tags ? `is ${tags}` : `is on main or has no branch (a tag's run)`)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M99-branch-reason-names-pull-request",
+    "why": "Round 14 minor (the counterpart of M90): the branch reason always names pull_request, so main-gate.yml on pull_request_target: [staging] plus push is told to fix a pull_request trigger it does not have",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "[`let its \\`${prEvent}\\` trigger take PRs into ${branch}`]",
+        "replace": "[`let its \\`pull_request\\` trigger take PRs into ${branch}`]"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M100-plural-emptied-page-below-30-singular",
+    "why": "Round 14 minor: a page of 2 to 29 push runs, none on a head branch, reads with the singular wording ('the newest completed push run ... is on main')",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "            (read === 1\n",
+        "replace": "            (read < 30\n"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "p1-140-M101-main-gate-reads-target-first",
+    "why": "Round 14 minor: in main-gate.yml the reason is read from pull_request_target even when pull_request is there, so main-gate.yml on pull_request: [staging] and pull_request_target: types: [closed] plus push gets the types reason in place of the branch reason",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "    wf.triggers.pull_request !== undefined\n      ? \"pull_request\"",
+        "replace": "    wf.triggers.pull_request !== undefined && file !== MAIN_GATE_FILE\n      ? \"pull_request\""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  }
+]

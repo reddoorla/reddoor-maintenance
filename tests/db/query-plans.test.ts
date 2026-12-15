@@ -98,6 +98,8 @@ const PURE_EXPORTS = new Set([
   "siteKey",
   // Pure membership test on NO_REPORT_STATUSES.
   "hasNoReport",
+  // W1: pure, reads two columns of a row it is handed.
+  "reviewState",
 ]);
 
 /** Raw scans accepted with a written justification. Empty today — the 0008
@@ -213,12 +215,6 @@ const ALLOWED_RAW_SCANS: Array<{
     table: "sites",
     requestPath: true,
     why: "every site's slug, as listSites reads every site; bounded by fleet size",
-  },
-  {
-    scenario: "countSubmissionsSinceBySite (digest telemetry)",
-    table: "submissions",
-    requestPath: false,
-    why: "batch only — the digest cron, once a day; a full read is the correct shape for a per-site tally",
   },
 ];
 
@@ -420,6 +416,12 @@ function scenarios(state: { createdId: string; reservedId: string }): Scenario[]
       run: (db) => submissions.listSubmissionsForSite(db, { id: "recA", name: "Acme" }),
     },
     {
+      name: "listLeadTimestampsForSite (site page leads panel)",
+      covers: ["listLeadTimestampsForSite"],
+      run: (db) =>
+        submissions.listLeadTimestampsForSite(db, { id: "recA", url: "https://acme.com" }),
+    },
+    {
       name: "setSubmissionStatusRow",
       covers: ["setSubmissionStatusRow"],
       run: (db) => submissions.setSubmissionStatusRow(db, state.createdId, "read"),
@@ -436,14 +438,9 @@ function scenarios(state: { createdId: string; reservedId: string }): Scenario[]
     },
     ...submissionFilterMatrix(),
     {
-      name: "countAutoSpamSince",
-      covers: ["countAutoSpamSince"],
-      run: (db) => submissions.countAutoSpamSince(db, SINCE_DATE),
-    },
-    {
       name: "countSubmissionsSinceBySite (digest telemetry)",
       covers: ["countSubmissionsSinceBySite"],
-      run: (db) => submissions.countSubmissionsSinceBySite(db, SINCE_ISO),
+      run: (db) => submissions.countSubmissionsSinceBySite(db, SINCE_ISO, new Map()),
     },
     {
       name: "findRecentDuplicateSubmissions (spray scan)",
@@ -864,6 +861,11 @@ function scenarios(state: { createdId: string; reservedId: string }): Scenario[]
         }),
     },
     {
+      name: "storeLeadCounts (preview refresh re-measures an unsent draft's leads, P1-127)",
+      covers: ["storeLeadCounts"],
+      run: (db) => fleetState.storeLeadCounts(db, "recA", { current: 1, previous: 1 }),
+    },
+    {
       name: "storeGaVisits (preview refresh re-measures an unsent draft's analytics, P1-73)",
       covers: ["storeGaVisits"],
       run: (db) => fleetState.storeGaVisits(db, "recA", { current: 1, previous: 1 }),
@@ -1011,6 +1013,52 @@ function scenarios(state: { createdId: string; reservedId: string }): Scenario[]
         await prospectAudits.setProspectAuditOverrides(db, prospectToken, {
           "composed:headlineFinding": { original: "a", text: "b" },
         });
+      },
+    },
+    {
+      // W1: approve makes a draft live. Reads the row, then a token-keyed UPDATE.
+      name: "approveProspectAudit (operator approves a draft)",
+      covers: ["approveProspectAudit"],
+      run: async (db) => {
+        await prospectAudits.approveProspectAudit(db, prospectToken, "tester");
+      },
+    },
+    {
+      // W1: withdraw a report of its own, so prospectToken stays live for the
+      // scenarios after this one.
+      name: "withdrawProspectAudit (operator takes a report down)",
+      covers: ["withdrawProspectAudit"],
+      run: async (db) => {
+        const { token } = await prospectAudits.createProspectAudit(db, {
+          url: "https://prospect.example.com",
+          business: "Prospect Co",
+          resultJson: "{}",
+        });
+        await prospectAudits.withdrawProspectAudit(db, token, "tester");
+      },
+    },
+    {
+      // W1: an older live report of the same site pointed at a newer live one.
+      name: "supersedeProspectAudit (old link points at the newer report)",
+      covers: ["supersedeProspectAudit"],
+      run: async (db) => {
+        const make = () =>
+          prospectAudits.createProspectAudit(db, {
+            url: "https://prospect.example.com",
+            business: "Prospect Co",
+            resultJson: "{}",
+          });
+        const older = await make();
+        const newer = await make();
+        await prospectAudits.approveProspectAudit(db, older.token, "tester");
+        await prospectAudits.approveProspectAudit(db, newer.token, "tester");
+        const res = await prospectAudits.supersedeProspectAudit(
+          db,
+          older.token,
+          newer.token,
+          "tester",
+        );
+        if (res.status !== "superseded") throw new Error(`supersede scenario: ${res.status}`);
       },
     },
     {

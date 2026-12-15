@@ -18,9 +18,11 @@ import type { ReportMirror } from "./report-mirror.js";
 import type { SiteMirror } from "../db/site-mirror.js";
 import { queueDraft, type QueueOutcome } from "./queue.js";
 import { autoTickChecklist } from "./auto-tick.js";
+import { passedAutomatedTests } from "./automated-tests.js";
 import { readGaConfig } from "./ga/config.js";
 import { searchEnrolled } from "./search-enrolled.js";
 import { fetchReportVisits, measuredHostnames, REPORT_WINDOW_DAYS } from "./ga/client.js";
+import { leadPeriods } from "./lead-periods.js";
 import { fetchSearchPresence } from "./search/client.js";
 import type { SearchPresence } from "./search/client.js";
 import { generateHeaderImage } from "./header-image/index.js";
@@ -260,6 +262,15 @@ export async function draftReportForSite(
       };
   const gaUsers = gaResult.value;
   const search = searchResult.value;
+  // P1-127: leads in the same two windows, from the submissions table. Soft-fails
+  // to no LEADS block, like GA. Only the maintenance template (Maintenance and
+  // Testing) renders the block.
+  const leads =
+    shouldEnrich &&
+    store?.leadsForSite &&
+    (reportType === "Maintenance" || reportType === "Testing")
+      ? await measureLeads(siteRow, () => store.leadsForSite!(siteRow), today)
+      : null;
   const softFailures: SoftFailure[] = [
     ...(gaResult.softFailed ? (["ga"] as const) : []),
     ...(searchResult.softFailed ? (["search"] as const) : []),
@@ -302,9 +313,14 @@ export async function draftReportForSite(
     gaUsersCurrent: gaUsers?.current,
     gaUsersPrevious: gaUsers?.previous,
     gaPeriodDays: REPORT_WINDOW_DAYS,
+    ...(leads ? { leadsCurrent: leads.current, leadsPrevious: leads.previous } : {}),
     searchPosition: search?.foundOnPage1 ? (search.position ?? undefined) : undefined,
     lastTestedDate,
     commentary: null,
+    // The stored body (the cockpit preview) shows today's nightly results; the send re-reads them.
+    ...(reportType === "Maintenance"
+      ? { automatedTestsPassed: passedAutomatedTests(siteRow, completedOn) }
+      : {}),
     // Completing a half-made row re-stores ITS body, so render with the evidence that row holds:
     // the send re-renders from the row, and the preview must drop the rows the send will.
     checklistEvidence: options.completeRowId
@@ -393,6 +409,7 @@ export async function draftReportForSite(
       lighthouse: scores,
       lastTestedDate,
       ...(gaUsers ? { gaUsersCurrent: gaUsers.current, gaUsersPrevious: gaUsers.previous } : {}),
+      ...(leads ? { leadsCurrent: leads.current, leadsPrevious: leads.previous } : {}),
       ...searchEnrichment(search),
       checklistTicks,
       autoEvidence,
@@ -507,6 +524,26 @@ export async function fetchGaVisits(
   } catch (e) {
     console.warn(`⚠ GA skipped for ${siteRow.name}: ${(e as Error).message}`);
     return { value: null, softFailed: true };
+  }
+}
+
+/**
+ * P1-127: a site's leads in the report's two 30-day windows ({@link leadPeriods}:
+ * the 30 complete Pacific days that ended yesterday, and the 30 before), from
+ * `read` (the site's lead timestamps). Never throws: a failed read logs one line
+ * and returns null, and the report goes out without its LEADS block.
+ */
+export async function measureLeads(
+  siteRow: WebsiteRow,
+  read: () => Promise<readonly string[]>,
+  now: Date,
+): Promise<{ current: number; previous: number } | null> {
+  try {
+    const p = leadPeriods(await read(), now);
+    return { current: p.last30, previous: p.prior30 };
+  } catch (e) {
+    console.warn(`⚠ leads skipped for ${siteRow.name}: ${(e as Error).message}`);
+    return null;
   }
 }
 

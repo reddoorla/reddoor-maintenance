@@ -1,8 +1,76 @@
 import type { WebsiteRow } from "../fleet/site-row.js";
 import type { LaunchCheckDeps, SearchRead, StreamRead } from "./launch-check.js";
 import type { PropertyRead } from "../audits/analytics.js";
+import { isOwnerRepo } from "../util/owner-repo.js";
 
 const PAGE_TIMEOUT_MS = 15_000;
+
+/** Where the fleet sweeps live: the `prismic-token` step reads them as merged. */
+const SWEEP_REPO = "reddoorla/reddoor-maintenance";
+
+/**
+ * `launch-check`'s two GitHub reads, unauthenticated, from raw.githubusercontent.com.
+ *
+ * The fleet's site repos and reddoor-maintenance are public, and the drift sweep
+ * already clones them with no token. An authenticated `gh api` read would need a
+ * token the PM pass's cloud session does not hold (its proxy answers only for
+ * repos attached to that session), and every Prismic site would read `unverified`
+ * there for want of one. The CDN can serve a file up to about five minutes stale.
+ *
+ * A 404 is ambiguous here: the file is absent, or the repo is private, renamed or
+ * gone. Only the first may read as "not a Prismic site", or a site we cannot see
+ * passes as one that needs no token. So when both config files 404, the repo's
+ * `package.json` must answer, as a JSON object, before null is returned; every
+ * fleet site is a SvelteKit repo and carries one. A workflow body likewise counts
+ * as read only when it carries a `PRISMIC_TOKEN_` line at all, so an empty or
+ * error page reads `unverified`, never "line missing".
+ */
+export function githubRawReads(
+  doFetch: typeof fetch,
+): Pick<LaunchCheckDeps, "readPrismicRepository" | "readSweepWorkflow"> {
+  const raw = async (repo: string, ref: string, path: string): Promise<string | null> => {
+    if (!isOwnerRepo(repo)) throw new Error(`${JSON.stringify(repo)} is not owner/repo`);
+    const url = `https://raw.githubusercontent.com/${repo}/${ref}/${path}`;
+    const res = await doFetch(url, { signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`GET ${url} answered ${res.status}`);
+    return res.text();
+  };
+  return {
+    readPrismicRepository: async (gitRepo) => {
+      const { resolvePrismicConfig } = await import("../prismic/models/config.js");
+      const cfg = await resolvePrismicConfig((name) => raw(gitRepo, "HEAD", name));
+      if (cfg !== null) return cfg.repositoryName;
+      const pkg = await raw(gitRepo, "HEAD", "package.json");
+      if (pkg === null) {
+        throw new Error(
+          `${gitRepo} could not be read at HEAD (no package.json either: private, renamed or gone?)`,
+        );
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(pkg);
+      } catch {
+        parsed = undefined;
+      }
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error(`${gitRepo}: package.json at HEAD is not JSON, so the repo was not read`);
+      }
+      return null;
+    },
+    readSweepWorkflow: async (path) => {
+      const text = await raw(SWEEP_REPO, "main", path);
+      if (text === null) throw new Error(`${path} is not on ${SWEEP_REPO} main`);
+      if (!text.includes("PRISMIC_TOKEN_")) {
+        throw new Error(
+          `${path} on ${SWEEP_REPO} main answered without any PRISMIC_TOKEN_ line, so it was not read as the sweep`,
+        );
+      }
+      return text;
+    },
+  };
+}
+
 const READ_WINDOW_DAYS = 7;
 const DAY_MS = 86_400_000;
 
@@ -28,6 +96,7 @@ export async function defaultLaunchCheckDeps(): Promise<LaunchCheckDeps> {
 
   return {
     subjects: () => cfg?.subjects ?? null,
+    ...githubRawReads(fetch),
     readProperty: async (propertyId, subject, hostnames): Promise<PropertyRead> => {
       if (!cfg) return { ok: false, kind: "credentials", error: "no GA credentials" };
       const { fetchPeriodUsers } = await import("../reports/ga/client.js");

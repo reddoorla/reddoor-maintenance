@@ -1,5 +1,161 @@
 # @reddoorla/maintenance
 
+## 0.124.0
+
+### Minor Changes
+
+- e4d2bdf: `content-check` gains the privacy placeholder gate. A site with a `/privacy` page whose `src/lib/site-config.json` `privacy.legalName`, `privacy.contactEmail` or `privacy.effectiveDate` is empty (or whose date is not a real `YYYY-MM-DD` day) now fails a pull request into `main`, in any `mode` (Renovate's `renovate/…` pull requests only warn), with an error naming the fields and the placeholders the page would print. Into `staging`, on a push and locally it warns. A site with no `site-config.json` (MSOT) and the two starter templates are skipped with a `note:` line. No site runs it yet: a site gets it only when its `.github/workflows/content-check.yml` is re-pinned to this release with `content-check --init`, one PR per site (every site's workflow is pinned to 0.118.0 today, and some sites have no workflow at all). That rollout is separate work.
+
+  Roalson's live `/privacy` showed `[client legal name]`, `[privacy contact email]` and `[effective date]` from its 10-28 promotion to 12-10, and the literal scan, which exempts legal pages, could not see it.
+
+- a6484da: A site's form emails can come from its own domain. The new `sites.forms_from` column (migration `0067_sites_forms_from`, "Forms From", editable in Site details) names the address; both the team notification ("<Site> Forms <address>") and the visitor acknowledgement ("<Site> <address>") use it, with display names and Reply-To unchanged. It is used only when it is one bare address on a domain in `VERIFIED_SENDER_DOMAINS` (`src/forms/sender.ts`: `reddoorla.com`, `roalson.com`). The dashboard refuses any other value at save, and the send path falls back to `forms@reddoorla.com` with a warning, so mail never goes out From a domain that would fail DMARC. Adding a domain is a PR, made after Resend reads it `verified`. Unset, every site sends from `forms@reddoorla.com` as before.
+- 22aec32: `launch-check` gains a ninth step, `prismic-token`. For a site with a Prismic repository, it reads the repository name from the site's own `slicemachine.config.json` or `prismic.config.json` on GitHub, then checks that both fleet Prismic sweeps (`fleet-prismic-drift.yml` and `fleet-prismic-sync.yml`) carry its `PRISMIC_TOKEN_<NAME>: ${{ secrets.PRISMIC_TOKEN_<NAME> }}` line on reddoor-maintenance `main`. A missing line reads `missing`, and a failed read reads `unverified`, so `launch` stops until the line exists or the step is named in `--allow-missing`. A site with no Prismic repository the sweeps cover reads `ok`; a row with no Git repo reads `missing`. Whether the secret itself is set cannot be read here and stays a runbook step (`site-launch.md` step 15).
+
+  Mantis Landscaping went live on 2026-12-09 without its line, and the next night's sync failed on it (#2361).
+
+### Patch Changes
+
+- 5eb3798: The Lighthouse audit's `@lhci/cli` range (`LHCI_VERSION`) is now read from this package's own `package.json` at load, instead of being written out a second time by hand. Before this, a Renovate bump of `@lhci/cli` left the hand-written range behind: the installed copy fell outside it, and every run went to `npx` instead of the version this package installs. If `package.json` cannot be read, the audit now reports an error for that site, where it would have run whatever `npx` resolves.
+
+  Renovate's #2339 (`^0.16.0` to `^0.17.0`) failed `build` four nights running on this.
+
+## 0.123.0
+
+### Minor Changes
+
+- 278dafa: a11y audit: text the same colour as its ground is now a failure, not a clean page (#2322)
+
+  axe-core files a text node whose contrast ratio truncates to 1:1 under
+  `incomplete` (`messageKey: "equalRatio"`, "Element has a 1:1 contrast ratio
+  with the background") instead of failing it, so white text on a white page, or
+  black on black, passed the gate. That is the defect a theme swap or a palette
+  change makes most often: julia-johnson's `/contact` in its Day theme, with the
+  email link left `text-white` on a white page, read 0 violations.
+
+  axe also measures 1:1 when it cannot see the real backdrop and falls through
+  to the page's white: white nav links over a hero photo, white text over a
+  fixed gradient layer behind the page. So each 1:1 node is now confirmed by
+  pixels. Its box is screenshotted twice with the text painted, then with only
+  the node's own text's paint hidden (a link or an icon inside it keeps its
+  paint), and the shots are compared where that text paints. It fails only when
+  hiding the text changes nothing, within 2 per channel (the most same-colour
+  text differs by, measured). An empty field is judged on a probe value (text,
+  or a digit for a number field), so an empty white field on white fails and
+  one over a dark backdrop does not.
+
+  Text that is visible is not failed: the artifact names it under
+  `equalRatioVisible`, with `drawn` (its text changes the pixels) or `unsettled`
+  (the box changed by itself between two painted screenshots) or `overflow`
+  (its text paints outside its own box, or none of it is left inside, as when
+  it is scrolled out of a scrolling row, so its screenshot cannot show it).
+  Text its own box clips (an ellipsis, a line clamp, a fixed-height excerpt) is
+  judged on the part that shows. A node in a frame, one that resolves to no element and one whose check errored stay
+  reported, with the same message. The check has a time budget of 90 seconds a
+  run; a node past it is named `unchecked` and the audit warns, never passes
+  clean.
+
+  The invisible nodes are one `serious` finding per route, `contrast-equal`,
+  beside `contrast-unmeasured` (#888), and go through the same cross-origin
+  frame split. A site with such text that passed before fails its a11y CI on
+  this version; the Renovate PR that brings it in is where that shows.
+
+  The summary line names the count, the colours axe measured and the
+  remedy, e.g. `contrast-equal on /contact (1 element(s) the same colour as the
+background behind them (1:1 contrast: #ffffff on #ffffff), so they cannot be
+seen — give the text a colour that contrasts with that background)`.
+
+  axe needs both colours resolved to report a 1:1 ratio (a colour it could not
+  determine gives no ratio at all), so the rule's other incomplete reasons (a
+  gradient, a background image, an overlapping box, a pseudo-element) stay out,
+  as before.
+
+  Text whose own fill is transparent also measures 1:1 in axe. When something
+  else draws it (an outline headline's thin `-webkit-text-stroke`, a solid
+  `background-clip: text`) the pixel check finds it visible and names it; when
+  nothing does (a bare `color: transparent`) it fails.
+
+### Patch Changes
+
+- 2d435cc: `self-updating` (run by `launch`) and `sync-configs` no longer rewrite a staging-flow site's `renovate.json`
+
+  Both recipes byte-matched `renovate.json` against a template that extends `github>reddoorla/.github:renovate-config` alone. So every staging-flow site, whose file also extends `renovate-staging-flow`, read as drifted. `launch mantis-landscaping` opened reddoorla/mantis-landscaping#102 (2026-12-07), which dropped the staging-flow preset; merged, it would have pointed Renovate's PRs at `main` instead of `staging`.
+
+  `renovate.json` is now compliance-checked, like `renovate.yml`. It is left alone when it extends the org preset alone, or the org preset plus `renovate-staging-flow`, with `$schema` and no other key. Anything else is still drift and gets the template.
+
+## 0.122.0
+
+### Minor Changes
+
+- 70d6493: New `reddoor-maint design-rules [url|path…] [--base <url>] [--rule R2] [--json]` command: the encoded design-review rules R2 (reduced motion) and R9 (heading levels), until now runnable only as this repo's `scripts/design-rules.mts`, now run from the package, so a site's CI can check its own built preview. A path is resolved under `--base` (keeping its own path), which also adds the routes listed in the site's `package.json#reddoor.a11yRoutes`. Exit 1 on a fail, 2 when nothing failed but something was unmeasured (a page not answering 2xx, the browser not launching, no page to check), 0 when every check passed, 64 on a usage error. It needs Playwright's Chromium installed in the site, as the a11y audit does.
+
+### Patch Changes
+
+- 503ad62: The a11y and lighthouse audits, and the config the smoke-suite recipe writes, pass `--bypass-lock` to the site's `vite dev` and `vite preview` when the site's vite is 8.4 or later, so a local all-audits run, or one beside a developer's `pnpm dev`, no longer loses its servers to vite 8.4's per-project command lock (#2312). `npm run build` is still not flagged, so two builds of one checkout at once still collide, and sites that already carry the recipe's config keep their unflagged copy until it is updated.
+- bd2a8a1: The shared Playwright gate config (`configs/playwright-a11y`) passes `--bypass-lock` to its `vite dev` or `vite preview` server when the site's installed vite is 8.4 or later, so the gate's server no longer dies on vite 8.4's per-project command lock while a developer's own `pnpm dev` (or `vite preview`) is running. The preview path's `npm run build` is not flagged, so two builds of one checkout at once still collide. vite 8.3 and older never get the flag, which they reject (#2312).
+
+## 0.121.0
+
+### Minor Changes
+
+- 9298f4d: Maintenance reports drop the blurred testing upsell. In its place they show an AEO/SEO block (a call to action for the analytics scorecard, linked to info@reddoorla.com) and, at the end of the MAINTENANCE CHECKS list, the Testing rows the nightly automated tests passed within the last 3 days (rows that did not pass are left out). Removes the `BLURRED_CID` export and `loadBundledImages().blurred`.
+
+### Patch Changes
+
+- f788913: LEADS counts only real leads. A submission now counts only when it came from the site's own apex or `www` page, so staging, deploy previews, other `netlify.app` hosts and `localhost` no longer count. It must also not come from Reddoor's own domain or from an address no mail reaches (`example.com`/`.org`/`.net`, `.test`, `.invalid`, `.localhost`, `.example`, a one-letter TLD), ignoring trailing punctuation, symbols, spaces and invisible characters after the address. An address literal such as `bob@[1.2.3.4]` is read as a real sender. The report's LEADS block, the site page's lead panel and the digest's 24h leads share this rule (reddoorla/reddoor-maintenance#2296). A site that moves domain stops counting leads from its old one, and the digest's fleet total no longer counts leads for a site missing from the roster.
+
+## 0.120.0
+
+### Minor Changes
+
+- 0b677d2: Leads by period and a Reddoor contact on every report (P1-127). Client reports (Maintenance and Testing) gain a LEADS block after ANALYTICS: leads in the last 30 complete Pacific days against the 30 before, captured at draft, refreshed on a pre-approval re-render, frozen at approval. The site page gains a Leads panel (30 days, the 30 before, six months, all time) and `/submissions` gains "Since <date>" links. A new per-site `reddoor_contact` (migration 0064; reports gain `leads_current`/`leads_previous`, 0065–0066) is always CC'd on report email, after the per-site CC and before info@, and is never replaced by Report recipients (To); the approve gate warns when it is empty and fails when it is malformed.
+
+## 0.119.0
+
+### Minor Changes
+
+- acaefc8: prospect audit: the accuracy stage records who each statement is about and what kind of fact it is, and holds a contradiction to its two values.
+
+  - Each assertion carries `subject` (`prospect`, `other` or `unclear`, defaulting to `unclear` when the model leaves it out), `otherName` for `other`, and `topic` (ratings and reviews, complaints, accreditation, legal entity, ownership, named person, revenue and headcount, street address, or other). The report uses these to print only statements about the business, and to withhold the sensitive topics behind a count. The renderer is reddoorla/reddoor-website#380.
+  - A `contradicted` verdict now needs `contradiction: { attribute, engineValue, siteValue }`. Code checks that each value is in its own quote, as whole words, and that the two differ. It is no longer held to the shared-word bar, which demoted true contradictions (one year against a different year) to "does not actually say this".
+  - A `contradicted` verdict about another business, or on a topic we do not check, is stored `unverified` with the values kept, and the reason says why. The reader sees what the answer said without the site being set against it.
+  - The shared-word support test for `confirmed` ignores the business's own name.
+  - `siteFullyRead` now means the whole site, by the site's own sitemap: it is true only when the crawl did not stop at its page cap, the sitemap gives an untruncated size and a complete sample, and every sampled page was read. A consumer that printed "we read your whole site" will now print it less often. That is by design: a crawl that stopped at its cap was never the whole site. Otherwise every `absent` becomes `unverified`, with a reason saying why.
+  - A `contradicted` verdict stands only when both values parse into the same typed form and differ there: a number with its unit, money, a year, a full date, a phone number, a time range, or a place. Two short texts with no figure are compared as text. Anything else is stored `unverified`, with the reason "We could not compare the two values directly." when the values cannot be compared. An unparsed true contradiction is lost from the list; a false one is no longer printed.
+  - A withheld topic is read off the claim and the engine quote, with the patterns the website's report uses. A row the model filed under `other` keeps the topic those patterns find, so the reader's copy and ours agree.
+  - An empty or whitespace site quote is no quote: the row says it could not find the passage, and no site quote is stored.
+  - A page the crawl took but could not read is counted as unread. When that is the reason a site is not read whole, the reason says some pages could not be read, not that they did not match the sitemap.
+  - A quote that spans two answers is discarded, for statements and for the name-collision quote.
+  - A malformed `contradiction` from the model no longer fails the stage; that row is stored `unverified`.
+  - The `"<name> reviews"` probe is off by default. `prospect-audit --reviews` turns it on. A run without it is not comparable with one that asked: the branded-recognition line and the competitor counts cover fewer queries. `reviewsAsked` on the probes result records which.
+
+- b4bbb50: prospect audit: a finished run is now a DRAFT, and no prospect can open it until a person approves it. `prospect_audits` gains `approved_at`, `approved_by`, `withdrawn_at`, `withdrawn_by` and `superseded_by` (migrations 0059 to 0063). `/api/audit-report/:token` 404s a draft unless the caller presents `PROSPECT_EDIT_TOKEN` as its bearer, 404s a withdrawn report to everyone, and answers 410 `{ supersededBy }` for a superseded report while the newer one is live. New command `prospect-audit-review --token=<token> --approve | --withdraw | --supersede-by=<token> --by <name>` (`--partial` to approve a partial run). Override entries accept `hidden: true`, which takes a finding, fix, assertion or source off the report. The CLI's last line and the internal email say "draft, not approved", and "do not send" for a partial run; no PDF is printed at save time, because a draft has no public print page. The cockpit's /audits list shows each report's state.
+- ee0dee4: prospect audit: the crawl reads the pages a buyer would, and records what it read against what it knew of.
+
+  - The 20 pages are ranked, not sliced: the home page, then up to three contact-like links (contact, quote, demo, book a call, get started), then its `<header>` and `<nav>` links, then the sitemap and the home page's other links by path depth, with dated posts, post sitemaps, paginated lists and tag, category and author archives last. The cap is unchanged. A URL's identity is its address without tracking and sort keys (`utm_*`, `orderby`, `gclid`, …): one identity takes one seat and its clean address is fetched, while a variant with a content key (`?page_id=7`) is its own page, ranked after the distinct paths.
+  - The sitemap is found from robots.txt `Sitemap:` lines first, then `/sitemap.xml`, `/sitemap_index.xml`, `/wp-sitemap.xml`. A URL on another scheme or the other side of `www.` is read as the same site and fetched at the site's own address; how many there were is stored, and the new site check `sitemap-same-host` reports it.
+  - `crawl.selection` stores `pagesConsidered` (every page the crawl knew of before the cap), the sitemap's source and the off-origin count.
+  - analyze: a `yes` or `partial` whose quote cannot be matched becomes `unknown`, not `no`. A `no` becomes `unknown`, with `notFound: { term, page }`, when one of the question's key phrases appears in crawled text the model was not sent (past its window, or on a page it was not given) and that text is not shared with a window it was sent.
+  - goals: `qualifying-form` is `unmeasured` while a contact-like page the site links to went unread.
+  - The form probe presses only forms the static classifier calls an enquiry form, tries contact-like pages first, and names the form (`formProbe.form`, "the 8-field form on /contact") in the evidence.
+
+- 8089efc: Prospect audit checks the Technical report relies on now say what is true (W4, from the 11-23 audit-system review). DMARC has three states: `p=none` is "monitoring only", a fail with its own wording, and no longer passes as "A DMARC record, so SPF is enforced". `noindex` on legal, thank-you, search and login paths passes as deliberate. Only thrown errors count as script errors: the crawl records `vitals.scriptErrors` apart from `console.error` lines, which are notes, and a run stored before the split reads as unmeasured. A link containing `{{` is a template defect, not a page missing from the sitemap. HubSpot's tracking and banner hosts name "HubSpot tracking" (analytics), not "HubSpot CMS". The crawl's browser context asks for reduced motion, and axe leaves the documents of cross-origin frames out of its run while keeping a missing `title` on the site's own `<iframe>`. Security-header reasons state the observation and its ordinary consequence, `frame-ancestors` satisfies the X-Frame-Options check, and the version-leak evidence names the software, never its version. New `prospect-audit --technical` skips analyze, probes and accuracy, so a fresh run spends no model tokens.
+
+### Patch Changes
+
+- 5c27bd1: prospect audit: code no longer overrides the model's accuracy verdict. A rule turned the model's `contradicted` into `confirmed` whenever the site used one of the claim's search terms, including the model's own evidence against the claim, so a report could tell a business that its own site agrees with something the site contradicts. That rule is gone, and no replacement takes its place: the model's verdict and its own quote stand, under the usual quote checks. Only the model can make a verdict `confirmed` or `contradicted`.
+- 82c4f23: Three prospect-audit checks now say only what is true: the robots blanket-block check reads the `*` groups with the robots parser and decides on the patterns themselves (a `Disallow: /` aimed at one bot no longer fails a site that allows everyone; a `Disallow: /` is lifted only by an Allow that also matches every path); the price filter treats "fined" and "a fine of" as penalties, not prices; and the analyze prompt states today's date.
+- 24addca: prospect audit: run bookkeeping and a pinned Lighthouse. Each probe now keeps its whole answer as `fullAnswer`. The result carries `run: { stages: { <stage>: { ms, costUsd?, calls? } }, totalCostUsd }`, built from each model call's reported `total_cost_usd`, failed calls included; it lives inside `result_json`, so no migration. Analyze is retried once, and when it still fails, the probes and accuracy stages are skipped with `ANALYZE_FAILED_SKIP` instead of being run on nothing; the report names the skip. Lighthouse runs the `@lhci/cli` this package resolves when its version is inside the pin (else `npx @lhci/cli@^0.16.0`, which a fleet site with its own older copy now gets), not whatever the npx cache holds, and `REDDOOR_LHCI_BIN` overrides it for tests. A run that lost only Lighthouse is no longer `partial`, because nothing Lighthouse measures reaches the prospect's page.
+
+## 0.118.0
+
+### Minor Changes
+
+- 00b60a6: Add `reddoor-maint content-check` (P1-120 phase 2): warns on NEW hard-coded visitor-facing content (copy, headings, buttons, images and alt text, video IDs and posters, links, phone numbers, addresses, emails, hours, testimonials, team members, SEO and social links) in a SvelteKit site's `src/routes` and `src/lib`. Fallbacks behind a Prismic field, legal pages, `/dev/*` routes and decorative labels are never reported. A committed `content-check.baseline.json` holds today's literals so only new ones warn; `content-check.json` holds a site's exemptions and the `"mode": "fail"` switch (off by default). `--init` writes the CI workflow, pinned to this release, the settings and the baseline. `svelte` moves from a dev dependency to a dependency, for its parser.
+
+### Patch Changes
+
+- a869e87: prospect audit: the accuracy stage's name-collision verdict now records whether the answer settled which business it means. `conflation.settled` is true when the answer named this business by its own place, work or site and kept the others apart, and false only when it said it could not tell, asked which one was meant, described something else as this business, or mixed their facts. The old definition ("more than one business under this name") counted an answer that correctly identified the prospect and then set an unrelated acronym homonym apart, and called every other name a business. `otherNames` now carries what each other thing is in the answer's own words, which need not be a business. Structured output requires `settled`, so the model always judges it; on an unschema'd run an omitted `settled` reads as settled, so an omission is never a finding. The report renders the finding only for `detected && !settled`.
+
 ## 0.117.2
 
 ### Patch Changes

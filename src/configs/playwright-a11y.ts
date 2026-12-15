@@ -2,6 +2,11 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig, devices, type PlaywrightTestConfig } from "@playwright/test";
+import { viteHasCommandLock } from "../util/vite-lock.js";
+
+// Lives in src/util so the audits can use it without loading this module,
+// which allocates a port and writes REDDOOR_SMOKE_PORT at load (#2312).
+export { viteHasCommandLock };
 
 export type A11yRoute = { path: string; name: string };
 
@@ -149,6 +154,7 @@ function resolveGateServer(): GateServer {
 
 const gateServer = resolveGateServer();
 const previewing = gateServer === "preview";
+const lockBypass = viteHasCommandLock(process.cwd()) ? " --bypass-lock" : "";
 
 // NOTE: default export only — sites consume this as `import base from
 // "@reddoorla/maintenance/configs/playwright-a11y"` (or re-export the default).
@@ -210,8 +216,8 @@ const playwrightA11yConfig: PlaywrightTestConfig = defineConfig({
     // would hang for the full webServer timeout on every opted-in site and
     // report it as the site's failure. `/` is the one route every site serves.
     command: previewing
-      ? `npm run build && npm run preview -- --port ${port} --strictPort`
-      : `npm run vite:dev -- --port ${port} --strictPort`,
+      ? `npm run build && npm run preview -- --port ${port} --strictPort${lockBypass}`
+      : `npm run vite:dev -- --port ${port} --strictPort${lockBypass}`,
     url: previewing ? `http://localhost:${port}/` : `http://localhost:${port}${DEV_PROBE_ROUTE}`,
     // NEVER reuse (#524). This used to be `!process.env.CI`, so local runs
     // reused whatever answered the probe URL. The probe only asks "does this
@@ -225,8 +231,9 @@ const playwrightA11yConfig: PlaywrightTestConfig = defineConfig({
     // what made the failure read as a platform bug.
     //
     // The cost is a fresh vite boot per run (~10-20s against a ~2min suite).
-    // Because the port above is allocated rather than fixed, your own dev
-    // server on 5173 keeps running untouched.
+    // Because the port above is allocated rather than fixed, and the command
+    // passes `--bypass-lock` to a vite that has the 8.4 command lock (#2312,
+    // `viteHasCommandLock` above), your own dev server keeps running untouched.
     reuseExistingServer: false,
     // A vite boot is ~10-20s, so 120s covered it with room. A production build
     // with prerendering is minutes, and the budget has to cover build + serve

@@ -76,6 +76,15 @@
 // admin); there the 405 still stops the run, with GitHub's reason. Its required checks
 // are read, from `GET branches/<base>`, for step 3 (#2035).
 //
+// One kind of PR never squashes or rebases: a bring-main PR, a PR into `staging` whose
+// head carries a commit of `main` that `staging` lacks (`staging-bring-main.mjs` makes them).
+// It merges with a merge commit, or the run stops: before any check is watched, or before
+// the merge if the head only became one while the checks ran. A feature branch into
+// `staging` cut from `main` counts too, and is merged the same way, harmlessly. A squash
+// keeps its tree but drops `main` as a parent, and the promotion PR then conflicts on
+// pnpm-lock.yaml: data-dynamiq#126 squashed on 2026-12-09 and was redone by hand as #127.
+// `bringsMain` says how it is told, and the method is picked again if the head moves.
+//
 // The first stop ends the run (`LAND #N stopped reason=…`, exit 1); later PRs are not
 // touched. --dry-run only views, and prints what it would do.
 //
@@ -223,7 +232,7 @@ const REPO_FLAG = {
  *  (`GET repos/{o}/{r}/rules/branches/{base}`). `{ method }`, or `{ error }` naming what
  *  each source allowed. A repo flag that is absent from the answer is not read as false:
  *  GitHub's default is true, and a wrong guess only gets the merge call's own 405. */
-export function chooseMergeMethod(repo, rules) {
+export function chooseMergeMethod(repo, rules, only = MERGE_METHODS) {
   const repoAllows = MERGE_METHODS.filter((m) => repo?.[REPO_FLAG[m]] !== false);
   let allowed = repoAllows;
   const said = [`repo allows ${repoAllows.join("/") || "nothing"}`];
@@ -238,9 +247,77 @@ export function chooseMergeMethod(repo, rules) {
       said.push(`${from} requires linear history`);
     }
   }
-  return allowed.length > 0
-    ? { method: allowed[0] }
-    : { error: `no merge method is allowed: ${said.join("; ")}` };
+  const usable = allowed.filter((m) => only.includes(m));
+  if (usable.length > 0) return { method: usable[0] };
+  const none = only === MERGE_METHODS ? "no merge method" : `no ${METHOD_NAME[only[0]]}`;
+  return { error: `${none} is allowed: ${said.join("; ")}` };
+}
+
+const METHOD_NAME = { squash: "squash", merge: "merge commit", rebase: "rebase" };
+
+/** The base a bring-main PR targets, and the branch it brings (docs/runbooks/staging-flow.md,
+ *  "Promotion, each time"). */
+const BRING_MAIN_BASE = "staging";
+const BRING_MAIN_FROM = "main";
+
+/** Whether `GET compare/{staging}...{mb}` says `mb` has commits `staging` lacks. Any status
+ *  GitHub documents is answered; anything else is `undefined`, which the caller stops on. */
+export function bringsCommits(status) {
+  if (status === "ahead" || status === "diverged") return true;
+  if (status === "behind" || status === "identical") return false;
+  return undefined;
+}
+
+/** For a PR into `staging`: the commit of `main` its head carries that `staging` lacks (the
+ *  merge base of `main` and the head), or null when it brings nothing from `main`. Null, with
+ *  no call made, for any other base.
+ *
+ *  Told by structure, not by the head's name: `staging-bring-main.mjs` takes `--branch`, the
+ *  runbook's by-hand path names its own branch, and data-dynamiq#115, a bring-main, was
+ *  `claude/p1-125-main-into-staging`. The merge base, not `main`'s tip among the head's
+ *  parents, because `main` can move on after the script ran (a fast-track lands) and the
+ *  head still carries what it brought. Squashing such a head drops `main` as a parent of
+ *  `staging`, and the promotion PR then conflicts on pnpm-lock.yaml (data-dynamiq#126,
+ *  2026-12-09; caltex-landing#88, 2026-10-19). */
+async function bringsMain(ctx, pr) {
+  if (pr.baseRefName !== BRING_MAIN_BASE) return null;
+  const head = pr.headRefOid;
+  const toHead = `compare/${BRING_MAIN_FROM}...${head}`;
+  const mb = (await apiJson(ctx, `${toHead}?per_page=1`)).merge_base_commit?.sha;
+  if (typeof mb !== "string" || !/^[0-9a-f]{40}$/.test(mb)) {
+    throw new Stop(`gh api ${toHead} named no merge base, so a bring-main cannot be ruled out`);
+  }
+  const toMb = `compare/${refPath(BRING_MAIN_BASE)}...${mb}`;
+  const { status } = await apiJson(ctx, `${toMb}?per_page=1`);
+  const brings = bringsCommits(status);
+  if (brings === undefined) {
+    throw new Stop(
+      `gh api ${toMb} gave an unknown status "${status}", so a bring-main cannot be ruled out`,
+    );
+  }
+  return brings ? mb : null;
+}
+
+/** The method `pr` merges with: today's choice, or for a bring-main PR a merge commit or a
+ *  stop. Never a squash or a rebase of a bring-main. */
+async function methodFor(ctx, n, pr, base) {
+  const mb = await bringsMain(ctx, pr);
+  if (mb === null) {
+    const picked = chooseMergeMethod(base.repo, base.rules);
+    if (picked.error) throw new Stop(`${picked.error} (base ${pr.baseRefName})`);
+    return picked.method;
+  }
+  const what = `head ${short(pr.headRefOid)} carries ${BRING_MAIN_FROM}'s ${short(mb)}, which ${pr.baseRefName} lacks`;
+  const picked = chooseMergeMethod(base.repo, base.rules, ["merge"]);
+  if (picked.error) {
+    throw new Stop(
+      `bring-main PR (${what}) must merge with a merge commit, never a squash or rebase: ${picked.error} (base ${pr.baseRefName})`,
+    );
+  }
+  ctx.log(
+    `LAND #${n} bring-main: ${what}, so it merges with a merge commit (docs/runbooks/staging-flow.md)`,
+  );
+  return picked.method;
 }
 
 /** The contexts the rules in force on the base require to pass before a merge: every
@@ -577,14 +654,13 @@ async function classicRequiredFor(ctx, n, branch) {
   return classicRequiredChecksFrom(jsonOf(ctx, path, r));
 }
 
-/** The merge method, and the checks the base's rulesets require, from one read of its
- *  rules. Classic protection's are added by `withClassicRequired`, past the dry-run. */
+/** The repo's flags and the rules in force on the base, which `methodFor` picks from, and
+ *  the checks the base's rulesets require, from one read of its rules. Classic protection's
+ *  are added by `withClassicRequired`, past the dry-run. */
 async function baseRulesFor(ctx, n, branch) {
   const repo = await apiJson(ctx, "");
   const rules = await rulesFor(ctx, n, branch);
-  const picked = chooseMergeMethod(repo, rules);
-  if (picked.error) throw new Stop(`${picked.error} (base ${branch})`);
-  return { method: picked.method, required: requiredChecksFrom(rules) };
+  return { repo, rules, required: requiredChecksFrom(rules) };
 }
 
 /** `required` with classic protection's required contexts on `branch` added, once each. */
@@ -1864,7 +1940,10 @@ async function landOne(ctx, n) {
   }
   const refused = refusal(pr, ctx.base);
   if (refused) throw new Stop(refused);
-  const { method, required: rulesetRequired } = await baseRulesFor(ctx, n, pr.baseRefName);
+  const base = await baseRulesFor(ctx, n, pr.baseRefName);
+  let method = await methodFor(ctx, n, pr, base);
+  const methodHead = pr.headRefOid;
+  const rulesetRequired = base.required;
   ctx.log(
     `LAND #${n} open head=${short(pr.headRefOid)} merge=${pr.mergeStateStatus} method=${method} "${pr.title}"`,
   );
@@ -1940,6 +2019,9 @@ async function landOne(ctx, n) {
     at: `; checked before merging head ${short(pr.headRefOid)}`,
   });
   const sha = pr.headRefOid;
+  // The method was picked for the first head. One that moved (a push, or update-branch) may
+  // have merged main in, or dropped it: pick again for the head that merges.
+  if (sha !== methodHead) method = await methodFor(ctx, n, pr, base);
   const mergeCommit = await merge(ctx, n, pr, method);
   ctx.log(`LAND #${n} merged ${mergeCommit} head=${sha} method=${method}`);
   if (ctx.cleanup) await cleanupWorktree(ctx, n, pr.headRefName, sha);

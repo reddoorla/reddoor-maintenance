@@ -202,11 +202,19 @@ const CLASSIC_OFF = ok(
   }),
 );
 const BRANCH = (branch = "main") => new RegExp(`^gh api ${P}/branches/${branch}$`);
+// GET compare/{base}...{head}, in the fields the bring-main check reads.
+const COMPARE = (base: string, head: string) =>
+  new RegExp(`^gh api ${P}/compare/${base}\\.\\.\\.${head}\\?per_page=1$`);
+const compared = (status: string, mergeBase: string): RunResult =>
+  ok(JSON.stringify({ status, merge_base_commit: { sha: mergeBase } }));
+// A PR into `staging` that brings nothing from `main` (its head cut from `staging`), so a test
+// that is not about bring-main never trips it. A bring-main test routes COMPARE ahead of this.
 const methodRoutes: Route[] = [
   [REPO_META, [repoMeta()]],
   [RULES(ANY_BRANCH), [MAINTENANCE_MAIN_RULES]],
   [BRANCH(ANY_BRANCH), [CLASSIC_OFF]],
   [FILES(), [ok("[]")]],
+  [COMPARE(ANY_BRANCH, SHA), [compared("identical", D)]],
 ];
 
 // What Netlify posts on this repo's heads, about 2 s before Actions registers `build`
@@ -1660,6 +1668,224 @@ describe("land-prs: merge method", () => {
           [],
         ),
       ).toEqual({ error: "no merge method is allowed: repo allows nothing" });
+    });
+  });
+});
+
+/**
+ * 2026-12-09 (P1-141): `land-prs 126 --repo reddoorla/data-dynamiq --base staging` squashed a
+ * bring-main PR (`staging-bring-main.mjs`'s `claude/main-into-staging-20261209-1857`), so
+ * `main` was not a parent of `staging` and the promotion PR still conflicted on
+ * pnpm-lock.yaml; it was redone by hand as data-dynamiq#127 with merge_method=merge. A PR into
+ * `staging` whose head carries a commit of `main` that `staging` lacks now merges with a merge
+ * commit, or stops. It is told by structure, not by name: data-dynamiq#115, a bring-main, was
+ * named `claude/p1-125-main-into-staging`, and the script takes `--branch`.
+ */
+describe("land-prs: bring-main PRs merge with a merge commit", () => {
+  // data-dynamiq#126 on 2026-12-09: its head (A here) is `staging` 558e98b merged with
+  // `main` ee16e22 (E here). compare main...head named ee16e22 as the merge base, and
+  // compare staging...ee16e22 answered `diverged`, as replayed against the pinned shas.
+  const BRING = "claude/main-into-staging-20261209-1857";
+  const bringMain = (over: Partial<Model> = {}) =>
+    view({ baseRefName: "staging", headRefName: BRING, title: "Merge main into staging", ...over });
+  const bringsMainRoutes = (head = A, status = "diverged"): Route[] => [
+    [COMPARE("main", head), [compared("diverged", E)]],
+    [COMPARE("staging", E), [compared(status, E)]],
+  ];
+  const landedAs = (branch: string): Route[] => [
+    [
+      MERGE_CMD(5),
+      [
+        ok(
+          JSON.stringify({ sha: MERGE, merged: true, message: "Pull Request successfully merged" }),
+        ),
+      ],
+    ],
+    [DELETE(branch), [ok()]],
+  ];
+  const mergeCall = (method: string, sha = A) =>
+    `gh api ${P}/pulls/5/merge --method PUT -f merge_method=${method} -f sha=${sha}`;
+  const staging = { base: "staging" };
+
+  it("--dry-run prints method=merge for a bring-main PR where squash is also allowed", async () => {
+    const r = await land(
+      [5],
+      [[VIEW(5), [bringMain()]], [RULES("staging"), [rules()]], ...bringsMainRoutes()],
+      { ...staging, dryRun: true },
+    );
+    expect(r.code).toBe(0);
+    expect(r.lines.some((l) => l.startsWith("LAND #5 open") && l.includes("method=merge"))).toBe(
+      true,
+    );
+    expect(r.lines).toContain(
+      `LAND #5 dry-run would: wait for checks (≤ 20 min); require CLEAN; merge --merge pinned to sha=${A}; delete branch ${BRING}`,
+    );
+    expect(r.lines).toContain(
+      `LAND #5 bring-main: head ${A.slice(0, 7)} carries main's ${E.slice(0, 7)}, which staging lacks, so it merges with a merge commit (docs/runbooks/staging-flow.md)`,
+    );
+    expect(r.calls.filter((c) => /\/compare\//.test(c))).toEqual([
+      `gh api ${P}/compare/main...${A}?per_page=1`,
+      `gh api ${P}/compare/staging...${E}?per_page=1`,
+    ]);
+  });
+
+  it("lands a bring-main PR with merge_method=merge, pinned to the gated head", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [bringMain(), bringMain(), bringMain({ state: "MERGED" })]],
+        [RULES("staging"), [rules()]],
+        ...bringsMainRoutes(),
+        ...green,
+        ...landedAs(BRING),
+      ],
+      staging,
+    );
+    expect(r.code).toBe(0);
+    expect(r.calls.filter((c) => MERGE_CMD(5).test(c))).toEqual([mergeCall("merge")]);
+    expect(r.lines).toContain(`LAND #5 merged ${MERGE} head=${A} method=merge`);
+  });
+
+  it("is told by structure: a bring-main under another name (data-dynamiq#115) merges too", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [bringMain({ headRefName: "claude/p1-125-main-into-staging" })]],
+        [RULES("staging"), [rules()]],
+        // ahead, not diverged: staging is an ancestor of the merge base.
+        ...bringsMainRoutes(A, "ahead"),
+      ],
+      { ...staging, dryRun: true },
+    );
+    expect(r.code).toBe(0);
+    expect(r.lines.some((l) => l.includes("merge --merge pinned"))).toBe(true);
+  });
+
+  it("a PR into staging that brings nothing from main keeps today's squash", async () => {
+    for (const status of ["identical", "behind"]) {
+      const r = await land(
+        [5],
+        [
+          [VIEW(5), [view({ baseRefName: "staging", headRefName: BRING })]],
+          [RULES("staging"), [rules()]],
+          [COMPARE("main", A), [compared("diverged", D)]],
+          [COMPARE("staging", D), [compared(status, D)]],
+        ],
+        { ...staging, dryRun: true },
+      );
+      expect(r.code).toBe(0);
+      expect(r.lines.some((l) => l.includes("merge --squash pinned"))).toBe(true);
+      expect(r.lines.some((l) => l.includes("bring-main"))).toBe(false);
+    }
+  });
+
+  it("a PR into main is never compared, and keeps today's choice", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view({ headRefName: BRING })]],
+        [RULES(), [rules()]],
+      ],
+      { dryRun: true },
+    );
+    expect(r.code).toBe(0);
+    expect(r.calls.some((c) => /\/compare\//.test(c))).toBe(false);
+    expect(r.lines.some((l) => l.includes("merge --squash pinned"))).toBe(true);
+  });
+
+  it("stops, before any check is watched, when the base allows no merge commit", async () => {
+    for (const [routes, said] of [
+      [
+        [
+          [REPO_META, [repoMeta({ allow_merge_commit: false })]],
+          [RULES("staging"), [rules()]],
+        ],
+        "repo allows squash/rebase",
+      ],
+      [
+        [[RULES("staging"), [rules({ type: "required_linear_history", ruleset_id: 7 })]]],
+        "repo allows squash/merge/rebase; ruleset 7 requires linear history",
+      ],
+      [
+        [[RULES("staging"), [rules(pullRequestRule(["squash", "rebase"]))]]],
+        "repo allows squash/merge/rebase; ruleset 20165612 allows squash/rebase",
+      ],
+    ] as Array<[Route[], string]>) {
+      const r = await land(
+        [5, 6],
+        [[VIEW(5), [bringMain()]], ...routes, ...bringsMainRoutes()],
+        staging,
+      );
+      expect(r.code).toBe(1);
+      expect(r.lines.at(-1)).toBe(
+        `LAND #5 stopped reason=bring-main PR (head ${A.slice(0, 7)} carries main's ${E.slice(0, 7)}, which staging lacks) must merge with a merge commit, never a squash or rebase: no merge commit is allowed: ${said} (base staging)`,
+      );
+      expect(pastTheRefusal(r.calls)).toEqual([]);
+      expect(r.calls.some((c) => /\/pulls\/6\b/.test(c))).toBe(false);
+    }
+  });
+
+  it("re-reads a head that moved during the checks, and merges the new head as what it is", async () => {
+    // The first head brings nothing; a push during the wait merges main in.
+    const r = await land(
+      [5],
+      [
+        [
+          VIEW(5),
+          [
+            view({ baseRefName: "staging", headRefName: BRING }),
+            bringMain({ headRefOid: B }),
+            bringMain({ headRefOid: B }),
+            bringMain({ headRefOid: B, state: "MERGED" }),
+          ],
+        ],
+        [RULES("staging"), [rules()]],
+        [COMPARE("main", A), [compared("diverged", D)]],
+        [COMPARE("staging", D), [compared("identical", D)]],
+        ...bringsMainRoutes(B),
+        ...green,
+        ...landedAs(BRING),
+      ],
+      staging,
+    );
+    expect(r.code).toBe(0);
+    expect(r.calls.filter((c) => MERGE_CMD(5).test(c))).toEqual([mergeCall("merge", B)]);
+    expect(r.lines).toContain(`LAND #5 merged ${MERGE} head=${B} method=merge`);
+  });
+
+  it("stops when the comparison cannot say whether the head brings main", async () => {
+    for (const [answer, why] of [
+      [httpError(404, "Not Found"), "gh api compare/main..."],
+      [compared("sideways", E), "unknown status"],
+      [ok(JSON.stringify({ status: "diverged" })), "no merge base"],
+    ] as Array<[RunResult, string]>) {
+      const r = await land(
+        [5],
+        [
+          [VIEW(5), [bringMain()]],
+          [RULES("staging"), [rules()]],
+          [COMPARE("main", A), [answer]],
+          [COMPARE("staging", SHA), [answer]],
+        ],
+        staging,
+      );
+      expect(r.code).toBe(1);
+      expect(r.lines.at(-1)).toContain(why);
+      expect(pastTheRefusal(r.calls)).toEqual([]);
+    }
+  });
+
+  describe("chooseMergeMethod with a required method", () => {
+    const all = { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: true };
+    it("picks it where allowed, and names what each source allowed where not", () => {
+      expect(chooseMergeMethod(all, [], ["merge"])).toEqual({ method: "merge" });
+      expect(chooseMergeMethod({ ...all, allow_merge_commit: false }, [], ["merge"])).toEqual({
+        error: "no merge commit is allowed: repo allows squash/rebase",
+      });
+      // The default is unchanged.
+      expect(chooseMergeMethod({ ...all, allow_merge_commit: false }, [])).toEqual({
+        method: "squash",
+      });
     });
   });
 });

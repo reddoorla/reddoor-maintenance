@@ -293,6 +293,54 @@ describe("draftReportForSite", () => {
     });
   });
 
+  // 2026-11-25: a Maintenance draft's rendered body (stored, or the preview) lists the Testing rows the nightly tests
+  // passed (`passedAutomatedTests`, read when the draft is built; the send re-reads them).
+  describe("the Testing rows on a Maintenance draft (11-25)", () => {
+    const recent = () => new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const browserPassed = () =>
+      siteFixture({
+        browserCheckedAt: recent(),
+        crossbrowserOk: true,
+        mobileOk: true,
+        linksOk: true,
+      });
+
+    async function previewHtml(site: WebsiteRow, type: "Maintenance" | "Testing"): Promise<string> {
+      const { mkdtemp, rm } = await import("node:fs/promises");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const dir = await mkdtemp(join(tmpdir(), "draft-testing-rows-"));
+      try {
+        const result = await draftReportForSite(site, type, {
+          previewOnly: true,
+          previewPath: join(dir, "preview.html"),
+        });
+        return result.html;
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+
+    it("a Maintenance draft lists a passed Testing row inside its MAINTENANCE CHECKS list", async () => {
+      const html = await previewHtml(browserPassed(), "Maintenance");
+      const heading = html.search(/>\s*MAINTENANCE CHECKS\s*</);
+      const row = html.search(/>\s*Desktop Browsers\s*</);
+      const aeo = html.search(/>\s*AI SEARCH &amp; SEO\s*</);
+      expect(heading).toBeGreaterThanOrEqual(0);
+      expect(row).toBeGreaterThan(heading);
+      expect(aeo).toBeGreaterThan(row);
+    });
+
+    it("a Testing draft shows its Desktop Browsers row once, in the TESTING section, not in the maintenance list", async () => {
+      const html = await previewHtml(browserPassed(), "Testing");
+      const testingHeading = html.search(/>\s*TESTING\s*</);
+      const row = html.search(/>\s*Desktop Browsers\s*</);
+      expect(testingHeading).toBeGreaterThanOrEqual(0);
+      expect(row).toBeGreaterThan(testingHeading);
+      expect(html.match(/>\s*Desktop Browsers\s*</g)).toHaveLength(1);
+    });
+  });
+
   it("derives periodStart as the day AFTER the latest prior report's periodEnd (half-open)", async () => {
     // The prior report already covered through its periodEnd inclusively, so this
     // report starts the next day. Without the +1 the boundary day (here 2026-04-26)
@@ -1255,5 +1303,50 @@ describe("draftReportForSite → the Turso report writer", () => {
     await expect(
       draftReportForSite(siteFixture(), "Maintenance", NO_HEADER),
     ).resolves.toMatchObject({ queued: true });
+  });
+});
+
+describe("draftReportForSite — leads (P1-127)", () => {
+  const DAY = 86_400_000;
+  const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
+
+  it("stores the site's leads in the report's two 30-day windows", async () => {
+    const asked: Array<{ id: string; url: string }> = [];
+    Object.assign(writer, {
+      leadsForSite: async (s: { id: string; url: string }) => {
+        asked.push(s);
+        return [ago(3), ago(5), ago(40)];
+      },
+    });
+    const site = siteFixture();
+    await draftReportForSite(site, "Maintenance", NO_HEADER);
+    const fields = writer.inserts[0]!.fields;
+    // The site row itself, so the read can match leads to its production host (#2296).
+    expect(asked).toEqual([site]);
+    expect(fields["Leads (period)"]).toBe(2);
+    expect(fields["Leads (prev period)"]).toBe(1);
+  });
+
+  it("soft-fails: a failed read leaves the fields out and still drafts", async () => {
+    Object.assign(writer, {
+      leadsForSite: async () => {
+        throw new Error("turso down");
+      },
+    });
+    const result = await draftReportForSite(siteFixture(), "Maintenance", NO_HEADER);
+    expect(result.reportRow).not.toBeNull();
+    expect(writer.inserts[0]!.fields["Leads (period)"]).toBeUndefined();
+  });
+
+  it("never reads leads for a Launch email", async () => {
+    let read = false;
+    Object.assign(writer, {
+      leadsForSite: async () => {
+        read = true;
+        return [];
+      },
+    });
+    await draftReportForSite(siteFixture(), "Launch", NO_HEADER);
+    expect(read).toBe(false);
   });
 });

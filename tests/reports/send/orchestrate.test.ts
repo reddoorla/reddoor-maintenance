@@ -316,6 +316,28 @@ describe("sendApprovedReports", () => {
     expect(captured[0]!.cc).toEqual(["info@reddoorla.com"]);
   });
 
+  it("CCs the site's Reddoor contact even when Report recipients (To) override the point of contact (P1-127)", async () => {
+    const h = harness({
+      Reports: [reportRow()],
+      Websites: [siteRow({ "Report recipients (CC)": "", "Reddoor contact": "tim@reddoorla.com" })],
+    });
+    const { client, captured } = captureClient();
+    await sendApprovedReports({ ...h.io, resend: client });
+    expect(captured[0]!.to).toEqual(["explicit@acme.example.com"]);
+    expect(captured[0]!.cc).toEqual(["tim@reddoorla.com", "info@reddoorla.com"]);
+  });
+
+  it("fails the report when the Reddoor contact is malformed, before sending", async () => {
+    const h = harness({
+      Reports: [reportRow()],
+      Websites: [siteRow({ "Reddoor contact": "tim at reddoorla" })],
+    });
+    const { client, captured } = captureClient();
+    const res = await sendApprovedReports({ ...h.io, resend: client });
+    expect(captured).toHaveLength(0);
+    expect(res.output).toContain("Reddoor contact");
+  });
+
   it("fails the report when no recipients exist", async () => {
     const h = harness({
       Reports: [reportRow()],
@@ -591,13 +613,13 @@ describe("sendApprovedReports", () => {
     expect(header!.filename).toBe("acme-co-header.jpg");
     expect(header!.contentType).toBe("image/jpeg");
     expect(check).toBeDefined();
-    expect(blurred).toBeDefined();
+    // 2026-11-25: the Maintenance report's blurred testing image is gone.
+    expect(blurred).toBeUndefined();
   });
 
-  it("does NOT attach the blurred-tests image to a Testing report (Maintenance-only), keeps check + header", async () => {
-    // The blurred-tests image (cid:rd-blurred-tests-jpg) is referenced only by the Maintenance
-    // template. A Testing report must not carry it as a dangling inline attachment. The check
-    // image IS referenced by the testing checklist, so it stays.
+  it("attaches no blurred-tests image to a Testing report (the image is gone), keeps check + header", async () => {
+    // 2026-11-25: the blurred-tests image was removed (with the Maintenance upsell it sat in), so
+    // no report carries it. The check image IS referenced by the testing checklist, so it stays.
     const h = harness({
       Reports: [
         reportRow({

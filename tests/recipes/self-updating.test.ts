@@ -37,6 +37,10 @@ function fakeGitHub(over: GitHubOverrides = {}): { gh: GitHub; calls: string[] }
     listWorkflowPaths: async () => [],
     // The Renovate base-branch read (#892) — likewise unused here.
     branchRequiredChecks: async () => null,
+    // P1-140's startup reads: no required check, no workflow file.
+    requiredStatusChecks: async () => [],
+    listWorkflowFiles: async () => [],
+    workflowRuns: async () => [],
     openPullRequest: async (repo) => {
       calls.push(`pr:${repo}`);
       return { url: "https://github.com/o/r/pull/1" };
@@ -329,6 +333,40 @@ describe("selfUpdating recipe", () => {
     expect(r.status).toBe("applied");
     expect(push).toHaveBeenCalledOnce();
     expect(calls).toContain("pr:o/r");
+  });
+
+  it("a staging-flow site's renovate.json (org preset + renovate-staging-flow) is not drift: noop, no PR", async () => {
+    // reddoorla/mantis-landscaping#102 (2026-12-07): `launch` opened a PR that
+    // rewrote this file to the template, dropping the staging-flow preset.
+    const dir = mkdtempSync(join(tmpdir(), "su-"));
+    gitInit(dir);
+    const renovateConfigPath = SELF_UPDATING_TEMPLATES.find(
+      (t) => t.config === "renovate-config",
+    )!.path;
+    const stagingFlow = `{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>reddoorla/.github:renovate-config",
+    "github>reddoorla/.github:renovate-staging-flow"
+  ]
+}
+`;
+    const { gh, calls } = fakeGitHub({
+      fileContentsOnBranch: async (repo, branch, path) =>
+        path === renovateConfigPath ? stagingFlow : upToDate(repo, branch, path),
+      autoMergeEnabled: async () => false,
+      branchProtectionContexts: async () => ["ci / ci"],
+      secretExists: async () => true,
+      ...WIRED_RULESET,
+    });
+    const push = vi.fn(async () => {});
+    const r = await selfUpdating(
+      { path: dir, name: "r", gitRepo: "o/r" },
+      { github: gh, pushBranch: push },
+    );
+    expect(r.status).toBe("noop");
+    expect(push).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
   });
 
   it("writes only the drifted path — a compliant renovate.yml is not rewritten just because renovate.json drifted", async () => {

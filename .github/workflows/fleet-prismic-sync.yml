@@ -55,7 +55,7 @@ jobs:
       - run: pnpm build
 
       # Read-only: this job clones every site repo and reads nothing else.
-      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: read-token
         with:
           app-id: ${{ vars.RENOVATE_APP_ID }}
@@ -81,6 +81,7 @@ jobs:
           PRISMIC_TOKEN_ESPADA: ${{ secrets.PRISMIC_TOKEN_ESPADA }}
           PRISMIC_TOKEN_GALLERYSONDER: ${{ secrets.PRISMIC_TOKEN_GALLERYSONDER }}
           PRISMIC_TOKEN_HEDLOC: ${{ secrets.PRISMIC_TOKEN_HEDLOC }}
+          PRISMIC_TOKEN_MANTIS_LANDSCAPING: ${{ secrets.PRISMIC_TOKEN_MANTIS_LANDSCAPING }}
           PRISMIC_TOKEN_MSOT: ${{ secrets.PRISMIC_TOKEN_MSOT }}
           PRISMIC_TOKEN_REDDOOR_LA: ${{ secrets.PRISMIC_TOKEN_REDDOOR_LA }}
           PRISMIC_TOKEN_REDDOOR_WIREFRAMER: ${{ secrets.PRISMIC_TOKEN_REDDOOR_WIREFRAMER }}
@@ -236,7 +237,7 @@ jobs:
       # Org-wide, because every site repo is a different repository. Installation
       # tokens die at 60 minutes, hence the step's 45-minute timeout below.
       # Digest-pinned: this mints a fleet-write token (same rule as renovate.yml).
-      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
         with:
           app-id: ${{ vars.RENOVATE_APP_ID }}

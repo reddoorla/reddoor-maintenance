@@ -5,6 +5,8 @@ import {
   notifySubmission,
   makeNotify,
   resolveRecipients,
+  formsFromAddress,
+  isVerifiedSenderAddress,
 } from "../../src/forms/notify.js";
 import type { NotifyRouting } from "../../src/fleet/site-row.js";
 import { makeWebsiteRow } from "../_helpers/website-row.js";
@@ -553,5 +555,97 @@ describe("resolveRecipients — field-based routing", () => {
       makeSubmissionRow({ email: "lead@x.co" }),
     )!;
     expect(plain.cc).toBeUndefined();
+  });
+});
+
+describe("per-site From address (sites.forms_from)", () => {
+  // Roalson's acknowledgement and notification go out from forms@roalson.com
+  // once its domain is verified in Resend (2026-12-14). A site's address is
+  // used only on a domain in VERIFIED_SENDER_DOMAINS; anything else would fail
+  // DMARC (or be refused by Resend), so it falls back to forms@reddoorla.com.
+  const roalson = (over: Partial<Parameters<typeof makeWebsiteRow>[0]> = {}) =>
+    makeWebsiteRow({
+      name: "Roalson Interests",
+      url: "https://roalson.com",
+      pointOfContact: "mhoward@roalson.com",
+      ...over,
+    });
+  const lead = () => makeSubmissionRow({ email: "lead@x.com", formType: "contact" });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("unset falls back to forms@reddoorla.com on both emails", () => {
+    const site = roalson({ formsFrom: null });
+    expect(buildPocNotification(site, lead())!.from).toBe(
+      "Roalson Interests Forms <forms@reddoorla.com>",
+    );
+    expect(buildAutoresponder(site, lead())!.from).toBe("Roalson Interests <forms@reddoorla.com>");
+  });
+
+  it("a set address on a verified domain is the From of both emails, display names unchanged", () => {
+    const site = roalson({ formsFrom: "forms@roalson.com" });
+    expect(buildPocNotification(site, lead())!.from).toBe(
+      "Roalson Interests Forms <forms@roalson.com>",
+    );
+    expect(buildAutoresponder(site, lead())!.from).toBe("Roalson Interests <forms@roalson.com>");
+  });
+
+  it("a set address leaves Reply-To exactly as before", () => {
+    const set = roalson({ formsFrom: "forms@roalson.com" });
+    const unset = roalson({ formsFrom: null });
+    expect(buildPocNotification(set, lead())!.replyTo).toBe("lead@x.com");
+    expect(buildAutoresponder(set, lead())!.replyTo).toBe("mhoward@roalson.com");
+    expect(buildPocNotification(set, lead())!.replyTo).toBe(
+      buildPocNotification(unset, lead())!.replyTo,
+    );
+    expect(buildAutoresponder(set, lead())!.replyTo).toBe(
+      buildAutoresponder(unset, lead())!.replyTo,
+    );
+  });
+
+  it("an address on an unverified domain is refused: both emails fall back, with a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const site = roalson({ formsFrom: "forms@unverified.example" });
+    expect(buildPocNotification(site, lead())!.from).toBe(
+      "Roalson Interests Forms <forms@reddoorla.com>",
+    );
+    expect(buildAutoresponder(site, lead())!.from).toBe("Roalson Interests <forms@reddoorla.com>");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("forms@unverified.example"));
+  });
+
+  it.each([
+    ["a look-alike domain", "forms@roalson.com.evil.example"],
+    ["a subdomain of a verified domain", "forms@mail.roalson.com"],
+    ["a header-injection attempt", "forms@roalson.com>\r\nBcc: x@evil.example"],
+    ["two addresses", "forms@roalson.com, other@roalson.com"],
+    ["no address at all", "roalson.com"],
+    ["a leading dot in the local part", ".@roalson.com"],
+    ["a doubled dot in the local part", "a..b@roalson.com"],
+    ["a trailing dot in the local part", "forms.@roalson.com"],
+  ])("refuses %s", (_label, formsFrom) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(formsFromAddress(roalson({ formsFrom }))).toBe("forms@reddoorla.com");
+  });
+
+  it("the emails actually sent carry the site's address (through makeNotify)", async () => {
+    const sent: Array<{ from: string }> = [];
+    const notify = makeNotify(async (input) => {
+      sent.push(input);
+      return { messageId: `m${sent.length}` };
+    });
+    const outcome = await notify(roalson({ formsFrom: "forms@roalson.com" }), lead());
+    expect(outcome.status).toBe("sent");
+    expect(sent.map((s) => s.from)).toEqual([
+      "Roalson Interests Forms <forms@roalson.com>",
+      "Roalson Interests <forms@roalson.com>",
+    ]);
+  });
+
+  it("accepts a verified domain in any letter case, and trims", () => {
+    expect(formsFromAddress(roalson({ formsFrom: "  forms@Roalson.COM " }))).toBe(
+      "forms@Roalson.COM",
+    );
+    expect(isVerifiedSenderAddress("forms@roalson.com")).toBe(true);
+    expect(isVerifiedSenderAddress("forms@unverified.example")).toBe(false);
   });
 });

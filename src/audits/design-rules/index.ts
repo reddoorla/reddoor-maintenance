@@ -18,8 +18,10 @@ export const DESIGN_RULES: Record<DesignRuleId, DesignRule> = {
  * Check each url against each rule. Each check opens its own contexts, so one
  * rule's emulation (reduced motion, JS off) never leaks into another's. A page
  * that fails to load, or a check that throws, is `unmeasured`, never a pass.
- * Not a gate: nothing here runs on its own, in CI or against the fleet.
- * Running it is `scripts/design-rules.mts`.
+ * Not a gate: it fails nothing on its own. `reddoor-maint design-rules` runs
+ * it from the package, for a site's CI (meant for a report-only job in
+ * reddoor-starter that never blocks a merge, the operator's 2026-12-01 call);
+ * this repo runs it with `scripts/design-rules.mts`.
  */
 export async function runDesignRules(
   urls: string[],

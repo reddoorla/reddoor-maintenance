@@ -818,4 +818,61 @@ export const MIGRATIONS: Migration[] = [
     id: "0058_reports_due_on",
     sql: `ALTER TABLE reports ADD COLUMN due_on TEXT;`,
   },
+  {
+    // W1 (audit-system review, 2026-11-23): a finished prospect audit is a DRAFT
+    // until a person approves it. NULL is a draft, and the JSON route 404s a
+    // draft to anyone not carrying PROSPECT_EDIT_TOKEN. One column per
+    // migration, for the reason 0015 gives.
+    id: "0059_prospect_audits_approved_at",
+    sql: `ALTER TABLE prospect_audits ADD COLUMN approved_at TEXT;`,
+  },
+  {
+    // W1: who approved it, as typed at `prospect-audit-review --approve --by`.
+    id: "0060_prospect_audits_approved_by",
+    sql: `ALTER TABLE prospect_audits ADD COLUMN approved_by TEXT;`,
+  },
+  {
+    // W1: set when a report is taken down. A withdrawn report 404s to everyone;
+    // the row and its result_json stay, so what was shown is still on record.
+    id: "0061_prospect_audits_withdrawn_at",
+    sql: `ALTER TABLE prospect_audits ADD COLUMN withdrawn_at TEXT;`,
+  },
+  {
+    id: "0062_prospect_audits_withdrawn_by",
+    sql: `ALTER TABLE prospect_audits ADD COLUMN withdrawn_by TEXT;`,
+  },
+  {
+    // W1: the token of the newer report for the same site. The old link answers
+    // with a pointer to it, but only while that newer report is approved and
+    // not withdrawn; otherwise the old link 404s.
+    id: "0063_prospect_audits_superseded_by",
+    sql: `ALTER TABLE prospect_audits ADD COLUMN superseded_by TEXT;`,
+  },
+  {
+    // P1-127: the site's Reddoor contact (Nicole, Tim or Erik), CC'd on every
+    // report so a Reddoor person receives exactly what the client receives.
+    // `point_of_contact` is the CLIENT; this is ours. Add-only.
+    id: "0064_sites_reddoor_contact",
+    sql: `ALTER TABLE sites ADD COLUMN reddoor_contact TEXT;`,
+  },
+  {
+    // P1-127: the report's lead count for the last 30 complete Pacific days
+    // (leadPeriods), stored with the draft like the GA visits beside it, so the
+    // send renders the number that was approved. Add-only; one column per
+    // migration, for the reason 0015 gives.
+    id: "0065_reports_leads_current",
+    sql: `ALTER TABLE reports ADD COLUMN leads_current INTEGER;`,
+  },
+  {
+    // P1-127: the 30 days before that.
+    id: "0066_reports_leads_previous",
+    sql: `ALTER TABLE reports ADD COLUMN leads_previous INTEGER;`,
+  },
+  {
+    // 2026-12-14 (Roalson): the address a site's form emails come from, when
+    // its domain is verified in Resend (forms/sender.ts). NULL sends from
+    // forms@reddoorla.com, as every site did before. Add-only.
+    id: "0067_sites_forms_from",
+    sql: `ALTER TABLE sites ADD COLUMN forms_from TEXT;`,
+  },
 ];
