@@ -27,6 +27,7 @@ describe("video-pipeline: dependency boundary", () => {
       "dispatch.ts",
       "relay.ts",
       "stuck.ts",
+      "app-token.ts",
     ];
     for (const name of names) expect(existsSync(join(dir, name)), name).toBe(true);
   });

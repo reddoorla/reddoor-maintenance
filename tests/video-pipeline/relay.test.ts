@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
 import { handlePrismicWebhook } from "../../src/video-pipeline/relay.js";
 import type { RelayConfig } from "../../src/video-pipeline/relay.js";
 import type { VideoRules } from "../../src/video-pipeline/classify.js";
@@ -382,5 +383,139 @@ describe("relay: keys and secrets", () => {
       wrong.cfg,
     );
     expect(r401.status).toBe(401);
+  });
+});
+
+describe("relay: dispatch through a GitHub App", () => {
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const PEM = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
+
+  /** The harness, with the App set and the PAT unset; GitHub answers the lookup, the mint and the dispatches. */
+  function appHarness(app: RelayConfig["app"]) {
+    const h = harness({
+      fetchImpl: (call) => {
+        if (call.url.endsWith("/installation"))
+          return new Response(JSON.stringify({ id: 99 }), { status: 200 });
+        if (call.url.endsWith("/access_tokens"))
+          return new Response(JSON.stringify({ token: "ghs_app" }), { status: 201 });
+        if (call.url.startsWith("https://api.github.com/"))
+          return new Response(null, { status: 204 });
+        return new Response(null, { status: 404 });
+      },
+    });
+    h.cfg.dispatchToken = undefined;
+    h.cfg.app = app;
+    return h;
+  }
+
+  it("mints one installation token per webhook and dispatches every video with it", async () => {
+    const h = appHarness({ appId: "123", privateKey: PEM });
+    const r = await handlePrismicWebhook({ method: "POST", body: hook() }, h.cfg);
+    expect(r.status).toBe(200);
+    const gh = h.calls.filter((c) => c.url.startsWith("https://api.github.com/"));
+    expect(gh.map((c) => `${c.method} ${c.url.replace("https://api.github.com", "")}`)).toEqual([
+      "GET /repos/reddoorla/reddoor-website/installation",
+      "POST /app/installations/99/access_tokens",
+      "POST /repos/reddoorla/reddoor-website/actions/workflows/video-encode.yml/dispatches",
+      "POST /repos/reddoorla/reddoor-website/actions/workflows/video-encode.yml/dispatches",
+    ]);
+    const auths = (h.fetch.mock.calls as unknown as [string, RequestInit][])
+      .filter(([u]) => String(u).endsWith("/dispatches"))
+      .map(([, init]) => new Headers(init.headers).get("authorization"));
+    expect(auths).toEqual(["Bearer ghs_app", "Bearer ghs_app"]);
+  });
+
+  it("the App wins over a PAT when both are set", async () => {
+    const h = appHarness({ appId: "123", privateKey: PEM });
+    h.cfg.dispatchToken = "pat";
+    await handlePrismicWebhook({ method: "POST", body: hook() }, h.cfg);
+    expect(h.calls.some((c) => c.url.endsWith("/access_tokens"))).toBe(true);
+  });
+
+  it("a webhook with no videos to dispatch mints nothing", async () => {
+    const h = appHarness({ appId: "123", privateKey: PEM });
+    const r = await handlePrismicWebhook(
+      { method: "POST", body: hook({ type: "test-trigger" }) },
+      h.cfg,
+    );
+    expect(r.status).toBe(200);
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it("an App id with no key is a 500 naming VIDEO_DISPATCH_APP_KEY, and no fetch runs", async () => {
+    const h = appHarness({ appId: "123", privateKey: undefined });
+    h.cfg.dispatchToken = "pat"; // half-set App is a fault even with a PAT present
+    const r = await handlePrismicWebhook({ method: "POST", body: hook() }, h.cfg);
+    expect(r).toEqual({ status: 500, body: "VIDEO_DISPATCH_APP_KEY is not set" });
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect(h.getDocuments).not.toHaveBeenCalled();
+  });
+
+  it("a key with no App id is a 500 naming VIDEO_DISPATCH_APP_ID, and never shows the key", async () => {
+    const h = appHarness({ appId: "", privateKey: PEM });
+    const r = await handlePrismicWebhook({ method: "POST", body: hook() }, h.cfg);
+    expect(r).toEqual({ status: 500, body: "VIDEO_DISPATCH_APP_ID is not set" });
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+
+  it("a key that is not a private key is a 500 that does not echo it", async () => {
+    const bogus =
+      "-----BEGIN RSA PRIVATE KEY-----\nSENTINEL-not-a-key\n-----END RSA PRIVATE KEY-----";
+    const h = appHarness({ appId: "123", privateKey: bogus });
+    const r = await handlePrismicWebhook({ method: "POST", body: hook() }, h.cfg);
+    expect(r.status).toBe(500);
+    expect(r.body).toBe("VIDEO_DISPATCH_APP_KEY is not a valid private key");
+    expect(r.body).not.toContain("SENTINEL");
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+
+  it("an App id that is not an id is a 500 that does not echo it", async () => {
+    const h = appHarness({ appId: "12 3\nSENTINEL", privateKey: PEM });
+    const r = await handlePrismicWebhook({ method: "POST", body: hook() }, h.cfg);
+    expect(r).toEqual({ status: 500, body: "VIDEO_DISPATCH_APP_ID is not an App id" });
+  });
+
+  it("neither a PAT nor an App is a 500 that names both", async () => {
+    const h = appHarness(undefined);
+    const r = await handlePrismicWebhook({ method: "POST", body: hook() }, h.cfg);
+    expect(r.status).toBe(500);
+    expect(r.body).toContain("VIDEO_DISPATCH_TOKEN");
+    expect(r.body).toContain("VIDEO_DISPATCH_APP_ID");
+  });
+
+  it("a failed mint is a 502 per video, with no key, JWT or token in the body", async () => {
+    const h = harness({
+      fetchImpl: (call) => {
+        if (call.url.endsWith("/installation"))
+          return new Response(JSON.stringify({ id: 99 }), { status: 200 });
+        if (call.url.endsWith("/access_tokens"))
+          return new Response('{"message":"Bad credentials"}', { status: 401 });
+        if (call.url.startsWith("https://api.github.com/"))
+          return new Response(null, { status: 204 });
+        return new Response(null, { status: 404 });
+      },
+    });
+    h.cfg.dispatchToken = undefined;
+    h.cfg.app = { appId: "123", privateKey: PEM };
+    const r = await handlePrismicWebhook({ method: "POST", body: hook() }, h.cfg);
+    expect(r.status).toBe(502);
+    const out = JSON.parse(r.body);
+    expect(out.dispatched).toEqual([]);
+    expect(out.failed).toHaveLength(2);
+    expect(out.failed[0]).toMatch(/HTTP 401/);
+    expect(out.failed).toEqual([
+      expect.stringMatching(new RegExp(`^${esc(videoKey(SITE, PLAYER_URL)!)}: GitHub App`)),
+      expect.stringMatching(new RegExp(`^${esc(videoKey(SITE, BG_URL)!)}: GitHub App`)),
+    ]);
+    const lookup = (h.fetch.mock.calls as unknown as [string, RequestInit][]).find(([u]) =>
+      String(u).endsWith("/installation"),
+    )!;
+    const jwt = new Headers(lookup[1].headers).get("authorization")!.replace(/^Bearer /, "");
+    expect(jwt.split(".")).toHaveLength(3);
+    expect(r.body).not.toContain(jwt);
+    expect(r.body).not.toContain("PRIVATE KEY");
+    // One mint attempt per webhook, not one per video.
+    expect(h.calls.filter((c) => c.url.endsWith("/access_tokens"))).toHaveLength(1);
   });
 });
