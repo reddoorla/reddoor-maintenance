@@ -1,7 +1,15 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach } from "vitest";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -45,6 +53,27 @@ import { trafficWindows } from "../../src/fleet-daily/traffic.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 const OUT = join(ROOT, "cockpit/.svelte-kit/output");
+
+// P1-161 PROBE (not for merge): each test's start and end, and the worker's event-loop lag over 150 ms.
+const PROBE = process.env.P1_161_PROBE;
+if (PROBE) {
+  let last = performance.now();
+  setInterval(() => {
+    const now = performance.now();
+    const lag = now - last - 100;
+    if (lag > 150) appendFileSync(PROBE, `${new Date().toISOString()} lag ${Math.round(lag)}ms\n`);
+    last = now;
+  }, 100).unref();
+  beforeEach((ctx) =>
+    appendFileSync(PROBE, `${new Date().toISOString()} start ${ctx.task.name}\n`),
+  );
+  afterEach((ctx) =>
+    appendFileSync(
+      PROBE,
+      `${new Date().toISOString()} end ${ctx.task.result?.state} ${ctx.task.name}\n`,
+    ),
+  );
+}
 const PASSWORD = "nav-test-password";
 
 let dir: string;

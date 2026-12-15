@@ -84,7 +84,14 @@ jobs:
       - run: pnpm check:match-harness-snapshots
       - run: pnpm build
       - run: pnpm cockpit:build
+      - name: P1-161 PROBE (not for merge) start the runner sampler
+        run: |
+          mkdir -p /tmp/p1-161
+          nohup vmstat -t 1 > /tmp/p1-161/vmstat.log 2>&1 &
+          nohup bash -c 'while :; do echo "== $(date -u +%FT%T)"; cat /proc/loadavg; free -m | sed -n 2,3p; echo "chrome=$(pgrep -fc chrom) firefox=$(pgrep -fc firefox) webkit=$(pgrep -fc -i webkit) node=$(pgrep -xc node)"; ps -eo rss=,pcpu=,args= --sort=-rss | head -8 | cut -c1-160; sleep 5; done' > /tmp/p1-161/ps.log 2>&1 &
       - run: pnpm test:coverage
+        env:
+          P1_161_PROBE: /tmp/p1-161/tests.log
       - run: pnpm test:dist
 
       # Test-suite tripwire: fail if build+tests left the tree dirty. dist/,
@@ -95,6 +102,13 @@ jobs:
       # tests here nor in fleet-lighthouse.yml (lighthouse-only, deployed URLs,
       # /tmp workdir). It's backstopped by the gitignore entry + try/finally in
       # src/audits/a11y.ts. (2026-06-10 autonomy hardening.)
+      - name: P1-161 PROBE (not for merge) upload the sampler
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: p1-161-probe
+          path: /tmp/p1-161/
+
       - name: Working tree clean after build + tests
         run: |
           if [ -n "$(git status --porcelain)" ]; then
