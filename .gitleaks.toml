@@ -1,0 +1,81 @@
+# The fleet leak guard's allowlist, used by the pre-commit hook
+# (scripts/hooks/gitleaks-staged.sh). Source of truth: the inline config in
+# reddoorla/.github .github/workflows/ci.yml (gitleaks-guard); keep the two
+# in step. Each entry names the rules it relaxes, and nothing is allowlisted
+# by value: this file is public.
+
+title = "reddoorla fleet leak guard"
+[extend]
+useDefault = true
+
+# In a Prismic slice mock a field named exactly `key` is a slice id.
+[[allowlists]]
+description = "slice ids in Prismic mocks"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^src/lib/slices/[^/]+/mocks\.json$''']
+regexTarget = "match"
+regexes = ['''^"?key"?\s*:\s*"''']
+
+# Made-up tokens in tests and recorded fixtures, including svix's
+# published whsec_ example in maintenance's webhook tests.
+[[allowlists]]
+description = "tests and recorded fixtures"
+targetRules = ["generic-api-key"]
+paths = ['''^tests?/''', '''\.(test|spec)\.[cm]?[jt]sx?$''', '''-recorded\.[cm]?[jt]s$''']
+
+# Page captures copy third-party pages verbatim: Google's own key in
+# analytics.js, an old site's Maps embed key, Cloudflare beacon and
+# reCAPTCHA site keys. Browser keys, public on the page they came from.
+[[allowlists]]
+description = "third-party page captures"
+targetRules = ["generic-api-key", "gcp-api-key"]
+paths = ['''^matching/''', '''^captures/''', '''^src/routes/dev/blux-frozen/''']
+
+# Base64 inside a vendored Yarn release looks like a Google key.
+[[allowlists]]
+description = "vendored yarn release"
+targetRules = ["generic-api-key", "gcp-api-key"]
+paths = ['''^\.yarn/releases/''']
+
+# `curl -u APP_KEY:APP_SECRET` in setup notes: placeholders, not values.
+[[allowlists]]
+description = "all-caps placeholder credentials"
+targetRules = ["curl-auth-user"]
+regexTarget = "match"
+regexes = ['''-u\s+["']?[A-Z][A-Z0-9_]*:[A-Z][A-Z0-9_]*["']?\s*$''']
+
+# erp-industrial: the Buildout inventory embed token runs in the browser.
+[[allowlists]]
+description = "Buildout embed token"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^src/routes/(\[\[preview=preview\]\]|buildout-map)/\+page\.svelte$''']
+regexTarget = "line"
+regexes = ['''^\s*token:\s*'[0-9a-f-]+',?\s*$''']
+
+# ---------------------------------------------------------------------------
+# reddoor-maintenance only. Everything above is the fleet allowlist and stays
+# in step with reddoorla/.github and the starters; everything below is this
+# repo's own, and is not copied anywhere. Each entry is one rule on files
+# whose flagged values are not credentials (P1-148 review round 1, item 8).
+# ---------------------------------------------------------------------------
+
+# Usage tables keyed by model name: `"key": "claude-…"` is a model id.
+[[allowlists]]
+description = "maintenance: meta-week usage tables keyed by model"
+targetRules = ["generic-api-key"]
+paths = ['''^docs/meta-week/_data/tokens-[^/]+\.json$''']
+
+# Plan docs quote test code (a made-up TOKEN constant), an all-X Airtable
+# placeholder and a `curl -u anything:wrongpass` negative check.
+[[allowlists]]
+description = "maintenance: placeholder values in superpowers plans"
+targetRules = ["generic-api-key", "airtable-api-key", "curl-auth-user"]
+paths = ['''^docs/superpowers/plans/[^/]+\.md$''']
+
+# The refute-claims bakeoff task maps file names to their sha256.
+[[allowlists]]
+description = "maintenance: sha256 digests in the refute-claims bakeoff task"
+targetRules = ["generic-api-key"]
+paths = ['''^scripts/model-bakeoff/tasks/refute-claims\.mjs$''']

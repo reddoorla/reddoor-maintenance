@@ -1,9 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  unlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
+import { randomInt } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import {
   exclusionFor,
@@ -657,5 +666,134 @@ describe("capture.mjs against a local server", () => {
     const kept = m.pages.filter((p: { path: string }) => p.path === "/x_y" || p.path === "/x:y");
     expect(kept).toHaveLength(1);
     expect(sha256(readFileSync(join(dir, "pages/x_y/index.html")))).toBe(kept[0].sha256);
+  }, 30_000);
+
+  it("stores no key from the captured site, in pages or text files (reddoor-workspace P1-148)", async () => {
+    const pick = (n: number) =>
+      Array.from(
+        { length: n },
+        () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[randomInt(62)],
+      ).join("");
+    const key = "AIza" + pick(35);
+    const site = `data-wf-site="s1"`;
+    const bodies: Record<string, string> = {
+      "/": `<html ${site}><script src="/js/maps.js"></script><iframe src="/maps/embed/v1/place?key=${key}"></iframe></html>`,
+      "/js/maps.js": `window.MAPS_KEY = "${key}";`,
+    };
+    const server = createServer((req, res) => {
+      const body = bodies[decodeURIComponent(req.url ?? "")];
+      res.writeHead(body === undefined ? 404 : 200);
+      res.end(body ?? "");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address() as AddressInfo;
+    await new Promise<number | null>((r) => {
+      const child = spawn(
+        process.execPath,
+        ["scripts/webflow-capture/capture.mjs", "--ref", `http://127.0.0.1:${port}`, "--out", dir],
+        { stdio: "ignore" },
+      );
+      child.on("exit", r);
+    });
+    server.close();
+    const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    const stored = [
+      ...m.pages.map((p: { file: string }) => p.file),
+      ...m.files.map((f: { file: string }) => f.file),
+    ];
+    expect(stored).toHaveLength(2);
+    for (const f of stored) {
+      const body = readFileSync(join(dir, f), "utf8");
+      expect(body).not.toContain(key);
+      expect(body).toContain("REDACTED-gcp-api-key");
+    }
+    expect(JSON.stringify(m)).not.toContain(key);
+    expect(m.redacted).toEqual({ "gcp-api-key": 2 });
+    expect(sha256(readFileSync(join(dir, m.pages[0].file)))).toBe(m.pages[0].sha256);
+  }, 30_000);
+
+  const runCapture = async (handler: Parameters<typeof createServer>[1]) => {
+    const server = createServer(handler);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address() as AddressInfo;
+    let stderr = "";
+    const code = await new Promise<number | null>((r) => {
+      const child = spawn(
+        process.execPath,
+        ["scripts/webflow-capture/capture.mjs", "--ref", `http://127.0.0.1:${port}`, "--out", dir],
+        { stdio: ["ignore", "ignore", "pipe"] },
+      );
+      child.stderr.on("data", (d) => (stderr += d));
+      child.on("exit", r);
+    });
+    server.close();
+    return { code, stderr };
+  };
+  const everythingStored = (d: string): string[] =>
+    readdirSync(d, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => readFileSync(join(e.parentPath, e.name), "latin1"));
+  const fakeGcpKey = () =>
+    "AIza" +
+    Array.from(
+      { length: 35 },
+      () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[randomInt(62)],
+    ).join("");
+
+  it("fetches a key-gated asset by its real URL, stores it under the redacted one, and the check passes (P1-148)", async () => {
+    const key = fakeGcpKey();
+    const site = `data-wf-site="s1"`;
+    const bodies: Record<string, string> = {
+      "/": `<html ${site}><img src="/maps/staticmap?center=x&key=${key}"><script src="/loader"></script></html>`,
+      // Extensionless, so isTextFile does not call it text; it is all the same.
+      "/loader": `google.maps.load({ key: "${key}" });`,
+    };
+    const { code, stderr } = await runCapture((req, res) => {
+      const url = decodeURIComponent(req.url ?? "");
+      if (url.startsWith("/maps/staticmap")) {
+        // Like Google's: no valid key, no image.
+        const ok = new URL(url, "http://x").searchParams.get("key") === key;
+        res.writeHead(ok ? 200 : 403);
+        res.end(ok ? Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]) : "");
+        return;
+      }
+      const body = bodies[url];
+      res.writeHead(body === undefined ? 404 : 200);
+      res.end(body ?? "");
+    });
+    expect(stderr).not.toContain(key);
+    expect(code).toBe(0);
+    const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    expect(m.failed).toEqual([]);
+    const urls = m.files.map((f: { url: string }) => f.url);
+    expect(urls).toContainEqual(
+      expect.stringContaining("staticmap?center=x&key=REDACTED-gcp-api-key"),
+    );
+    for (const body of everythingStored(dir)) expect(body).not.toContain(key);
+    const loader = m.files.find((f: { url: string }) => f.url.endsWith("/loader"));
+    expect(readFileSync(join(dir, loader.file), "utf8")).toContain("REDACTED-gcp-api-key");
+    expect(checkCapture(dir).ok).toBe(true);
+  }, 30_000);
+
+  it("records a redirect that carries a key without the key (P1-148)", async () => {
+    const key = fakeGcpKey();
+    const { code, stderr } = await runCapture((req, res) => {
+      const url = decodeURIComponent(req.url ?? "");
+      if (url === "/") {
+        res.writeHead(200);
+        res.end(`<html data-wf-site="s1"><a href="/moved">m</a></html>`);
+      } else if (url === "/moved") {
+        res.writeHead(302, { location: `/elsewhere?key=${key}` });
+        res.end();
+      } else {
+        res.writeHead(200);
+        res.end(`<html data-wf-site="s1">x</html>`);
+      }
+    });
+    expect(code).toBe(2);
+    const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    expect(m.pageFailures.join("\n")).toMatch(/\/moved: 200 -> .*key=REDACTED-gcp-api-key/);
+    expect(stderr).not.toContain(key);
+    for (const body of everythingStored(dir)) expect(body).not.toContain(key);
   }, 30_000);
 });
