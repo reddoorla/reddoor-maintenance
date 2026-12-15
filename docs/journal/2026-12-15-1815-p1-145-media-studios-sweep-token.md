@@ -1,0 +1,3 @@
+# 2026-12-15 — Media Studios' Prismic token in both fleet sweeps (P1-145)
+
+`PRISMIC_TOKEN_MEDIA_STUDIOS` joins the `env:` of `fleet-prismic-drift.yml` and `fleet-prismic-sync.yml`, after `MANTIS_LANDSCAPING`, so Media Studios' first night as a maintained site does not fail the way Mantis's did (#2361). It is Done-when 6 of the native brief (`plans/2026-12-10-p1-145-tbp-blux/briefs/media-studios.md` in the home base); the site's own work and journal are in reddoorla/media-studios. Setting the secret is the operator's: this session cannot read Actions secrets, so whether it is set is not known here. `tests/build` and `tests/recipes/launch-check.test.ts`: 721 passed.
