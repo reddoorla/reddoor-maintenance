@@ -99,7 +99,10 @@ jobs:
       # 20 names, still distinct. mantis-landscaping (its Prismic name matches its
       # repo) was added 2026-12-10, after fleet-prismic-sync run 48485490932 read
       # it token-missing the night after its 12-09 go-live (#2361): 21 names,
-      # still distinct. The list is deliberately WIDER than
+      # still distinct. the-pinnacle-burbank was added 2026-12-15 (#2384) and the
+      # Pointe's short PRISMIC_TOKEN_THE_POINTE, which no repository derives,
+      # dropped the same day (P1-145); Media Studios was added the same day (#2385):
+      # 22 lines. The list is deliberately WIDER than
       # strictly necessary where membership is uncertain: an extra name is inert, a
       # missing one is a site the operator never mints a secret for.
       #
@@ -137,7 +140,6 @@ jobs:
           PRISMIC_TOKEN_REVOGEN: ${{ secrets.PRISMIC_TOKEN_REVOGEN }}
           PRISMIC_TOKEN_ROALSON_INTERESTS: ${{ secrets.PRISMIC_TOKEN_ROALSON_INTERESTS }}
           PRISMIC_TOKEN_THE_PINNACLE: ${{ secrets.PRISMIC_TOKEN_THE_PINNACLE }}
-          PRISMIC_TOKEN_THE_POINTE: ${{ secrets.PRISMIC_TOKEN_THE_POINTE }}
           PRISMIC_TOKEN_THE_POINTE_BURBANK: ${{ secrets.PRISMIC_TOKEN_THE_POINTE_BURBANK }}
           PRISMIC_TOKEN_THE_TOWER_BURBANK: ${{ secrets.PRISMIC_TOKEN_THE_TOWER_BURBANK }}
           PRISMIC_TOKEN_VIDA_LEGACY: ${{ secrets.PRISMIC_TOKEN_VIDA_LEGACY }}
