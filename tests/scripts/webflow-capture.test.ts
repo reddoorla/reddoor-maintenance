@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
+import { randomInt } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import {
   exclusionFor,
@@ -657,5 +658,49 @@ describe("capture.mjs against a local server", () => {
     const kept = m.pages.filter((p: { path: string }) => p.path === "/x_y" || p.path === "/x:y");
     expect(kept).toHaveLength(1);
     expect(sha256(readFileSync(join(dir, "pages/x_y/index.html")))).toBe(kept[0].sha256);
+  }, 30_000);
+
+  it("stores no key from the captured site, in pages or text files (reddoor-workspace P1-148)", async () => {
+    const pick = (n: number) =>
+      Array.from(
+        { length: n },
+        () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[randomInt(62)],
+      ).join("");
+    const key = "AIza" + pick(35);
+    const site = `data-wf-site="s1"`;
+    const bodies: Record<string, string> = {
+      "/": `<html ${site}><script src="/js/maps.js"></script><iframe src="https://www.google.com/maps/embed/v1/place?key=${key}"></iframe></html>`,
+      "/js/maps.js": `window.MAPS_KEY = "${key}";`,
+    };
+    const server = createServer((req, res) => {
+      const body = bodies[decodeURIComponent(req.url ?? "")];
+      res.writeHead(body === undefined ? 404 : 200);
+      res.end(body ?? "");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address() as AddressInfo;
+    await new Promise<number | null>((r) => {
+      const child = spawn(
+        process.execPath,
+        ["scripts/webflow-capture/capture.mjs", "--ref", `http://127.0.0.1:${port}`, "--out", dir],
+        { stdio: "ignore" },
+      );
+      child.on("exit", r);
+    });
+    server.close();
+    const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    const stored = [
+      ...m.pages.map((p: { file: string }) => p.file),
+      ...m.files.map((f: { file: string }) => f.file),
+    ];
+    expect(stored).toHaveLength(2);
+    for (const f of stored) {
+      const body = readFileSync(join(dir, f), "utf8");
+      expect(body).not.toContain(key);
+      expect(body).toContain("REDACTED-gcp-api-key");
+    }
+    expect(JSON.stringify(m)).not.toContain(key);
+    expect(m.redacted).toEqual({ "gcp-api-key": 2 });
+    expect(sha256(readFileSync(join(dir, m.pages[0].file)))).toBe(m.pages[0].sha256);
   }, 30_000);
 });

@@ -20,6 +20,7 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { redactSecretsInBuffer } from "../../src/util/redact-secrets.ts";
 import {
   exclusionFor,
   extractFromFile,
@@ -76,6 +77,16 @@ rmSync(join(out, "files"), { recursive: true, force: true });
 // pathConflict has already refused every clash it can see; anything the
 // filesystem still refuses is returned as a failure to record, never thrown, so
 // a run always ends with its manifest written.
+// Third-party pages carry their own keys (an old site's Maps key, sometimes
+// worse). A stored reference needs the page's shape, never a working key, so
+// text is redacted before it is written or hashed (reddoor-workspace P1-148).
+// Only counts by kind are recorded, never a value.
+const redacted = {};
+const redact = (buf) => {
+  const r = redactSecretsInBuffer(buf);
+  for (const [k, n] of Object.entries(r.counts)) redacted[k] = (redacted[k] ?? 0) + n;
+  return r.buf;
+};
 const write = (rel, buf) => {
   const abs = join(out, rel);
   try {
@@ -115,6 +126,7 @@ while (frontier.length) {
     pageFailures.push(`${path}: ${r.status}${r.finalUrl !== url ? ` -> ${r.finalUrl}` : ""}`);
     continue;
   }
+  r.buf = redact(r.buf);
   const html = r.buf.toString("utf8");
   const id = /data-wf-site="([^"]+)"/.exec(html)?.[1] ?? null;
   if (path === "/") siteId = id;
@@ -176,6 +188,7 @@ while (queue.length) {
     });
     continue;
   }
+  if (isTextFile(url)) r.buf = redact(r.buf);
   const writeError = write(file, r.buf);
   if (writeError) {
     failed.push({ url, status: "write", note: writeError, from: meta.from.slice(0, 3) });
@@ -205,7 +218,7 @@ const capturedAt = new Date().toISOString();
 writeFileSync(
   join(out, "manifest.json"),
   JSON.stringify(
-    { ref: origin, siteId, capturedAt, pages, files, excluded, failed, pageFailures },
+    { ref: origin, siteId, capturedAt, pages, files, excluded, failed, pageFailures, redacted },
     null,
     2,
   ) + "\n",

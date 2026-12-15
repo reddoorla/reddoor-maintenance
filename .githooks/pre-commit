@@ -1,0 +1,6 @@
+#!/bin/sh
+# Installed by `pnpm install` (package.json "prepare" sets core.hooksPath to
+# .githooks). Scans the staged changes for secrets (reddoor-workspace P1-148).
+if [ -f scripts/hooks/gitleaks-staged.sh ]; then
+  exec sh scripts/hooks/gitleaks-staged.sh
+fi

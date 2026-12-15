@@ -10,6 +10,7 @@ import { finalize } from "./finalize.js";
 import { extractMapConfig } from "../grid/extract-map.js";
 import { validateExtraSlots } from "./extra-slots.js";
 import type { FrozenResult } from "./types.js";
+import { redactSecrets } from "../../util/redact-secrets.js";
 
 export type {
   Slot,
@@ -111,14 +112,17 @@ export async function emitFrozen(
   const style = join(frozenDir, `${uid}.style.css`);
   const fonts = join(frozenDir, `${uid}.fonts.json`);
   const manifest = join(outDir, `${site}.slots.json`);
-  await writeFile(template, result.templateHtml, "utf-8");
-  await writeFile(style, result.styleCss, "utf-8");
+  // The frozen page is a copy of a third-party Blux export, and the export
+  // carries that site's own keys (the-pointe's Maps key reached both starters
+  // this way). Strip them before anything is stored (reddoor-workspace P1-148).
+  await writeFile(template, redactSecrets(result.templateHtml).text, "utf-8");
+  await writeFile(style, redactSecrets(result.styleCss).text, "utf-8");
   await writeFile(fonts, JSON.stringify(result.manifest.fontLinks, null, 2), "utf-8");
   await writeFile(manifest, JSON.stringify(result.manifest, null, 2), "utf-8");
   const imageBoxes = join(frozenDir, `${uid}.image-boxes.json`);
   await writeFile(imageBoxes, `${JSON.stringify(result.imageBoxes, null, 2)}\n`, "utf-8");
   if (!result.mapConfig) return { template, style, fonts, manifest, imageBoxes };
   const map = join(frozenDir, `${uid}.map.json`);
-  await writeFile(map, JSON.stringify(result.mapConfig, null, 2), "utf-8");
+  await writeFile(map, redactSecrets(JSON.stringify(result.mapConfig, null, 2)).text, "utf-8");
   return { template, style, fonts, manifest, imageBoxes, map };
 }

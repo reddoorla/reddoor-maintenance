@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { randomInt } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,5 +59,25 @@ describe("emitFrozen", () => {
 
     expect(paths.map).toBe(join(out, "frozen", "home.map.json"));
     expect(JSON.parse(readFileSync(paths.map!, "utf-8"))).toEqual(mapConfig);
+  });
+
+  it("stores no third-party key from the export (reddoor-workspace P1-148)", async () => {
+    const pick = (n: number) =>
+      Array.from(
+        { length: n },
+        () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[randomInt(62)],
+      ).join("");
+    const key = "AIza" + pick(35);
+    const out = mkdtempSync(join(tmpdir(), "emit-"));
+    const paths = await emitFrozen(out, {
+      ...base,
+      templateHtml: `<div id="burbank_map"><iframe src="https://www.google.com/maps/embed/v1/place?key=${key}&q=x"></iframe></div>`,
+      styleCss: `.map{background:url("https://maps.googleapis.com/maps/api/staticmap?key=${key}")}`,
+    });
+    for (const p of [paths.template, paths.style]) {
+      const stored = readFileSync(p, "utf8");
+      expect(stored).not.toContain(key);
+      expect(stored).toContain("REDACTED-gcp-api-key");
+    }
   });
 });
