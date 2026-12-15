@@ -4339,13 +4339,14 @@ describe("the overview's motion, in a browser (P1-87 PR 8a)", () => {
   /** P1-161: the page's script time stands still from its first line until the test steps it
    *  with `page.clock.runFor`. `Date`, `performance.now()`, timers and animation frames are
    *  Playwright's fakes, so a runner that stalls between two test steps moves no count, no
-   *  frame and no intro timer: `performance.now()` reads about 0 at mount however late the
-   *  script runs, and the intro's `data-intro` stays on until its timer is stepped past. CSS
-   *  animations still run on real time, so a test that reads one reads only its timing. */
+   *  frame and no intro timer: `performance.now()` reads 0 at mount however late the script
+   *  runs, and the intro's `data-intro` stays on until its timer is stepped past. `pauseAt`
+   *  alone, with no `install` first: an `install` would let the real time between the two calls
+   *  into the page's clock. Call it before `goto`, and before any init script that asks for
+   *  animation frames (`sampleFigure`), so the page's frames are the fake ones. CSS animations
+   *  still run on real time: a test that reads one must not depend on how far it has run. */
   const pausedClock = async (page: Page) => {
-    const t0 = Date.now();
-    await page.clock.install({ time: t0 });
-    await page.clock.pauseAt(t0);
+    await page.clock.pauseAt(Date.now());
   };
   /** Every bar's row: its name, its inline style, and the timing of its fill and unknown spans. */
   const barRows = (page: Page) =>
@@ -4625,7 +4626,9 @@ describe("the overview's motion, in a browser (P1-87 PR 8a)", () => {
 
   // P1-87 PR 8a, review round 1 (F3, T1): the fail-safe and the count never show at once. A frame
   // sampler, installed before the page's script, records each frame's time, whether the first
-  // countable figure's final number is visible, and what its count span shows.
+  // countable figure's final number is visible, and what its count span shows. On a paused clock
+  // (P1-161) `t` is the page's fake time while `start` is the real document timeline: do not compare
+  // them there.
   const sampleFigure = (page: Page) =>
     page.addInitScript(() => {
       const w = window as unknown as {
@@ -4744,7 +4747,10 @@ describe("the overview's motion, in a browser (P1-87 PR 8a)", () => {
       for (const a of f?.getAnimations() ?? [])
         if ((a as CSSAnimation).animationName === "ov-failsafe") a.finish();
     });
-    // The rest of the count, frame by frame: the sampler reads each.
+    // The rest of the count, frame by frame, and about 300 ms past its end: the sampler reads each,
+    // and its last frames show the settled figure, which `endsVisible` reads (no frame runs after
+    // this step). The frames run back to back in real time, so the real-time fail-safe is reached
+    // only through the finish() above.
     await page.clock.runFor(COUNT_MS);
     await figuresSettled(page);
     const frames = await figureFrames(page);
@@ -4830,7 +4836,8 @@ describe("the overview's motion, in a browser (P1-87 PR 8a)", () => {
 
   /** Every frame until each measured figure has finished counting (3 s at most). Per tile, the
    *  counting digits, the visually hidden copy, the whole text of the figure and its flags, all read
-   *  in the page's own frames, so a sample is never a stale read. */
+   *  in the page's own frames, so a sample is never a stale read. Its tile mapping is repeated in
+   *  `steppedCountFrames`: keep the two in step. */
   type TileFrame = {
     counting: boolean;
     counted: boolean;
@@ -4877,11 +4884,13 @@ describe("the overview's motion, in a browser (P1-87 PR 8a)", () => {
   /** P1-161: `countFrames` on a paused clock (`pausedClock`). Each step is one frame of the page's
    *  clock, and each read follows the step, so it sees what that frame wrote, as `countFrames`' own
    *  frame does. No frame can run before the first step, so none passes unread however slowly the
-   *  runner gets here. It stops as `countFrames` does: every figure counted, or 3 s of page time. */
+   *  runner gets here. It stops as `countFrames` does: every figure counted, or 3 s of page time.
+   *  Its tile mapping repeats `countFrames`': keep the two in step. */
+  const FRAME_MS = 16; // one fake animation frame: Playwright's clock runs frames on a 16 ms grid
   const steppedCountFrames = async (page: Page) => {
     const out: TileFrame[][] = [];
-    for (let ms = 0; ms < 3000; ms += 16) {
-      await page.clock.runFor(16);
+    for (let ms = 0; ms < 3000; ms += FRAME_MS) {
+      await page.clock.runFor(FRAME_MS);
       const { tiles, pending } = await page.evaluate(() => ({
         tiles: [...document.querySelectorAll<HTMLElement>(".ov-tiles > .ov-tile")].map((t) => {
           const num = t.querySelector<HTMLElement>(".ov-num")!;
