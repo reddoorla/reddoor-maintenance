@@ -114,7 +114,8 @@ describe("form-ingest — every widget's secret is tried", () => {
     const tried: string[] = [];
     const realFetch = globalThis.fetch;
     vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).includes("challenges.cloudflare.com")) {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname === "challenges.cloudflare.com") {
         tried.push(new URLSearchParams(String(init?.body)).get("secret") ?? "");
         return new Response(JSON.stringify({ success: true, hostname: "tbpfit.com" }));
       }
