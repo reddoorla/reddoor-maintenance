@@ -387,6 +387,7 @@ describe("relay: keys and secrets", () => {
 });
 
 describe("relay: dispatch through a GitHub App", () => {
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const PEM = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
 
@@ -504,8 +505,8 @@ describe("relay: dispatch through a GitHub App", () => {
     expect(out.failed).toHaveLength(2);
     expect(out.failed[0]).toMatch(/HTTP 401/);
     expect(out.failed).toEqual([
-      expect.stringMatching(new RegExp(`^${videoKey(SITE, PLAYER_URL)}: GitHub App`)),
-      expect.stringMatching(new RegExp(`^${videoKey(SITE, BG_URL)}: GitHub App`)),
+      expect.stringMatching(new RegExp(`^${esc(videoKey(SITE, PLAYER_URL)!)}: GitHub App`)),
+      expect.stringMatching(new RegExp(`^${esc(videoKey(SITE, BG_URL)!)}: GitHub App`)),
     ]);
     const lookup = (h.fetch.mock.calls as unknown as [string, RequestInit][]).find(([u]) =>
       String(u).endsWith("/installation"),

@@ -11,7 +11,7 @@ import type { KeyObject } from "node:crypto";
 import { REPO_NAME } from "./dispatch.js";
 
 /** An App id (digits) or an App client id (`Iv23li…`, or the older `Iv1.…`): GitHub accepts either as the JWT's `iss`. */
-export const APP_ID = /^[A-Za-z0-9.]+$/;
+export const APP_ID = /^(?:\d+|Iv[A-Za-z0-9.]+)$/;
 
 const GITHUB = "https://api.github.com";
 

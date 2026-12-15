@@ -56,7 +56,11 @@ describe("app-token: appJwt", () => {
 
   it("an older client id with a dot is an App id", () => {
     expect(APP_ID.test("Iv1.8a61f9b3a7aba766")).toBe(true);
+    expect(APP_ID.test("Iv23liAbC123")).toBe(true);
+    expect(APP_ID.test("123456")).toBe(true);
     expect(APP_ID.test("12 3")).toBe(false);
+    expect(APP_ID.test(".")).toBe(false);
+    expect(APP_ID.test("1.2")).toBe(false);
   });
 });
 
