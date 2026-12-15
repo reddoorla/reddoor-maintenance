@@ -80,4 +80,42 @@ describe("emitFrozen", () => {
       expect(stored).toContain("REDACTED-gcp-api-key");
     }
   });
+
+  it("stores no key in any emitted JSON: slots, fonts, image boxes, map (reddoor-workspace P1-148)", async () => {
+    const key =
+      "AIza" +
+      Array.from({ length: 35 }, () => "abcdefghijklmnop0123456789"[randomInt(26)]).join("");
+    const out = mkdtempSync(join(tmpdir(), "emit-"));
+    const paths = await emitFrozen(out, {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        fontLinks: [`https://fonts.example/css?family=X&key=${key}`],
+        metaImageUrl: `https://maps.googleapis.com/maps/api/staticmap?key=${key}`,
+        slots: [
+          {
+            key: "s0.i0",
+            kind: "image",
+            url: `https://cdn.example/a.jpg?key=${key}`,
+            section: "s0",
+          },
+          { key: "s0.t0", kind: "text", text: `Our key is ${key}`, section: "s0" },
+        ],
+      },
+      imageBoxes: { viewport: 1440, boxes: { [`s0.i0?key=${key}`]: { w: 1, h: 1, source: 1 } } },
+      mapConfig: {
+        mountId: "burbank_map",
+        mid: key,
+        layers: [],
+        toggles: [],
+        styles: [],
+      },
+    });
+    for (const p of [paths.manifest, paths.fonts, paths.imageBoxes, paths.map!]) {
+      const stored = readFileSync(p, "utf8");
+      expect(stored, p).not.toContain(key);
+      expect(stored, p).toContain("REDACTED-gcp-api-key");
+      expect(() => JSON.parse(stored), p).not.toThrow();
+    }
+  });
 });

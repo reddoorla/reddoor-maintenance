@@ -42,4 +42,14 @@ describe("redactSecrets", () => {
     const buf = Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x41, 0x49]);
     expect(redactSecretsInBuffer(buf).buf).toBe(buf);
   });
+
+  it("keeps the bytes of a non-UTF-8 body exact around a match", () => {
+    const value = fakeKeys["gcp-api-key"]();
+    // "café" and "naïve" in Latin-1: 0xe9 and 0xef are not valid UTF-8 alone.
+    const head = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x20]);
+    const tail = Buffer.from([0x20, 0x6e, 0x61, 0xef, 0x76, 0x65, 0xff]);
+    const buf = Buffer.concat([head, Buffer.from(value, "latin1"), tail]);
+    const out = redactSecretsInBuffer(buf).buf;
+    expect(out).toEqual(Buffer.concat([head, Buffer.from("REDACTED-gcp-api-key"), tail]));
+  });
 });

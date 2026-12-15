@@ -53,3 +53,29 @@ condition = "AND"
 paths = ['''^src/routes/(\[\[preview=preview\]\]|buildout-map)/\+page\.svelte$''']
 regexTarget = "line"
 regexes = ['''^\s*token:\s*'[0-9a-f-]+',?\s*$''']
+
+# ---------------------------------------------------------------------------
+# reddoor-maintenance only. Everything above is the fleet allowlist and stays
+# in step with reddoorla/.github and the starters; everything below is this
+# repo's own, and is not copied anywhere. Each entry is one rule on files
+# whose flagged values are not credentials (P1-148 review round 1, item 8).
+# ---------------------------------------------------------------------------
+
+# Usage tables keyed by model name: `"key": "claude-…"` is a model id.
+[[allowlists]]
+description = "maintenance: meta-week usage tables keyed by model"
+targetRules = ["generic-api-key"]
+paths = ['''^docs/meta-week/_data/tokens-[^/]+\.json$''']
+
+# Plan docs quote test code (a made-up TOKEN constant), an all-X Airtable
+# placeholder and a `curl -u anything:wrongpass` negative check.
+[[allowlists]]
+description = "maintenance: placeholder values in superpowers plans"
+targetRules = ["generic-api-key", "airtable-api-key", "curl-auth-user"]
+paths = ['''^docs/superpowers/plans/[^/]+\.md$''']
+
+# The refute-claims bakeoff task maps file names to their sha256.
+[[allowlists]]
+description = "maintenance: sha256 digests in the refute-claims bakeoff task"
+targetRules = ["generic-api-key"]
+paths = ['''^scripts/model-bakeoff/tasks/refute-claims\.mjs$''']

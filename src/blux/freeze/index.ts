@@ -114,15 +114,18 @@ export async function emitFrozen(
   const manifest = join(outDir, `${site}.slots.json`);
   // The frozen page is a copy of a third-party Blux export, and the export
   // carries that site's own keys (the-pointe's Maps key reached both starters
-  // this way). Strip them before anything is stored (reddoor-workspace P1-148).
-  await writeFile(template, redactSecrets(result.templateHtml).text, "utf-8");
-  await writeFile(style, redactSecrets(result.styleCss).text, "utf-8");
-  await writeFile(fonts, JSON.stringify(result.manifest.fontLinks, null, 2), "utf-8");
-  await writeFile(manifest, JSON.stringify(result.manifest, null, 2), "utf-8");
+  // this way). Every emitted file is stripped before it is stored, the JSON
+  // ones too: slots carry the export's URLs and text, and its meta image URL
+  // (reddoor-workspace P1-148).
+  const put = (path: string, text: string) => writeFile(path, redactSecrets(text).text, "utf-8");
+  await put(template, result.templateHtml);
+  await put(style, result.styleCss);
+  await put(fonts, JSON.stringify(result.manifest.fontLinks, null, 2));
+  await put(manifest, JSON.stringify(result.manifest, null, 2));
   const imageBoxes = join(frozenDir, `${uid}.image-boxes.json`);
-  await writeFile(imageBoxes, `${JSON.stringify(result.imageBoxes, null, 2)}\n`, "utf-8");
+  await put(imageBoxes, `${JSON.stringify(result.imageBoxes, null, 2)}\n`);
   if (!result.mapConfig) return { template, style, fonts, manifest, imageBoxes };
   const map = join(frozenDir, `${uid}.map.json`);
-  await writeFile(map, redactSecrets(JSON.stringify(result.mapConfig, null, 2)).text, "utf-8");
+  await put(map, JSON.stringify(result.mapConfig, null, 2));
   return { template, style, fonts, manifest, imageBoxes, map };
 }

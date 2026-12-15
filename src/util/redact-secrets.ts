@@ -49,13 +49,18 @@ export function redactSecrets(text: string): Redaction {
   return { text: out, counts };
 }
 
-/** For a fetched body: the same bytes when nothing matched, else redacted UTF-8. */
+/**
+ * For a fetched body of any encoding: the same Buffer when nothing matched,
+ * else the body with each match replaced. Decoded as latin1, which maps every
+ * byte to one code unit and back, so bytes outside a match survive exactly
+ * whatever the body's charset (UTF-8, Latin-1, binary); the patterns are ASCII.
+ */
 export function redactSecretsInBuffer(buf: Buffer): {
   buf: Buffer;
   counts: Record<string, number>;
 } {
-  const { text, counts } = redactSecrets(buf.toString("utf8"));
+  const { text, counts } = redactSecrets(buf.toString("latin1"));
   return Object.keys(counts).length === 0
     ? { buf, counts }
-    : { buf: Buffer.from(text, "utf8"), counts };
+    : { buf: Buffer.from(text, "latin1"), counts };
 }

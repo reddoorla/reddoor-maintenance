@@ -54,15 +54,14 @@ if [ ! -x "$bin" ]; then
   # Copy into the cache under a private name, then rename within the same
   # directory, which is atomic: a concurrent or interrupted first run never
   # leaves a half-written binary at $bin.
-  mkdir -p "$cache"
-  cp "$tmp/gitleaks" "$bin.$$" && chmod +x "$bin.$$" && mv -f "$bin.$$" "$bin" ||
+  mkdir -p "$cache" 2>/dev/null && cp "$tmp/gitleaks" "$bin.$$" && chmod +x "$bin.$$" && mv -f "$bin.$$" "$bin" ||
     not_scanned "could not install gitleaks into $cache"
 fi
 
 # No --verbose: it prints about 25 characters around a finding, which can be
 # a neighbouring password even when the matched value is redacted. Only rule,
 # file, line and fingerprint are printed, from a template report.
-printf '%s\n' '{{range .}}pre-commit: gitleaks {{.RuleID}} at {{.File}}:{{.StartLine}} (fingerprint {{.Fingerprint}}){{"\n"}}{{end}}' >"$tmp/report.tmpl"
+printf '%s' '{{range .}}pre-commit: gitleaks {{.RuleID}} at {{.File}}:{{.StartLine}} (fingerprint {{.Fingerprint}}){{"\n"}}{{end}}' >"$tmp/report.tmpl"
 set +e
 "$bin" git --pre-commit --staged --redact --no-banner --no-color --log-level error \
   --exit-code 3 --config "$root/.gitleaks.toml" \
@@ -75,13 +74,16 @@ case $rc in
   3)
     cat "$tmp/report.txt" >&2
     echo "pre-commit: gitleaks found a possible secret in the staged changes (value withheld)." >&2
-    echo "pre-commit: unstage it and keep it in an environment variable. If it is public by design, add its fingerprint to .gitleaksignore (file:rule:line, so it moves with the line)." >&2
+    echo "pre-commit: unstage it and keep it in an environment variable. If it is public by design, add its fingerprint to .gitleaksignore (file:rule:line, so it stops matching if the line moves)." >&2
     exit 1
     ;;
   *)
     # A broken cached binary would otherwise fail every run: drop it so the
-    # next commit downloads a fresh one.
-    rm -f "$bin"
+    # next commit downloads a fresh one. A binary that still runs is kept,
+    # since the failure is elsewhere (a bad .gitleaks.toml, say).
+    if ! "$bin" version >/dev/null 2>&1; then
+      rm -f "$bin"
+    fi
     not_scanned "gitleaks failed (exit $rc)"
     ;;
 esac

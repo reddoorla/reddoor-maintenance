@@ -59,7 +59,6 @@ describe("pre-commit gitleaks hook", { timeout: 120_000 }, () => {
     const run = stage({
       "matching/spec/capture/files/example.com/__analytics.js": `var k="${googleKey()}";\n`,
     });
-    expect(run.output).not.toContain("leaks found");
     expect(run.status).toBe(0);
   });
 
@@ -92,6 +91,7 @@ describe("pre-commit gitleaks hook", { timeout: 120_000 }, () => {
       { "src/lib/aws.ts": `export const id = "${awsKey()}";\n` },
       { XDG_CACHE_HOME: cache },
     );
+    expect(run.status).toBe(1);
     expect(run.output).toContain("gitleaks aws-access-token");
     expect(existsSync(join(cache, "reddoor-gitleaks", "8.30.1", "gitleaks"))).toBe(true);
   });
@@ -105,5 +105,23 @@ describe("pre-commit gitleaks hook", { timeout: 120_000 }, () => {
     expect(run.status).toBe(0);
     expect(run.output).toContain("were not scanned");
     expect(existsSync(bin)).toBe(false);
+  });
+
+  it("keeps a working binary when gitleaks fails for another reason, such as a bad config", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gitleaks-hook-"));
+    execFileSync("git", ["init", "-q", dir]);
+    writeFileSync(join(dir, ".gitleaks.toml"), "[[rules]\nbroken\n");
+    writeFileSync(join(dir, "x.ts"), "export const x = 1;\n");
+    execFileSync("git", ["add", "-A"], { cwd: dir });
+    const run = spawnSync("sh", [hook], { cwd: dir, encoding: "utf8" });
+    expect(run.status).toBe(0);
+    expect(`${run.stdout}${run.stderr}`).toContain("were not scanned");
+    const cache = join(
+      process.env.XDG_CACHE_HOME || join(process.env.HOME ?? "/tmp", ".cache"),
+      "reddoor-gitleaks",
+      "8.30.1",
+      "gitleaks",
+    );
+    expect(existsSync(cache)).toBe(true);
   });
 });
