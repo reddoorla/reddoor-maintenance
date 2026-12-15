@@ -58,6 +58,7 @@ function baseEnv(): void {
   delete process.env.TURNSTILE_SECRET_KEY;
   delete process.env.TURNSTILE_SECRET_KEY_2;
   delete process.env.TURNSTILE_SECRET_KEY_3;
+  delete process.env.TURNSTILE_SECRET_KEY_4;
 }
 
 async function seedSite(): Promise<void> {
@@ -99,5 +100,43 @@ describe("form-ingest — the site resolves from Turso", () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ ok: false, error: "unknown-site" });
+  });
+});
+
+describe("form-ingest — every widget's secret is tried", () => {
+  // A widget whose secret is missing from the handler's list verifies nothing:
+  // its tokens are `invalid-input-secret` against every secret held, which
+  // fails open. "Site Forms 4" (2026-12-15) is the newest.
+  it("verifies a token against TURNSTILE_SECRET_KEY_4 when it is the only secret", async () => {
+    baseEnv();
+    process.env.TURNSTILE_SECRET_KEY_4 = "secret-four";
+    await seedSite();
+    const tried: string[] = [];
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("challenges.cloudflare.com")) {
+        tried.push(new URLSearchParams(String(init?.body)).get("secret") ?? "");
+        return new Response(JSON.stringify({ success: true, hostname: "tbpfit.com" }));
+      }
+      return realFetch(input, init);
+    }) as typeof fetch);
+    try {
+      const req = new Request(`https://ops.reddoor.test/api/forms/${SLUG}`, {
+        method: "POST",
+        headers: { "x-forms-token": "tok", "content-type": "application/json" },
+        body: JSON.stringify({
+          formType: "contact",
+          name: "Jo Buyer",
+          email: "jo@example.com",
+          message: "Please get in touch about a new site.",
+          _meta: { turnstileToken: "a-widget-token" },
+        }),
+      });
+      const res = await formIngest(req, ctx);
+      expect(res.status).toBe(200);
+      expect(tried).toEqual(["secret-four"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

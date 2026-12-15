@@ -170,6 +170,7 @@ the DNS change, and re-run step 5 against the new host.
 | -------------- | ------------------------ | ----------------------------------------- |
 | `Forms 1`      | `TURNSTILE_SECRET_KEY`   | **full** — never take a sitekey from here |
 | `Site Forms 2` | `TURNSTILE_SECRET_KEY_2` | near full                                 |
-| `Site Forms 3` | `TURNSTILE_SECRET_KEY_3` | created 2026-09-04, room to grow          |
+| `Site Forms 3` | `TURNSTILE_SECRET_KEY_3` | created 2026-09-04, full by 2026-12-15    |
+| `Site Forms 4` | `TURNSTILE_SECRET_KEY_4` | created 2026-12-15 (FIT Health Club)      |
 
 Run the command in step 1 for the live counts; this table goes stale.
