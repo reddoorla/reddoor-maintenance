@@ -101,7 +101,8 @@ jobs:
       # it token-missing the night after its 12-09 go-live (#2361): 21 names,
       # still distinct. the-pinnacle-burbank was added 2026-12-15 (#2384) and the
       # Pointe's short PRISMIC_TOKEN_THE_POINTE, which no repository derives,
-      # dropped the same day (P1-145): 21 lines again. The list is deliberately WIDER than
+      # dropped the same day (P1-145); Media Studios was added the same day (#2385):
+      # 22 lines. The list is deliberately WIDER than
       # strictly necessary where membership is uncertain: an extra name is inert, a
       # missing one is a site the operator never mints a secret for.
       #
