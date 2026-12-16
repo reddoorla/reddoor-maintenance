@@ -1,5 +1,27 @@
 # @reddoorla/maintenance
 
+## 0.125.0
+
+### Minor Changes
+
+- d849788: The matching harness can load a timer-driven reference before it is compared. `matching/harness.json` takes an optional `scrollPageTime` (ms of page time per scroll step) and `scrollSteps` (80 by default). `gate.sh` passes them to page-diff as `--scroll-page-time` / `--scroll-steps` (claude-skills#30, `c3a80da` or later) and prints page-diff's header line for each page. It refuses to start when the installed page-diff does not take the flag, and stops on a bad value in `harness.json`.
+
+  What counts changes too:
+
+  - `uncountable()` refuses a run taken at another scroll page time or step count, and any run carrying a `--pin-state` (a diagnostic, like a mask).
+  - `strikes.mjs` now asks `uncountable()` which runs are comparable, so its stall history and `next.mjs`'s score agree.
+
+  `match-harness --scroll-page-time <ms>` writes the key into a new `harness.json`; use 250 for a Blux reference, which loads photos and reveals from timers. A site's existing `harness.json` is never rewritten. A site that sets neither key runs page-diff as before.
+
+  The three scripts are regenerated from reddoorla/the-tower-burbank#20, and their v0.124.0 bodies upgrade in place.
+
+- a7f0ea0: `video-pipeline`: the relay can dispatch `video-encode` through an org GitHub App instead of a personal access token. `RelayConfig` takes an optional `app: { appId, privateKey }` (the variables `VIDEO_DISPATCH_APP_ID` and `VIDEO_DISPATCH_APP_KEY`); when either is set, the relay signs an RS256 JWT with `node:crypto`, looks up the App's installation on the site's repo, and mints one installation token per webhook narrowed to that repo and `actions: write`. A half-set App, an id that is not an id, or a key that does not parse is a 500 naming the variable, never echoing its value. `dispatchToken` (the PAT) still works when no App variable is set.
+
+### Patch Changes
+
+- 175b66f: `blux freeze` strips credential-shaped strings (Google, AWS, Stripe, GitHub and Slack keys, JWTs, private keys) from every file it writes (the frozen template, styles, slots manifest, fonts, image boxes and map config), so a third-party export's keys never reach a site repo.
+- 93241a6: `form-ingest.mts` reads `TURNSTILE_SECRET_KEY_4` alongside `_KEY`, `_KEY_2` and `_KEY_3`, for the new "Site Forms 4" widget: "Site Forms 3" is full at 10 hostnames. Its first site is FIT Health Club. `/health` reports whether the variable is set.
+
 ## 0.124.0
 
 ### Minor Changes
