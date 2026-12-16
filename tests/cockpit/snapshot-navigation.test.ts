@@ -3715,6 +3715,43 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     }
   });
 
+  // P1-161: Chromium auto-scrolls the page while a drag rests near the viewport's edge, and these
+  // drags rest at the bottom edge. In `dragToBottomEdgeAndLeave` a 1.5 s hold before the drop
+  // scrolls the page under the pointer and fails "the drop is inside the window" every time, as a
+  // runner stall did on CI. `dragInsideThenLeave` makes the same gesture at the same edge and failed
+  // CI with the same message, but a hold did not reproduce it there (its page never scrolled), so
+  // the guard is held there too without a shown cause; if a scroll does happen, the check below
+  // names it. The page cannot scroll during the gesture: `overflow: hidden` on the root keeps the
+  // scroll offset and stops the auto-scroll. It must not move the layout: no `scrollbar-gutter`,
+  // which would reserve a gutter this browser's scrollbars never take (it narrowed the window 358 to
+  // 343 px at 390px). The window's box and the page's width are checked unchanged when the guard is
+  // set and again when it is lifted. Returns an async release: await it right after `mouse.up()`; it
+  // lifts the guard and checks that the page did not scroll during the drag.
+  const holdScroll = async (page: Page) => {
+    const layout = () =>
+      page.evaluate(() => {
+        const w = document.querySelector(".ov-ticker-window")!.getBoundingClientRect();
+        return {
+          window: [w.x, w.y, w.width, w.height],
+          width: document.documentElement.scrollWidth,
+          scroll: [window.scrollX, window.scrollY],
+        };
+      });
+    const before = await layout();
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty("overflow", "hidden", "important"),
+    );
+    expect(await layout(), "the guard leaves the layout and the scroll as they were").toEqual(
+      before,
+    );
+    return async () => {
+      const held = await layout();
+      await page.evaluate(() => document.documentElement.style.removeProperty("overflow"));
+      expect(held.scroll, "the page did not scroll during the drag").toEqual(before.scroll);
+      expect(await layout(), "lifting the guard leaves the layout as it was").toEqual(before);
+    };
+  };
+
   // P1-87 PR 5b review r9 B.1 (round 9's major): a drag that is dropped inside the window, then the
   // mouse leaves it. Chromium sends the window no pointerleave for that first move out (the flag set
   // by the drag would stay true), so the next pointer event on the page must settle the flag. Two
@@ -3742,6 +3779,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     const x = (left + right) / 2;
     const y = box.y + box.height / 2;
     await page.mouse.move(x, y);
+    const release = await holdScroll(page);
     await page.mouse.down();
     for (let i = 1; i <= 4; i++) await page.mouse.move(x + 3 * i, y);
     const dropX = x + 12;
@@ -3754,6 +3792,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     let dropY: number;
     if (variant === "one-move") {
       await page.mouse.up();
+      await release();
       expect(await inside(dropX, y), `the drop is inside the window at ${width}px`).toBe(true);
       dropY = bottom + 20;
       await page.mouse.move(dropX, dropY);
@@ -3761,6 +3800,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       dropY = bottom - 1;
       await page.mouse.move(dropX, dropY);
       await page.mouse.up();
+      await release();
       expect(await inside(dropX, dropY), `the drop is inside the window at ${width}px`).toBe(true);
       while (await inside(dropX, dropY)) {
         dropY += 3;
@@ -3850,6 +3890,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     const x = (left + right) / 2;
     const y = box.y + box.height / 2;
     await page.mouse.move(x, y);
+    const release = await holdScroll(page);
     await page.mouse.down();
     for (let i = 1; i <= 4; i++) await page.mouse.move(x + 3 * i, y);
     const dropX = x + 12;
@@ -3860,6 +3901,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       await page.mouse.move(dropX, dy);
     }
     await page.mouse.up();
+    await release();
     const inside = (px: number, py: number) =>
       page.evaluate(
         ([qx, qy]) => document.elementFromPoint(qx, qy)?.closest(".ov-ticker-window") != null,
