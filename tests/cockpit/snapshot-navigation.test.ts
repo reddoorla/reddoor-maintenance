@@ -3716,12 +3716,17 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
   });
 
   // P1-161: Chromium auto-scrolls the page while a drag rests near the viewport's edge, and these
-  // drags rest at the bottom edge. A runner that stalls for a second during that rest lets the page
-  // scroll under the pointer (818 to 1202 px in part 1's reproduction), so the drop lands outside the
-  // window. The page cannot scroll during the gesture: `overflow: hidden` on the root keeps the scroll
-  // offset and stops the auto-scroll. It must not move the layout: no `scrollbar-gutter`, which would
-  // reserve a gutter this browser's scrollbars never take (it narrowed the window 358 to 343 px at
-  // 390px), and the window's box and the page's width are checked unchanged. Returns the release.
+  // drags rest at the bottom edge. In `dragToBottomEdgeAndLeave` a 1.5 s hold before the drop
+  // scrolls the page under the pointer and fails "the drop is inside the window" every time, as a
+  // runner stall did on CI. `dragInsideThenLeave` makes the same gesture at the same edge and failed
+  // CI with the same message, but a hold did not reproduce it there (its page never scrolled), so
+  // the guard is held there too without a shown cause; if a scroll does happen, the check below
+  // names it. The page cannot scroll during the gesture: `overflow: hidden` on the root keeps the
+  // scroll offset and stops the auto-scroll. It must not move the layout: no `scrollbar-gutter`,
+  // which would reserve a gutter this browser's scrollbars never take (it narrowed the window 358 to
+  // 343 px at 390px). The window's box and the page's width are checked unchanged when the guard is
+  // set and again when it is lifted. Returns an async release: await it right after `mouse.up()`; it
+  // lifts the guard and checks that the page did not scroll during the drag.
   const holdScroll = async (page: Page) => {
     const layout = () =>
       page.evaluate(() => {
@@ -3743,6 +3748,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       const held = await layout();
       await page.evaluate(() => document.documentElement.style.removeProperty("overflow"));
       expect(held.scroll, "the page did not scroll during the drag").toEqual(before.scroll);
+      expect(await layout(), "lifting the guard leaves the layout as it was").toEqual(before);
     };
   };
 
