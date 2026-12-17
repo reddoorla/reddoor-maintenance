@@ -31,6 +31,21 @@ export function dataUri(contentType: string, bytes: Uint8Array): string {
 const CID_REF = /cid:([^"'\s()<>]+)/g;
 
 /**
+ * The header ids a stored body references: each `cid:` id ending in `-header`
+ * (one per body; {@link headerCidFor}). Read from the body, not derived from the
+ * site's name now, so a site renamed after its body was stored, or a body whose
+ * site row is gone, still gets its header.
+ */
+export function headerCidsIn(html: string): string[] {
+  const ids = new Set<string>();
+  for (const m of html.matchAll(CID_REF)) {
+    const id = m[1]!;
+    if (id.endsWith("-header")) ids.add(id);
+  }
+  return [...ids];
+}
+
+/**
  * Replace each `cid:<id>` whose id is in `sources` with its URL. A `cid:` with
  * no source is left exactly as it is (a broken image, as before), never
  * dropped or failed.

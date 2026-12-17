@@ -604,6 +604,12 @@ describe("announce's Turso writes on the reuse path", () => {
     expect(result.results[0]).toMatchObject({ status: "reused", queued: true });
   });
 
+  it("stores the Announcement header the send will attach beside the body (2026-12-16)", async () => {
+    await announce(A(REUSE_SEED));
+    expect(writer.previewHeaderCalls).toEqual([{ siteId: "rec_acme", reportType: "Announcement" }]);
+    expect(Buffer.from(writer.bodyHeaders[0]!).toString()).toBe("rec_acme:Announcement");
+  });
+
   it("a failed body write warns, and the site still drafts and queues", async () => {
     const warned = captureWarn();
     const deps = A(REUSE_SEED);

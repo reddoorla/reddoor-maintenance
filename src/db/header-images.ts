@@ -1,7 +1,8 @@
 /** Header images live in Turso `sites.header_image*` (#539, design D5).
  *
  *  - `storeHeaderImage` — the shared write, used by `header-image --write-back`
- *    and by the draft-time refresh.
+ *    and by the draft-time refresh. It also clears the stored preview header
+ *    of the site's unsent reports, which was made from the old plate.
  *  - `loadHeaderImage` — the reader the send and the re-render use.
  */
 import type { Db } from "./client.js";
@@ -29,6 +30,18 @@ export async function storeHeaderImage(
       header_image_generated_at: image.generatedAt,
     })
     .where("id", "=", siteId)
+    .execute();
+  // A report's stored preview header (0068) was made from the plate it replaces,
+  // and the send renders from the plate stored at send time. Clear it on the
+  // site's unsent reports, so their preview falls back to this plate rather than
+  // show a header the send will not attach; the next draft or Refresh preview
+  // stores the exact one again. Sent reports keep theirs, as the record.
+  await db
+    .updateTable("reports")
+    .set({ preview_header: null })
+    .where("site_id", "=", siteId)
+    .where("sent_at", "is", null)
+    .where("preview_header", "is not", null)
     .execute();
 }
 

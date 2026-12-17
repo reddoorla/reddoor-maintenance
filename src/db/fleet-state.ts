@@ -1214,8 +1214,8 @@ export async function findReportByMessageId(db: Db, messageId: string): Promise<
 }
 
 /** The dashboard preview's read (2026-12-16): the stored body, the header the
- *  send would attach as stored beside it (null on a body rendered before 0068),
- *  and the site's name, from which the body's header `cid:` is named. Null when
+ *  send would attach as stored beside it (null on a body rendered before 0068,
+ *  or cleared by a new plate), and the site, for the plate fallback. Null when
  *  the report has no body. */
 export async function getReportPreview(
   db: Db,
@@ -1223,19 +1223,12 @@ export async function getReportPreview(
 ): Promise<{
   html: string;
   siteId: string | null;
-  siteName: string | null;
   previewHeader: Uint8Array | null;
 } | null> {
   const r = await db
     .selectFrom("reports")
-    .leftJoin("sites", "sites.id", "reports.site_id")
-    .select([
-      "reports.rendered_html",
-      "reports.preview_header",
-      "reports.site_id",
-      "sites.name as site_name",
-    ])
-    .where("reports.id", "=", id)
+    .select(["rendered_html", "preview_header", "site_id"])
+    .where("id", "=", id)
     .executeTakeFirst();
   if (!r || r.rendered_html === null) return null;
   // libSQL hands a BLOB back as an ArrayBuffer on some drivers (header-images.ts).
@@ -1244,7 +1237,6 @@ export async function getReportPreview(
   return {
     html: r.rendered_html,
     siteId: r.site_id,
-    siteName: r.site_name ?? null,
     previewHeader: bytes && bytes.length > 0 ? bytes : null,
   };
 }

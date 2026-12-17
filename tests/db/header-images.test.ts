@@ -117,3 +117,49 @@ describe("loadHeaderImage", () => {
     expect(await loadHeaderImage(db, "recA")).toBeNull();
   });
 });
+
+describe("storeHeaderImage clears the stored preview header (2026-12-16)", () => {
+  // A report's preview header is made from the plate; the send renders from the
+  // plate stored at send time. A new plate must not leave an old header showing.
+  const report = (id: string, siteId: string, over: Record<string, unknown> = {}) => ({
+    id,
+    site_id: siteId,
+    report_type: "Maintenance",
+    draft_ready: 1,
+    approved_to_send: 0,
+    send_override: 0,
+    rendered_html: "<p>b</p>",
+    preview_header: new Uint8Array([7]),
+    ...over,
+  });
+  const headerOf = async (db: Awaited<ReturnType<typeof seeded>>, id: string) => {
+    const r = await db
+      .selectFrom("reports")
+      .select("preview_header")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    return r.preview_header === null ? null : [...new Uint8Array(r.preview_header)];
+  };
+
+  it("clears it on the site's unsent reports, keeps a sent one's and another site's", async () => {
+    const db = await seeded(site("recA", "Acme"));
+    await mirrorSiteInsert(db, site("recB", "Beta"), NOW.toISOString());
+    await db
+      .insertInto("reports")
+      .values([
+        report("rUnsent", "recA"),
+        report("rSent", "recA", { sent_at: "2026-08-01T00:00:00.000Z" }),
+        report("rOther", "recB"),
+      ] as never)
+      .execute();
+    await storeHeaderImage(db, "recA", {
+      bytes: PNG,
+      filename: "a.png",
+      contentType: "image/png",
+      generatedAt: null,
+    });
+    expect(await headerOf(db, "rUnsent")).toBeNull();
+    expect(await headerOf(db, "rSent")).toEqual([7]);
+    expect(await headerOf(db, "rOther")).toEqual([7]);
+  });
+});

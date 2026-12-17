@@ -998,13 +998,12 @@ describe("storeRenderedHtml", () => {
 
   // 2026-12-16: the header the send attaches, kept beside the body for the
   // dashboard preview.
-  it("stores the header beside the body, and the preview read returns both with the site's name", async () => {
+  it("stores the header beside the body, and the preview read returns both with the site", async () => {
     const db = await seeded([RICH]);
     await insert(db, "recRPT_P");
     await storeRenderedHtml(db, "recRPT_P", "<html>b</html>", new Uint8Array([7, 7, 7]));
     const p = await getReportPreview(db, "recRPT_P");
     expect(p?.html).toBe("<html>b</html>");
-    expect(p?.siteName).toBe("Acme Gallery");
     expect(p?.siteId).toBe("recRICH");
     expect([...(p?.previewHeader ?? [])]).toEqual([7, 7, 7]);
   });

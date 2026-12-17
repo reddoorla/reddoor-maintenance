@@ -6,7 +6,7 @@ import { loadHeaderImage } from "../../../../../src/db/header-images.js";
 import { CHECK_CID } from "../../../../../src/reports/maintenance-email/assets/index.js";
 import {
   dataUri,
-  headerCidFor,
+  headerCidsIn,
   resolvePreviewImages,
 } from "../../../../../src/reports/preview-images.js";
 // The send's own check.png, inlined by Vite at build: the function ships no
@@ -65,11 +65,12 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
     const report = await getReportPreview(db, id);
     if (!report) return plainText("No rendered body stored for this report.", 404);
     const sources = new Map<string, string>([[CHECK_CID, checkPngDataUri]]);
-    if (report.siteName) {
+    const headerIds = headerCidsIn(report.html);
+    if (headerIds.length > 0) {
       const header = report.previewHeader
         ? dataUri("image/jpeg", report.previewHeader)
         : await plateDataUri(db, report.siteId);
-      if (header) sources.set(headerCidFor(report.siteName), header);
+      if (header) for (const cid of headerIds) sources.set(cid, header);
     }
     return new Response(resolvePreviewImages(report.html, sources), {
       status: 200,

@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { dataUri, headerCidFor, resolvePreviewImages } from "../../src/reports/preview-images.js";
+import {
+  dataUri,
+  headerCidFor,
+  headerCidsIn,
+  resolvePreviewImages,
+} from "../../src/reports/preview-images.js";
 
 /**
  * 2026-12-16: the dashboard preview swaps the body's `cid:` images, which a
@@ -41,6 +46,18 @@ describe("resolvePreviewImages", () => {
     expect(resolvePreviewImages("background:url(cid:acme-header)", SOURCES)).toBe(
       "background:url(data:image/jpeg;base64,AAA)",
     );
+  });
+});
+
+describe("headerCidsIn", () => {
+  it("reads the header ids the body references, once each", () => {
+    const html =
+      '<img src="cid:old-name-header"><img src="cid:rd-check-png"><img src="cid:old-name-header">';
+    expect(headerCidsIn(html)).toEqual(["old-name-header"]);
+  });
+
+  it("finds none in a body with no header", () => {
+    expect(headerCidsIn('<img src="cid:rd-check-png">')).toEqual([]);
   });
 });
 

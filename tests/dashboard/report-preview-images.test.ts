@@ -114,6 +114,24 @@ describe("report preview images", () => {
     expect(html).not.toContain("cid:rd-check-png");
   });
 
+  it("finds the header by the body's own cid after the site is renamed", async () => {
+    await seedReport({ preview_header: PREPARED });
+    await db
+      .updateTable("sites")
+      .set({ name: "Julia Johnson Productions" })
+      .where("id", "=", SITE)
+      .execute();
+    const html = await (await get(REPORT)).text();
+    expect(html).toContain(`src="data:image/jpeg;base64,${b64(PREPARED)}"`);
+    expect(html).not.toContain("cid:julia-johnson-header");
+  });
+
+  it("serves a stored header even when the site row is gone", async () => {
+    await seedReport({ preview_header: PREPARED, site_id: "recGONE" });
+    const html = await (await get(REPORT)).text();
+    expect(html).toContain(`src="data:image/jpeg;base64,${b64(PREPARED)}"`);
+  });
+
   it("does not change the stored body", async () => {
     await seedReport({ preview_header: PREPARED });
     await get(REPORT);

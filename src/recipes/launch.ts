@@ -866,7 +866,10 @@ export async function launch(site: Site, deps: LaunchDeps): Promise<LaunchResult
     // A preview-upload hiccup must NOT fail the launch — log and continue.
     try {
       // The console preview reads the body from Turso.
-      await deps.reportMirror.body(report.id, html);
+      // With the header the send will attach, for the dashboard preview (best-effort:
+      // null when it cannot be prepared, and the preview shows the plate).
+      const previewHeader = (await deps.reportMirror.previewHeader?.(target.id, "Launch")) ?? null;
+      await deps.reportMirror.body(report.id, html, previewHeader);
     } catch (uploadErr) {
       console.warn(
         `⚠ Launch preview upload skipped for ${target.name}: ${

@@ -304,6 +304,27 @@ describe("recipes/launch", () => {
     expect(writer.bodies[0]!.html).toContain("Acme Co");
   });
 
+  it("stores the Launch header the send will attach beside the body (2026-12-16)", async () => {
+    const period = new Date().toISOString().slice(0, 7);
+    const seed: Seed = {
+      Websites: websitesSeed().Websites,
+      Reports: [
+        {
+          id: "rec_existing_launch",
+          fields: {
+            "Report ID": "Acme Co — Launch — existing",
+            Site: ["rec_site_acme"],
+            "Report type": "Launch",
+            Period: period,
+          },
+        },
+      ],
+    };
+    await launch(siteOf(), deps(seed));
+    expect(writer.previewHeaderCalls).toEqual([{ siteId: "rec_site_acme", reportType: "Launch" }]);
+    expect(Buffer.from(writer.bodyHeaders[0]!).toString()).toBe("rec_site_acme:Launch");
+  });
+
   it("a failed Turso score refresh fails the draft step", async () => {
     const period = new Date().toISOString().slice(0, 7);
     const seed: Seed = {
