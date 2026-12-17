@@ -14,6 +14,7 @@ import {
   getReportById,
   mirrorSiteInsert,
   storeRedatedBody,
+  getReportPreview,
   unapproveReportIfUnsent,
 } from "../../src/db/fleet-state.js";
 import { redatedBy, redatedMove } from "../../src/reports/report-row.js";
@@ -264,7 +265,7 @@ describe("bindRedateDeps: the nightly's re-date wiring over Turso", () => {
               .where("id", "=", REPORT)
               .execute();
           }
-          return { html: `<p>${r.dueOn}</p>` };
+          return { html: `<p>${r.dueOn}</p>`, previewHeader: new Uint8Array([0xff, 0xd8, 7]) };
         },
         store: async () => {
           throw new Error("the re-date must store through storeRedatedBody");
@@ -277,6 +278,15 @@ describe("bindRedateDeps: the nightly's re-date wiring over Turso", () => {
 
   beforeEach(() => {
     approveMidRender = false;
+  });
+
+  it("stores the rendered header with the re-dated body (2026-12-16)", async () => {
+    await seed();
+    const redate = await bind();
+    expect((await redate.rerender(REPORT, "2026-06-02", null)).stored).toBe(true);
+    const preview = await getReportPreview(db, REPORT);
+    expect(preview?.html).toBe("<p>2026-06-02</p>");
+    expect([...(preview?.previewHeader ?? [])]).toEqual([0xff, 0xd8, 7]);
   });
 
   it("takes the approval back with the move's mark, then stores the body and date", async () => {

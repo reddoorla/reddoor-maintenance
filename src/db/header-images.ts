@@ -35,7 +35,9 @@ export async function storeHeaderImage(
   // and the send renders from the plate stored at send time. Clear it on the
   // site's unsent reports, so their preview falls back to this plate rather than
   // show a header the send will not attach; the next draft or Refresh preview
-  // stores the exact one again. Sent reports keep theirs, as the record.
+  // stores the exact one again. Sent reports keep whatever they hold; the
+  // send does not write one, so a report whose header was cleared while it
+  // waited to send previews the site's current plate afterwards (#2407).
   await db
     .updateTable("reports")
     .set({ preview_header: null })

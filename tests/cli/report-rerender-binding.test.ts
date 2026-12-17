@@ -37,12 +37,15 @@ vi.mock("../../src/db/header-images.js", () => ({
   loadHeaderImage: async () => ({ bytes: new Uint8Array([1]) }),
 }));
 vi.mock("../../src/reports/send/render-from-row.js", () => ({
-  renderReportFromRow: async () => ({ html: "<html></html>" }),
+  renderReportFromRow: async () => ({
+    html: "<html></html>",
+    previewHeader: new Uint8Array([0xff, 0xd8, 7]),
+  }),
 }));
 vi.mock("../../src/db/fleet-state.js", () => ({
   getReportById: async () => REPORT,
   getSiteById: async () => SITE,
-  storeRenderedHtml: async () => {},
+  storeRenderedHtml: vi.fn(async () => {}),
   storeChecklistEvidence: vi.fn(async () => true),
   storeLighthouseScores: vi.fn(async () => true),
   storeGaVisits: vi.fn(async () => true),
@@ -74,9 +77,20 @@ import {
   storeLighthouseScores,
   storeGaVisits,
   storeLeadCounts,
+  storeRenderedHtml,
 } from "../../src/db/fleet-state.js";
 import { listLeadTimestampsForSite } from "../../src/db/submissions.js";
 import { fetchGaVisits, fetchSearch } from "../../src/reports/draft.js";
+
+describe("report --rerender stores the rendered header with the body (2026-12-16)", () => {
+  it("passes the header the render attached through to storeRenderedHtml", async () => {
+    await runReportCommand(undefined, { rerender: "report_X" });
+    const call = vi.mocked(storeRenderedHtml).mock.calls.at(-1)!;
+    expect(call[1]).toBe("report_X");
+    expect(call[2]).toBe("<html></html>");
+    expect([...(call[3] as Uint8Array)]).toEqual([0xff, 0xd8, 7]);
+  });
+});
 
 describe("report --rerender binds the Google Indexed re-measure to the real IO", () => {
   it("measures with fetchSearch over the report's period and stores the search columns with the evidence", async () => {
