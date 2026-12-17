@@ -47,7 +47,8 @@ async function expectEquivalent(rec: RawRecord) {
 
   const got = await rowOf(mirrored, rec.id);
   expect(got).toBeDefined();
-  expect(got).toEqual(mapReportRecord(rec, null));
+  // The mapper never carries `preview_header` (0068): the insert leaves it NULL.
+  expect(got).toEqual({ ...mapReportRecord(rec, null), preview_header: null });
 }
 
 describe("mirrorReportInsert ≡ the importer (the Phase 5 create-side instrument)", () => {

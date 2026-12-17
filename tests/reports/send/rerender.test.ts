@@ -1086,6 +1086,35 @@ describe("redatedRerenderDeps (#2157)", () => {
     expect(bound.stored()).toBe(true);
   });
 
+  it("passes the rendered header through to the conditional write (2026-12-16)", async () => {
+    const HEADER = new Uint8Array([9, 8, 7]);
+    const headers: Array<Uint8Array | null> = [];
+    const bound = redatedRerenderDeps(
+      deps({ render: async () => ({ html: "<p>x</p>", previewHeader: HEADER }) }),
+      "2026-06-02",
+      async (_id, _dueOn, _html, header) => {
+        headers.push(header);
+        return true;
+      },
+    );
+    await rerenderReport(bound.deps, "recREP");
+    expect(headers).toEqual([HEADER]);
+  });
+
+  it("stores null for the header when the renderer gave none", async () => {
+    const headers: Array<Uint8Array | null> = [];
+    const bound = redatedRerenderDeps(
+      deps({ render: async () => ({ html: "<p>x</p>" }) }),
+      "2026-06-02",
+      async (_id, _dueOn, _html, header) => {
+        headers.push(header);
+        return true;
+      },
+    );
+    await rerenderReport(bound.deps, "recREP");
+    expect(headers).toEqual([null]);
+  });
+
   it("says when the conditional write matched nothing", async () => {
     const bound = redatedRerenderDeps(deps(), "2026-06-02", async () => false);
     expect((await rerenderReport(bound.deps, "recREP")).status).toBe("rendered");

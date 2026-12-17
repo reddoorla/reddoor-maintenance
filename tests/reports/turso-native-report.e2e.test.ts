@@ -25,11 +25,13 @@ import {
   mirrorHealthFields,
   mirrorReportPatch,
   getReportHtml,
+  getReportPreview,
   listReportsForSite,
   claimReportForSend,
   releaseSendClaim,
 } from "../../src/db/fleet-state.js";
 import { makeReportMirror } from "../../src/reports/report-mirror.js";
+import { loadHeaderImage, storeHeaderImage } from "../../src/db/header-images.js";
 import { draftReportForSite } from "../../src/reports/draft.js";
 import { sendApprovedReports } from "../../src/reports/send/orchestrate.js";
 
@@ -177,5 +179,76 @@ describe("a Turso-only site receives a report end to end (#646 step 4)", () => {
 
     // 6. The network was never reached for.
     expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
+  });
+  it("the draft stores, for the preview, the very header bytes the send then attaches (2026-12-16)", async () => {
+    const created = await ensureSite(
+      { slug: "hdr-co", displayName: "Hdr Co", url: "https://hdr.example.com" },
+      { store: makeSiteStore(db) },
+    );
+    await seedPassingHealth(created.siteId);
+    await db
+      .updateTable("sites")
+      .set({ report_recipients_to: "client@hdr.example.com" })
+      .where("id", "=", created.siteId)
+      .execute();
+    const plate = await sharp({
+      create: { width: 80, height: 40, channels: 3, background: "#3366cc" },
+    })
+      .jpeg()
+      .toBuffer();
+    await storeHeaderImage(db, created.siteId, {
+      bytes: new Uint8Array(plate),
+      filename: "hdrHeader.jpg",
+      contentType: "image/jpeg",
+      generatedAt: null,
+    });
+
+    const siteRow = await getSiteBySlug(db, "hdr-co");
+    const writer = await makeReportMirror(async () => db);
+    const draft = await draftReportForSite(siteRow!, "Maintenance", {
+      refreshHeader: false,
+      reportMirror: writer,
+    });
+    const reportId = draft.reportRow!.id;
+    const preview = await getReportPreview(db, reportId);
+    expect(preview?.previewHeader).not.toBeNull();
+
+    await mirrorReportPatch(db, reportId, {
+      approved_to_send: 1,
+      approved_at: FRESH,
+      approved_by: "operator",
+    });
+    const attached: Array<{ inlineContentId?: string; content: string }> = [];
+    const result = await sendApprovedReports({
+      sendable: () => listSendableReports(db),
+      roster: () => listSites(db),
+      loadHeaderPlate: async (id) => (await loadHeaderImage(db, id))?.bytes ?? null,
+      resend: {
+        send: async (msg: { attachments?: typeof attached }) => {
+          attached.push(...(msg.attachments ?? []));
+          return { messageId: "msg_hdr" };
+        },
+      } as never,
+      claimForSend: (id, approvedAt, at) => claimReportForSend(db, id, approvedAt, at),
+      releaseSendClaim: (id) => releaseSendClaim(db, id),
+      reportSentMirror: async (id, sentAt, messageId) => {
+        await mirrorReportPatch(db, id, {
+          sent_at: sentAt.toISOString(),
+          ...(messageId !== null ? { resend_message_id: messageId } : {}),
+        });
+      },
+      siteMirror: {
+        health: async () => {},
+        site: async () => {
+          throw new Error("no Launch report here");
+        },
+      },
+    });
+    expect(result.code).toBe(0);
+    const header = attached.find((a) => a.inlineContentId === "hdr-co-header");
+    expect(header).toBeDefined();
+    expect(
+      Buffer.from(preview!.previewHeader!).equals(Buffer.from(header!.content, "base64")),
+    ).toBe(true);
   });
 });

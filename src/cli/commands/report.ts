@@ -364,7 +364,7 @@ async function bindRerender(db: Db): Promise<RerenderDeps> {
     getSite: (id) => getSiteById(db, id),
     loadHeaderPlate: async (id) => (await loadHeaderImage(db, id))?.bytes ?? null,
     render: (site, report, plate) => renderReportFromRow(site, report, plate),
-    store: (id, html) => storeRenderedHtml(db, id, html),
+    store: (id, html, previewHeader) => storeRenderedHtml(db, id, html, previewHeader),
     storeEvidence: (id, checklist, autoEvidence, search) =>
       storeChecklistEvidence(db, id, checklist, autoEvidence, search),
     storeScores: (id, scores) => storeLighthouseScores(db, id, scores),
@@ -392,8 +392,8 @@ export async function bindRedateDeps(
     unapprove: async (id, at, by) => unapproveReportIfUnsent(await getDb(), id, at, by),
     rerender: async (id, dueOn, marker) => {
       const db = await getDb();
-      const bound = redatedRerenderDeps(await bindBase(db), dueOn, (rid, d, html) =>
-        storeRedatedBody(db, rid, d, html, marker),
+      const bound = redatedRerenderDeps(await bindBase(db), dueOn, (rid, d, html, header) =>
+        storeRedatedBody(db, rid, d, html, marker, header),
       );
       const result = await rerenderReport(bound.deps, id);
       return { status: result.status, stored: bound.stored() };

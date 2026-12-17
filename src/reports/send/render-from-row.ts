@@ -1,15 +1,19 @@
-import { siteSlug } from "../../fleet/site-row.js";
 import type { WebsiteRow } from "../../fleet/site-row.js";
 import type { ReportRow } from "../report-fields.js";
 import { emailDate } from "../report-row.js";
 import { resolveCopy } from "../copy.js";
 import { announcementSiteExtras } from "../announcement-email/template.js";
-import { renderReportEmail, type RenderedReportEmail } from "./render-email.js";
+import {
+  renderReportEmail,
+  type PreparedHeader,
+  type RenderedReportEmail,
+} from "./render-email.js";
 import type { ReportData } from "../types.js";
 import { REPORT_WINDOW_DAYS } from "../ga/window.js";
 import { prepareHeaderImage } from "../maintenance-email/header-image.js";
 import { applyReportTypeHeadline } from "../header-image/index.js";
 import { passedAutomatedTests } from "../automated-tests.js";
+import { headerCidFor } from "../preview-images.js";
 
 /**
  * The scores a render cannot proceed without, or a message naming the exact
@@ -27,6 +31,28 @@ export function requireLighthouse(report: ReportRow): NonNullable<ReportRow["lig
   }
   return report.lighthouse;
 }
+
+/**
+ * The header image exactly as the send attaches it: the report type's headline
+ * stamped onto the stored CLEAN plate (all four types are registered — see
+ * assets/index.ts HEADLINE_FILES), then downscaled from the (often multi-MB /
+ * 2400px+) result to email display size, with display dims and a placeholder
+ * color so the template can reserve the box. Needs sharp, so it runs only where
+ * the send renders (Actions, the CLI), never in a dashboard function. Shared by
+ * {@link renderReportFromRow} and the draft, which stores its bytes for the
+ * dashboard preview (`reports.preview_header`).
+ */
+export async function prepareSentHeader(
+  headerPlateBytes: Uint8Array,
+  reportType: string,
+): Promise<PreparedHeader> {
+  const withHeadline = await applyReportTypeHeadline(headerPlateBytes, reportType);
+  return prepareHeaderImage(withHeadline);
+}
+
+/** What {@link renderReportFromRow} returns: the email, plus the header it
+ *  attached, for the stores that keep it beside the body for the preview. */
+export type RenderedReportFromRow = RenderedReportEmail & { previewHeader: Uint8Array };
 
 /**
  * Assemble and render EXACTLY the email a send would produce, from a stored
@@ -49,17 +75,10 @@ export async function renderReportFromRow(
   site: WebsiteRow,
   report: ReportRow,
   headerPlateBytes: Uint8Array,
-): Promise<RenderedReportEmail> {
-  // The stored header is the CLEAN plate; stamp this report type's headline
-  // onto it (all four types are registered — see assets/index.ts HEADLINE_FILES),
-  // then downscale the (often multi-MB / 2400px+) result to email display
-  // size, getting back display dims + a placeholder color so the template can
-  // reserve the box.
-  const withHeadline = await applyReportTypeHeadline(headerPlateBytes, report.reportType);
-  const header = await prepareHeaderImage(withHeadline);
+): Promise<RenderedReportFromRow> {
+  const header = await prepareSentHeader(headerPlateBytes, report.reportType);
 
-  const slug = siteSlug(site.name);
-  const cidName = `${slug}-header`;
+  const cidName = headerCidFor(site.name);
   // Every report's GA numbers cover the same fixed window since P1-73, whatever the
   // report's period: the last 30 complete days in the property's timezone.
   const gaPeriodDays = REPORT_WINDOW_DAYS;
@@ -95,9 +114,10 @@ export async function renderReportFromRow(
     ...(report.reportType === "Announcement" ? announcementSiteExtras(site) : {}),
   };
 
-  return renderReportEmail(reportData, {
+  const email = await renderReportEmail(reportData, {
     header,
     cidName,
     subjectOverride: report.subjectOverride ?? undefined,
   });
+  return { ...email, previewHeader: header.bytes };
 }

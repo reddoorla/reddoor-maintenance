@@ -255,6 +255,10 @@ export interface ReportsTable {
   checklist: string | null;
   checklist_auto_evidence: string | null;
   rendered_html: string | null;
+  /** Migration 0068. The header JPEG exactly as the send attaches it, stored
+   *  beside `rendered_html` for the dashboard preview. Never selected by a list
+   *  read: like the body, it is fetched only by the preview. */
+  preview_header: Uint8Array | null;
   /** P1-28 (migrations 0038–0039). Set when the operator decided the draft will
    *  not be sent; NULL on every live row. */
   withdrawn_at: string | null;

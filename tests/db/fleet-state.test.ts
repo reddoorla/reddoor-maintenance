@@ -30,6 +30,7 @@ import {
   storeLeadCounts,
   getReportById,
   getReportHtml,
+  getReportPreview,
   listAllReports,
 } from "../../src/db/fleet-state.js";
 import { openCapturingDb } from "./query-plan-harness.js";
@@ -507,6 +508,8 @@ describe("report LIST reads never haul the rendered_html body", () => {
     await listAllReports(h.db);
     const sql = h.captured.map((c) => c.sql).join("\n");
     expect(sql).not.toMatch(/"reports"\."rendered_html"|select\s+\*/i);
+    // Nor the preview header (0068), the other per-report blob.
+    expect(sql).not.toContain('"preview_header"');
     // The null-ness is still needed (it drives renderedHtmlAttachment), so it must
     // be computed in SQL rather than by shipping the body.
     expect(sql).toMatch(/rendered_html is not null/i);
@@ -516,7 +519,7 @@ describe("report LIST reads never haul the rendered_html body", () => {
     const pragma = await h.client.execute("SELECT name FROM pragma_table_info('reports')");
     for (const row of pragma.rows) {
       const col = String(row.name);
-      if (col === "rendered_html") continue;
+      if (col === "rendered_html" || col === "preview_header") continue;
       expect(sql, `reports column '${col}' missing from the list read's select`).toContain(
         `"${col}"`,
       );
@@ -991,5 +994,51 @@ describe("storeRenderedHtml", () => {
     await storeRenderedHtml(db, "recRPT_H2", "<html>old</html>");
     await storeRenderedHtml(db, "recRPT_H2", "<html>new</html>");
     expect((await getReportHtml(db, "recRPT_H2"))?.html).toBe("<html>new</html>");
+  });
+
+  // 2026-12-16: the header the send attaches, kept beside the body for the
+  // dashboard preview.
+  it("stores the header beside the body, and the preview read returns both with the site's name", async () => {
+    const db = await seeded([RICH]);
+    await insert(db, "recRPT_P");
+    await storeRenderedHtml(db, "recRPT_P", "<html>b</html>", new Uint8Array([7, 7, 7]));
+    const p = await getReportPreview(db, "recRPT_P");
+    expect(p?.html).toBe("<html>b</html>");
+    expect(p?.siteName).toBe("Acme Gallery");
+    expect(p?.siteId).toBe("recRICH");
+    expect([...(p?.previewHeader ?? [])]).toEqual([7, 7, 7]);
+  });
+
+  it("a body stored without a header clears the old one, so no stale image sits beside it", async () => {
+    const db = await seeded([RICH]);
+    await insert(db, "recRPT_P2");
+    await storeRenderedHtml(db, "recRPT_P2", "<html>1</html>", new Uint8Array([7]));
+    await storeRenderedHtml(db, "recRPT_P2", "<html>2</html>");
+    expect((await getReportPreview(db, "recRPT_P2"))?.previewHeader).toBeNull();
+  });
+
+  it("the preview read is null for a report with no body, and for an unknown id", async () => {
+    const db = await seeded([RICH]);
+    await insert(db, "recRPT_P3");
+    expect(await getReportPreview(db, "recRPT_P3")).toBeNull();
+    expect(await getReportPreview(db, "recNOPE")).toBeNull();
+  });
+
+  it("a re-mirror of the row keeps the stored header", async () => {
+    const db = await seeded([RICH]);
+    await insert(db, "recRPT_P4");
+    await storeRenderedHtml(db, "recRPT_P4", "<html>b</html>", new Uint8Array([5]));
+    await mirrorReportInsert(db, { id: "recRPT_P4", fields: { "Report ID": "RH" } });
+    expect([...((await getReportPreview(db, "recRPT_P4"))?.previewHeader ?? [])]).toEqual([5]);
+  });
+});
+
+describe("getReportById stays body-free (2026-12-16)", () => {
+  it("selects neither the body nor the preview header, and still knows whether a body exists", async () => {
+    const h = await openCapturingDb();
+    await getReportById(h.db, "recX");
+    const sql = h.captured.map((c) => c.sql).join("\n");
+    expect(sql).not.toMatch(/"rendered_html"|"preview_header"|select\s+\*/i);
+    expect(sql).toMatch(/rendered_html is not null/i);
   });
 });

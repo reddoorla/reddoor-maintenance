@@ -74,6 +74,7 @@ describe("runMigrations", () => {
       "0065_reports_leads_current",
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
+      "0068_reports_preview_header",
     ]);
     const tables = await client.execute(
       "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
@@ -159,6 +160,7 @@ describe("runMigrations", () => {
       "0065_reports_leads_current",
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
+      "0068_reports_preview_header",
     ]);
   });
 
@@ -248,6 +250,7 @@ describe("runMigrations", () => {
       "0065_reports_leads_current",
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
+      "0068_reports_preview_header",
     ]);
   });
 
@@ -340,6 +343,7 @@ describe("runMigrations", () => {
       "0065_reports_leads_current",
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
+      "0068_reports_preview_header",
     ]);
   });
 });

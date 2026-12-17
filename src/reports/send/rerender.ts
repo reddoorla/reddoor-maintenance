@@ -33,8 +33,10 @@ export type RerenderDeps = {
     site: WebsiteRow,
     report: ReportRow,
     headerPlate: Uint8Array,
-  ) => Promise<{ html: string }>;
-  store: (reportId: string, html: string) => Promise<void>;
+  ) => Promise<{ html: string; previewHeader?: Uint8Array }>;
+  /** Stores the body and, beside it, the header the send attaches (for the
+   *  dashboard preview; null when the renderer gave none). */
+  store: (reportId: string, html: string, previewHeader: Uint8Array | null) => Promise<void>;
   storeEvidence: (
     reportId: string,
     checklist: Record<string, boolean>,
@@ -208,8 +210,8 @@ export async function rerenderReport(
     };
   }
 
-  const { html } = await deps.render(site, current, plate);
-  await deps.store(reportId, html);
+  const { html, previewHeader } = await deps.render(site, current, plate);
+  await deps.store(reportId, html, previewHeader ?? null);
   return {
     status: "rendered",
     reportId,
@@ -239,7 +241,12 @@ export async function rerenderReport(
 export function redatedRerenderDeps(
   base: RerenderDeps,
   dueOn: string,
-  storeBody: (reportId: string, dueOn: string, html: string) => Promise<boolean>,
+  storeBody: (
+    reportId: string,
+    dueOn: string,
+    html: string,
+    previewHeader: Uint8Array | null,
+  ) => Promise<boolean>,
 ): { deps: RerenderDeps; stored: () => boolean } {
   let stored = false;
   return {
@@ -249,8 +256,8 @@ export function redatedRerenderDeps(
         const row = await base.getReport(id);
         return row && { ...row, dueOn };
       },
-      store: async (id, html) => {
-        stored = await storeBody(id, dueOn, html);
+      store: async (id, html, previewHeader) => {
+        stored = await storeBody(id, dueOn, html, previewHeader);
       },
     },
     stored: () => stored,

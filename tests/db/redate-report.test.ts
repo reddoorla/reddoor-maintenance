@@ -90,6 +90,32 @@ describe("storeRedatedBody", () => {
   });
 });
 
+describe("storeRedatedBody's preview header (2026-12-16)", () => {
+  const header = async () => {
+    const r = await db
+      .selectFrom("reports")
+      .select("preview_header")
+      .where("id", "=", REPORT)
+      .executeTakeFirstOrThrow();
+    return r.preview_header === null ? null : [...new Uint8Array(r.preview_header)];
+  };
+
+  it("replaces the header with the body when the write matches", async () => {
+    await seed({ preview_header: new Uint8Array([1, 1]) });
+    const NEW = new Uint8Array([2, 2, 2]);
+    expect(await storeRedatedBody(db, REPORT, "2026-06-02", "<p>06-02</p>", null, NEW)).toBe(true);
+    expect(await header()).toEqual([2, 2, 2]);
+  });
+
+  it("leaves the header as it was when the write is refused", async () => {
+    await seed({ preview_header: new Uint8Array([1, 1]), approved_to_send: 1 });
+    expect(
+      await storeRedatedBody(db, REPORT, "2026-06-02", "<p>06-02</p>", null, new Uint8Array([2])),
+    ).toBe(false);
+    expect(await header()).toEqual([1, 1]);
+  });
+});
+
 describe("storeRedatedBody's take-back mark", () => {
   const A = "nightly: due date moved 2026-05-30 → 2026-06-01";
   const B = "nightly: due date moved 2026-06-01 → 2026-06-02";

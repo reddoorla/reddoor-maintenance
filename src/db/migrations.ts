@@ -875,4 +875,15 @@ export const MIGRATIONS: Migration[] = [
     id: "0067_sites_forms_from",
     sql: `ALTER TABLE sites ADD COLUMN forms_from TEXT;`,
   },
+  {
+    // 2026-12-16: the header image exactly as the send attaches it (the plate
+    // with the report type's headline stamped on, downscaled; render-from-row's
+    // `prepareSentHeader`), written beside `rendered_html` by every path that
+    // renders with sharp. The dashboard preview serves it in place of the
+    // body's `cid:` header, which a browser cannot load; no function bundles
+    // sharp, so the preview cannot make it. NULL on a body rendered before
+    // this, where the preview falls back to the site's plate. Add-only.
+    id: "0068_reports_preview_header",
+    sql: `ALTER TABLE reports ADD COLUMN preview_header BLOB;`,
+  },
 ];

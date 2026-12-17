@@ -637,9 +637,14 @@ function scenarios(state: { createdId: string; reservedId: string }): Scenario[]
       run: (db) => fleetState.findReportByMessageId(db, "msg_probe"),
     },
     {
-      name: "getReportHtml (preview route)",
+      name: "getReportHtml (stored body read)",
       covers: ["getReportHtml"],
       run: (db) => fleetState.getReportHtml(db, "recA"),
+    },
+    {
+      name: "getReportPreview (preview route: body, header, site name)",
+      covers: ["getReportPreview"],
+      run: (db) => fleetState.getReportPreview(db, "recA"),
     },
     {
       name: "mirrorSiteField (editor write-through)",
