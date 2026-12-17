@@ -759,18 +759,25 @@ function collectFleetAttentionItems(
   // The rows a dead-letter slug resolves against. The cockpit passes the WHOLE
   // roster, as the digest does: ingest and replay place a lead by `getSiteBySlug`,
   // which ignores status, so an archived site's slug is known, not "NO fleet site",
-  // and OD 87 holds it on both surfaces alike.
+  // and OD 87 holds it on both surfaces alike. The preflight collector resolves a
+  // report's site against these rows too (P1-163), as the send does.
   deadLetterSites: WebsiteRow[] = sites,
   // P1-78c. The latest `fleet_daily` row's per-site dependency readings, from which
   // a package's age is read. Null on a blip or before the first night: no deps items.
   deps: LatestDeps | null = null,
 ): AttentionItem[] {
   const depsItems = collectDepsAlerts(sites, deps, baseUrl, now);
+  // P1-163. The preflight collector's "site-not-found" means the send will fail, and
+  // the send resolves a report's site against the WHOLE roster (listSites), so the
+  // lookup here must too: against the visible map alone, an approved Launch on a
+  // `building` row read as unlinked while the send went out (Julia Johnson, 12-16).
+  // Ids are unique, so the order this roster carries for slugs does not matter here.
+  const rosterById = new Map<string, WebsiteRow>(deadLetterSites.map((w) => [w.id, w]));
   return [
     ...collectVulnAlerts(sites, baseUrl),
     ...collectLighthouseAlerts(sites, baseUrl),
     ...collectDeliveryFailures(reports, sitesById, baseUrl),
-    ...collectPreflightBlocked(reports, sitesById, baseUrl, now),
+    ...collectPreflightBlocked(reports, rosterById, baseUrl, now),
     ...collectRenovateAlerts(sites, baseUrl, now),
     ...collectCiAlerts(sites, baseUrl, now),
     ...collectAnalyticsFailures(sites, baseUrl, now),

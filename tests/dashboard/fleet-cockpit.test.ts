@@ -683,6 +683,68 @@ function report(over: Partial<ReportRow> = {}): ReportRow {
   } as ReportRow;
 }
 
+describe("buildCockpitModel — preflight site-not-found (P1-163)", () => {
+  // Every item the model carries, on a card or cardless.
+  const allItems = (m: CockpitModel): AttentionItem[] => [
+    ...m.cards.flatMap((c) => c.items),
+    ...(m.cardless ?? []),
+  ];
+  const siteNotFound = (m: CockpitModel) =>
+    allItems(m).filter((it) => it.kind === "preflight" && it.title.includes("site-not-found"));
+
+  // Julia Johnson, 12-16: a Launch report approved while its site row was still
+  // `building`. The send resolves the site against the whole roster (listSites) and
+  // sent it; the cockpit mapped only visible rows and called it unlinked.
+  it("raises no site-not-found for an approved report whose site row is `building`", () => {
+    const m = buildCockpitModel(
+      [
+        site({ id: "recLIVE", name: "Live Co", status: "maintained" }),
+        site({ id: "recBUILD", name: "Julia Johnson", status: "building" }),
+      ],
+      [report({ id: "recLAUNCH", siteId: "recBUILD", reportType: "Launch", approvedToSend: true })],
+      {},
+      BASE,
+      NOW,
+    );
+    expect(siteNotFound(m)).toEqual([]);
+  });
+
+  it("still surfaces a `building` site's real send blocker, under the site's own name", () => {
+    const m = buildCockpitModel(
+      [
+        site({
+          id: "recBUILD",
+          name: "Julia Johnson",
+          status: "building",
+          reportRecipientsTo: null,
+        }),
+      ],
+      [report({ id: "recLAUNCH", siteId: "recBUILD", reportType: "Launch", approvedToSend: true })],
+      {},
+      BASE,
+      NOW,
+    );
+    const preflight = allItems(m).filter((it) => it.kind === "preflight");
+    expect(preflight.map((it) => [it.key, it.siteName, it.severity, it.url])).toEqual([
+      ["preflight:recLAUNCH:approved", "Julia Johnson", "critical", `${BASE}/s/julia-johnson`],
+    ]);
+    expect(preflight[0]!.title).not.toContain("site-not-found");
+  });
+
+  it("still raises site-not-found for a report whose site id matches no row", () => {
+    const m = buildCockpitModel(
+      [site({ id: "recLIVE", name: "Live Co", status: "maintained" })],
+      [report({ id: "recORPHAN", siteId: "recGHOST", approvedToSend: true })],
+      {},
+      BASE,
+      NOW,
+    );
+    expect(siteNotFound(m).map((it) => [it.key, it.siteName, it.severity])).toEqual([
+      ["preflight:recORPHAN:approved", "(unlinked site)", "critical"],
+    ]);
+  });
+});
+
 describe("buildCockpitModel", () => {
   it("only includes Status-visible sites (maintenance or launch period)", () => {
     const m = buildCockpitModel(
