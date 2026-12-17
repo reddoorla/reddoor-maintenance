@@ -82,6 +82,43 @@ describe("collectAttention", () => {
     expect(items.filter((i) => i.kind === "deploy").map((i) => i.key)).toEqual(["deploy:live"]);
   });
 
+  it("raises site-not-found only for a dangling site id, never for a `building` row (P1-163)", async () => {
+    const approvedLaunch = (id: string, siteId: string): RawRow => ({
+      id,
+      fields: {
+        "Report ID": `${id} — Launch`,
+        Site: [siteId],
+        "Report type": "Launch",
+        "Draft ready": true,
+        "Approved to send": true,
+      },
+    });
+    const tables = {
+      Reports: [
+        approvedLaunch("rec_rpt_build", "rec_site_build"),
+        approvedLaunch("rec_rpt_ghost", "rec_site_ghost"),
+      ],
+      Websites: [
+        {
+          id: "rec_site_build",
+          fields: { Name: "Julia Johnson", url: "https://jj.example.com", Status: "building" },
+        },
+      ],
+    };
+    const items = await collectAttention({
+      ...rowsOf(tables),
+      baseUrl: BASE_URL,
+      notifyBounces: new Map(),
+      deadLetters: new Map(),
+    });
+    const siteNotFound = items.filter(
+      (i) => i.kind === "preflight" && i.title.includes("site-not-found"),
+    );
+    expect(siteNotFound.map((i) => [i.key, i.siteName])).toEqual([
+      ["preflight:rec_rpt_ghost:approved", "(unlinked site)"],
+    ]);
+  });
+
   it("builds sitesById and merges both collectors' items", async () => {
     const tables = { Reports: [bouncedReport()], Websites: [vulnSite()] };
     const items = await collectAttention({ ...rowsOf(tables), baseUrl: BASE_URL });
