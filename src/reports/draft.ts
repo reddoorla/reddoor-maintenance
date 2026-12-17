@@ -15,6 +15,7 @@ import { searchEnrichment, type ReportRow } from "./report-fields.js";
 import { emailDate } from "./report-row.js";
 import { createReportDraft } from "./create-report.js";
 import type { ReportMirror } from "./report-mirror.js";
+import { headerCidFor } from "./preview-images.js";
 import type { SiteMirror } from "../db/site-mirror.js";
 import { queueDraft, type QueueOutcome } from "./queue.js";
 import { autoTickChecklist } from "./auto-tick.js";
@@ -300,7 +301,7 @@ export async function draftReportForSite(
   const evidence = autoTickChecklist(siteRow, reportType, completedOn, { search: searchResult });
   const autoEvidence = Object.fromEntries(evidence);
 
-  const cidName = `${slug}-header`;
+  const cidName = headerCidFor(siteRow.name);
   const { html } = await renderReportHtml({
     siteName: siteRow.name,
     siteUrl: siteRow.url,
@@ -484,7 +485,10 @@ async function storeAndQueueDraft(
   html: string,
   store: ReportMirror,
 ): Promise<QueueOutcome> {
-  await store.body(report.id, html);
+  const previewHeader = store.previewHeader
+    ? await store.previewHeader(report.siteId, report.reportType)
+    : null;
+  await store.body(report.id, html, previewHeader);
   return queueDraft(report, store);
 }
 

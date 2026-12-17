@@ -355,8 +355,12 @@ const CHECKLIST_BY_FIELD: ReadonlyArray<{ field: string; key: string }> = [
 ].map((i) => ({ field: i.field, key: i.key }));
 
 /** Map one raw Reports record. `renderedHtml` is supplied by the caller; pass
- *  null when there is no body. */
-export function mapReportRecord(rec: RawRecord, renderedHtml: string | null): ReportsTable {
+ *  null when there is no body. Never carries `preview_header`: the record holds
+ *  no header, so an insert or a re-mirror leaves the stored one alone. */
+export function mapReportRecord(
+  rec: RawRecord,
+  renderedHtml: string | null,
+): Omit<ReportsTable, "preview_header"> {
   const f = rec.fields;
   const linkSites = (f["Site"] as string[] | undefined) ?? [];
   const checklist: Record<string, boolean> = {};

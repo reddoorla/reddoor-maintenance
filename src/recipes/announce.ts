@@ -211,7 +211,10 @@ export async function announce(deps: AnnounceDeps): Promise<AnnounceResult> {
       // A preview-upload hiccup must NOT fail the site — log and continue.
       try {
         // Store the body in Turso — the console's preview route reads it there.
-        await writer.body(report.id, html);
+        // With the header the send will attach, for the dashboard preview (best-effort:
+        // null when it cannot be prepared, and the preview shows the plate).
+        const previewHeader = (await writer.previewHeader?.(w.id, "Announcement")) ?? null;
+        await writer.body(report.id, html, previewHeader);
       } catch (uploadErr) {
         console.warn(
           `⚠ Announcement preview upload skipped for ${w.name}: ${

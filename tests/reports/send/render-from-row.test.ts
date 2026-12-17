@@ -32,6 +32,7 @@ vi.mock("../../../src/reports/header-image/index.js", () => ({
 
 const { renderReportFromRow } = await import("../../../src/reports/send/render-from-row.js");
 const { rerenderReport } = await import("../../../src/reports/send/rerender.js");
+const { headerCidFor } = await import("../../../src/reports/preview-images.js");
 
 const PLATE = new Uint8Array([1, 2, 3]);
 
@@ -144,6 +145,22 @@ describe("renderReportFromRow", () => {
     expect(r.html).toContain("cid:acme-co-header");
   });
 
+  it("returns as previewHeader exactly the header bytes it attached (2026-12-16)", async () => {
+    // The dashboard preview serves these bytes in place of `cid:acme-co-header`,
+    // so they must be the attachment's, not a second rendering of it.
+    const r = await renderReportFromRow(site(), report(), PLATE);
+    const header = r.attachments.find((a) => a.inlineContentId === "acme-co-header");
+    expect(header).toBeDefined();
+    expect(Buffer.from(header!.content as string, "base64")).toEqual(Buffer.from(r.previewHeader));
+    expect([...r.previewHeader]).toEqual([255, 216, 255]);
+  });
+
+  it("names the header cid as the preview looks it up (headerCidFor)", async () => {
+    const r = await renderReportFromRow(site({ name: "Julia Johnson" }), report(), PLATE);
+    expect(r.html).toContain(`cid:${headerCidFor("Julia Johnson")}`);
+    expect(headerCidFor("Julia Johnson")).toBe("julia-johnson-header");
+  });
+
   it("drops a checklist row whose stored evidence is n/a (decision 17), keeping the rest", async () => {
     const r = await renderReportFromRow(
       site(),
@@ -227,6 +244,28 @@ describe("refresh preview (rerender through renderReportFromRow)", () => {
     expect(stored).toHaveLength(1);
     expect(stored[0]).not.toContain("CMS Checked");
     expect(stored[0]).toContain("Uptime Checked");
+  });
+
+  it("stores the attached header beside the body (2026-12-16)", async () => {
+    const headers: Array<Uint8Array | null> = [];
+    const r = await rerenderReport(
+      {
+        getReport: async () => report(),
+        getSite: async () => site(),
+        loadHeaderPlate: async () => PLATE,
+        render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
+        store: async (_id, _html, header) => {
+          headers.push(header);
+        },
+        storeEvidence: async () => true,
+        storeScores: async () => true,
+        now: () => new Date("2026-09-28T12:00:00Z"),
+      },
+      "recREP",
+    );
+    expect(r.status).toBe("rendered");
+    expect(headers).toHaveLength(1);
+    expect([...(headers[0] ?? [])]).toEqual([255, 216, 255]);
   });
 });
 

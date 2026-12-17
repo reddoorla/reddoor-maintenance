@@ -29,6 +29,7 @@ import {
 } from "../db/fleet-state.js";
 import type { ReportRow } from "./report-row.js";
 import { listLeadTimestampsForSite } from "../db/submissions.js";
+import { loadHeaderImage } from "../db/header-images.js";
 
 /** The drafting path's whole report surface. Injected as ONE object rather than
  *  as separate parameters because they share a db handle and always travel
@@ -48,8 +49,16 @@ export type ReportMirror = {
   /** Every report for one site — the single-queue rule's and the period
    *  derivation's read. */
   forSite: (siteId: string) => Promise<ReportRow[]>;
-  /** A freshly rendered body for an existing row. */
-  body: (reportId: string, html: string) => Promise<void>;
+  /** A freshly rendered body for an existing row, with the header the send
+   *  would attach stored beside it for the dashboard preview (null or absent:
+   *  none, and the preview shows the site's plate). */
+  body: (reportId: string, html: string, previewHeader?: Uint8Array | null) => Promise<void>;
+  /** 2026-12-16: the header the send would attach for this site and report
+   *  type (`prepareSentHeader` over the stored plate), or null when the site
+   *  has no plate or it could not be prepared. Best-effort: never throws, since
+   *  the preview falls back to the plate. Optional so a fake mirror need not
+   *  answer it; absent, the draft stores no header. */
+  previewHeader?: (siteId: string, reportType: string) => Promise<Uint8Array | null>;
   /** Columns just written to an existing row. */
   patch: (reportId: string, patch: ReportMirrorPatch) => Promise<void>;
   /** P1-127: when each of one site's leads arrived, for the report's LEADS block.
@@ -109,7 +118,23 @@ export async function makeReportMirror(
       return row;
     },
     forSite: (siteId) => listReportsForSite(db, siteId),
-    body: (reportId, html) => run(reportId, "body", (d) => storeRenderedHtml(d, reportId, html)),
+    body: (reportId, html, previewHeader) =>
+      run(reportId, "body", (d) => storeRenderedHtml(d, reportId, html, previewHeader ?? null)),
+    previewHeader: async (siteId, reportType) => {
+      try {
+        const plate = await loadHeaderImage(db, siteId);
+        if (!plate) return null;
+        // Imported here, not at the top: sharp is loaded only by a draft that
+        // gets this far.
+        const { prepareSentHeader } = await import("./send/render-from-row.js");
+        return (await prepareSentHeader(plate.bytes, reportType)).bytes;
+      } catch (e) {
+        console.warn(
+          `⚠ preview header not stored for site ${siteId}: ${(e as Error).message} — the preview shows the plate`,
+        );
+        return null;
+      }
+    },
     patch: (reportId, patch) =>
       run(reportId, "patch", (d) => mirrorReportPatch(d, reportId, patch)),
     leadsForSite: (site) => listLeadTimestampsForSite(db, site),

@@ -13,6 +13,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { renderReportFromRow } from "../../src/reports/send/render-from-row.js";
+import { prepareHeaderImage } from "../../src/reports/maintenance-email/header-image.js";
 import { openDb, type Db } from "../../src/db/client.js";
 import { makeSiteStore } from "../../src/db/site-create.js";
 import { ensureSite } from "../../src/fleet/ensure-site.js";
@@ -25,11 +29,14 @@ import {
   mirrorHealthFields,
   mirrorReportPatch,
   getReportHtml,
+  getReportPreview,
+  getReportById,
   listReportsForSite,
   claimReportForSend,
   releaseSendClaim,
 } from "../../src/db/fleet-state.js";
 import { makeReportMirror } from "../../src/reports/report-mirror.js";
+import { loadHeaderImage, storeHeaderImage } from "../../src/db/header-images.js";
 import { draftReportForSite } from "../../src/reports/draft.js";
 import { sendApprovedReports } from "../../src/reports/send/orchestrate.js";
 
@@ -178,4 +185,62 @@ describe("a Turso-only site receives a report end to end (#646 step 4)", () => {
     // 6. The network was never reached for.
     expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
   });
+  // The real canvas-sized plate, so the report type's headline is actually
+  // stamped: on a smaller plate the stamp is skipped and every type's header is
+  // the same bytes, which could not tell a header made for the wrong type.
+  it.each(["Maintenance", "Testing"] as const)(
+    "a %s draft stores, for the preview, the very header bytes the send then attaches (2026-12-16)",
+    async (reportType) => {
+      const created = await ensureSite(
+        { slug: "hdr-co", displayName: "Hdr Co", url: "https://hdr.example.com" },
+        { store: makeSiteStore(db) },
+      );
+      await seedPassingHealth(created.siteId);
+      await db
+        .updateTable("sites")
+        .set({ report_recipients_to: "client@hdr.example.com" })
+        .where("id", "=", created.siteId)
+        .execute();
+      const plate = await readFile(
+        fileURLToPath(
+          new URL("../../src/reports/header-image/assets/plate-clean.png", import.meta.url),
+        ),
+      );
+      await storeHeaderImage(db, created.siteId, {
+        bytes: new Uint8Array(plate),
+        filename: "hdrHeader.png",
+        contentType: "image/png",
+        generatedAt: null,
+      });
+
+      const siteRow = await getSiteBySlug(db, "hdr-co");
+      const writer = await makeReportMirror(async () => db);
+      const draft = await draftReportForSite(siteRow!, reportType, {
+        refreshHeader: false,
+        reportMirror: writer,
+      });
+      const reportId = draft.reportRow!.id;
+      const preview = await getReportPreview(db, reportId);
+      expect(preview?.previewHeader).not.toBeNull();
+
+      // What the send attaches: `sendOne` renders through renderReportFromRow
+      // (orchestrate.ts) from the stored row and the plate stored at send time.
+      // Called directly, so the Testing send gate (not what this proves) stays out.
+      const row = await getReportById(db, reportId);
+      const rendered = await renderReportFromRow(
+        siteRow!,
+        row!,
+        (await loadHeaderImage(db, created.siteId))!.bytes,
+      );
+      const attached = rendered.attachments as Array<{ inlineContentId?: string; content: string }>;
+      const header = attached.find((a) => a.inlineContentId === "hdr-co-header");
+      expect(header).toBeDefined();
+      expect(
+        Buffer.from(preview!.previewHeader!).equals(Buffer.from(header!.content, "base64")),
+      ).toBe(true);
+      // The stamp ran: the stored header is not the unstamped plate's.
+      const plain = await prepareHeaderImage(new Uint8Array(plate));
+      expect(Buffer.from(preview!.previewHeader!).equals(Buffer.from(plain.bytes))).toBe(false);
+    },
+  );
 });

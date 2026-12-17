@@ -613,7 +613,7 @@ function checklistFromStored(raw: string | null): Record<string, boolean> {
  * CONTENT without the type changing to say so.
  */
 function reportRowFromDb(
-  r: Omit<Selectable<ReportsTable>, "rendered_html">,
+  r: Omit<Selectable<ReportsTable>, "rendered_html" | "preview_header">,
   hasRenderedHtml: boolean,
 ): ReportRow {
   const p = r.lighthouse_performance;
@@ -965,11 +965,12 @@ export async function storeRedatedBody(
   dueOn: string,
   html: string,
   marker: RedatedMarker | null = null,
+  previewHeader: Uint8Array | null = null,
 ): Promise<boolean> {
   const mark = marker !== null && "was" in marker ? { unapproved_by: marker.now } : {};
   let q = db
     .updateTable("reports")
-    .set({ rendered_html: html, due_on: dueOn, ...mark })
+    .set({ rendered_html: html, preview_header: previewHeader, due_on: dueOn, ...mark })
     .where("id", "=", reportId)
     .where("draft_ready", "=", 1)
     .where("approved_to_send", "=", 0)
@@ -1080,8 +1081,20 @@ export async function insertReportRow(db: Db, rec: RawRecord): Promise<void> {
  * that already had a body — correct for an import, wrong here: a refresh whose
  * entire purpose is showing the newest commentary must overwrite.
  */
-export async function storeRenderedHtml(db: Db, reportId: string, html: string): Promise<void> {
-  await db.updateTable("reports").set({ rendered_html: html }).where("id", "=", reportId).execute();
+export async function storeRenderedHtml(
+  db: Db,
+  reportId: string,
+  html: string,
+  previewHeader: Uint8Array | null = null,
+): Promise<void> {
+  // The header is written with the body, always: a body stored without one
+  // clears the old header rather than leaving an image from an earlier plate
+  // beside it, and the preview then falls back to the site's current plate.
+  await db
+    .updateTable("reports")
+    .set({ rendered_html: html, preview_header: previewHeader })
+    .where("id", "=", reportId)
+    .execute();
 }
 
 export async function storeChecklistEvidence(
@@ -1170,10 +1183,17 @@ export async function storeGaVisits(
   return res.numUpdatedRows > 0n;
 }
 
-/** By report id (the PK) — approve-report's read. */
+/** By report id (the PK) — approve-report's read. Body-free like the list
+ *  reads: it was `selectAll`, which hauled the body and, since 0068, the
+ *  preview header (~0.1–0.3 MB) into every approve. */
 export async function getReportById(db: Db, id: string): Promise<ReportRow | null> {
-  const r = await db.selectFrom("reports").selectAll().where("id", "=", id).executeTakeFirst();
-  return r ? reportRowFromDb(r, r.rendered_html !== null) : null;
+  const r = await db
+    .selectFrom("reports")
+    .select(REPORT_LIST_COLUMNS)
+    .select(HAS_RENDERED_HTML)
+    .where("id", "=", id)
+    .executeTakeFirst();
+  return r ? reportRowFromDb(r, r.has_rendered_html !== 0) : null;
 }
 
 /** By Resend message id — the resend-webhook's report lookup (#539 Phase 6 step 2,
@@ -1193,7 +1213,35 @@ export async function findReportByMessageId(db: Db, messageId: string): Promise<
   return r ? reportRowFromDb(r, r.has_rendered_html !== 0) : null;
 }
 
-/** The preview route's read: the stored rendered body, or null when the report
+/** The dashboard preview's read (2026-12-16): the stored body, the header the
+ *  send would attach as stored beside it (null on a body rendered before 0068,
+ *  or cleared by a new plate), and the site, for the plate fallback. Null when
+ *  the report has no body. */
+export async function getReportPreview(
+  db: Db,
+  id: string,
+): Promise<{
+  html: string;
+  siteId: string | null;
+  previewHeader: Uint8Array | null;
+} | null> {
+  const r = await db
+    .selectFrom("reports")
+    .select(["rendered_html", "preview_header", "site_id"])
+    .where("id", "=", id)
+    .executeTakeFirst();
+  if (!r || r.rendered_html === null) return null;
+  // libSQL hands a BLOB back as an ArrayBuffer on some drivers (header-images.ts).
+  const raw = r.preview_header as unknown as ArrayBufferLike | Uint8Array | null;
+  const bytes = raw === null || raw === undefined ? null : new Uint8Array(raw as ArrayBufferLike);
+  return {
+    html: r.rendered_html,
+    siteId: r.site_id,
+    previewHeader: bytes && bytes.length > 0 ? bytes : null,
+  };
+}
+
+/** The stored rendered body alone (the preview reads {@link getReportPreview}), or null when the report
  *  has none (imported while its signed URL was expired, or predates rendering). */
 export async function getReportHtml(
   db: Db,

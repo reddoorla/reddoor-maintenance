@@ -22,6 +22,10 @@ export type FakeReportWriter = ReportMirror & {
   /** Every record handed to `create` (the PRIMARY insert), in order. */
   inserts: Array<{ id: string; fields: Record<string, unknown> }>;
   bodies: Array<{ id: string; html: string }>;
+  /** The preview header stored with each body, in `bodies`' order (2026-12-16). */
+  bodyHeaders: Array<Uint8Array | null>;
+  /** Every `previewHeader` request: the site and the report type it was asked for. */
+  previewHeaderCalls: Array<{ siteId: string; reportType: string }>;
   patches: Array<{ id: string; patch: ReportMirrorPatch }>;
   /** What `forSite` answers with: the seeded rows plus every inserted one. */
   rows: ReportRow[];
@@ -30,12 +34,16 @@ export type FakeReportWriter = ReportMirror & {
 export function makeFakeReportWriter(seed: ReportRow[] = []): FakeReportWriter {
   const inserts: FakeReportWriter["inserts"] = [];
   const bodies: FakeReportWriter["bodies"] = [];
+  const bodyHeaders: FakeReportWriter["bodyHeaders"] = [];
+  const previewHeaderCalls: FakeReportWriter["previewHeaderCalls"] = [];
   const patches: FakeReportWriter["patches"] = [];
   const rows: ReportRow[] = [...seed];
 
   return {
     inserts,
     bodies,
+    bodyHeaders,
+    previewHeaderCalls,
     patches,
     rows,
     create: async (rec) => {
@@ -45,8 +53,15 @@ export function makeFakeReportWriter(seed: ReportRow[] = []): FakeReportWriter {
       return row;
     },
     forSite: async (siteId) => rows.filter((r) => r.siteId === siteId),
-    body: async (id, html) => {
+    body: async (id, html, previewHeader) => {
       bodies.push({ id, html });
+      bodyHeaders.push(previewHeader ?? null);
+    },
+    // A stand-in header naming what it was made for, so a test can tell a header
+    // made for the wrong site or report type from the right one.
+    previewHeader: async (siteId, reportType) => {
+      previewHeaderCalls.push({ siteId, reportType });
+      return new Uint8Array(Buffer.from(`${siteId}:${reportType}`));
     },
     patch: async (id, patch: ReportMirrorPatch) => {
       patches.push({ id, patch });
