@@ -89,16 +89,19 @@ export default defineConfig({
       // no unit test can exercise it, so keep it out of the coverage graph.
       exclude: [...coverageConfigDefaults.exclude, "src/blux/emit/run-migration.ts"],
       reporter: ["text-summary"],
-      // A regression FLOOR a few points under the current numbers (S 81 / B 70 /
-      // F 81 / L 84, 2026-06-10) — headroom for normal refactoring, but a large
-      // untested addition trips it. The CLI layer is smoke-tested via subprocess
-      // exec (not counted by in-process coverage), so these global numbers run
-      // lower than the core's real coverage; raise the floor as it climbs.
+      // A regression FLOOR three points under the measured numbers (S 91.78 /
+      // B 87.35 / F 92.48 / L 92.99, identical on six CI runs of 2026-12-22):
+      // headroom for normal refactoring, but about 1,500 untested statements
+      // trip it. The floor sat at 78/67/76/80 from 2026-06-10 and ended 13
+      // to 20 points under the measured numbers, so 6,150 untested statements
+      // would have passed. Raise it again as the numbers climb. CI's Node is
+      // `24` unpinned: if a Node or coverage-v8 bump moves the branch number,
+      // lower that one threshold in the bump PR.
       thresholds: {
-        statements: 78,
-        branches: 67,
-        functions: 76,
-        lines: 80,
+        statements: 88,
+        branches: 84,
+        functions: 89,
+        lines: 89,
       },
     },
   },
