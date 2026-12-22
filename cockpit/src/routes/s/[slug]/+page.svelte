@@ -250,7 +250,7 @@
     {/each}
   </div>
 {/if}{#if data.leads}
-  {@const l = data.leads}
+  {const l = $derived(data.leads)}
   <div class="section leads">
     <h2>Leads</h2>
     <div class="leads-kv">
