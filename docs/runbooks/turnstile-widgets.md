@@ -8,8 +8,9 @@ mints **no token at all**. On a site with `Require Turnstile` on, that buckets
 100% of real leads (see
 [require-turnstile-rollout.md](require-turnstile-rollout.md)).
 
-Nothing in this repo touches the Cloudflare allowlist, and no automated check
-can see the failure from the outside — `/health` only knows whether the env var
+Nothing in this repo touches the Cloudflare allowlist, and the only check that
+sees the failure is the nightly `form-e2e` probe, on sites that declare
+`forms.testMode` (see below); `/health` only knows whether the env var
 is a non-empty string. **Allowlisting the hostname is a manual step, and it is
 the step that gets skipped.**
 
@@ -88,8 +89,8 @@ no widget. That is expected.
    > **110200 is never ambiguous — it means the hostname is not on the widget.**
 
    Unlike 600010 it does not depend on the browser being human: it is a
-   domain-binding rejection, emitted before any challenge is attempted. **Nothing
-   in the fleet asserts on it today**, which is the open gap — see below.
+   domain-binding rejection, emitted before any challenge is attempted. The nightly
+   `form-e2e` probe writes a `fail` on it where it opens a browser; see below.
 
 ## What is NOT watching this (corrected 2026-09-04)
 
@@ -110,10 +111,10 @@ key on every nightly run**, which the code's own comment at `:1771–1773` alrea
 knew: "the Turnstile widget inserts its OWN input with that name while it
 renders (an erroring widget included)".
 
-So the nightly probe is already generating the evidence and discarding it. It
+So the nightly probe was then generating the evidence and discarding it. It
 launches a browser against 6 sites' live contact forms (the audited fleet is 13;
 7 refuse at the `forms.testMode` preflight, `form-e2e.ts:1446–1452`). Wiring the
-110200 observation into a verdict is the open work.
+110200 observation into a verdict was the open work, since done (below).
 
 **2. The smoke suite's 110200 guard cannot fire in the fleet run.**
 `src/recipes/smoke-suite/template.ts` really does keep an uncaught

@@ -100,14 +100,14 @@ from the cockpit's Re-test button or `gh workflow run site-retest.yml -f site=<s
    turn a green run red. Start here: `gh issue list --repo reddoorla/reddoor-maintenance`.
 2. **A best-effort GitHub email to the last pusher.** That is you only if you pushed last. Do
    not rely on it (`.github/workflows/fleet-lighthouse.yml:183`).
-3. **The daily digest email** from the `daily-reports` run at 09:23 UTC. It goes to
+3. **The daily digest email** from the `daily-reports` `mode=draft` run, the conductor's last dispatch. It goes to
    `OPERATOR_EMAIL` (a GitHub Actions repo variable), falling back to `tucker@reddoorla.com` —
    deliberately the operator's monitored personal inbox, **never** `info@reddoorla.com`, which
    is the client-facing shared inbox (`src/util/operator.ts:1–27`). If the operator's inbox is
    unread for a week, this channel is dark; the issues in (1) are not.
 
 **The cockpit.** The dashboard served by this repo's Netlify deploy: cockpit at `/`, per-site
-at `/s/:slug`, behind Basic auth (`DASHBOARD_PASSWORD`). It sorts every visible site into five
+at `/s/:slug`, behind Google sign-in (`DASHBOARD_ALLOWED_EMAILS`). It sorts every visible site into five
 tiers — `broken`, `attention`, `watch`, `healthy`, `pre-launch` (`src/dashboard/fleet-cockpit.ts:58`) —
 worst-band-wins on the severity ladder (`src/alerts/ladder.ts`, P1-78b), with the watch band being
 the soft zone beneath the alert floor (a Lighthouse score in [75, 85), a check stale past 30 days).
@@ -130,7 +130,7 @@ empty, nothing needs you.
 go out without a human approval.** Two independent gates:
 
 - `cockpit/src/lib/server/endpoints/approve-report.ts:73` — `requireOperator(req, { wants: "json" })`. Every
-  approval runs through one Basic-auth credential, checked before any store read, behind a
+  approval runs through the operator sign-in (Google, or the fallback password), checked before any store read, behind a
   CSRF check. No credential, no approval.
 - `src/reports/send/orchestrate.ts:232–254` — `sendOne` **throws** rather than send when the health
   gate is not clear, _even if "Approved to send" was set directly in the database_. The row is
@@ -235,8 +235,8 @@ alarm named an unresolvable slug, run `ensure-site <slug>` **first**, then repla
 A Turnstile sitekey is bound to a list of hostnames. A sitekey served from a hostname that is
 **not** on its widget's list does not degrade — it throws `Error: 110200`, renders no iframe and
 mints **no token at all**. On a site with `Require Turnstile` checked, that buckets 100% of real
-leads as spam. Nothing in this repo touches the Cloudflare allowlist and no automated check can
-see it from outside: `/health` only knows whether the env var is a non-empty string.
+leads as spam. Nothing in this repo touches the Cloudflare allowlist. The nightly `form-e2e` probe
+writes a `fail` on 110200, but only on sites that declare `forms.testMode`; `/health` sees only the env var.
 (`docs/runbooks/turnstile-widgets.md`, `docs/runbooks/require-turnstile-rollout.md`.)
 
 The trap that produces this: a widget holds 10 hostnames on the free tier, `TURNSTILE_SITE_KEY_1`
