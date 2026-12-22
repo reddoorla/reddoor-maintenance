@@ -2,7 +2,7 @@
 
 Landed in reddoorla/reddoor-maintenance (this PR), from slice O01 of the Reddoor-wide review (workspace `audits/2026-12-22-reddoor-wide-review/O01/findings.md`, O01-07 and O01-11).
 
-Two read-only passes compared the docs with the code at `172cc4a0`: about 125 claims in `README.md` and `docs/SETUP.md` (25 wrong), and about 330 in the runbooks, rule files and config comments (19 wrong). This PR fixes the seven with the worst consequence for someone operating the system from the docs, in 56 changed lines. Each code fact was re-read at its source line before the sentence was written.
+Two read-only passes compared the docs with the code at `172cc4a0`: about 125 claims in `README.md` and `docs/SETUP.md` (25 wrong), and about 330 in the runbooks, rule files and config comments (18 wrong). This PR fixes the seven with the worst consequence for someone operating the system from the docs, in 56 changed lines. Each code fact was re-read at its source line before the sentence was written.
 
 - **The nightly schedule.** SETUP gave six workflows their own cron times (`0 5`, `0 6`, `0 8`, `23 9`, `0 10`, `15 10`). Five have had no cron since the conductor: `fleet-nightly` dispatches them in order, started at 06:07 UTC by the Netlify `nightly-clock` function, and the report send is a second Netlify clock at 16:07 UTC. A person debugging "no drafts this morning" was sent to the wrong workflow at the wrong hour. `continuity.md` gave the digest a 09:23 UTC run that does not exist.
 - **`GH_TOKEN` on the Netlify site** was described as a token for dashboard buttons. Both clocks read it; without it the nightly and the client send never start from their clocks.
