@@ -13,7 +13,7 @@ Two read-only passes compared the docs with the code at `172cc4a0`: about 125 cl
 
 **The evidence was wrong in three small places,** found on re-reading: "six sweeps" was five rows (`fleet-db-backup` was already right); `form-e2e.ts:451` should have been `:534`; two `require.ts` ranges were a line off.
 
-**Left wrong, for a later pass** (the budget was about 50 lines): `docs/SETUP.md:51,182,259` (the `DASHBOARD_PASSWORD` rows), `:186` (`GH_TOKEN` as the dashboard buttons' token) and `README.md:655,659` still present them the old way, and Phase 5's env table lists none of the four Google variables; `fleet-prismic-sync.yml` has no row in SETUP's table; README documents 18 of the CLI's 42 commands (O01-08). `CLAUDE.md` and `AUTONOMY.md` have four factual slips too (O01-10); they are the operator's files and are not touched here.
+**Left wrong, for a later pass** (the budget was about 50 lines): `docs/SETUP.md:51,182,259` (the `DASHBOARD_PASSWORD` rows), `:52,186` (`GH_TOKEN` as the dashboard buttons' token) and `README.md:655,659` still present them the old way, and Phase 5's env table lists none of the four Google variables; `fleet-prismic-sync.yml` has no row in SETUP's table; README documents 18 of the CLI's 42 commands (O01-08). `CLAUDE.md` and `AUTONOMY.md` have four factual slips too (O01-10); they are the operator's files and are not touched here.
 
 No test pins any sentence changed: `tests/docs` and the 11 other test files that read these docs pass (399 passed, 3 skipped).
 
