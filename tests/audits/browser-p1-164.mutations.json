@@ -1,0 +1,54 @@
+[
+  {
+    "id": "p1-164-M1-no-comment-strip",
+    "why": "P1-164 M1: the raw body is matched with its comments again, so app.html notes read as leaked tokens",
+    "edits": [
+      {
+        "file": "src/audits/browser.ts",
+        "find": "      ...new Set(stripHtmlComments(html).match(/%sveltekit\\.[a-zA-Z0-9_.]+%/g) ?? []),",
+        "replace": "      ...new Set(html.match(/%sveltekit\\.[a-zA-Z0-9_.]+%/g) ?? []),"
+      }
+    ],
+    "test": "tests/audits/browser.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "p1-164-M2-strip-whole-head",
+    "why": "P1-164 M2: everything up to </head> is stripped, which hides a real head placeholder left literal after a comment",
+    "edits": [
+      {
+        "file": "src/audits/browser.ts",
+        "find": "  return html.replace(/<!--(?:>|->|[\\s\\S]*?--!?>)/g, \"\");",
+        "replace": "  return html.replace(/^[\\s\\S]*?<\\/head>/i, \"\");"
+      }
+    ],
+    "test": "tests/audits/browser.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "p1-164-M3-no-main-wait",
+    "why": "P1-164 M3: the <main> wait drops to 0, so a first-visit intro fails the page again",
+    "edits": [
+      {
+        "file": "src/audits/browser.ts",
+        "find": "const MAIN_VISIBLE_TIMEOUT_MS = 5_000;",
+        "replace": "const MAIN_VISIBLE_TIMEOUT_MS = 0;"
+      }
+    ],
+    "test": "tests/audits/browser.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "p1-164-M4-main-always-visible",
+    "why": "P1-164 M4: the wait reports success unconditionally, so a page with no visible <main> passes",
+    "edits": [
+      {
+        "file": "src/audits/browser.ts",
+        "find": "    if (await main.isVisible().catch(() => false)) return true;",
+        "replace": "    return true;"
+      }
+    ],
+    "test": "tests/audits/browser.test.ts",
+    "expect": "red"
+  }
+]
