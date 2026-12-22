@@ -29,6 +29,7 @@
   import PageStyles from "../lib/PageStyles.svelte";
   import healthCss from "../lib/cockpit/health.css?inline";
   import overviewCss from "../lib/overview/overview.css?inline";
+  import { fromAction } from "svelte/attachments";
 
   // P1-78g, P1-87 PR 3: the overview. The first screen is the status strip and two
   // panels (fleet health, and how much is happening); the leads, client reports and
@@ -405,7 +406,7 @@
           style="flex-grow: {v.health.tiers.broken}"
         ></span>{/if}
     </div>
-    <p class="ov-tier-counts" class:visually-hidden={allOk}>
+    <p class={["ov-tier-counts", { "visually-hidden": allOk }]}>
       {v.health.tiers.ok} OK · {v.health.tiers.watch} watch · {v.health.tiers.attention} attention · {v
         .health.tiers.broken} broken
     </p>
@@ -474,7 +475,7 @@
     <h2 id="ov-happening-h">How much is happening</h2>
     <div class="ov-tiles" data-intro={intro ? "" : undefined} style="--spark-ms: {SPARK_MS}ms">
       {#each v.numbers as n (n.key)}
-        {@const long = n.measured && n.value.length > 7}
+        {const long = $derived(n.measured && n.value.length > 7)}
         <div class="ov-tile">
           <!-- The model's value, for assistive tech from the first render: the figure below counts up
                and is hidden from readers while it does (P1-87 PR 8a, item 4). -->
@@ -483,11 +484,11 @@
             class="ov-num{n.measured ? '' : ' unknown'}{long ? ' long' : ''}"
             aria-hidden="true"
             data-countable={n.measured && countable(n.value) ? "" : undefined}
-            use:countUp={{ to: n.value, enabled: intro }}
+            {@attach fromAction(countUp, () => ({ to: n.value, enabled: intro }))}
           >
             <span class="ov-num-final">
               {#if long}
-                {@const parts = n.value.split(",")}
+                {const parts = $derived(n.value.split(","))}
                 <span>
                   {#each parts as part, i (i)}{#if i > 0},<wbr />{/if}{part}{/each}
                 </span>
@@ -499,7 +500,7 @@
           <p class="ov-label">{n.label}</p>
           {#if n.context}<p class="muted ov-context">{n.context}</p>{/if}
           {#if n.spark}
-            {@const g = sparkGeometry(n.spark)}
+            {const g = $derived(sparkGeometry(n.spark))}
             <svg
               class="ov-spark"
               viewBox="0 0 120 24"
@@ -618,7 +619,7 @@
       data-js={js ? "true" : null}
       data-still={still ? "true" : null}
     >
-      <div class="ov-ticker-run" class:paused style="--ov-ticker-s: {tickerSeconds(v.ticker)}s">
+      <div class={["ov-ticker-run", { paused }]} style="--ov-ticker-s: {tickerSeconds(v.ticker)}s">
         <ul class="ov-ticker-list">
           {#each v.ticker as t (t.key)}
             <li>
@@ -807,12 +808,12 @@
     {/if}
     <div class="ov-trends">
       {#each v.trends.charts as c, ci (c.title)}
-        {@const g = trendGeometry(c)}
-        {@const sel = placeOf(c.nights, keySel[ci])}
-        {@const titles = g.slots.map((t) => t.title)}
-        {@const shown = sel ?? titles.length - 1}
-        {@const hover = hoverSel[ci] ?? null}
-        {@const show = hover !== null && hover < g.slots.length ? hover : sel}
+        {const g = $derived(trendGeometry(c))}
+        {const sel = $derived(placeOf(c.nights, keySel[ci]))}
+        {const titles = $derived(g.slots.map((t) => t.title))}
+        {const shown = $derived(sel ?? titles.length - 1)}
+        {const hover = $derived(hoverSel[ci] ?? null)}
+        {const show = $derived(hover !== null && hover < g.slots.length ? hover : sel)}
         <figure class="ov-trend">
           <figcaption id="ov-trend-{ci}">{c.title}</figcaption>
           {#if c.series.length > 1}
@@ -855,12 +856,12 @@
             aria-valuemax={titles.length}
             aria-valuenow={shown + 1}
             aria-valuetext={trendReadout(titles, shown)}
-            use:trendKeys={(e: KeyboardEvent) => {
+            {@attach fromAction(trendKeys, () => (e: KeyboardEvent) => {
               const next = trendKey(e.key, placeOf(c.nights, keySel[ci]), g.slots.length);
               if (next === undefined) return;
               e.preventDefault();
               setKeyNight(ci, next === null ? null : c.nights[next]!);
-            }}
+            })}
             onblur={() => setKeyNight(ci, null)}
             onpointerleave={() => (hoverSel[ci] = null)}
           >
@@ -987,7 +988,7 @@
                   <tr>
                     <th scope="row">{night}</th>
                     {#each c.series as s (s.name)}
-                      {@const q = s.points[pi]!}
+                      {const q = $derived(s.points[pi]!)}
                       <td data-label={s.name} class={q.value === null ? "unknown" : ""}>
                         {q.value === null ? q.note : q.note ? `${q.value}, ${q.note}` : q.value}
                       </td>
