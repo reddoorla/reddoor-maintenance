@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "src/audits/browser.ts",
-        "find": "  return html.replace(/<!--(?:>|->|[\\s\\S]*?--!?>)/g, \"\");",
-        "replace": "  return html.replace(/^[\\s\\S]*?<\\/head>/i, \"\");"
+        "find": "  let kept = \"\";\n",
+        "replace": "  return html.replace(/^[\\s\\S]*?<\\/head>/i, \"\");\n  let kept = \"\";\n"
       }
     ],
     "test": "tests/audits/browser.test.ts",

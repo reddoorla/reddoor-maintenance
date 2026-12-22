@@ -934,7 +934,27 @@ async function waitForVisibleMain(page: Page): Promise<boolean> {
 
 /** The served HTML with its comments removed, as a browser's parser would end each one. */
 export function stripHtmlComments(html: string): string {
-  return html.replace(/<!--(?:>|->|[\s\S]*?--!?>)/g, "");
+  let kept = "";
+  let at = 0;
+  for (;;) {
+    const open = html.indexOf("<!--", at);
+    if (open === -1) return kept + html.slice(at);
+    kept += html.slice(at, open);
+    const body = open + 4;
+    if (html.startsWith(">", body)) {
+      at = body + 1;
+      continue;
+    }
+    if (html.startsWith("->", body)) {
+      at = body + 2;
+      continue;
+    }
+    const close = /--!?>/g;
+    close.lastIndex = body;
+    const end = close.exec(html);
+    if (!end) return kept + html.slice(open);
+    at = end.index + end[0].length;
+  }
 }
 
 export type MobileTarget = {
