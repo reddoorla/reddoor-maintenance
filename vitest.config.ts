@@ -92,9 +92,11 @@ export default defineConfig({
       // A regression FLOOR three points under the measured numbers (S 91.78 /
       // B 87.35 / F 92.48 / L 92.99, identical on six CI runs of 2026-12-22):
       // headroom for normal refactoring, but about 1,500 untested statements
-      // trip it. The floor sat at 78/67/76/80 from 2026-06-10 while coverage
-      // climbed 11 to 20 points, so 6,150 untested statements would have
-      // passed. Raise it again as the numbers climb.
+      // trip it. The floor sat at 78/67/76/80 from 2026-06-10 and ended 13
+      // to 20 points under the measured numbers, so 6,150 untested statements
+      // would have passed. Raise it again as the numbers climb. CI's Node is
+      // `24` unpinned: if a Node or coverage-v8 bump moves the branch number,
+      // lower that one threshold in the bump PR.
       thresholds: {
         statements: 88,
         branches: 84,
