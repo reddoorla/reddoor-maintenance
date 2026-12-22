@@ -41,7 +41,6 @@ async function dataOf(snap: ReturnType<typeof snapshot>): Promise<Data> {
   return JSON.parse(JSON.stringify(data)) as Data;
 }
 
-let target: HTMLElement;
 let apps: ReturnType<typeof mount>[] = [];
 
 function mountInto(props: { data: unknown }): HTMLElement {
@@ -58,7 +57,6 @@ const rows = (el: HTMLElement) =>
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
-  target = document.createElement("div");
 });
 
 afterEach(() => {
@@ -71,7 +69,7 @@ afterEach(() => {
 describe("Sites rows follow a re-read of the page's data (P1-165)", () => {
   it("draws each row from the new data, as a fresh mount of it does", async () => {
     fleet.data = (await dataOf(before)) as unknown as Record<string, unknown>;
-    target = mountInto(fleet);
+    const target = mountInto(fleet);
     const first = rows(target);
 
     fleet.data = (await dataOf(after)) as unknown as Record<string, unknown>;
