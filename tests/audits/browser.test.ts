@@ -2238,6 +2238,6 @@ describe("probeDesktop and probeMobile — template notes and a first-visit intr
       status: 200,
       reason: "no visible <main>",
     });
-    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(Date.now() - started).toBeLessThan(15_000);
   }, 60_000);
 });

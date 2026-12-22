@@ -911,7 +911,8 @@ const STYLE_SETTLE_MS = 10_000;
 const OVERFLOW_TOLERANCE_PX = 2;
 /**
  * How long a probe waits for the main landmark to become visible. A first-visit intro may hold
- * `<main>` hidden for a few seconds (juliajohnson.biz: hidden at 1.2 s, visible by 4.3 s, P1-164).
+ * `<main>` hidden for a few seconds (juliajohnson.biz: hidden at 1.2 s; each patched probe passed
+ * its / in 2.0 to 3.4 s, P1-164).
  */
 const MAIN_VISIBLE_TIMEOUT_MS = 5_000;
 const MAIN_VISIBLE_POLL_MS = 100;

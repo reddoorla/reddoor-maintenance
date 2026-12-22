@@ -1,6 +1,6 @@
 # 2026-12-22: Julia Johnson's false Broken — template notes and a first-visit intro (P1-164)
 
-Landed: the PR from `claude/p1-164-julia-false-broken` into `main`. Brief: the workspace's `briefs/2026-12-21-p1-164-julia-false-broken/worker-brief.md`.
+Landing: the PR from `claude/p1-164-julia-false-broken` into `main`. Brief: the workspace's `briefs/2026-12-21-p1-164-julia-false-broken/worker-brief.md`.
 
 From 12-18 the cockpit showed juliajohnson.biz as Broken ("pages fail to render on desktop and mobile"), on two findings from `fleet-lighthouse` run 50742880338. Both were the instrument's, not the site's, and both were measured before any code changed.
 
@@ -12,6 +12,8 @@ The cost: a page that never shows a `<main>` now takes 5 s longer per engine and
 
 One existing test changed: #2017's page-facts fixture carried its leaked token as `<!-- %sveltekit.body% -->`, which this fix now correctly ignores. It now carries a literal `%sveltekit.body%` outside any comment, so the test still proves the field reaches the route.
 
-Four new tests run real Chromium against local pages: notes after the head (no token), a comment before a literal head placeholder (flagged), an intro that shows `<main>` after 2 s (passes on desktop and on a Pixel 7), and a `<main>` that never shows (fails on both, within 30 s). The first and third were red on the old code; the other two guard what the fix must keep and are proven by mutations 2 and 4. All four named mutations went red (`tests/audits/browser-p1-164.mutations.json`).
+Four new tests run real Chromium against local pages: notes after the head (no token), a comment before a literal head placeholder (flagged), an intro that shows `<main>` after 2 s (passes on desktop and on a Pixel 7), and a `<main>` that never shows (fails on both, inside 15 s for the two probes). The first and third were red on the old code; the other two guard what the fix must keep and are proven by mutations 2 and 4. All four named mutations went red (`tests/audits/browser-p1-164.mutations.json`).
 
 The rest of P1-164 touched no code here: the privacy port went into Julia's `staging` (reddoorla/julia-johnson#170), and her sync PR, red Renovate PRs and Netlify ID are in the workspace's decision files `2026-12-22-0323-p1-164-julia-netlify-id.md` and `2026-12-22-0323-p1-164-julia-prismic-orphans.md`.
+
+Review round 1 (Opus, three lenses) found minors only. Folded in: the never-shows test's bound went from 30 s to 15 s, so a slide to a 12 s wait would fail it, and the constant's comment cites the live run. Filed: a `<!--` inside an inline `<script>` that is never closed can join a later comment and hide a token between them, and the longer wait widens the window in which a `pageerror` is collected, so a page with no `<main>` that throws at 3 s now reads "js error". The P1-107b budget test went from about 1 s to 26 s, against its 60 s timeout, since its five `/nomain` probes each now pay the wait.
