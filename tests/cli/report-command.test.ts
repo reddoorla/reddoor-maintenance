@@ -141,6 +141,61 @@ describe("runReportCommand", () => {
   });
 });
 
+describe("a fleet mode refuses the single-site flags", () => {
+  // Refused before any store or network access: no credentials are set here,
+  // so a guard that fell through would fail on TURSO_DATABASE_URL instead.
+  it("refuses --send-ready beside --preview instead of sending for real", async () => {
+    await expect(
+      runReportCommand(undefined, { sendReady: true, preview: true }),
+    ).rejects.toMatchObject({ exitCode: 2, message: expect.stringMatching(/--send-ready/) });
+  });
+
+  it("refuses --due beside --preview instead of drafting for real", async () => {
+    await expect(runReportCommand(undefined, { due: true, preview: true })).rejects.toMatchObject({
+      exitCode: 2,
+      message: expect.stringMatching(/--due/),
+    });
+  });
+
+  it("refuses --digest beside --enrich", async () => {
+    await expect(runReportCommand(undefined, { digest: true, enrich: true })).rejects.toMatchObject(
+      {
+        exitCode: 2,
+        message: expect.stringMatching(/--digest/),
+      },
+    );
+  });
+
+  it("refuses --due beside --type", async () => {
+    await expect(runReportCommand(undefined, { due: true, type: "Testing" })).rejects.toMatchObject(
+      {
+        exitCode: 2,
+        message: expect.stringMatching(/--due/),
+      },
+    );
+  });
+
+  it("refuses a <slug> beside --send-ready, naming the slug", async () => {
+    await expect(runReportCommand("acme", { sendReady: true })).rejects.toMatchObject({
+      exitCode: 2,
+      message: expect.stringMatching(/--send-ready takes no <slug> \(got 'acme'\)/),
+    });
+  });
+
+  it("does not over-reach: no flags still gets the plain usage error", async () => {
+    await expect(runReportCommand(undefined, {})).rejects.toMatchObject({
+      exitCode: 2,
+      message: expect.stringMatching(/^Usage:/),
+    });
+  });
+
+  it("does not over-reach: --due alone is not refused by the new guard", async () => {
+    await expect(runReportCommand(undefined, { due: true })).rejects.not.toThrow(
+      /each run alone|apply only|takes no <slug>/,
+    );
+  });
+});
+
 describe("parseSingleSiteReportType", () => {
   it("defaults to Maintenance when unset or blank", () => {
     expect(parseSingleSiteReportType(undefined)).toBe("Maintenance");

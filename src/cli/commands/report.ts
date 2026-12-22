@@ -118,6 +118,28 @@ export async function runReportCommand(
     return runTestCommand(slug, opts);
   }
 
+  // A fleet mode reads none of --preview, --enrich, --type or a <slug>, so
+  // `report --send-ready --preview` would send for real. Refused before any
+  // store opens. Two fleet modes together keep their precedence (--digest
+  // before --due is pinned on purpose in tests/cli/report-digest.test.ts).
+  const fleetFlags = [
+    opts.digest ? "--digest" : null,
+    opts.sendReady ? "--send-ready" : null,
+    opts.rerender !== undefined ? "--rerender" : null,
+    opts.due ? "--due" : null,
+  ].filter((flag): flag is string => flag !== null);
+  if (fleetFlags.length > 0) {
+    const named = fleetFlags.join(" and ");
+    if (opts.preview || opts.enrich || opts.type !== undefined) {
+      usage(
+        `--preview, --enrich and --type apply only to a single-site draft (report <slug>); ${named} would ignore them, so this is refused`,
+      );
+    }
+    if (slug) {
+      usage(`${named} takes no <slug> (got '${slug}')`);
+    }
+  }
+
   if (opts.digest) {
     const { runDigest } = await import("../../reports/digest.js");
     // #646 step 4: the digest's two datasets come from Turso. ONE connection for
@@ -227,7 +249,7 @@ export async function runReportCommand(
 
   throw Object.assign(
     new Error(
-      "Usage: reddoor-maint report [<slug>] [--type <Maintenance|Testing>] [--due] [--preview] [--enrich] [--send-ready] [--digest]",
+      "Usage: reddoor-maint report [<slug>] [--type <Maintenance|Testing>] [--due] [--preview] [--enrich] [--send-ready] [--digest] [--rerender <reportId>]",
     ),
     {
       exitCode: 2,
