@@ -29,6 +29,7 @@
   import PageStyles from "../lib/PageStyles.svelte";
   import healthCss from "../lib/cockpit/health.css?inline";
   import overviewCss from "../lib/overview/overview.css?inline";
+  import { fromAction } from "svelte/attachments";
 
   // P1-78g, P1-87 PR 3: the overview. The first screen is the status strip and two
   // panels (fleet health, and how much is happening); the leads, client reports and
@@ -405,7 +406,7 @@
           style="flex-grow: {v.health.tiers.broken}"
         ></span>{/if}
     </div>
-    <p class="ov-tier-counts" class:visually-hidden={allOk}>
+    <p class={["ov-tier-counts", { "visually-hidden": allOk }]}>
       {v.health.tiers.ok} OK · {v.health.tiers.watch} watch · {v.health.tiers.attention} attention · {v
         .health.tiers.broken} broken
     </p>
@@ -483,7 +484,7 @@
             class="ov-num{n.measured ? '' : ' unknown'}{long ? ' long' : ''}"
             aria-hidden="true"
             data-countable={n.measured && countable(n.value) ? "" : undefined}
-            use:countUp={{ to: n.value, enabled: intro }}
+            {@attach fromAction(countUp, () => ({ to: n.value, enabled: intro }))}
           >
             <span class="ov-num-final">
               {#if long}
@@ -618,7 +619,7 @@
       data-js={js ? "true" : null}
       data-still={still ? "true" : null}
     >
-      <div class="ov-ticker-run" class:paused style="--ov-ticker-s: {tickerSeconds(v.ticker)}s">
+      <div class={["ov-ticker-run", { paused }]} style="--ov-ticker-s: {tickerSeconds(v.ticker)}s">
         <ul class="ov-ticker-list">
           {#each v.ticker as t (t.key)}
             <li>
@@ -855,12 +856,12 @@
             aria-valuemax={titles.length}
             aria-valuenow={shown + 1}
             aria-valuetext={trendReadout(titles, shown)}
-            use:trendKeys={(e: KeyboardEvent) => {
+            {@attach fromAction(trendKeys, () => (e: KeyboardEvent) => {
               const next = trendKey(e.key, placeOf(c.nights, keySel[ci]), g.slots.length);
               if (next === undefined) return;
               e.preventDefault();
               setKeyNight(ci, next === null ? null : c.nights[next]!);
-            }}
+            })}
             onblur={() => setKeyNight(ci, null)}
             onpointerleave={() => (hoverSel[ci] = null)}
           >

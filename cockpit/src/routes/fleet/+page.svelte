@@ -157,7 +157,7 @@
           {#each COLUMNS as col (col.key)}
             {#if col.key === "level"}
               {#each FACT_COLUMNS as label (label)}
-                <th class:filtered-col={label === filteredColumn}>
+                <th class={{ "filtered-col": label === filteredColumn }}>
                   {label}{#if label === filteredColumn}{" "}<span class="visually-hidden">
                       (filtered)
                     </span>{/if}
