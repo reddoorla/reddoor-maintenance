@@ -173,10 +173,10 @@
       </thead>
       <tbody>
         {#each m.rows as r (r.id)}
-          {@const url = safeUrl(r.url)}
-          {@const c = cardOf(r.slug)}
-          {@const f = factsOf(r.id)}
-          {@const lv = levelOf(r.id)}
+          {const url = $derived(safeUrl(r.url))}
+          {const c = $derived(cardOf(r.slug))}
+          {const f = $derived(factsOf(r.id))}
+          {const lv = $derived(levelOf(r.id))}
           <tr
             class="fleet-row"
             data-signals={c?.signals ?? ""}
