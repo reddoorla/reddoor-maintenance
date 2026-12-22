@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "src/audits/browser.ts",
-        "find": "  let kept = \"\";\n",
-        "replace": "  return html.replace(/^[\\s\\S]*?<\\/head>/i, \"\");\n  let kept = \"\";\n"
+        "find": "      ...new Set(stripHtmlComments(html).match(/%sveltekit\\.[a-zA-Z0-9_.]+%/g) ?? []),",
+        "replace": "      ...new Set(html.replace(/^[\\s\\S]*?<\\/head>/i, \"\").match(/%sveltekit\\.[a-zA-Z0-9_.]+%/g) ?? []),"
       }
     ],
     "test": "tests/audits/browser.test.ts",
