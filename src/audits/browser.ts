@@ -1,4 +1,4 @@
-import type { Browser, BrowserContextOptions } from "@playwright/test";
+import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import type { AuditResult } from "../types.js";
 import type { AuditContext } from "./util/inject.js";
 import { siteLabel } from "../util/site.js";
@@ -909,6 +909,53 @@ const PAGE_TIMEOUT_MS = 30_000;
 const STYLE_SETTLE_MS = 10_000;
 /** Sub-pixel layouts round scrollWidth up by a pixel; past this many pixels it is real overflow. */
 const OVERFLOW_TOLERANCE_PX = 2;
+/**
+ * How long a probe waits for the main landmark to become visible. A first-visit intro may hold
+ * `<main>` hidden for a few seconds (juliajohnson.biz: hidden at 1.2 s; each patched probe passed
+ * its / in 2.0 to 3.4 s, P1-164).
+ */
+const MAIN_VISIBLE_TIMEOUT_MS = 5_000;
+const MAIN_VISIBLE_POLL_MS = 100;
+
+/** True once the first `main, [role=main]` is visible, checked until MAIN_VISIBLE_TIMEOUT_MS has passed. */
+async function waitForVisibleMain(page: Page): Promise<boolean> {
+  const main = page.locator("main, [role=main]").first();
+  const deadline = Date.now() + MAIN_VISIBLE_TIMEOUT_MS;
+  for (;;) {
+    if (await main.isVisible().catch(() => false)) return true;
+    if (Date.now() >= deadline) return false;
+    const ticked = await page
+      .waitForTimeout(MAIN_VISIBLE_POLL_MS)
+      .then(() => true)
+      .catch(() => false);
+    if (!ticked) return false;
+  }
+}
+
+/** The served HTML with its comments removed, as a browser's parser would end each one. */
+export function stripHtmlComments(html: string): string {
+  let kept = "";
+  let at = 0;
+  for (;;) {
+    const open = html.indexOf("<!--", at);
+    if (open === -1) return kept + html.slice(at);
+    kept += html.slice(at, open);
+    const body = open + 4;
+    if (html.startsWith(">", body)) {
+      at = body + 1;
+      continue;
+    }
+    if (html.startsWith("->", body)) {
+      at = body + 2;
+      continue;
+    }
+    const close = /--!?>/g;
+    close.lastIndex = body;
+    const end = close.exec(html);
+    if (!end) return kept + html.slice(open);
+    at = end.index + end[0].length;
+  }
+}
 
 export type MobileTarget = {
   device: string;
@@ -1010,11 +1057,7 @@ async function probeMobileOnce(
       ]);
       clearTimeout(fontsCap);
     }
-    const hasMain = await page
-      .locator("main, [role=main]")
-      .first()
-      .isVisible()
-      .catch(() => false);
+    const hasMain = await waitForVisibleMain(page);
     const scrollWidth = (await page
       .evaluate("document.documentElement.scrollWidth")
       .catch(() => null)) as number | null;
@@ -1100,11 +1143,7 @@ async function probeDesktopOnce(
     const resp = await page.goto(url, { waitUntil: "domcontentloaded", timeout: gotoTimeoutMs });
     navigated = true;
     navStatus = resp ? resp.status() : null;
-    const hasMain = await page
-      .locator("main, [role=main]")
-      .first()
-      .isVisible()
-      .catch(() => false);
+    const hasMain = await waitForVisibleMain(page);
     const ok = !!resp && resp.ok() && errors.length === 0 && hasMain;
     if (engine !== "chromium") return { ok, status: navStatus, threw: false };
     const title = ((await page.title().catch(() => "")) as string).trim() || null;
@@ -1136,12 +1175,15 @@ async function probeDesktopOnce(
     // Detect a broken app.html that shipped an unsubstituted SvelteKit placeholder
     // (e.g. a "%sveltekit.body%" named in a comment BEFORE the real one, so the naive
     // first-match template substitution fills the comment and leaves the real token
-    // literal). A "%sveltekit.*%" never appears in a correctly-built page — one in the
-    // shipped HTML is corruption the rendered checks can miss (the page may still show a
-    // <main>). Read the RAW response body, not the parsed DOM, so a placeholder the
-    // browser swallowed into a comment is still caught.
+    // literal). One outside a comment is corruption the rendered checks can miss (the page
+    // may still show a <main>). Read the RAW response body, not the parsed DOM, so the
+    // literal is still caught where it sits. Comments are stripped first: app.html notes
+    // that name a placeholder after the real one survive substitution as harmless text,
+    // and on juliajohnson.biz they read as a broken template on every route (P1-164).
     const html = resp ? await resp.text().catch(() => "") : "";
-    const leakedTemplateTokens = [...new Set(html.match(/%sveltekit\.[a-zA-Z0-9_.]+%/g) ?? [])];
+    const leakedTemplateTokens = [
+      ...new Set(stripHtmlComments(html).match(/%sveltekit\.[a-zA-Z0-9_.]+%/g) ?? []),
+    ];
     // The same served HTML carries the page's locale: `<html lang>` and its hreflang
     // alternates, for the duplicate-title check's translation exemption (#1872).
     const { lang, alternates } = extractLocale(html, resp?.url() || url);

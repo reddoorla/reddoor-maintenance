@@ -2109,7 +2109,7 @@ describe("probeRoutes — every desktop page fact reaches the route (#2017)", ()
     '<meta name="description" content="A described page">' +
     '<link rel="alternate" hreflang="en" href="/en/facts"></head>' +
     '<body><main><a href="/a">a</a><a href="/b">b</a><a href="https://elsewhere.example/c">c</a>' +
-    "<!-- %sveltekit.body% --></main></body></html>";
+    "<p>%sveltekit.body%</p></main></body></html>";
   let server: Server;
   let base = "";
   let browser: Browser;
@@ -2161,4 +2161,83 @@ describe("summarizeBrowser — a failing mobile entry carries its measured cause
     const s = summarizeBrowser([r], [{ url: "https://a.com/x", status: 200 }], { "/": 1 });
     expect(s.mobileFailures).toEqual(["https://a.com/ [Pixel 7] (overflow 441px > 412px)"]);
   });
+});
+
+// P1-164: juliajohnson.biz read as Broken from 12-18 on two false findings. Its app.html names
+// %sveltekit.head% in two notes after the real placeholder, and its first-visit intro holds
+// <main> hidden for about three seconds. These run the real probes in real Chromium.
+describe("probeDesktop and probeMobile — template notes and a first-visit intro (P1-164)", () => {
+  const head =
+    '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>t</title>';
+  const pages: Record<string, string> = {
+    "/notes":
+      `<!doctype html><html lang="en"><head>${head}` +
+      "<!-- This sits after %sveltekit.head%, as the theme script does. -->" +
+      "<!-- It also follows %sveltekit.head% on prerendered pages. -->" +
+      "</head><body><main><p>Notes.</p></main></body></html>",
+    "/comment-before-real":
+      '<!doctype html><html lang="en"><head>' +
+      `<!-- SvelteKit fills this first: ${head} -->` +
+      "%sveltekit.head%</head><body><main><p>Broken.</p></main></body></html>",
+    "/intro":
+      `<!doctype html><html lang="en"><head>${head}</head>` +
+      "<body><main hidden><p>Intro.</p></main>" +
+      "<script>setTimeout(() => { document.querySelector('main').hidden = false; }, 2000);</script>" +
+      "</body></html>",
+    "/never":
+      `<!doctype html><html lang="en"><head>${head}</head>` +
+      "<body><main hidden><p>Never shown.</p></main></body></html>",
+  };
+  let server: Server;
+  let base = "";
+  let browser: Browser;
+  const phone = { device: "Pixel 7", descriptor: devices["Pixel 7"]! };
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const html = pages[req.url ?? ""];
+      res.writeHead(html ? 200 : 404, { "content-type": "text/html" });
+      res.end(html ?? "not found");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    browser = await chromium.launch();
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await new Promise((r) => server?.close(r));
+  });
+
+  it("a placeholder named only inside a comment is not a leaked token", async () => {
+    const r = await probeDesktop(browser, `${base}/notes`, "chromium");
+    expect(r.ok).toBe(true);
+    expect(r.page?.leakedTemplateTokens).toEqual([]);
+  }, 60_000);
+
+  it("a comment before the real placeholder still leaves the real one flagged", async () => {
+    const r = await probeDesktop(browser, `${base}/comment-before-real`, "chromium");
+    expect(r.page?.leakedTemplateTokens).toEqual(["%sveltekit.head%"]);
+  }, 60_000);
+
+  it("a <main> an intro shows within the wait passes on desktop and mobile", async () => {
+    expect((await probeDesktop(browser, `${base}/intro`, "chromium")).ok).toBe(true);
+    expect(await probeMobile(browser, `${base}/intro`, phone)).toEqual({
+      device: "Pixel 7",
+      ok: true,
+      status: 200,
+    });
+  }, 60_000);
+
+  it("a <main> that never shows still fails on desktop and mobile, within a bounded wait", async () => {
+    const started = Date.now();
+    expect((await probeDesktop(browser, `${base}/never`, "chromium")).ok).toBe(false);
+    expect(await probeMobile(browser, `${base}/never`, phone)).toEqual({
+      device: "Pixel 7",
+      ok: false,
+      status: 200,
+      reason: "no visible <main>",
+    });
+    expect(Date.now() - started).toBeLessThan(15_000);
+  }, 60_000);
 });
