@@ -26,7 +26,7 @@ jobs:
       # Digest-pinned: this workflow mints a repo-write token, so a mutable tag
       # ref here is a supply-chain hole — a retagged `@v3`/`@v46` would run
       # attacker code with that token. Pin to the commit; Renovate bumps these.
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: app-token
         with:
           app-id: ${{ vars.RENOVATE_APP_ID }}
