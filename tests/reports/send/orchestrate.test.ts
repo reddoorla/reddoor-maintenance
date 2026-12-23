@@ -761,6 +761,12 @@ describe("sendApprovedReports", () => {
       Reports: [reportRow({ "Search found page 1": true, "Search position": 4 })],
       Websites: [siteRow()],
     });
+    // The Google row shows only on a passing evidence record, which the default fixture lacks.
+    const fields = h.seed.Reports[0]!.fields;
+    fields["Checklist auto-evidence"] = JSON.stringify({
+      ...JSON.parse(fields["Checklist auto-evidence"] as string),
+      "Maint: Google Indexed": { result: "pass", checkedAt: "2026-05-26T00:00:00.000Z", note: "" },
+    });
     const { client, captured } = captureClient();
     await sendApprovedReports({ ...h.io, resend: client });
     expect(captured[0]!.html).toContain("Page 1 Google Result (#4)");

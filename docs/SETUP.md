@@ -277,8 +277,8 @@ This runs the chain — **bootstrap (`self-updating`) → first audit → draft 
 time** — so both secrets must exist on the repo or the drafting step silently skips them.
 `readGaConfig()` returns `null` when `GA_SUBJECT` is unset, and `fetchGaUsers`/`fetchSearch`
 then take their not-configured early return: reports still draft, but with **no ANALYTICS
-section** and a `Maint: Google Indexed` row that reads "Search Console not configured in the
-environment that drafted this report".
+section** and no Google Indexed row in the email. The cockpit's evidence for it reads "Search Console
+not configured in the environment that drafted this report".
 
 Locally the service-account key is a file (`GA_SA_KEY_PATH`). In Actions there is no file, so
 store the key's **contents** as `GA_SA_KEY_JSON`; the workflow writes it to `$RUNNER_TEMP` and

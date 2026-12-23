@@ -611,7 +611,7 @@ Nothing is written and nothing is sent.
    reddoor-maint report <slug> --preview
    ```
 
-   Writes `reports/<slug>/draft.html` locally — open in a browser to verify before any side effects. It reads the site from Turso and writes nothing back. A plain `--preview` also skips the GA / Search Console fetches; add `--enrich` to run them for real (still writes nothing). (The header image renders broken in the browser because the CID can only resolve inside an email client; that's expected for a preview.)
+   Writes `reports/<slug>/draft.html` locally — open in a browser to verify before any side effects. It reads the site from Turso and writes nothing back. A plain `--preview` also skips the GA / Search Console fetches, so it has no Google Indexed row; add `--enrich` to run them for real (still writes nothing). (The header image renders broken in the browser because the CID can only resolve inside an email client; that's expected for a preview.)
 
 3. **Review and approve in the console.** On the cockpit (`/`), each site with a draft is in the "Needs you" feed under **Waiting on your yes**; **Open ▸** goes to the site's page (`/s/<slug>`). Its **Pending your yes** section shows, per draft:
    - **draft preview ▸** — the rendered HTML, served from Turso (`GET /api/reports/:id/preview`). It is the draft-time render; the send re-renders with the current commentary.

@@ -477,8 +477,8 @@
   </ol>
   <p data-term="Checks per report">
     Every maintenance report carries up to {v.reports.checks.length} checks (one that does not apply to
-    a site, such as the CMS check on a site without one, is left out), each proven by a step of the night
-    above:
+    a site, such as the CMS check on a site without one, is left out, and Google Indexed shows only when
+    it passed), each proven by a step of the night above:
   </p>
   <dl class="how-checks" data-term="Checks per report">
     {#each v.reports.checks as c (c.name)}

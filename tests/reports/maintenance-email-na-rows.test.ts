@@ -61,6 +61,31 @@ const CMS = "Maint: CMS Checked";
 const FORMS = "Test: Form Functionality";
 const UPDATES = "Test: Verified After Updates";
 
+const GOOGLE = "Maint: Google Indexed";
+
+describe("Google Indexed shows only when its evidence is a pass (2026-12-23)", () => {
+  const cases: Array<[string, EvidenceResult | undefined, boolean]> = [
+    ["pass", "pass", true],
+    ["fail", "fail", false],
+    ["unknown", "unknown", false],
+    ["n/a", "n/a", false],
+    ["missing", undefined, false],
+  ];
+  for (const type of ["Maintenance", "Testing"] as const) {
+    const all = type === "Testing" ? 13 : 6;
+    it.each(cases)(`${type}, evidence %s`, async (_name, result, shown) => {
+      const evidence = evidenceFor(type, result ? { [GOOGLE]: result } : {});
+      if (!result) delete evidence[GOOGLE];
+      const plain = await render(data(type, { checklistEvidence: evidence }));
+      expect(rowText("Google Indexed").test(plain.html)).toBe(shown);
+      expect(plain.checks).toBe(shown ? all : all - 1);
+      const placed = await render(data(type, { checklistEvidence: evidence, searchPosition: 3 }));
+      expect(placed.html.includes("Page 1 Google Result (#3)")).toBe(shown);
+      expect(placed.checks).toBe(shown ? all : all - 1);
+    });
+  }
+});
+
 describe("Maintenance email checklist: n/a rows are dropped (decision 17)", () => {
   it("all pass: every Maintenance row renders with its check, as before", async () => {
     const r = await render(data("Maintenance", { checklistEvidence: evidenceFor("Maintenance") }));
@@ -68,10 +93,12 @@ describe("Maintenance email checklist: n/a rows are dropped (decision 17)", () =
     expect(r.checks).toBe(6);
   });
 
-  it("no evidence at all (an old caller): every row renders, as before", async () => {
+  it("no evidence at all (an old caller): every row but Google Indexed renders", async () => {
     const r = await render(data("Testing"));
-    for (const label of [...MAINT_LABELS, ...TEST_LABELS]) expect(r.html).toMatch(rowText(label));
-    expect(r.checks).toBe(13);
+    const labels = [...MAINT_LABELS, ...TEST_LABELS].filter((l) => l !== "Google Indexed");
+    for (const label of labels) expect(r.html).toMatch(rowText(label));
+    expect(r.html).not.toMatch(rowText("Google Indexed"));
+    expect(r.checks).toBe(12);
   });
 
   it("one n/a (no CMS): the CMS row is gone from the HTML and the text; the rest stay", async () => {
@@ -135,7 +162,7 @@ describe("Maintenance email checklist: n/a rows are dropped (decision 17)", () =
     expect(r.html).toMatch(rowText("Interactions & Animations"));
   });
 
-  it("only n/a drops a row: fail and unknown rows still render (their look is not decided here)", async () => {
+  it("Google Indexed aside, only n/a drops a row: fail and unknown rows still render (their look is not decided here)", async () => {
     const r = await render(
       data("Testing", {
         checklistEvidence: evidenceFor("Testing", { [CMS]: "fail", [FORMS]: "unknown" }),

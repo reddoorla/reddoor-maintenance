@@ -265,13 +265,35 @@ describe("renderReportHtml", () => {
   });
 
   it("enriches the Google Indexed row with the rank when on page 1", async () => {
-    const { html } = await renderReportHtml(baseData({ searchPosition: 2 }));
+    const { html } = await renderReportHtml(
+      baseData({
+        searchPosition: 2,
+        checklistEvidence: {
+          "Maint: Google Indexed": {
+            result: "pass",
+            checkedAt: "2026-05-26T00:00:00.000Z",
+            note: "",
+          },
+        },
+      }),
+    );
     expect(html).toContain("Page 1 Google Result (#2)");
     expect(html).not.toContain("Google Indexed");
   });
 
   it("renders the plain Google Indexed row when no search position", async () => {
-    const { html } = await renderReportHtml(baseData({ searchPosition: undefined }));
+    const { html } = await renderReportHtml(
+      baseData({
+        searchPosition: undefined,
+        checklistEvidence: {
+          "Maint: Google Indexed": {
+            result: "pass",
+            checkedAt: "2026-05-26T00:00:00.000Z",
+            note: "",
+          },
+        },
+      }),
+    );
     expect(html).toContain("Google Indexed");
     expect(html).not.toContain("Page 1 Google Result");
   });
