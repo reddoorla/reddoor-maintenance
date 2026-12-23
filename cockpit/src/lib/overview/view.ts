@@ -2903,7 +2903,7 @@ export const HOW_WE_COUNT: ReadonlyArray<{ term: string; text: string }> = [
   },
   {
     term: "Checks per report",
-    text: "The checks a Maintenance report lists, from the report's own wording, each with the nightly step that proves it. A check that does not apply to a site (the CMS check, on a site without one) is left out of that site's report.",
+    text: "The checks a Maintenance report lists, from the report's own wording, each with the nightly step that proves it. A check that does not apply to a site (the CMS check, on a site without one) is left out of that site's report, and Google Indexed shows only when it passed.",
   },
   {
     term: "Lighthouse",

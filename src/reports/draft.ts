@@ -296,8 +296,8 @@ export async function draftReportForSite(
 
   // Auto-tick the checklist boxes the system can prove (Phase 1: Google Indexed via the
   // inline search signal). Fail-safe lives in autoTickChecklist: only `pass` entries are ticked;
-  // the evidence snapshot drives the dashboard's green/amber badges and drops `n/a` rows from the
-  // rendered body (decision 17). The operator's approve gate and per-box override are unchanged.
+  // the evidence snapshot drives the dashboard's green/amber badges and drops `n/a` rows, and a
+  // Google Indexed that is not a pass, from the rendered body. The operator's approve gate and per-box override are unchanged.
   const evidence = autoTickChecklist(siteRow, reportType, completedOn, { search: searchResult });
   const autoEvidence = Object.fromEntries(evidence);
 

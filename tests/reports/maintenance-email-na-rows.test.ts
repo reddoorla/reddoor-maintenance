@@ -162,7 +162,7 @@ describe("Maintenance email checklist: n/a rows are dropped (decision 17)", () =
     expect(r.html).toMatch(rowText("Interactions & Animations"));
   });
 
-  it("only n/a drops a row: fail and unknown rows still render (their look is not decided here)", async () => {
+  it("Google Indexed aside, only n/a drops a row: fail and unknown rows still render (their look is not decided here)", async () => {
     const r = await render(
       data("Testing", {
         checklistEvidence: evidenceFor("Testing", { [CMS]: "fail", [FORMS]: "unknown" }),

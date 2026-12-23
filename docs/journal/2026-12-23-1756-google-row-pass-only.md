@@ -8,7 +8,7 @@ What the check measures is unchanged: page-1 ranking for one query, not indexing
 
 **Test changes.** Four assertions pinned a Google row drawn with no evidence, which is the behaviour the brief reverses. `maintenance-email-na-rows` "no evidence at all" now expects 12 rows without Google. Two cases in `render.test.ts` and one in `send/orchestrate.test.ts` now carry a passing record; their assertions are unchanged.
 
-**Mutations,** run by hand against the row tests, the file restored after each:
+**Mutations,** run by hand against `maintenance-email-na-rows`, `render` and `send/orchestrate`, the file restored after each:
 
 | Mutant                                    | Result       |
 | ----------------------------------------- | ------------ |
@@ -18,6 +18,6 @@ What the check measures is unchanged: page-1 ranking for one query, not indexing
 | M4: unknown still shows                   | red, 2 tests |
 | M5: pass-only applied to every row        | red, 6 tests |
 
-M2's first run printed nothing, because a shell escape left invalid TypeScript in the file; it was rerun, not counted as a kill.
+M2 was counted on `maintenance-email-na-rows` alone. Its first run printed nothing, because a shell escape left invalid TypeScript in the file; it was rerun, not counted as a kill.
 
 Usage: recorded in the workspace journal entry for this work.

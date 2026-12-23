@@ -70,8 +70,8 @@ export type ReportData = {
    *  ("We do this every month."). A "None" pace omits that check section; undefined → neither. */
   cadence?: ReportCadence;
   /** The report's checklist evidence, keyed by checklist field. A row whose evidence is `n/a`
-   *  is dropped from the client email (BACKLOG Operator decision 17). Omitted → every row
-   *  renders. `| undefined` for exactOptionalPropertyTypes. */
+   *  is dropped from the client email (BACKLOG Operator decision 17), and Google Indexed also
+   *  needs a `pass`. Omitted → every row but Google Indexed renders. `| undefined` for exactOptionalPropertyTypes. */
   checklistEvidence?: Record<string, import("./auto-tick.js").EvidenceRecord> | undefined;
   /** Maintenance-only: the Testing checklist fields the nightly automated tests passed when
    *  this email was built (`passedAutomatedTests`), shown at the end of the MAINTENANCE CHECKS
