@@ -44,11 +44,16 @@ export function fmtDate(d: Date | null): string {
   return `${mm}.${dd}.${yyyy}`;
 }
 
+const GOOGLE_INDEXED = "Maint: Google Indexed";
+
 /**
  * The labels a checklist shows the client: each item's copy label, minus every item whose
  * evidence is `n/a` (BACKLOG Operator decision 17). A row that does not apply to the site
  * (no CMS, no form, no CI) is left out rather than drawn with a check. `pass`, `fail`,
- * `unknown` and a missing record all still render; the pre-send gate owns those. PURE.
+ * `unknown` and a missing record all still render; the pre-send gate owns those.
+ *
+ * Google Indexed is the exception (the operator, 2026-12-23): it shows only on a `pass`. A
+ * Maintenance send is not gated on it, so nothing else stops an unproven check mark. PURE.
  */
 export function shownChecklistLabels(
   items: ChecklistItem[],
@@ -57,7 +62,9 @@ export function shownChecklistLabels(
 ): string[] {
   return labels.filter((_, i) => {
     const field = items[i]?.field;
-    return field === undefined || evidence?.[field]?.result !== "n/a";
+    if (field === undefined) return true;
+    const result = evidence?.[field]?.result;
+    return field === GOOGLE_INDEXED ? result === "pass" : result !== "n/a";
   });
 }
 
