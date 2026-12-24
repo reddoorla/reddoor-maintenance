@@ -70,7 +70,7 @@
     "edits": [
       {
         "file": "scripts/pm-lists.mts",
-        "find": "i.file.waiting.filter((w) => !holds.some((h) => sameClient(h.name, w.client)))",
+        "find": "i.file.waiting.filter((w) => !isParked(w.client))",
         "replace": "i.file.waiting.slice()"
       }
     ],
@@ -161,8 +161,8 @@
     "edits": [
       {
         "file": "scripts/pm-lists.mts",
-        "find": "o.repository === r.repository && o.id !== r.id",
-        "replace": "o.id === \"\""
+        "find": ".filter((o) => o.repository === r.repository)",
+        "replace": ".filter(() => false)"
       }
     ],
     "test": "tests/scripts/pm-lists.test.ts",
@@ -179,6 +179,71 @@
       }
     ],
     "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "9-all-unread-as-none",
+    "why": "every repository failed and the list prints as none",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "if (out.read === 0)",
+        "replace": "if (out.read < 0)"
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "10-billing-hold-silent",
+    "why": "a billing-hold client's asks vanish",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "holds.filter((h) => h.state === \"parked\")",
+        "replace": "holds.slice()"
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "11-loose-row-dropped",
+    "why": "a table row with no leading pipe is dropped",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "if (loose !== undefined)",
+        "replace": "if (loose === null)"
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "12-closing-file-lost",
+    "why": "a closing-lines file with no bullet is dropped",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "? [{ file, line: null }]",
+        "replace": "? []"
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "13-status-misspelt",
+    "why": "a malformed second status line counts as closed",
+    "edits": [
+      {
+        "file": "scripts/decisions.mjs",
+        "find": "if (/^\\s*status\\s*:/i.test(raw)) statusTwice = true;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/decisions.test.ts",
     "expect": "red"
   }
 ]

@@ -71,13 +71,13 @@ describe("empty lists", () => {
   it("prints every list as none, with a zero count", () => {
     const out = run();
     expect(out.split("\n")[0]).toBe(
-      "PM_LISTS_SUMMARY releases=0 empty=0 offers=0 quiet=0 parked=0 launching_undated=0 closing=0",
+      "PM_LISTS_SUMMARY releases=0 empty=0 repos_unread=0 offers=0 waiting=0 parked=0 launching_undated=0 closing=0",
     );
     for (const h of [
       "Open Prismic releases",
       "Empty releases",
       "Offers out",
-      "Quiet clients",
+      "Waiting on a client",
       "Closing lines to post",
     ])
       expect(under(out, h)).toEqual(["(none)"]);
@@ -102,9 +102,8 @@ describe("open Prismic releases", () => {
     const out = run({ md: md({ Holds: HOLDS }), repos });
     expect(under(out, "Open Prismic releases")).toEqual([
       "- [Release new1](https://msot.prismic.io/builder/upcoming/new1) · msot · 2 documents",
-      '  - Process also in "Release old1"',
+      '  - Process also in "Release old1": whichever is published last wins',
       "- [Release old1](https://msot.prismic.io/builder/upcoming/old1) · msot · 1 document",
-      '  - Process also in "Release new1"',
     ]);
   });
 
@@ -114,7 +113,7 @@ describe("open Prismic releases", () => {
       "- [Release never1](https://hedloc.prismic.io/builder/upcoming/never1) · hedloc · empty, no publication on record",
       "- [Release shell1](https://vineyard.prismic.io/builder/upcoming/shell1) · vineyard · empty, published 2026-11-20",
     ]);
-    expect(out.split("\n")[0]).toContain("releases=2 empty=2 ");
+    expect(out.split("\n")[0]).toContain("releases=2 empty=2 repos_unread=1 ");
   });
 
   it("calls a published release that holds documents again open", () => {
@@ -133,7 +132,13 @@ describe("open Prismic releases", () => {
   it("says the releases were not read, never none", () => {
     const out = run({ releases: { error: "no --releases file was given" } });
     expect(out).toContain("Releases not read: no --releases file was given");
-    expect(out.split("\n")[0]).toContain("releases=unread empty=unread ");
+    expect(out.split("\n")[0]).toContain("releases=unread empty=unread repos_unread=all ");
+  });
+
+  it("is an error, never an empty list, when every repository failed", () => {
+    expect(() => parseReleases({ repositories: { a: "HTTP 500", b: "timeout" } })).toThrow(
+      "no repository could be read: a (HTTP 500), b (timeout)",
+    );
   });
 
   it("refuses a file that names no repository, or a release with a missing field", () => {
@@ -159,14 +164,14 @@ describe("offers out", () => {
       }),
     });
     expect(under(out, "Offers out")).toEqual([
-      "- Bid · with Erik · sent 2026-12-14 (10 days), no answer · next 2026-12-24 (DUE) · proposals/bid",
+      "- Bid · with Erik · sent 2026-12-14 (10 days), no answer recorded · next 2026-12-24 (DUE) · proposals/bid",
       "- Pitch · with Tim · not sent · next 2026-12-25 · proposals/pitch",
       "- Scope · with Erik · whether it was sent is not recorded · no next date · proposals/scope",
     ]);
   });
 });
 
-describe("quiet clients", () => {
+describe("waiting on a client (quiet clients)", () => {
   const waiting = [
     "| Evolution | the estimate | 2026-11-01 | none | none | Erik | C02-06 |",
     "| Hedloc | launch approval | 2026-10-20 | 2026-12-17 | none | Erik | C02-06 |",
@@ -175,18 +180,34 @@ describe("quiet clients", () => {
   ];
 
   it("lists them oldest ask first, with the next nudge and whose it is", () => {
-    const out = run({ md: md({ "Waiting on a client": [waiting[0]!, waiting[3]!] }) });
-    expect(under(out, "Quiet clients")).toEqual([
-      "- GOLA · the proposal · asked 2026-10-01 (84 days) · last nudge 2026-10-19 · next 2026-12-23 (DUE), Erik · C02-06",
-      "- Evolution · the estimate · asked 2026-11-01 (53 days) · never nudged · no next date, Erik · C02-06",
+    const undated = "| Alamo | the domain | not recorded | none | 2027-01-05 | Tim | R85 |";
+    const out = run({ md: md({ "Waiting on a client": [undated, waiting[0]!, waiting[3]!] }) });
+    expect(under(out, "Waiting on a client")).toEqual([
+      "- GOLA · the proposal · asked 2026-10-01 (84 days) · last nudge 2026-10-19 · Erik to nudge, DUE 2026-12-23 · C02-06",
+      "- Evolution · the estimate · asked 2026-11-01 (53 days) · no nudge recorded · Erik to nudge, no date set · C02-06",
+      "- Alamo · the domain · ask date not recorded · no nudge recorded · Tim to nudge, next 2027-01-05 · R85",
     ]);
   });
 
   it("never chases a parked client, under its short name or its full one", () => {
     const out = run({ md: md({ Holds: HOLDS, "Waiting on a client": waiting }) });
-    expect(under(out, "Quiet clients").join("\n")).not.toMatch(/Hedloc|Vida/);
-    expect(out).toContain("Parked, not chased: Hedloc (2026-12-23), Vida (2026-12-23).");
-    expect(out.split("\n")[0]).toContain("quiet=2 parked=2 ");
+    expect(under(out, "Waiting on a client").join("\n")).not.toMatch(/Hedloc|Vida/);
+    expect(out).toContain(
+      "Parked, not chased: Hedloc (since 2026-12-23), Vida (since 2026-12-23).",
+    );
+    expect(out.split("\n")[0]).toContain("waiting=2 parked=2 ");
+  });
+
+  it("still lists what a billing-hold client owes: only its releases are held back", () => {
+    const out = run({
+      md: md({
+        Holds: HOLDS,
+        "Waiting on a client": ["| Sonder | payment | 2026-12-01 | none | none | Erik | x |"],
+      }),
+      launching: ["Sonder"],
+    });
+    expect(under(out, "Waiting on a client")[0]).toContain("- Sonder · payment");
+    expect(out).toContain("Launching with no next date: Sonder.");
   });
 
   it("matches a name only on whole words", () => {
@@ -224,12 +245,17 @@ describe("closing lines to post", () => {
     expect(readClosingLines(join(d, "absent"))).toEqual([]);
     mkdirSync(join(d, "c"));
     writeFileSync(join(d, "c", "README.md"), "- not a line\n");
-    writeFileSync(join(d, "c", "b.md"), "# B\n\n- #web · Tim · it's up\n");
-    writeFileSync(join(d, "c", "a.md"), "- #web · Erik · live: https://acme.com/x\nprose\n");
+    writeFileSync(join(d, "c", "b.md"), "# B\n\n- #web · for Tim · it's\n  up\n");
+    writeFileSync(
+      join(d, "c", "a.md"),
+      "- #web · for Erik · live:\r\n  https://acme.com/x\r\nprose\r\n",
+    );
+    writeFileSync(join(d, "c", "z.md"), "* #web · for Tim · https://acme.com/z\n");
     const out = run({ closing: readClosingLines(join(d, "c")) });
     expect(under(out, "Closing lines to post")).toEqual([
-      "- #web · Erik · live: https://acme.com/x · closing-lines/a.md",
-      "- #web · Tim · it's up (NO URL) · closing-lines/b.md",
+      "- #web · for Erik · live: https://acme.com/x · closing-lines/a.md",
+      "- #web · for Tim · it's up (NO URL) · closing-lines/b.md",
+      '- NOT READ: no "- " bullet in closing-lines/z.md',
     ]);
   });
 });
@@ -242,6 +268,11 @@ describe("pm-lists.md is refused, not half read", () => {
       "a missing cell",
       md({ "Offers out": ["| Bid | Erik | not sent | none |"] }),
       /5 filled cells/,
+    ],
+    [
+      "a row with no leading pipe",
+      md({ Holds: [HOLDS[0]!, "Vida | vida-legacy | parked | 2026-12-23 | x |"] }),
+      /must start with "\|": Vida/,
     ],
     ["a bad day", md({ "Offers out": ["| Bid | Erik | 12-14 | none | x |"] }), /"12-14" is not/],
     ["an impossible day", md({ Holds: ["| H | h | parked | 2026-02-30 | x |"] }), /2026-02-30/],

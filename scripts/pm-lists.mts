@@ -1,8 +1,8 @@
 #!/usr/bin/env -S pnpm tsx
 /**
  * R5 and R8 of the Reddoor-wide review. The morning report's lists that no nightly
- * holds: open Prismic releases, offers out, clients who have gone quiet, launching
- * sites with no next date, and closing lines the operator has not posted.
+ * holds: open Prismic releases, offers out, asks waiting on a client, launching sites
+ * with no next date, and the closing lines still in `closing-lines/`.
  *
  *   pnpm tsx scripts/pm-lists.mts --home $WS --releases <file.json>
  *
@@ -19,15 +19,17 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readDbConfig } from "../src/db/client.js";
+import { daysBetween } from "../src/alerts/digest-send.js";
 import { listSites } from "../src/db/fleet-state.js";
 import { siteSlug } from "../src/fleet/site-row.js";
 import { loadCredentialsIntoEnv } from "../src/util/credentials.js";
+import { pacificYmd } from "../src/util/date.js";
 import { assertReadOnly, openReadOnlyDb } from "./pm-cockpit.mjs";
 import { isMain } from "./lib/cli.mjs";
 
 const USAGE = "usage: pnpm tsx scripts/pm-lists.mts --home <home base> [--releases <file.json>]";
 
-export type Args = { home: string; releases?: string };
+type Args = { home: string; releases?: string };
 
 export function parseArgs(argv: string[]): Args {
   const o: Partial<Args> = {};
@@ -53,14 +55,14 @@ export const TABLES: Record<string, readonly string[]> = {
   [WAITING]: ["Client", "Asked for", "Asked", "Last nudge", "Next nudge", "Nudge by", "Where"],
 };
 
-export type Hold = {
+type Hold = {
   name: string;
   repository: string | null;
   state: "parked" | "billing hold";
   since: string;
 };
-export type Offer = { offer: string; heldBy: string; sent: string; next: string; where: string };
-export type Waiting = {
+type Offer = { offer: string; heldBy: string; sent: string; next: string; where: string };
+type Waiting = {
   client: string;
   ask: string;
   asked: string;
@@ -69,7 +71,7 @@ export type Waiting = {
   by: string;
   where: string;
 };
-export type PmFile = { holds: Hold[]; offers: Offer[]; waiting: Waiting[] };
+type PmFile = { holds: Hold[]; offers: Offer[]; waiting: Waiting[] };
 
 const isDay = (v: string): boolean =>
   /^\d{4}-\d{2}-\d{2}$/.test(v) &&
@@ -88,9 +90,13 @@ function readTable(text: string, heading: string): string[][] {
   const at = lines.findIndex((l) => l.trim() === `## ${heading}`);
   if (at === -1) throw new Error(`pm-lists.md has no "## ${heading}" section`);
   const end = lines.findIndex((l, i) => i > at && /^##\s/.test(l));
-  const rows = lines
-    .slice(at + 1, end === -1 ? undefined : end)
-    .filter((l) => l.trim().startsWith("|"));
+  const part = lines.slice(at + 1, end === -1 ? undefined : end);
+  const isRow = (l: string | undefined): boolean => l?.trim().startsWith("|") ?? false;
+  // GitHub draws a row with no leading pipe as part of the table, so it is an error here.
+  const loose = part.find((l, i) => l.trim() !== "" && !isRow(l) && isRow(part[i - 1]));
+  if (loose !== undefined)
+    throw new Error(`"## ${heading}": a row must start with "|": ${loose.trim()}`);
+  const rows = part.filter(isRow);
   const want = TABLES[heading]!;
   if (cells(rows[0] ?? "").join("|") !== want.join("|"))
     throw new Error(`"## ${heading}" needs the columns ${want.join(" | ")}`);
@@ -132,7 +138,7 @@ export function parsePmFile(text: string): PmFile {
     waiting: readTable(text, WAITING).map(([client, ask, asked, last, next, by, where]) => ({
       client: client!,
       ask: ask!,
-      asked: day(asked!, client!),
+      asked: day(asked!, client!, ["not recorded"]),
       lastNudge: day(last!, client!, ["none"]),
       nextNudge: day(next!, client!, ["none"]),
       by: by!,
@@ -150,7 +156,7 @@ export function sameClient(x: string, y: string): boolean {
 
 // ---- releases
 
-export type Release = {
+type Release = {
   repository: string;
   id: string;
   label: string;
@@ -159,7 +165,7 @@ export type Release = {
    *  in the list, empty and editable, so only this tells a shell from an unused one. */
   publishedAt: string | null;
 };
-export type Releases = {
+type Releases = {
   read: number;
   unread: Array<{ repository: string; why: string }>;
   releases: Release[];
@@ -206,17 +212,26 @@ export function parseReleases(json: unknown): Releases {
       });
     }
   }
+  if (out.read === 0)
+    throw new Error(
+      `no repository could be read: ${out.unread.map((u) => `${u.repository} (${u.why})`).join(", ")}`,
+    );
   return out;
 }
 
-/** Documents staged in more than one release of a repository: publishing the older one
- *  last puts its wording back. */
+/** Documents of `r` that a later release in the list also holds, so each pair of
+ *  releases is named once. */
 function sharedDocuments(r: Release, all: readonly Release[]): string[] {
   return all
-    .filter((o) => o.repository === r.repository && o.id !== r.id)
+    .slice(all.indexOf(r) + 1)
+    .filter((o) => o.repository === r.repository)
     .flatMap((o) => {
       const both = r.documents.filter((d) => o.documents.some((x) => x.id === d.id));
-      return both.length > 0 ? [`${both.map((d) => d.title).join(", ")} also in "${o.label}"`] : [];
+      return both.length > 0
+        ? [
+            `${both.map((d) => d.title).join(", ")} also in "${o.label}": whichever is published last wins`,
+          ]
+        : [];
     });
 }
 
@@ -227,19 +242,16 @@ export type Inputs = {
   releases: Releases | { error: string };
   /** Names of the `launching` rows in Turso. */
   launching: string[] | { error: string };
-  closing: Array<{ file: string; line: string }>;
+  /** `line` is null for a file no line could be read from. */
+  closing: Array<{ file: string; line: string | null }>;
   now: Date;
 };
 
-const DAY_MS = 86_400_000;
-const pacificDay = (d: Date): string =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(d);
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 export function formatPmLists(i: Inputs): string {
-  const today = pacificDay(i.now);
-  const age = (d: string): string =>
-    plural(Math.round((Date.parse(today) - Date.parse(d)) / DAY_MS), "day");
+  const today = pacificYmd(i.now);
+  const age = (d: string): string => plural(daysBetween(d, today), "day");
   const next = (d: string): string =>
     d === "none" ? "no next date" : `next ${d}${d <= today ? " (DUE)" : ""}`;
   const link = (r: Release): string =>
@@ -254,6 +266,7 @@ export function formatPmLists(i: Inputs): string {
   const body: string[] = [];
   let released = "unread";
   let empty = "unread";
+  let reposUnread = "all";
   if ("error" in i.releases) {
     body.push("", "## Open Prismic releases", `Releases not read: ${i.releases.error}`);
   } else {
@@ -265,6 +278,7 @@ export function formatPmLists(i: Inputs): string {
     const shells = shown.filter((r) => r.documents.length === 0);
     released = String(open.length);
     empty = String(shells.length);
+    reposUnread = String(i.releases.unread.length);
     body.push(
       ...section(
         "Open Prismic releases",
@@ -280,7 +294,7 @@ export function formatPmLists(i: Inputs): string {
         shells.map((r) =>
           r.publishedAt === null
             ? `- ${link(r)} · empty, no publication on record`
-            : `- ${link(r)} · empty, published ${pacificDay(new Date(r.publishedAt))}`,
+            : `- ${link(r)} · empty, published ${pacificYmd(new Date(r.publishedAt))}`,
         ),
       ),
       "",
@@ -298,7 +312,7 @@ export function formatPmLists(i: Inputs): string {
       "Offers out",
       offers.map((o) => {
         const sent = isDay(o.sent)
-          ? `sent ${o.sent} (${age(o.sent)}), no answer`
+          ? `sent ${o.sent} (${age(o.sent)}), no answer recorded`
           : o.sent === "not sent"
             ? "not sent"
             : "whether it was sent is not recorded";
@@ -307,29 +321,39 @@ export function formatPmLists(i: Inputs): string {
     ),
   );
 
-  const chase = i.file.waiting.filter((w) => !holds.some((h) => sameClient(h.name, w.client)));
+  const parked = holds.filter((h) => h.state === "parked");
+  const isParked = (client: string): boolean => parked.some((h) => sameClient(h.name, client));
+  const chase = i.file.waiting.filter((w) => !isParked(w.client));
   body.push(
     ...section(
-      "Quiet clients",
+      "Waiting on a client",
       chase
         .sort((a, b) => a.asked.localeCompare(b.asked))
         .map(
           (w) =>
-            `- ${w.client} · ${w.ask} · asked ${w.asked} (${age(w.asked)}) · ${
-              w.lastNudge === "none" ? "never nudged" : `last nudge ${w.lastNudge}`
-            } · ${next(w.nextNudge)}, ${w.by} · ${w.where}`,
+            `- ${w.client} · ${w.ask} · ${
+              isDay(w.asked) ? `asked ${w.asked} (${age(w.asked)})` : "ask date not recorded"
+            } · ${
+              w.lastNudge === "none" ? "no nudge recorded" : `last nudge ${w.lastNudge}`
+            } · ${w.by} to nudge, ${
+              w.nextNudge === "none"
+                ? "no date set"
+                : `${w.nextNudge <= today ? "DUE" : "next"} ${w.nextNudge}`
+            } · ${w.where}`,
         ),
     ),
   );
-  const parked = holds.filter((h) => h.state === "parked");
   if (parked.length > 0)
-    body.push("", `Parked, not chased: ${parked.map((h) => `${h.name} (${h.since})`).join(", ")}.`);
+    body.push(
+      "",
+      `Parked, not chased: ${parked.map((h) => `${h.name} (since ${h.since})`).join(", ")}.`,
+    );
 
   let undated = "unread";
   if (Array.isArray(i.launching)) {
     const none = i.launching.filter(
       (n) =>
-        !holds.some((h) => sameClient(h.name, n)) &&
+        !isParked(n) &&
         !i.file.waiting.some((w) => w.nextNudge !== "none" && sameClient(w.client, n)),
     );
     undated = String(none.length);
@@ -344,33 +368,43 @@ export function formatPmLists(i: Inputs): string {
   body.push(
     ...section(
       "Closing lines to post",
-      i.closing.map(
-        (c) =>
-          `- ${c.line}${/https:\/\/\S/.test(c.line) ? "" : " (NO URL)"} · closing-lines/${c.file}`,
+      i.closing.map((c) =>
+        c.line === null
+          ? `- NOT READ: no "- " bullet in closing-lines/${c.file}`
+          : `- ${c.line}${/https:\/\/\S/.test(c.line) ? "" : " (NO URL)"} · closing-lines/${c.file}`,
       ),
     ),
   );
+  if (i.closing.length > 0)
+    body.push(
+      "",
+      "The session that wrote each line checked its URL, not this report. Delete a line from its file once it is posted.",
+    );
 
   return (
     [
-      `PM_LISTS_SUMMARY releases=${released} empty=${empty} offers=${offers.length} quiet=${chase.length} parked=${parked.length} launching_undated=${undated} closing=${i.closing.length}`,
+      `PM_LISTS_SUMMARY releases=${released} empty=${empty} repos_unread=${reposUnread} offers=${offers.length} waiting=${chase.length} parked=${parked.length} launching_undated=${undated} closing=${i.closing.length}`,
       ...body,
     ].join("\n") + "\n"
   );
 }
 
-/** One bullet per ask, in one file per session. The folder may not exist yet. */
+/** One bullet per ask, in one file per session, deleted once it is posted. An indented
+ *  line continues the bullet above it. The folder may not exist yet. */
 export function readClosingLines(dir: string): Inputs["closing"] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => f.endsWith(".md") && f !== "README.md")
     .sort()
-    .flatMap((file) =>
-      readFileSync(join(dir, file), "utf-8")
+    .flatMap((file): Inputs["closing"] => {
+      const lines = readFileSync(join(dir, file), "utf-8")
+        .replace(/\r?\n[ \t]+(?=\S)/g, " ")
         .split("\n")
-        .filter((l) => l.startsWith("- "))
-        .map((l) => ({ file, line: l.slice(2).trim() })),
-    );
+        .filter((l) => l.startsWith("- "));
+      return lines.length === 0
+        ? [{ file, line: null }]
+        : lines.map((l) => ({ file, line: l.slice(2).trim() }));
+    });
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -406,7 +440,8 @@ async function main(): Promise<void> {
   const launching = await readLaunching().catch((e: unknown) => ({ error: message(e) }));
   const closing = readClosingLines(join(args.home, "closing-lines"));
   process.stdout.write(formatPmLists({ file, releases, launching, closing, now: new Date() }));
-  if ("error" in releases || "error" in launching) process.exitCode = 1;
+  if ("error" in releases || releases.unread.length > 0 || "error" in launching)
+    process.exitCode = 1;
 }
 
 if (isMain(import.meta.url)) {

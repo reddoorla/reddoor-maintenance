@@ -216,6 +216,7 @@ export function parseDecision(name, text, now = Date.now()) {
     const m = /^([a-z]+):\s*(.*?)\s*$/.exec(raw);
     if (!m) {
       errors.push(`front matter line is not "key: value": ${raw}`);
+      if (/^\s*status\s*:/i.test(raw)) statusTwice = true;
       continue;
     }
     const [, key, value] = m;

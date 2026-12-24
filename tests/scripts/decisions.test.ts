@@ -283,6 +283,7 @@ describe("a format slip in a settled file is a warning (R5, O03-02)", () => {
       "unknown status": file({ status: "done" }),
       "answered with no answer": file({ status: "answered", answer: "TODO" }),
       "status given twice": file({ status: "answered", extra: "status: open" }),
+      "a second status, misspelt": file({ status: "answered", extra: "Status : open" }),
     };
     for (const [why, text] of Object.entries(bad)) {
       const d = dirWith({ "2026-10-12-0900-a.md": file({}), "2026-10-12-0901-b.md": text });
