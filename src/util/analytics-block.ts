@@ -86,9 +86,9 @@ export async function refuseRequests(
  * Drops a running tag's hits in the page itself. A request sent from `pagehide`
  * is out of `context.route`'s reach (a probe of all three engines, 2026-12-24),
  * and gtag.js sends one there. Only a loader that ran can, so only `allowLoader`
- * needs this. gtag.js sends there by beacon or keepalive fetch; it falls back to
- * an image only when `sendBeacon` returns false, so an image hit another script
- * sends from `pagehide` is not dropped.
+ * needs this. gtag.js sends a GA4 hit there by beacon or keepalive fetch and
+ * falls back to an image only when `sendBeacon` returns false. An image hit
+ * another script sends from `pagehide` is not dropped.
  */
 const DROP_HITS = `(() => {
   const hit = ${ANALYTICS_REQUEST};
