@@ -83,8 +83,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "      !freshWithin(s.registrationCheckedAt, PRODUCTION_STALE_DAYS, now)\n",
-        "replace": "      false\n"
+        "find": "days === null || !freshWithin(s.registrationCheckedAt,",
+        "replace": "days === null || false && !freshWithin(s.registrationCheckedAt,"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
@@ -148,8 +148,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "      days === null ||\n",
-        "replace": "      false ||\n"
+        "find": "days === null || !freshWithin(s.registrationCheckedAt,",
+        "replace": "days !== null && !freshWithin(s.registrationCheckedAt,"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
