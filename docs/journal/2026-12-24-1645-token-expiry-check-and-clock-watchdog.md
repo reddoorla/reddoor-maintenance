@@ -12,7 +12,7 @@ Both nightly clocks dispatch with one GitHub token, the dashboard's `GH_TOKEN`. 
 
 **What it does not cover.** It runs on Netlify, as the clocks do, and every alarm goes through Resend. If either is down, only GitHub's two fallback crons notice, hours late.
 
-**The token's type is the operator's choice, so it is only two variables.** With `CLOCK_APP_ID` and `CLOCK_APP_KEY` set, the clocks mint a one-hour token from a GitHub App and nothing expires; with neither, they keep using `GH_TOKEN`. A broken App fails the clock and does not fall back, because a quiet fallback would hide it until `GH_TOKEN` ran out too. The cockpit's buttons use `GH_TOKEN` in either case, so its expiry is checked in either case.
+**The token's type was the operator's choice, so it is only two variables; he chose the App on 12-24.** With `CLOCK_APP_ID` and `CLOCK_APP_KEY` set, the clocks mint a one-hour token from a GitHub App and nothing expires; with neither, they keep using `GH_TOKEN`. A broken App fails the clock and does not fall back, because a quiet fallback would hide it until `GH_TOKEN` ran out too. The cockpit's buttons use `GH_TOKEN` in either case, so its expiry is checked in either case.
 
 **Not confirmed: the date itself.** The token is a secret in Netlify and nothing here reads it out, and a cloud session's proxy swaps the credential on every GitHub request, so the header it sees describes another token. The first night's log line will give the real date. 03-16-2027 is still an inference, from a 90-day token set on 12-16.
 
