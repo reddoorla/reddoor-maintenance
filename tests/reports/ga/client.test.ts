@@ -312,10 +312,26 @@ describe("fetchReportVisits (P1-73)", () => {
     for (const call of runReport.mock.calls) {
       expect(call[0]!.property).toBe("properties/471880366");
       expect(call[0]!.metrics).toEqual([{ name: "engagedSessions" }]);
-      expect(call[0]!.dimensionFilter.andGroup.expressions[0]).toEqual({
-        filter: {
-          fieldName: "hostName",
-          inListFilter: { values: ["erpfunds.com", "www.erpfunds.com"] },
+      const [range] = call[0]!.dateRanges;
+      const inList = (fieldName: string, values: string[]) => ({
+        filter: { fieldName, inListFilter: { values } },
+      });
+      expect(call[0]!.dimensionFilter).toEqual({
+        andGroup: {
+          expressions: [
+            inList("hostName", ["erpfunds.com", "www.erpfunds.com"]),
+            {
+              notExpression: {
+                andGroup: {
+                  expressions: [
+                    inList("screenResolution", ["800x600", "412x915", "390x844"]),
+                    inList("dateHour", nightlyDateHours(range, "America/Los_Angeles")),
+                    inList("sessionDefaultChannelGroup", ["Direct"]),
+                  ],
+                },
+              },
+            },
+          ],
         },
       });
     }

@@ -19,13 +19,15 @@ The nightly audits load every site in a real browser, and the tag counted those 
 
 Nine properties did not change at all.
 
-**The hour is the trap.** GA4 cuts `hour` in the property's own timezone. All 25 fleet properties are Pacific today, so filtering on `hour` 22 and 23 would have passed every check and gone wrong on the first property set to anything else. The filter names `dateHour` values instead, worked out from the Pacific instants, so daylight saving is right too.
+**The hour is the trap.** GA4 cuts `hour` in the property's own timezone. All 25 fleet properties are Pacific today, so filtering on `hour` 22 and 23 would have passed every check and gone wrong on the first property set to anything else. The filter names `dateHour` values instead, worked out from the Pacific instants, so 10pm is 10pm Pacific on both sides of a daylight-saving change. The nightly itself is not: its clock is UTC, so in daylight time it starts at 11:07pm and its last audits can run past midnight and stay counted. The window is the operator's wording, and today only the days before 11-01 are affected.
 
-**Left alone on purpose.** `fetchPeriodUsers` and `fetchDailyEngaged` still count everything: they feed the operator's own traffic block, not a client's report. No stored report was rewritten, so a report drafted before this keeps its number.
+**Left alone on purpose.** `fetchPeriodUsers` and `fetchDailyEngaged` still count everything: the first feeds the analytics audit and `launch-check`, the second the operator's own traffic block, and neither reaches a client. So the cockpit's "engaged visits" still includes our nightly and a report's does not. No stored report was rewritten, so a report drafted before this keeps its number.
 
 This filter is temporary. Once every site carries the release that stops the audits sending hits (#2432) and a report's comparison window starts after that, it can go.
 
-**Test changes.** "reads the property's timezone, then counts engaged sessions" reads the hostname filter from inside the new AND group; the expected hostname filter is the same.
+**A zero that used to mean something else.** The report hides its count when the previous period is 0, because that meant the tag had not collected for a full window (#568). LAHI's previous period is now 0 because all 7 visits were ours, so its report loses the Analytics block. Review found it; whether that is right is the operator's to say.
+
+**Test changes.** "reads the property's timezone, then counts engaged sessions" still checks the whole filter, which now also carries the monitor exclusion. My first version checked only the hostname part, and a review mutant that also dropped every Referral session passed it.
 
 **Mutations,** run against `tests/reports/ga/client.test.ts`, the file restored after each:
 

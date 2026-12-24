@@ -55,8 +55,12 @@ const NIGHTLY_HOURS = ["22", "23"];
  * as GA4 `dateHour` values (`YYYYMMDDHH`) in the property's own timezone. PURE.
  *
  * GA4's `hour` is cut in the property's timezone, so "22" means 10pm Pacific
- * only on a Pacific property. Walking the instants keeps the window Pacific on
- * any property, and on both sides of a daylight-saving change.
+ * only on a Pacific property. Walking the instants keeps the window Pacific in
+ * any zone a whole number of hours from it (`dateHour` cannot say half an hour).
+ *
+ * The nightly's clock is UTC (`netlify/functions/nightly-clock.mts`): it starts
+ * at 10:07pm in winter and 11:07pm in daylight time, when its last audits can
+ * run past midnight and stay counted.
  */
 export function nightlyDateHours(range: GaDateRange, timeZone: string): string[] {
   const pacific = new Intl.DateTimeFormat("en-US", {

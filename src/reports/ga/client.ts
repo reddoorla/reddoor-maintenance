@@ -54,8 +54,10 @@ export function measuredHostnames(siteUrl: string): string[] {
   return siteHostnames(hostnameOf(siteUrl));
 }
 
-/** The screens Reddoor's nightly audits load pages on: headless Chromium's
- *  default, the Pixel 7 and the iPhone 14 (`src/audits/browser.ts`). */
+/** Screens Reddoor's nightly audits report: Lighthouse's headless Chrome
+ *  (800x600), and the browser audit's Pixel 7 and iPhone 14
+ *  (`src/audits/browser.ts`). Its desktop size is a common laptop's, so it is
+ *  left counted. */
 const MONITOR_SCREENS = ["800x600", "412x915", "390x844"];
 
 type GaFilter = Record<string, unknown>;
