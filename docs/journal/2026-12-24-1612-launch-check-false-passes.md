@@ -1,0 +1,17 @@
+# 2026-12-24: launch-check stops passing sites that are not ready
+
+Landed in reddoorla/reddoor-maintenance (this PR). Roadmap row R36 of the Reddoor-wide review, findings C04-08 and F09-02.
+
+**What it passed.** `url ok` on any host that answered, so a domain still on its old server and a bare `*.netlify.app` address both read as cut over. `privacy ok` on a page that opened "DRAFT: this policy has not yet been reviewed by a lawyer". `ga-property` and `search-console` `ok` for whoever `GA_SUBJECT` names, which in the cloud container is one person and not the account the reports read as. And no step at all for a canonical left on the netlify.app mirror, which happened at Williamson's cutover and again at Julia Johnson's.
+
+**Measured on the live fleet, read-only.** Before the change Hedloc read `url ok` on `hedloc.netlify.app`; the Tower no longer reproduces that finding, because it cut over to Netlify on 12-22. After it, Mantis, Julia Johnson, MSOT and Data Dynamiq read READY, 10 of 10, and the Pinnacle reads `url missing` (its domain is still on another host).
+
+**A belief corrected on contact.** The first version of the placeholder rule failed MSOT, whose "Contact Us" button is drawn as `[`, the label and `]` in three blocks. A placeholder now has to sit on one line of the rendered text. That page is a test case.
+
+**What it found.** Roalson's live `/privacy` still opens with "DRAFT: this policy has not yet been reviewed". And the reports account cannot read the Search Console properties of 1836dig and Roalson, while the person in the container's `GA_SUBJECT` can: the old check read both `ok` there.
+
+**A choice worth knowing.** A home page with no canonical and no `og:url` is `ok`, and the line says so. Several launched sites have neither. The step catches an address that is wrong, not one that is absent.
+
+**Not covered.** C04-08 also notes that the launch audit once ran on a clone three commits stale. That is `launch`, not `launch-check`, and is not changed here.
+
+Usage: recorded in the workspace journal entry for this session.

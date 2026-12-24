@@ -15,6 +15,13 @@ export const SEARCH_CONSOLE_OPT_OUT_KEYS: [string, ...string[]] = [
   "search console",
   "gsc",
 ];
+export const NO_CUSTOM_DOMAIN_KEYS: [string, ...string[]] = [
+  "no custom domain",
+  "no-domain",
+  "netlify",
+  "netlify.app",
+  "on netlify",
+];
 
 function acceptsAny(row: WebsiteRow, keys: readonly string[]): boolean {
   const accepted = new Set(row.acceptedWatchConditions.map((c) => c.trim().toLowerCase()));
@@ -27,4 +34,8 @@ export function analyticsOptedOut(row: WebsiteRow): boolean {
 
 export function searchConsoleOptedOut(row: WebsiteRow): boolean {
   return acceptsAny(row, SEARCH_CONSOLE_OPT_OUT_KEYS);
+}
+
+export function customDomainOptedOut(row: WebsiteRow): boolean {
+  return acceptsAny(row, NO_CUSTOM_DOMAIN_KEYS);
 }
