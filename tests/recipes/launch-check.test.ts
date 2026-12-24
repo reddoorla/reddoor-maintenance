@@ -728,7 +728,7 @@ describe("launchCheck", () => {
       );
       expect(stateOf(lines, "canonical")).toBe("missing");
       expect(detailOf(lines, "canonical")).toContain("https://example-co.netlify.app/");
-      expect(detailOf(lines, "canonical")).toContain("production deploy");
+      expect(detailOf(lines, "canonical")).toMatch(/certificate is issued.*production deploy/);
     });
 
     it("is missing when only og:url names the mirror", async () => {
