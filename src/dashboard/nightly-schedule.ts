@@ -6,6 +6,8 @@
  */
 export const NIGHTLY_CRON = "7 6 * * *";
 export const SEND_CRON = "7 16 * * *";
+/** The watchdog: 30 and 90 minutes after each clock. */
+export const CLOCK_WATCH_CRON = "37 6,7,16,17 * * *";
 
 const PACIFIC_TIME = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/Los_Angeles",

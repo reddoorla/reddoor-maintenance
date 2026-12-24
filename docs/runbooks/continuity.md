@@ -66,6 +66,14 @@ the rows marked "conducted" in that order, each after the last finishes, and end
 marked "fallback" still run, late, and their runs fail with `clock-missed` / `send-clock-missed`
 so the tracking issue says so.
 
+Two alarms email the operator sooner than that. After its dispatch, `nightly-clock` asks GitHub when
+`GH_TOKEN` expires, and emails every night from 14 days out until it is replaced. `clock-watch`
+(`37 6,7,16,17 * * *`, 30 and 90 minutes after each clock) reads this public repo's run list with no
+token at all and emails when a clock started nothing. It is a Netlify function too, so if Netlify
+itself is down only the two fallback crons notice. The clocks dispatch with `GH_TOKEN`, or, when
+`CLOCK_APP_ID` and `CLOCK_APP_KEY` are both set on the Netlify site, with a GitHub App's one-hour
+token, which leaves nothing to renew.
+
 | cron                                                       | workflow                  | what it does                                                                                                                                                                                                                                                                                                    | tracking issue it files on failure                                                                                                                                                                                                                                      |
 | ---------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `17 2 * * *` fallback; Netlify `nightly-clock` 06:07       | `fleet-nightly`           | Dispatches the conducted rows below in order, each after the last finishes; skips any it already dispatched on `main` this night (since the last 06:07Z)                                                                                                                                                        | "Nightly conductor failing" (a failed dispatch, or `clock-missed`: no clock run that night, so the fallback did its work; or no clock run and no conducted pass the night before, which the next fallback names; `clock-check-failed` when the check could not be made) |
