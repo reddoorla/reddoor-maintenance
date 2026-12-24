@@ -103,6 +103,11 @@ export interface SitesTable {
   testing_freq: string | null;
   maintenance_day: string | null;
   testing_day: string | null;
+  plan_name: string | null;
+  /** JSON array of add-on names, like accepted_watch_conditions; NULL = none given. */
+  plan_addons: string | null;
+  plan_period: string | null;
+  billing_state: string | null;
   ga4_property_id: string | null;
   search_query: string | null;
   search_console_property: string | null;
@@ -236,7 +241,7 @@ export interface ReportsTable {
   ga_users_previous: number | null;
   leads_current: number | null;
   leads_previous: number | null;
-  /** R22 (migration 0071). `WorkDone` JSON (reports/work-done.ts). */
+  /** R22 (migration 0074). `WorkDone` JSON (reports/work-done.ts). */
   work_done: string | null;
   search_found_page1: number | null;
   search_position: number | null;

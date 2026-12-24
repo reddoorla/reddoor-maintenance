@@ -887,10 +887,33 @@ export const MIGRATIONS: Migration[] = [
     sql: `ALTER TABLE reports ADD COLUMN preview_header BLOB;`,
   },
   {
+    // Roadmap R6 (B01-01, B03-04): what a client's site is on, for the operator to
+    // fill once per site in Site details. NULL means nobody has said. No amount is
+    // stored here, on his word (2026-12-23). One column per migration, for the
+    // reason 0015 gives.
+    id: "0070_sites_plan_name",
+    sql: `ALTER TABLE sites ADD COLUMN plan_name TEXT;`,
+  },
+  {
+    // The plan's add-ons, a JSON array like accepted_watch_conditions.
+    id: "0071_sites_plan_addons",
+    sql: `ALTER TABLE sites ADD COLUMN plan_addons TEXT;`,
+  },
+  {
+    // How often the plan is billed: a FREQ_OPTIONS value.
+    id: "0072_sites_plan_period",
+    sql: `ALTER TABLE sites ADD COLUMN plan_period TEXT;`,
+  },
+  {
+    // A BILLING_STATE_OPTIONS value, so a hold is a value and not a sentence.
+    id: "0073_sites_billing_state",
+    sql: `ALTER TABLE sites ADD COLUMN billing_state TEXT;`,
+  },
+  {
     // R22: the work done in the report's own period (WorkDone JSON,
     // reports/work-done.ts), counted once at draft, so the send renders what the
     // draft showed. NULL renders no block. Add-only.
-    id: "0071_reports_work_done",
+    id: "0074_reports_work_done",
     sql: `ALTER TABLE reports ADD COLUMN work_done TEXT;`,
   },
 ];
