@@ -6,6 +6,7 @@ import { createServer, type Server } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { chromium, type Page } from "@playwright/test";
+import { launchBrowser } from "../../util/analytics-block.js";
 
 // The Blux export's index.html renders its final layout only after its runtime
 // JS applies height/position adjustments. Freezing the RAW html renders the
@@ -235,7 +236,7 @@ export async function settleExport(
   const height = opts.height ?? 1000;
   const step = opts.step ?? 500;
 
-  const browser = await chromium.launch();
+  const browser = await launchBrowser(chromium);
   try {
     const page = await browser.newPage({ viewport: { width, height } });
     await page.goto(`file://${indexHtmlPath}`, {
@@ -267,7 +268,7 @@ export async function settleExport(
         (route) =>
           void (["image", "media", "font"].includes(route.request().resourceType())
             ? route.abort()
-            : route.continue()),
+            : route.fallback()),
       );
       await auditPage.goto(url, { waitUntil: "load", timeout: 60000 });
       await auditPage.waitForTimeout(800);
