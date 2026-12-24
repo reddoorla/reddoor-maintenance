@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { assertHeaderSafe } from "../../util/header-safe.js";
 
 export type ResendSendInput = {
   from: string;
@@ -35,6 +36,7 @@ export type ResendClient = {
 export function defaultResendClient(): ResendClient {
   const key = process.env.RESEND_API_KEY;
   if (!key) throw Object.assign(new Error("RESEND_API_KEY not set"), { exitCode: 2 });
+  assertHeaderSafe(key, "RESEND_API_KEY");
   const resend = new Resend(key);
   return {
     async send(input) {
