@@ -55,6 +55,10 @@ Local + reversible-remote. The agent does these freely:
   `chore(release): version packages` PR** (that is what triggers the publish).
 - Production deploys (client Netlify sites; the agent touches them via PRs, never
   direct deploys).
+- **Promoting a site: merging `staging` → `main` in a site repo.** That merge is
+  the production deploy. A worker opens the promotion PR and never merges it
+  ([`docs/runbooks/staging-flow.md`](docs/runbooks/staging-flow.md); the
+  operator, 2026-10-12, Operator decisions 113).
 - Secrets (`gh secret set`), branch-protection / org / billing changes —
   including **minting or rotating any Prismic write token**: the fifteen central
   `PRISMIC_TOKEN_<PRISMIC REPOSITORY NAME>` secrets and each site's own
@@ -85,6 +89,7 @@ The agent may **auto-merge any PR** once it is CI-green and adversarial-review
 clean — including behavior-changing `feat`s — **except**:
 
 - `chore(release): version packages` / any release PR → **always human**.
+- A promotion PR (`staging` → `main` in a site repo) → **always human**.
 - Any PR that itself performs a RED action → **always human**.
 
 A third path exists: the operator may tell a session to **land with a
