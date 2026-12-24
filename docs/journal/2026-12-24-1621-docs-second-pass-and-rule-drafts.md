@@ -12,6 +12,8 @@ Landed in reddoorla/reddoor-maintenance (this PR), on findings O01-07 and O01-11
 
 The fourth sat beside an edit of mine: the order and levels in continuity.md's Needs-you list did not match the feed, and I had updated only the line numbers. A corrected sentence needs the same check against the code as the one it replaces.
 
+**The fix was wrong twice too.** Round 2 found that my corrected `GH_TOKEN` row gave a scope too narrow for two dispatch buttons (Trigger Renovate acts on the site's repo, the prospect audit on a private one), and that my sentence on vulnerabilities in the feed described a state the code cannot reach. The row now names every repo. The sentence now points at `src/alerts/waiting.ts` instead of restating it, because the rules there have several cases and a summary of them had already failed twice.
+
 **Left alone, on purpose.** SETUP's launch section does not mention the readiness gate, README does not list five `prospect-audit` flags, and SETUP's table list omits `fleet_daily`, `cockpit_version` and `report_test_sends`. These are gaps, not false lines, and the findings named false lines. No mutations: prose and comments only.
 
 Usage: recorded in the workspace journal entry for this work.
