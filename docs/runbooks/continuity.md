@@ -66,7 +66,8 @@ the rows marked "conducted" in that order, each after the last finishes, and end
 marked "fallback" still run, late, and their runs fail with `clock-missed` / `send-clock-missed`
 so the tracking issue says so.
 
-Two alarms email the operator sooner than that. After its dispatch, `nightly-clock` asks GitHub when
+Three alarms email the operator sooner than that. A clock whose dispatch is refused emails the
+error itself. After its dispatch, `nightly-clock` asks GitHub when
 `GH_TOKEN` expires, and emails every night from 14 days out until it is replaced. `clock-watch`
 (`37 6,7,16,17 * * *`, 30 and 90 minutes after each clock) reads this public repo's run list with no
 token at all and emails when a clock started nothing. It is a Netlify function too, so if Netlify
