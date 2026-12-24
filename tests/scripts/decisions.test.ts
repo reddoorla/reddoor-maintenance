@@ -253,6 +253,49 @@ describe("check", () => {
   });
 });
 
+describe("a format slip in a settled file is a warning (R5, O03-02)", () => {
+  const slips = {
+    // The shapes that kept the morning report's open-asks line at "unreadable".
+    "2026-10-12-0901-name-off.md": file({ status: "answered", asked: "2026-10-12T09:05Z" }),
+    "2026-10-12-0902-quoted-ref.md": file({ status: "answered", refs: '["o/r#1"]' }),
+    "2026-10-12-0903-dropped.md": file({ status: "withdrawn", extra: "note: x" }),
+  };
+
+  it("exits 0 and names each file, so a day of readable files prints the real list", () => {
+    const d = dirWith({ "2026-10-12-0900-a.md": file({}), ...slips });
+    const c = cli(["check", d, "--offline"]);
+    expect(c.out.split("\n")[0]).toBe(
+      "DECISIONS_SUMMARY parsed=1 errors=0 open=1 parked=0 unchecked=0 warnings=3",
+    );
+    for (const f of Object.keys(slips)) expect(c.out).toContain(`WARN ${f}: `);
+    expect(c.out).not.toContain("ERROR");
+    expect(c.code).toBe(0);
+    const l = cli(["list", d, "--open", "--offline"]);
+    expect(l.out).toContain("1 open, oldest first");
+    expect(l.out.split("\n")[0]).toContain(" warnings=3");
+    expect(l.code).toBe(0);
+  });
+
+  it("still fails on any file that could be hiding an ask", () => {
+    const bad: Record<string, string> = {
+      "open with a slip": file({ status: "open", refs: '["o/r#1"]' }),
+      "parked with a slip": file({ status: "parked", refs: '["o/r#1"]' }),
+      "no front matter": "# A heading\n",
+      "unknown status": file({ status: "done" }),
+      "answered with no answer": file({ status: "answered", answer: "TODO" }),
+      "status given twice": file({ status: "answered", extra: "status: open" }),
+      "a second status, misspelt": file({ status: "answered", extra: "Status : open" }),
+    };
+    for (const [why, text] of Object.entries(bad)) {
+      const d = dirWith({ "2026-10-12-0900-a.md": file({}), "2026-10-12-0901-b.md": text });
+      const r = cli(["check", d, "--offline"]);
+      expect(r.out, why).toContain("errors=1");
+      expect(r.out, why).toContain("ERROR 2026-10-12-0901-b.md: ");
+      expect(r.code, why).toBe(1);
+    }
+  });
+});
+
 describe("list", () => {
   const three = () =>
     dirWith({

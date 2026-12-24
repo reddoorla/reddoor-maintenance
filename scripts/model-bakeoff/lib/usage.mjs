@@ -979,6 +979,13 @@ export function staleSessions(listed, stored) {
 
 const CLOUD_SOURCES = new Set(["modelUsage", "get_session-residual"]);
 const isOpus = (model) => String(model).startsWith("claude-opus");
+const TOKEN_COLUMNS = [
+  "input_tokens",
+  "output_tokens",
+  "cache_read_tokens",
+  "cache_write_5m_tokens",
+  "cache_write_1h_tokens",
+];
 const WEEK_MS = 7 * 24 * 3600 * 1000;
 const iso = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
 const byCost = (a, b) => b.cost_usd - a.cost_usd || (a.model < b.model ? -1 : 1);
@@ -1048,6 +1055,23 @@ export function weeklyReport({ rows, sessions }, opts = {}) {
     .filter((r) => isOpus(r.model))
     .reduce((n, r) => n + Number(r.cost_usd), 0);
 
+  // A model with no card in PRICES costs $0 here, which reads as a cheap week (O04-03). Claude
+  // Code's own `<synthetic>` messages use no tokens, so they are not a gap.
+  const unpriced = [
+    ...groupBy(
+      inWindow.filter(
+        (r) => r.cost_basis === "unpriced" && TOKEN_COLUMNS.some((k) => Number(r[k])),
+      ),
+      (r) => r.model,
+    ),
+  ]
+    .map(([model, rs]) => ({
+      model,
+      rows: rs.length,
+      requests: rs.reduce((n, r) => n + Number(r.requests || 0), 0),
+    }))
+    .sort((a, b) => (a.model < b.model ? -1 : 1));
+
   // A cache write with no TTL split (most modelUsage rows) is priced from the row's own server
   // cost: what the other classes leave of it, held between the 5-minute and the 1-hour rate.
   // Pricing it all at the 5-minute rate, as ledger.mjs does, read 1% to 10% short in aggregate on real rows.
@@ -1103,6 +1127,7 @@ export function weeklyReport({ rows, sessions }, opts = {}) {
       opusSubagentShare: subagentTotal ? opusSubagent / subagentTotal : 0,
     },
     opusTokens,
+    unpriced,
   };
 }
 
@@ -1127,6 +1152,8 @@ const cellText = (s) =>
     .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|");
 
+const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
 /** `weeklyReport` as text: one summary line for the Monday report, then the tables. */
 export function formatReport(r) {
   const [first] = r.top;
@@ -1139,9 +1166,13 @@ export function formatReport(r) {
       ? `Opus ${pct(r.agents.opusSubagentShare)} of subagent spend (${usd(r.agents.opusSubagent)} of ${usd(r.agents.subagentTotal)}).`
       : "no subagent rows.",
   ].join("; ");
+  const unpricedRows = r.unpriced.reduce((n, m) => n + m.rows, 0);
+  const gap = unpricedRows
+    ? ` ${count(unpricedRows, "row")} UNPRICED at $0 (${r.unpriced.map((m) => m.model).join(", ")}), so the main and subagent figures are short.`
+    : "";
   const t = r.opusTokens;
   return [
-    summary,
+    summary + gap,
     "",
     "Cloud list-price spend by model (modelUsage plus get_session-residual; transcript rows are inside it):",
     "",
@@ -1169,6 +1200,16 @@ export function formatReport(r) {
       ? `Opus share of subagent spend: ${pct(r.agents.opusSubagentShare)} (${usd(r.agents.opusSubagent)} of ${usd(r.agents.subagentTotal)}).`
       : "Opus share of subagent spend: no subagent rows.",
     "",
+    ...(r.unpriced.length
+      ? [
+          `UNPRICED, counted at $0 above: ${r.unpriced
+            .map((m) => `${m.model} (${count(m.rows, "row")}, ${count(m.requests, "request")})`)
+            .join(
+              ", ",
+            )}. Add a card to PRICES in scripts/model-bakeoff/lib/ledger.mjs, then run any harvest to re-price the stored rows.`,
+          "",
+        ]
+      : []),
     "Opus cost by token class (cloud rows, priced from PRICES; a write with no TTL from what the row's server cost leaves, between the 5-minute and 1-hour rates):",
     "",
     "| class | cost | share |",
