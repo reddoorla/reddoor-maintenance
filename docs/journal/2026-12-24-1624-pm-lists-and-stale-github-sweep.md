@@ -10,7 +10,7 @@ Landed as the PR that carries this file (R5, R40 and R8 of the Reddoor-wide revi
 
 **The first review round found that the script's one promise was false.** Its header says an unread list is never printed as empty. Five inputs did exactly that: every repository failing to read, a table row with no leading pipe, a closing-lines file with `* ` bullets, a billing-hold client's asks, and a second status line spelt `Status :`. The tests had covered only the case with no releases file at all. The real `pm-lists.md`, written after the tests, also failed on its first run, because "Asked" did not take `not recorded`.
 
-**Round 2's one code finding was made by a round-1 fix.** To stop a billing-hold client vanishing without a word, round 1 listed their asks, and a due one would then have reached the top of stack, against the operator's 12-22 answer. The cut was simpler than either version: any held client is named on one line and never listed.
+**Round 2's one code finding was made by a round-1 fix.** To stop a billing-hold client vanishing without a word, round 1 listed their asks, and a due one would then have reached the top of stack, against the operator's 12-22 answer. The cut was simpler than either version: a held client is named on one line, and their asks are never listed.
 
 **Round 3's was made by round 2's.** The closing-lines reader had learned to join wrapped lines and skip headings, and `#web · …` counted as a heading, so the line vanished. The joining is cut: one ask is one line, and everything but a blank or a real heading is printed, as read or as not read. A wrapped line now shows as two pieces instead of being guessed at.
 
