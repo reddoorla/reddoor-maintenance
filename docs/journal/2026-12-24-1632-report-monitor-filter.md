@@ -33,14 +33,14 @@ This filter is temporary. Once every site carries the release that stops the aud
 
 | Mutant                                             | Result       |
 | -------------------------------------------------- | ------------ |
-| The three conditions joined by OR                  | red, 5 tests |
+| The three conditions joined by OR                  | red, 6 tests |
 | The window in UTC                                  | red, 8 tests |
 | The property's own 10pm instead of Pacific's       | red, 2 tests |
-| Direct condition dropped                           | red, 2 tests |
-| Screen condition dropped                           | red, 3 tests |
-| Hour condition dropped                             | red, 3 tests |
-| Previous window filtered by the current one's days | red, 1 test  |
+| Direct condition dropped                           | red, 3 tests |
+| Screen condition dropped                           | red, 4 tests |
+| Hour condition dropped                             | red, 4 tests |
+| Previous window filtered by the current one's days | red, 2 tests  |
 | Filter not sent                                    | red, 7 tests |
-| 412x915 left out                                   | red, 1 test  |
+| 412x915 left out                                   | red, 2 tests  |
 
 Usage: recorded in the workspace journal entry for this work.
