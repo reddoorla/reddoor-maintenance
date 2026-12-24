@@ -15,8 +15,8 @@ const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), 
 // BUNDLES devDeps by default, which breaks non-bundleable packages (e.g. mjml's
 // `require("path")` can't be rewritten to ESM). Marking all three groups external
 // keeps each dep a runtime `import` resolved from node_modules (present here as a
-// devDep; consumers only ever import the dependency-free `./forms` + `./configs/*`
-// entries, so they never resolve these).
+// devDep; fleet sites import the light subpaths in package.json `exports`, such as
+// `./forms` and `./configs/*`, never the bare entry, so they never resolve these).
 const external = Object.keys({
   ...pkg.dependencies,
   ...pkg.devDependencies,
