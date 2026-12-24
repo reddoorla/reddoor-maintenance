@@ -25,7 +25,7 @@ Nine properties did not change at all.
 
 This filter is temporary. Once every site carries the release that stops the audits sending hits (#2432) and a report's comparison window starts after that, it can go.
 
-**A zero that used to mean something else.** The report hides its count when the previous period is 0, because that meant the tag had not collected for a full window (#568). LAHI's previous period is now 0 because all 7 visits were ours, so its report loses the Analytics block. Review found it; whether that is right is the operator's to say.
+**A zero that used to mean something else.** The report hides its count when the previous period is 0, because that meant the tag had not collected for a full window (#568). On the window measured above, LAHI's previous period is 0 because all 7 visits were ours, and review rightly asked whether its January report would lose the Analytics block. It does not: on its draft dates (12-31 to 01-08) the filtered previous period is 2 or 3. The rule's edge is #2451.
 
 **Test changes.** "reads the property's timezone, then counts engaged sessions" still checks the whole filter, which now also carries the monitor exclusion. My first version checked only the hostname part, and a review mutant that also dropped every Referral session passed it.
 
