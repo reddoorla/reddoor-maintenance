@@ -891,22 +891,22 @@ export const MIGRATIONS: Migration[] = [
     // fill once per site in Site details. NULL means nobody has said. No amount is
     // stored here, on his word (2026-12-23). One column per migration, for the
     // reason 0015 gives.
-    id: "0069_sites_plan_name",
+    id: "0070_sites_plan_name",
     sql: `ALTER TABLE sites ADD COLUMN plan_name TEXT;`,
   },
   {
     // The plan's add-ons, a JSON array like accepted_watch_conditions.
-    id: "0070_sites_plan_addons",
+    id: "0071_sites_plan_addons",
     sql: `ALTER TABLE sites ADD COLUMN plan_addons TEXT;`,
   },
   {
     // How often the plan is billed: a FREQ_OPTIONS value.
-    id: "0071_sites_plan_period",
+    id: "0072_sites_plan_period",
     sql: `ALTER TABLE sites ADD COLUMN plan_period TEXT;`,
   },
   {
     // A BILLING_STATE_OPTIONS value, so a hold is a value and not a sentence.
-    id: "0072_sites_billing_state",
+    id: "0073_sites_billing_state",
     sql: `ALTER TABLE sites ADD COLUMN billing_state TEXT;`,
   },
 ];

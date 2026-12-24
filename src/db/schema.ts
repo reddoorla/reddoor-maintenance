@@ -104,7 +104,7 @@ export interface SitesTable {
   maintenance_day: string | null;
   testing_day: string | null;
   plan_name: string | null;
-  /** JSON array of add-on names, like accepted_watch_conditions; NULL = none. */
+  /** JSON array of add-on names, like accepted_watch_conditions; NULL = none given. */
   plan_addons: string | null;
   plan_period: string | null;
   billing_state: string | null;

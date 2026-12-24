@@ -12,7 +12,7 @@ import { MIGRATIONS } from "../../src/db/migrations.js";
 import { setSiteDetail } from "../../src/dashboard/site-details.js";
 
 const PLAN_COLUMNS = ["plan_name", "plan_addons", "plan_period", "billing_state"];
-const FIRST = MIGRATIONS.findIndex((m) => m.id === "0069_sites_plan_name");
+const FIRST = MIGRATIONS.findIndex((m) => m.id === "0070_sites_plan_name");
 
 describe("the plan columns' migrations", () => {
   it("add four empty text columns after the ones already on sites, and change nothing else", async () => {
@@ -33,6 +33,9 @@ describe("the plan columns' migrations", () => {
       await client.executeMultiple(m.sql);
       await client.execute({ sql: "INSERT INTO _migrations VALUES (?, 'x')", args: [m.id] });
     }
+    // Whatever comes after them is another change's to check.
+    for (const m of MIGRATIONS.slice(FIRST + PLAN_COLUMNS.length))
+      await client.execute({ sql: "INSERT INTO _migrations VALUES (?, 'x')", args: [m.id] });
     await client.execute(
       "INSERT INTO sites (id, slug, name, maintenance_freq) VALUES ('rec1', 'acme', 'Acme', 'Monthly')",
     );
