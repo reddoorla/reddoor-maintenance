@@ -75,6 +75,10 @@ describe("runMigrations", () => {
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
       "0068_reports_preview_header",
+      "0070_sites_plan_name",
+      "0071_sites_plan_addons",
+      "0072_sites_plan_period",
+      "0073_sites_billing_state",
     ]);
     const tables = await client.execute(
       "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
@@ -161,6 +165,10 @@ describe("runMigrations", () => {
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
       "0068_reports_preview_header",
+      "0070_sites_plan_name",
+      "0071_sites_plan_addons",
+      "0072_sites_plan_period",
+      "0073_sites_billing_state",
     ]);
   });
 
@@ -251,6 +259,10 @@ describe("runMigrations", () => {
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
       "0068_reports_preview_header",
+      "0070_sites_plan_name",
+      "0071_sites_plan_addons",
+      "0072_sites_plan_period",
+      "0073_sites_billing_state",
     ]);
   });
 
@@ -344,6 +356,10 @@ describe("runMigrations", () => {
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
       "0068_reports_preview_header",
+      "0070_sites_plan_name",
+      "0071_sites_plan_addons",
+      "0072_sites_plan_period",
+      "0073_sites_billing_state",
     ]);
   });
 });

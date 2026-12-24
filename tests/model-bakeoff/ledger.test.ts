@@ -100,6 +100,31 @@ describe("priceRequest", () => {
     expect(priceRequest("claude-opus-5-5", u({ cr: 1e6 })).cost).toBeCloseTo(0.2, 10);
   });
 
+  // Every model a session, an agent file or a rule names today. Add a model here when it starts
+  // to be used: one with no card prices at $0 in the usage ledger (O04-03).
+  it.each([
+    "claude-opus-5-5",
+    "claude-opus-5-6",
+    "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
+    "claude-haiku-5-5",
+    "claude-fable-5-1",
+    "claude-fable-5-2",
+  ])("prices every token class of %s above $0", (model) => {
+    for (const k of ["in", "out", "cr", "cw5m", "cw1h"] as const)
+      expect(priceRequest(model, u({ [k]: 1000 })).cost, k).toBeGreaterThan(0);
+  });
+
+  it("prices Fable 5.2, Opus 5.6 and Sonnet 5.6 at their published rates", () => {
+    const card = (m: string) =>
+      (["in", "out", "cr", "cw5m", "cw1h"] as const).map(
+        (k) => priceRequest(m, u({ [k]: 1e6 })).cost,
+      );
+    expect(card("claude-fable-5-2")).toEqual([8, 40, 0.2, 10, 16]);
+    expect(card("claude-opus-5-6")).toEqual([4, 20, 0.2, 5, 8]);
+    expect(card("claude-sonnet-5-6")).toEqual([2, 10, 0.1, 2.5, 4]);
+  });
+
   it("reports an unknown model as unpriced rather than guessing", () => {
     expect(priceRequest("claude-opus-5", u({ in: 1 })).cost).toBeNull();
   });
