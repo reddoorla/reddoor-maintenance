@@ -5,9 +5,9 @@ import { withSubjectFailover } from "./failover.js";
 import { hostnameOf, isHttpUrl } from "../../util/url.js";
 import { siteHostnames } from "../../client/site-host.js";
 import { ymd } from "../../util/date.js";
-import { reportWindows, type GaDateRange } from "./window.js";
+import { nightlyDateHours, reportWindows, type GaDateRange } from "./window.js";
 
-export { REPORT_WINDOW_DAYS, reportWindows, type GaDateRange } from "./window.js";
+export { nightlyDateHours, REPORT_WINDOW_DAYS, reportWindows, type GaDateRange } from "./window.js";
 
 const ANALYTICS_READONLY = "https://www.googleapis.com/auth/analytics.readonly";
 const ADMIN_BASE = "https://analyticsadmin.googleapis.com/v1beta";
@@ -54,25 +54,58 @@ export function measuredHostnames(siteUrl: string): string[] {
   return siteHostnames(hostnameOf(siteUrl));
 }
 
-/** The request body both report windows share: one metric, the site's own hosts. */
+/** The screens Reddoor's nightly audits load pages on: headless Chromium's
+ *  default, the Pixel 7 and the iPhone 14 (`src/audits/browser.ts`). */
+const MONITOR_SCREENS = ["800x600", "412x915", "390x844"];
+
+type GaFilter = Record<string, unknown>;
+
+const isOneOf = (fieldName: string, values: string[]): GaFilter => ({
+  filter: { fieldName, inListFilter: { values } },
+});
+const allOf = (expressions: GaFilter[]): GaFilter => ({ andGroup: { expressions } });
+
+/**
+ * Drops Reddoor's own monitoring from a report's count: a session on a monitor
+ * screen, AND in the nightly's hours, AND Direct. Two of the three sizes are
+ * phones real visitors carry, so no condition is enough alone (the operator,
+ * 2026-12-23, Q3 of the wide review).
+ *
+ * Until every site carries the release that stops audits sending hits
+ * (reddoorla/reddoor-maintenance#2432). Remove it once a report's comparison
+ * window, 60 days back, starts after that.
+ */
+function exceptMonitors(range: GaDateRange, timeZone: string): GaFilter {
+  return {
+    notExpression: allOf([
+      isOneOf("screenResolution", MONITOR_SCREENS),
+      isOneOf("dateHour", nightlyDateHours(range, timeZone)),
+      isOneOf("sessionDefaultChannelGroup", ["Direct"]),
+    ]),
+  };
+}
+
+/** The request body every reader shares: one metric, the site's own hosts, and
+ *  `also` when a reader narrows it further. */
 function reportRequest(
   property: string,
   range: GaDateRange,
   metric: string,
   hostnames: string[],
+  also?: GaFilter,
 ): Record<string, unknown> {
+  // Only the site's own hosts. Omitted entirely when we have no usable
+  // hostname, so the number degrades to the unfiltered one instead of to zero.
+  const filters = [
+    ...(hostnames.length > 0 ? [isOneOf("hostName", hostnames)] : []),
+    ...(also ? [also] : []),
+  ];
   return {
     property,
     dateRanges: [range],
     metrics: [{ name: metric }],
-    // Only the site's own hosts. Omitted entirely when we have no usable
-    // hostname, so the number degrades to the unfiltered one instead of to zero.
-    ...(hostnames.length > 0
-      ? {
-          dimensionFilter: {
-            filter: { fieldName: "hostName", inListFilter: { values: hostnames } },
-          },
-        }
+    ...(filters.length > 0
+      ? { dimensionFilter: filters.length === 1 ? filters[0] : allOf(filters) }
       : {}),
   };
 }
@@ -99,7 +132,8 @@ function readKey(keyPath: string): { client_email: string; private_key: string }
  * fleet made 522 of ERP Industrials' 932 users in a month, with 24 engaged
  * sessions between them. Engaged sessions (10 s or more, two or more pages, or
  * a conversion) held flat at 180-400 a month through it, and need no bot list
- * to maintain (the operator, decision 2026-10-26-1521).
+ * to maintain (the operator, decision 2026-10-26-1521). Reddoor's own nightly
+ * audits do engage, so {@link exceptMonitors} drops them.
  *
  * The timezone comes from the Admin API on every call, so a property whose
  * zone changes is read in its current one. Throws, like
@@ -125,11 +159,18 @@ export async function fetchReportVisits(
       url: `${ADMIN_BASE}/properties/${encodeURIComponent(propertyId)}`,
       method: "GET",
     });
-    const windows = reportWindows(now, meta.data.timeZone ?? "");
+    const timeZone = meta.data.timeZone ?? "";
+    const windows = reportWindows(now, timeZone);
     const client = new BetaAnalyticsDataClient({ authClient });
     const run = async (range: GaDateRange): Promise<number> => {
       const [resp] = await client.runReport(
-        reportRequest(property, range, "engagedSessions", query.hostnames),
+        reportRequest(
+          property,
+          range,
+          "engagedSessions",
+          query.hostnames,
+          exceptMonitors(range, timeZone),
+        ),
       );
       return firstMetric(resp);
     };
