@@ -12,6 +12,7 @@ import { onboardingStatus, missingOnboarding } from "../../../../src/dashboard/o
 import { checklistFor, isHealthGateClear } from "../../../../src/reports/checklist.js";
 import { rendersCommentary } from "../../../../src/reports/template-for.js";
 import { heldUntilDue, sendDayLabel } from "../../../../src/reports/due.js";
+import { sendsOnItsOwn } from "../../../../src/reports/unattended.js";
 import { approveBlockers, type PreflightFinding } from "../../../../src/reports/preflight.js";
 import { reportRecipients } from "../../../../src/reports/send/addresses.js";
 import { isVisibleInStrip } from "../../../../src/dashboard/submission-rules.js";
@@ -286,7 +287,8 @@ function checklist(r: ReportRow): PendingView["checklist"] {
   };
 }
 
-function pendingView(r: ReportRow, site: WebsiteRow, now: Date): PendingView {
+function pendingView(r: ReportRow, site: WebsiteRow, now: Date, reports: ReportRow[]): PendingView {
+  const own = sendsOnItsOwn(site, r, reports, now);
   const findings = approveBlockers(site, r);
   const blocked = findings.some((f) => f.level === "fail");
   const gateClear = isHealthGateClear({
@@ -306,7 +308,11 @@ function pendingView(r: ReportRow, site: WebsiteRow, now: Date): PendingView {
       confirm: withdrawConfirmText(r),
     },
     recipients: recipients(site),
-    sendLine: sendTimingLine(now, r),
+    // R19: a clean report needs no approval. A note or a withdraw keeps it back.
+    sendLine:
+      own === null
+        ? sendTimingLine(now, r)
+        : `no click needed: sends on its own ${own}. A note keeps it waiting for you; withdraw skips it`,
     checklist: checklist(r),
     commentary: commentaryView(r),
     overrideUrl: gateClear ? null : `/api/reports/${encodeURIComponent(r.id)}/approve?override=1`,
@@ -662,7 +668,7 @@ export function buildSiteView(
       acceptKey: g.acceptKey,
     })),
     alarm: alarm(siteAlarm, site, slug),
-    pending: reports.filter(isPendingApproval).map((r) => pendingView(r, site, now)),
+    pending: reports.filter(isPendingApproval).map((r) => pendingView(r, site, now, reports)),
     scores: allScoresNull
       ? null
       : [

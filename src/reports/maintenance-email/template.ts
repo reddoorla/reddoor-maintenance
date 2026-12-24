@@ -53,8 +53,8 @@ const GOOGLE_INDEXED = "Maint: Google Indexed";
  * (no CMS, no form, no CI) is left out rather than drawn with a check. `pass`, `fail`,
  * `unknown` and a missing record all still render; the pre-send gate owns those.
  *
- * Google Indexed is the exception (the operator, 2026-12-23): it shows only on a `pass`. A
- * Maintenance send is not gated on it, so nothing else stops an unproven check mark. PURE.
+ * Google Indexed is the exception (the operator, 2026-12-23): it shows only on a `pass`,
+ * because an override can still send past the gate with it unproven. PURE.
  */
 export function shownChecklistLabels(
   items: ChecklistItem[],

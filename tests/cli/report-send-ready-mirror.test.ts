@@ -7,7 +7,13 @@
  * surfaces the count.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mirrorReportInsert } from "../../src/db/fleet-state.js";
+import sharp from "sharp";
+import {
+  mirrorHealthFields,
+  mirrorReportInsert,
+  mirrorSiteInsert,
+} from "../../src/db/fleet-state.js";
+import { storeHeaderImage } from "../../src/db/header-images.js";
 import type { OrchestrateOptions } from "../../src/reports/send/orchestrate.js";
 
 let captured: OrchestrateOptions | null = null;
@@ -133,5 +139,129 @@ describe("report --send-ready: the claim before Resend is the real conditioned w
       { id: "recSENDABLE", send_started_at: "2026-10-09T16:07:03.000Z" },
       { id: "recUNAPPROVED", send_started_at: null },
     ]);
+  });
+});
+
+describe("report --send-ready: a clean due Maintenance report is approved over Turso (R19)", () => {
+  const seed = async (db: Awaited<ReturnType<typeof realOpenDb>>, note: string | null) => {
+    await mirrorSiteInsert(
+      db,
+      {
+        id: "recSITE",
+        fields: {
+          Name: "Acme Co",
+          Status: "maintained",
+          url: "https://acme.example.com",
+          "point of contact": "owner@acme.example.com",
+          "maintenence freq": "Quarterly",
+        },
+      },
+      "2026-05-01T00:00:00.000Z",
+    );
+    await db
+      .updateTable("site_health")
+      .set({ p_score: 90, r_score: 100, bp_score: 100, seo_score: 100 })
+      .where("site_id", "=", "recSITE")
+      .execute();
+    const row = {
+      site_id: "recSITE",
+      report_type: "Maintenance",
+      draft_ready: 1,
+      send_override: 0,
+    };
+    await db
+      .insertInto("reports")
+      .values([
+        {
+          ...row,
+          id: "recOLD",
+          report_id: "R0",
+          approved_to_send: 1,
+          sent_at: "2026-10-07T16:07:00.000Z",
+        },
+        {
+          ...row,
+          id: "recDUE",
+          report_id: "R1",
+          approved_to_send: 0,
+          due_on: "2027-01-07",
+          ga_users_current: 420,
+          ga_users_previous: 400,
+          commentary: note,
+          // The refresh keeps the draft's Google answer: the send step cannot ask again.
+          checklist_auto_evidence: JSON.stringify({
+            "Maint: Google Indexed": {
+              result: "pass",
+              checkedAt: "2026-12-31T07:07:00Z",
+              note: "",
+            },
+          }),
+        },
+      ])
+      .execute();
+  };
+  const approved = async (db: Awaited<ReturnType<typeof realOpenDb>>) =>
+    (
+      await db
+        .selectFrom("reports")
+        .select("approved_to_send")
+        .where("id", "=", "recDUE")
+        .executeTakeFirstOrThrow()
+    ).approved_to_send;
+
+  it("refreshes, approves and queues a clean one", async () => {
+    const db = await realOpenDb({ url: ":memory:" });
+    vi.spyOn(db, "destroy").mockResolvedValue(undefined);
+    vi.mocked(openDb).mockResolvedValue(db);
+    await seed(db, null);
+    const fresh = new Date().toISOString();
+    await mirrorHealthFields(db, "recSITE", {
+      "Deploy status": "ready",
+      "Deploy checked at": fresh,
+      "Function health": "pass",
+      "Function health checked at": fresh,
+      "CMS Reachable": "pass",
+      "Domain checked at": fresh,
+      "Cert days remaining": 80,
+      "Security Vulns Critical": 0,
+      "Security Vulns High": 0,
+      "Last security audit at": fresh,
+      "Uptime Reachable": "pass",
+      "Browser checked at": fresh,
+    });
+    const plate = await sharp({
+      create: { width: 1200, height: 900, channels: 3, background: "#888888" },
+    })
+      .png()
+      .toBuffer();
+    await storeHeaderImage(db, "recSITE", {
+      bytes: new Uint8Array(plate),
+      filename: "h.png",
+      contentType: "image/png",
+      generatedAt: null,
+    });
+    await runReportCommand(undefined, { sendReady: true });
+    const result = await captured!.approveUnattended!(new Date("2027-01-07T16:07:00Z"));
+    expect(result).toEqual({
+      lines: ["• clean on its due date, sending without a click: R1"],
+      failed: false,
+    });
+    expect((await captured!.sendable()).map((r) => r.id)).toEqual(["recDUE"]);
+  });
+
+  it("decides from the store: a note waits, and a site with no header plate waits", async () => {
+    for (const [note, why] of [
+      ["a note", "has a note"],
+      [null, "no-header"],
+    ] as const) {
+      const db = await realOpenDb({ url: ":memory:" });
+      vi.spyOn(db, "destroy").mockResolvedValue(undefined);
+      vi.mocked(openDb).mockResolvedValue(db);
+      await seed(db, note);
+      await runReportCommand(undefined, { sendReady: true });
+      const result = await captured!.approveUnattended!(new Date("2027-01-07T16:07:00Z"));
+      expect(result.lines).toEqual([expect.stringContaining(why)]);
+      expect(await approved(db)).toBe(0);
+    }
   });
 });

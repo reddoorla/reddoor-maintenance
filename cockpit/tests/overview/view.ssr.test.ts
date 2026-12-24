@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { UNATTENDED_BY } from "../../../src/reports/report-row.js";
 import {
   overviewFromSnapshot,
   CHECK_PROOF,
@@ -281,6 +282,16 @@ describe("section 3: leads", () => {
 });
 
 describe("section 4: client reports", () => {
+  it("does not count a report the send run approved itself as approved by one of us (R19)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        reports: [report({ id: "r1" }), report({ id: "u1", approvedBy: UNATTENDED_BY })],
+      }),
+      NOW,
+    );
+    expect(v.reports.sent).toEqual({ real: 2, approvedFirst: 1, aroundGate: 1, testSends: 0 });
+  });
+
   it("counts real sends: the test sends are left out", () => {
     const v = overviewFromSnapshot(
       snapshot({
