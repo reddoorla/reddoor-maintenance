@@ -39,8 +39,8 @@ This filter is temporary. Once every site carries the release that stops the aud
 | Direct condition dropped                           | red, 3 tests |
 | Screen condition dropped                           | red, 4 tests |
 | Hour condition dropped                             | red, 4 tests |
-| Previous window filtered by the current one's days | red, 2 tests  |
+| Previous window filtered by the current one's days | red, 2 tests |
 | Filter not sent                                    | red, 7 tests |
-| 412x915 left out                                   | red, 2 tests  |
+| 412x915 left out                                   | red, 2 tests |
 
 Usage: recorded in the workspace journal entry for this work.
