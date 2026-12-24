@@ -194,6 +194,7 @@ export function parseDecision(name, text, now = Date.now()) {
     links: [],
     ask: undefined,
     errors,
+    settled: false,
   };
   const nm = NAME_PATTERN.exec(name);
   if (!nm) errors.push("file name is not <YYYY-MM-DD-HHMM>-<slug>.md");
@@ -209,6 +210,7 @@ export function parseDecision(name, text, now = Date.now()) {
     return d;
   }
   const seen = new Set();
+  let statusTwice = false;
   for (const raw of lines.slice(1, close)) {
     if (raw.trim() === "") continue;
     const m = /^([a-z]+):\s*(.*?)\s*$/.exec(raw);
@@ -223,6 +225,7 @@ export function parseDecision(name, text, now = Date.now()) {
     }
     if (seen.has(key)) {
       errors.push(`front matter field given twice: ${key}`);
+      if (key === "status") statusTwice = true;
       continue;
     }
     seen.add(key);
@@ -267,6 +270,7 @@ export function parseDecision(name, text, now = Date.now()) {
   if (first === undefined || NOT_TEXT(first.trim())) errors.push("missing first line: the ask");
   else if (isPlaceholder(first)) errors.push(placeholderError(first));
   else d.ask = first.trim();
+  let answered = false;
   if (d.status === "answered") {
     const quoted = fenced(body);
     const at = body.findIndex((l, i) => !quoted[i] && /^##\s+Answer(?![\w-])/.test(l));
@@ -280,7 +284,11 @@ export function parseDecision(name, text, now = Date.now()) {
       errors.push("status is answered but a code fence opens and never closes, hiding ## Answer");
     else if (at === -1) errors.push("status is answered but has no ## Answer heading");
     else if (answer.length === 0) errors.push("status is answered but ## Answer is empty");
+    else answered = true;
   }
+  // Closed beyond doubt: one status, withdrawn or answered with a real answer. A
+  // format error in such a file hides no ask, so check warns instead of failing.
+  d.settled = !statusTwice && (d.status === "withdrawn" || answered);
   return d;
 }
 
@@ -340,6 +348,8 @@ export async function decisionsReport(o, deps = {}) {
     }
   }
   const good = all.filter((d) => d.errors.length === 0);
+  const failed = all.filter((d) => d.errors.length > 0 && !d.settled);
+  const warned = all.filter((d) => d.errors.length > 0 && d.settled);
   for (const d of good) {
     d.ageHours = (now - Date.parse(d.asked)) / 3_600_000;
     d.refStates = [];
@@ -355,7 +365,7 @@ export async function decisionsReport(o, deps = {}) {
     Date.parse(a.asked) - Date.parse(b.asked) || a.file.localeCompare(b.file);
   const counts = {
     parsed: good.length,
-    errors: all.length - good.length,
+    errors: failed.length,
     open: good.filter((d) => d.status === "open").length,
     parked: good.filter((d) => d.status === "parked").length,
     unchecked: good.reduce(
@@ -369,7 +379,8 @@ export async function decisionsReport(o, deps = {}) {
     counts,
     ok: counts.errors === 0 && counts.parsed > 0,
     dirError,
-    failed: all.filter((d) => d.errors.length > 0),
+    failed,
+    warned,
     decisions: good.sort(byAsked),
   };
 }
@@ -381,8 +392,8 @@ export function selectListed(rep, o) {
   );
 }
 
-export function summaryLine(c) {
-  return `DECISIONS_SUMMARY parsed=${c.parsed} errors=${c.errors} open=${c.open} parked=${c.parked} unchecked=${c.unchecked}`;
+export function summaryLine(c, warnings = 0) {
+  return `DECISIONS_SUMMARY parsed=${c.parsed} errors=${c.errors} open=${c.open} parked=${c.parked} unchecked=${c.unchecked}${warnings ? ` warnings=${warnings}` : ""}`;
 }
 
 function failureLines(rep) {
@@ -390,11 +401,12 @@ function failureLines(rep) {
   if (rep.dirError) out.push(`ERROR ${rep.dir}: ${rep.dirError}`);
   else if (rep.counts.parsed === 0) out.push(`ERROR ${rep.dir}: no decision file parsed`);
   for (const d of rep.failed) for (const e of d.errors) out.push(`ERROR ${d.file}: ${e}`);
+  for (const d of rep.warned ?? []) for (const e of d.errors) out.push(`WARN ${d.file}: ${e}`);
   return out;
 }
 
 export function formatCheck(rep) {
-  const out = [summaryLine(rep.counts), ...failureLines(rep)];
+  const out = [summaryLine(rep.counts, rep.warned?.length), ...failureLines(rep)];
   for (const d of rep.decisions)
     for (const s of d.refStates ?? [])
       if (s.kind === "unchecked" && s.why !== "--offline")
@@ -404,7 +416,7 @@ export function formatCheck(rep) {
 
 export function formatList(rep, o) {
   const listed = selectListed(rep, o);
-  const out = [summaryLine(rep.counts), ...failureLines(rep)];
+  const out = [summaryLine(rep.counts, rep.warned?.length), ...failureLines(rep)];
   out.push(
     `${listed.length} ${o.open ? "open" : "parked"}${o.since ? ` asked since ${o.since}` : ""}, oldest first`,
   );

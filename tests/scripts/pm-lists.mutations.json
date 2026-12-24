@@ -1,0 +1,184 @@
+[
+  {
+    "id": "1-open-asks-unreadable",
+    "why": "Brief 1: a format slip in a closed file fails check, so the open-asks line reads unreadable",
+    "edits": [
+      {
+        "file": "scripts/decisions.mjs",
+        "find": "d.errors.length > 0 && !d.settled",
+        "replace": "d.errors.length > 0"
+      }
+    ],
+    "test": "tests/scripts/decisions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1b-answerless-settled",
+    "why": "an answered file with no answer counts as closed",
+    "edits": [
+      {
+        "file": "scripts/decisions.mjs",
+        "find": "(d.status === \"withdrawn\" || answered)",
+        "replace": "(d.status === \"withdrawn\" || d.status === \"answered\")"
+      }
+    ],
+    "test": "tests/scripts/decisions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1c-status-twice",
+    "why": "a file with two statuses counts as closed",
+    "edits": [
+      {
+        "file": "scripts/decisions.mjs",
+        "find": "d.settled = !statusTwice && ",
+        "replace": "d.settled = "
+      }
+    ],
+    "test": "tests/scripts/decisions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-empty-release-dropped",
+    "why": "Brief 2: a release with no documents is dropped from the list",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "shown.filter((r) => r.documents.length === 0)",
+        "replace": "shown.filter((r) => r.documents.length < 0)"
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2b-published-as-open",
+    "why": "Brief 2: a published release (an empty shell) is listed as open",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "shown.filter((r) => r.documents.length > 0)",
+        "replace": "shown"
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-parked-chased",
+    "why": "Brief 3: a parked client is chased",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "i.file.waiting.filter((w) => !holds.some((h) => sameClient(h.name, w.client)))",
+        "replace": "i.file.waiting.slice()"
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3b-parked-full-name",
+    "why": "Brief 3: a parked client is chased under its full name",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "return a === b || a.startsWith(`${b}-`) || b.startsWith(`${a}-`);",
+        "replace": "return a === b;"
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4-stale-digest-silent",
+    "why": "Brief 4: the stale sweep removes the digest's two lines and says nothing",
+    "edits": [
+      {
+        "file": "src/reports/digest.ts",
+        "find": "collectGitHubSignalsStale(websites, deps.baseUrl, now)",
+        "replace": "[]"
+      }
+    ],
+    "test": "tests/alerts/github-signals-stale.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4b-stale-cockpit-silent",
+    "why": "Brief 4: the same on the cockpit, which pm-cockpit prints",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "    ...collectGitHubSignalsStale(deadLetterSites, baseUrl, now),\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/alerts/github-signals-stale.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4c-stale-on-site-page",
+    "why": "the fleet item lands on every site's own page",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": " && it.key !== GITHUB_SIGNALS_STALE_KEY",
+        "replace": ""
+      }
+    ],
+    "test": "tests/alerts/github-signals-stale.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-billing-hold-listed",
+    "why": "a billing-hold client's releases are listed",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "all.filter((r) => !heldRepo(r))",
+        "replace": "all"
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-unread-as-none",
+    "why": "releases that were not read print as none",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "`Releases not read: ${i.releases.error}`",
+        "replace": "\"(none)\""
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "7-overlap-unflagged",
+    "why": "a document in two releases is not flagged",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "o.repository === r.repository && o.id !== r.id",
+        "replace": "o.id === \"\""
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "8-launching-undated",
+    "why": "a launching site with no next date is not named",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "w.nextNudge !== \"none\" && ",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
+    "expect": "red"
+  }
+]
