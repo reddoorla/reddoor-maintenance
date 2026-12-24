@@ -261,6 +261,14 @@ describe("every browser goes through the block", () => {
 });
 
 describe("ANALYTICS_REQUEST", () => {
+  it("reads its hosts from the list Lighthouse gets", () =>
+    expect(ANALYTICS_HOSTS).toEqual([
+      "googletagmanager.com",
+      "google-analytics.com",
+      "analytics.google.com",
+      "stats.g.doubleclick.net",
+    ]));
+
   it.each([
     "https://www.googletagmanager.com/gtag/js?id=G-1",
     "https://www.googletagmanager.com/gtm.js?id=GTM-1",

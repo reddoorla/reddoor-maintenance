@@ -17,21 +17,17 @@ import type { Browser, BrowserContext, BrowserType, LaunchOptions, Route } from 
  * on any console error.
  */
 
-/** Google's analytics hosts, each with its subdomains (`region1.google-analytics.com`). */
-export const ANALYTICS_HOSTS = [
-  "googletagmanager.com",
-  "google-analytics.com",
-  "analytics.google.com",
-  "stats.g.doubleclick.net",
-] as const;
+const HOSTS =
+  /googletagmanager\.com|google-analytics\.com|analytics\.google\.com|stats\.g\.doubleclick\.net/;
 
-const escaped = ANALYTICS_HOSTS.map((h) => h.replaceAll(".", "\\.")).join("|");
+/** Google's analytics hosts, each with its subdomains (`region1.google-analytics.com`). */
+export const ANALYTICS_HOSTS: string[] = HOSTS.source.replaceAll("\\", "").split("|");
 
 /** Requests to {@link ANALYTICS_HOSTS}, and GA4's own collect path on google.com:
  *  a live gtag.js posts each hit there as well (measured 2026-12-24), and that
  *  host also serves reCAPTCHA and Maps, so only the path is refused. */
 export const ANALYTICS_REQUEST = new RegExp(
-  `^https?://(?:(?:[a-z0-9-]+\\.)*(?:${escaped})(?::\\d+)?(?:[/?#]|$)` +
+  `^https?://(?:(?:[a-z0-9-]+\\.)*(?:${HOSTS.source})(?::\\d+)?(?:[/?#]|$)` +
     `|(?:www\\.)?google\\.[a-z.]+(?::\\d+)?/g/collect)`,
   "i",
 );
