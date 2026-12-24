@@ -45,7 +45,9 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   conditions, or a fork the brief did not settle, becomes a decision file in
   the workspace: the exact ask on its first line, your pick and why, and the
   branch or PR holding the work. `docs/BACKLOG.md` is frozen since the
-  2026-10-20 cutover. AskUserQuestion has no timeout in a cloud session, so do
+  2026-10-20 cutover. Offer an option only after checking it can be done (the
+  operator, 2026-12-23): he once chose a bypass merge that the ruleset made
+  impossible (O03-03). AskUserQuestion has no timeout in a cloud session, so do
   it in this order:
   1. Attach `reddoorla/reddoor-workspace` (push) if this session did not start
      there. Write the ask with
@@ -58,17 +60,25 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   4. If an answer came, write it under the file's `## Answer`, set
      `status: answered`, and push again. If AskUserQuestion is not available,
      end the session: the morning pass reads the file.
-- **Three forks a worker takes on its own pick, and no others** (the
-  operator, 2026-11-10, the workspace's
-  `decisions/2026-11-10-2007-prioritization-rule-edits-read-the-diff.md`).
+- **Seven forks a worker takes on its own pick, and no others** (the
+  operator; i to iii on 2026-11-10, the workspace's
+  `decisions/2026-11-10-2007-prioritization-rule-edits-read-the-diff.md`; iv
+  to vii on 2026-12-23, Q20 of its
+  `decisions/2026-12-23-1643-reddoor-wide-review-answers.md`).
   Defaulted: (i) how often a worker re-checks something it is waiting on; (ii) one more test
   submission from a Reddoor address to a site that is not yet `maintained`
   and whose form notifications go only to Reddoor addresses; (iii) keeping
   existing code in place, when the choice has no effect a client or visitor
-  can see. The worker records each in a decision file with
-  `status: answered` and "defaulted" on its first line. Anything else asks. A
-  fork that departs from the brief always asks. None of the three overrides
-  `AUTONOMY.md`'s six stop conditions.
+  can see; (iv) a reversible pin or override of a dev-only dependency that
+  changes no rendered output; (v) a free, read-only re-check; (vi) a condition
+  he already answered, applied when it is met; (vii) an infrastructure-only
+  change on `staging`, which rides the next promotion. The worker records
+  each in a decision file with `status: answered` and "defaulted" on its
+  first line. Anything else asks. A fork that departs from the brief always
+  asks. None of the seven overrides `AUTONOMY.md`'s six stop conditions. Why: about 15 of 60 sampled asks could
+  have gone without taking a decision from him, some of them by the budget
+  answer below (O03-03 in the workspace's
+  `audits/2026-12-22-reddoor-wide-review/O03/findings.md`).
 - **Five dirty review rounds, then stop; a minors-only round is clean**
   (the operator, 2026-10-12, Operator decisions 107(a)). Label every finding
   `blocker`, `critical`, `major`, `minor` or `nit`, or `decision` (below); a
@@ -100,6 +110,13 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   and drops no scope. In every other case it asks, as now. A 🟡 PR does not
   land after an unasked sixth round; it waits for him. Every unasked round is
   recorded in the PR body and the journal.
+
+  **His answer at a round-stop may set a budget** (the operator, 2026-12-23,
+  Q21 of the workspace's
+  `decisions/2026-12-23-1643-reddoor-wide-review-answers.md`): "up to N more
+  fix-scoped rounds or $X, then land or cut". The worker returns only when the
+  budget is spent or a design choice appears. Why: P1-140 was asked at rounds
+  10, 11, 12, 13 and 14 inside sixteen hours (O03-04).
 
   At the hold your pick may not be "land as is"
   while a reproduced behaviour defect is unfixed (a concrete input and the
