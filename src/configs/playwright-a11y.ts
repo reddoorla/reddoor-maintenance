@@ -1,12 +1,24 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { defineConfig, devices, type PlaywrightTestConfig } from "@playwright/test";
+import {
+  chromium,
+  defineConfig,
+  devices,
+  firefox,
+  webkit,
+  type PlaywrightTestConfig,
+} from "@playwright/test";
+import { guardLaunches } from "../util/analytics-block.js";
 import { viteHasCommandLock } from "../util/vite-lock.js";
 
 // Lives in src/util so the audits can use it without loading this module,
 // which allocates a port and writes REDDOOR_SMOKE_PORT at load (#2312).
 export { viteHasCommandLock };
+
+// A site whose tag has no hostname check counts each smoke spec's page load as
+// a visitor: 41,627 `localhost` sessions in the 30 days to 2026-12-21.
+guardLaunches([chromium, firefox, webkit]);
 
 export type A11yRoute = { path: string; name: string };
 

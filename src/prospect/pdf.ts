@@ -1,4 +1,5 @@
 import type { Browser } from "@playwright/test";
+import { launchBrowser } from "../util/analytics-block.js";
 
 /**
  * Render the website's print route to a PDF.
@@ -31,7 +32,7 @@ async function defaultLaunch(): Promise<Browser> {
   const { chromium } = await import("@playwright/test");
   // --no-sandbox: the runner is already an isolated container, and chromium's
   // own sandbox needs privileges it does not have there.
-  return chromium.launch({ args: ["--no-sandbox"] });
+  return launchBrowser(chromium, { args: ["--no-sandbox"] });
 }
 
 export async function renderReportPdf(printUrl: string, deps: RenderPdfDeps = {}): Promise<Buffer> {
