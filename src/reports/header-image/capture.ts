@@ -1,3 +1,5 @@
+import { launchBrowser } from "../../util/analytics-block.js";
+
 /** Viewport matching the plate's MacBook screen aspect (16:10), so the crop in
  *  compose.ts is a no-op for a well-behaved homepage. */
 const VIEWPORT = { width: 1600, height: 1000 } as const;
@@ -209,7 +211,7 @@ export async function defaultShooter(): Promise<Shooter> {
   const { chromium } = await import("@playwright/test");
   return {
     async shoot(opts) {
-      const browser = await chromium.launch();
+      const browser = await launchBrowser(chromium);
       try {
         const page = await browser.newPage({
           viewport: { width: opts.width, height: opts.height },

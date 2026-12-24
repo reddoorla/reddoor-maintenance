@@ -22,6 +22,7 @@
  */
 
 import { HYDRATION_TIMEOUT_MS, waitForHydration } from "./util/hydration-wait.js";
+import { launchBrowser } from "../util/analytics-block.js";
 
 /** A lead form: a `<form>` that asks for an email. A search box does not count
  *  (the same rule as findFormPath). */
@@ -269,7 +270,7 @@ export async function checkTurnstileCoverage(
 ): Promise<TurnstileCoverage> {
   const { chromium } = await import("@playwright/test");
   const deadline = Date.now() + (opts.budgetMs ?? COVERAGE_BUDGET_MS);
-  const browser = await chromium.launch();
+  const browser = await launchBrowser(chromium);
   try {
     const ctx = await browser.newContext();
     const pages: PageCoverage[] = [];

@@ -4,6 +4,7 @@ import { siteLabel } from "../util/site.js";
 import { INGEST_TIMEOUT_MS } from "../forms/client.js";
 import { HYDRATION_TIMEOUT_MS, waitForHydration } from "./util/hydration-wait.js";
 import { defaultDiscoverDeps } from "./browser.js";
+import { launchBrowser } from "../util/analytics-block.js";
 import { discoverRoutes, type DiscoverDeps } from "./route-discovery.js";
 import {
   checkTurnstileCoverage,
@@ -1355,16 +1356,16 @@ export function noBannerDetail(e: NoBannerEvidence): string {
  * modal opens is not seen, and a false `none` claim over one of those reads n/a.
  */
 export async function lookForContactForm(
-  chromium: {
+  opener: {
     launch: () => Promise<{ newPage: () => Promise<unknown>; close: () => Promise<void> }>;
   },
   baseUrl: string,
   /** Filled with how many discovered routes were also looked at, for the n/a line. */
   looked: { discovered?: number } = {},
 ): Promise<{ formAt: string } | { unverified: string } | null> {
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  let browser: Awaited<ReturnType<typeof opener.launch>> | undefined;
   try {
-    browser = await chromium.launch();
+    browser = await opener.launch();
     const page = (await browser.newPage()) as FormProbePage;
     for (const path of CONTACT_PATHS) {
       const url = new URL(path, baseUrl).toString();
@@ -1455,7 +1456,11 @@ export async function defaultFormRunner(
         // testMode site with no form already earns; a form found, or a look that
         // could not run, stays uncovered.
         const looked: { discovered?: number } = {};
-        const declaredNone = await lookForContactForm(chromium, baseUrl, looked);
+        const declaredNone = await lookForContactForm(
+          { launch: () => launchBrowser(chromium) },
+          baseUrl,
+          looked,
+        );
         if (declaredNone !== null) return { testModeUndeclared: true, declaredNone };
         if (looked.discovered !== undefined) located.discoveredLooked = looked.discovered;
         return { formPresent: false, formsHealth };
@@ -1487,7 +1492,7 @@ export async function defaultFormRunner(
           ? { consentUnanswered: true as const }
           : {}),
       });
-      const browser = await chromium.launch();
+      const browser = await launchBrowser(chromium);
       try {
         // At most two attempts, and the second only after the first refused to
         // click and saw no same-site POST (#1737): such a refusal sent nothing,
