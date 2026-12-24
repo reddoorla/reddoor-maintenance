@@ -50,6 +50,7 @@ const passing = JSON.stringify(
       "Maint: Domain, DNS & SSL",
       "Maint: Security Updates",
       "Maint: Uptime Checked",
+      "Maint: Google Indexed",
     ].map((f) => [f, { result: "pass", checkedAt: "2027-01-06T00:00:00.000Z", note: "" }]),
   ),
 );

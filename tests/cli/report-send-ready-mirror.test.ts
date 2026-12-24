@@ -188,6 +188,14 @@ describe("report --send-ready: a clean due Maintenance report is approved over T
           ga_users_current: 420,
           ga_users_previous: 400,
           commentary: note,
+          // The refresh keeps the draft's Google answer: the send step cannot ask again.
+          checklist_auto_evidence: JSON.stringify({
+            "Maint: Google Indexed": {
+              result: "pass",
+              checkedAt: "2026-12-31T07:07:00Z",
+              note: "",
+            },
+          }),
         },
       ])
       .execute();

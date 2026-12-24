@@ -22,6 +22,8 @@ A Maintenance report with no blockers now sends on its due date without the appr
 
 **What the second round caught.** One major: a report held only by a blocker was promised "then it sends on its own", and if the blocker cleared after the 7-day cut-off, the digest never said the promise had lapsed. The ask now names the last day it can send, and the digest mails when that passes. One site's unreadable maintenance day would also have stopped every unattended send and the digest; it now holds only its own report.
 
+**What a clean text merge hid.** R18 (reddoorla/reddoor-maintenance#2453) made Google Indexed block a Maintenance send while this PR waited on CI. The two merged without a conflict, and nine tests here then went red: a "clean" draft with no Google answer now waits, which is the rule R18 wants. The fixtures gained the pass. The send step cannot ask Google itself, so a draft whose Google answer is a fail or unknown waits until someone presses "refresh preview".
+
 **Assertions changed.** Two in `cockpit/tests/how/page.ssr.test.ts` pinned "reports a person has approved go out at …", which is no longer the whole truth.
 
 **Mutations,** each against `tests/reports/unattended.test.ts`, the file restored after:
