@@ -745,9 +745,31 @@ describe("launchCheck", () => {
       ["the apex twin of a www row", "https://example.com/"],
       ["plain http", "http://www.example.com/"],
       ["an unparseable href", "https://"],
+      ["a blank href", ""],
     ])("is missing for %s", async (_name, href) => {
       const lines = await launchCheck(row(), withHead(`<link rel="canonical" href="${href}">`));
       expect(stateOf(lines, "canonical")).toBe("missing");
+    });
+
+    it.each([
+      [
+        "a wrong canonical beside a right og:url",
+        "https://example-co.netlify.app/",
+        "property",
+        URL_,
+      ],
+      ["og:url given as a name", URL_, "name", "https://example-co.netlify.app/"],
+    ])("is missing for %s", async (_name, canonical, key, og) => {
+      const head = `<link rel="canonical" href="${canonical}"><meta ${key}="og:url" content="${og}">`;
+      expect(stateOf(await launchCheck(row(), withHead(head)), "canonical")).toBe("missing");
+    });
+
+    it("does not blame a missing rebuild for an address no rebuild changes", async () => {
+      const lines = await launchCheck(
+        row(),
+        withHead(`<link rel="canonical" href="https://example.com/">`),
+      );
+      expect(detailOf(lines, "canonical")).not.toContain("production deploy");
     });
 
     it.each([
@@ -786,6 +808,8 @@ describe("launchCheck", () => {
         "<p>DRAFT: this policy has not yet been reviewed by a lawyer and is not final.</p>",
       ],
       ["a bracketed placeholder", "<p>Effective [effective date]</p>"],
+      ["a placeholder in capitals", "<p>Effective [DATE]</p>"],
+      ["a placeholder after a hidden address", "<p>[email&#160;protected], [legal name]</p>"],
       ["a placeholder split by markup", "<p>Contact [<em>legal name</em>]</p>"],
       ["an entity-encoded placeholder", "<p>Contact &#91;legal name&#93;</p>"],
       ["a lower-case draft heading", "<h1>Privacy policy (draft)</h1>"],

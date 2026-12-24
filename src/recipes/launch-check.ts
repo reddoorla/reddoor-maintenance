@@ -186,7 +186,7 @@ function checkUrl(row: WebsiteRow, home: FetchedPage | Error | null): LaunchChec
  * Do the home page's canonical and `og:url` name the site's own address? Prerendered pages
  * take that origin from Netlify's `URL` at BUILD time, so a site built before its domain was
  * added keeps naming the `noindex` netlify.app mirror until something rebuilds it (Julia
- * Johnson on 2026-12-16, and Williamson on 10-13). The host must be the row's exactly: the
+ * Johnson, 2026-12-16). The host must be the row's exactly: the
  * www twin is a different address to Google. A page that names neither points nowhere wrong.
  */
 function checkCanonical(row: WebsiteRow, home: FetchedPage | Error | null): LaunchCheckLine {
@@ -206,12 +206,15 @@ function checkCanonical(row: WebsiteRow, home: FetchedPage | Error | null): Laun
       return rel.includes("canonical") ? [["canonical", el.getAttribute("href") ?? ""]] : [];
     }),
     ...root.querySelectorAll("meta").flatMap((el) => {
-      const property = (el.getAttribute("property") ?? "").trim().toLowerCase();
-      return property === "og:url" ? [["og:url", el.getAttribute("content") ?? ""]] : [];
+      const key = el.getAttribute("property") ?? el.getAttribute("name") ?? "";
+      return key.trim().toLowerCase() === "og:url"
+        ? [["og:url", el.getAttribute("content") ?? ""]]
+        : [];
     }),
   ] as Array<[string, string]>;
   const origin = httpsOrigin(row.url);
   const wrong = named.filter(([, value]) => {
+    if (value.trim() === "") return true; // resolves to the page itself, but names nothing
     try {
       return new URL(value, servedFrom).origin !== origin;
     } catch {
@@ -219,10 +222,13 @@ function checkCanonical(row: WebsiteRow, home: FetchedPage | Error | null): Laun
     }
   });
   if (wrong.length > 0) {
+    const remedy = wrong.some(([, value]) => isNetlifyAppUrl(value))
+      ? "Pages take that address from Netlify when they are built, so trigger a production deploy now that the domain is added. If a new build still names it, the address is in the site's code"
+      : "The row's url, Netlify's primary domain and any address in the site's code must agree";
     return line(
       "canonical",
       "missing",
-      `the home page's ${wrong.map(([what, value]) => `${what} is ${JSON.stringify(value)}`).join(" and its ")}, not on ${origin}. Pages take that address from Netlify when they are built, so trigger a production deploy now that the domain is added.`,
+      `the home page's ${wrong.map(([what, value]) => `${what} is ${JSON.stringify(value)}`).join(" and its ")}, not on ${origin}. ${remedy}.`,
     );
   }
   return line(
@@ -451,7 +457,7 @@ async function checkGaProperty(
       return line(
         "ga-property",
         "missing",
-        `the GA4 Data API refused property ${id} for ${subject}: ${trimStop(read.error)}. Grant ${subject} Viewer on the property: every GA_SUBJECT subject must read it, or the failover list does not cover this site.`,
+        `the GA4 Data API refused property ${id} for ${subject}: ${trimStop(read.error)}. Grant ${subject} Viewer on the property: the reports account and every GA_SUBJECT subject must read it.`,
       );
     }
     unsure.push(`${subject}: ${read.kind}, ${read.error}`);

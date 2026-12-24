@@ -1,5 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+
+vi.mock("../../src/audits/analytics.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/audits/analytics.js")>()),
+  defaultTagProbe: async () => null, // the real one opens a browser
+}));
+vi.mock("../../src/reports/ga/config.js", () => ({
+  readGaConfig: () => ({ keyPath: "/none.json", subjects: ["person@reddoorla.com"] }),
+}));
 import {
+  defaultLaunchCheckDeps,
   githubRawReads,
   servedByNetlify,
   withReportsAccount,
@@ -163,5 +172,25 @@ describe("withReportsAccount", () => {
       "Reports@reddoorla.com",
       "p@reddoorla.com",
     ]);
+  });
+});
+
+describe("defaultLaunchCheckDeps", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("asks as the reports account too", async () => {
+    expect((await defaultLaunchCheckDeps()).subjects()).toEqual([
+      "reports@reddoorla.com",
+      "person@reddoorla.com",
+    ]);
+  });
+
+  it.each([
+    ["nginx", false],
+    ["Netlify", true],
+  ])("a page served by %s reads netlify=%s", async (server, netlify) => {
+    vi.stubGlobal("fetch", async () => new Response("<p>hi</p>", { headers: { server } }));
+    const page = await (await defaultLaunchCheckDeps()).fetchPage("https://www.example.com/");
+    expect(page).toMatchObject({ status: 200, body: "<p>hi</p>", netlify });
   });
 });

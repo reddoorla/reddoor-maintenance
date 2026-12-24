@@ -232,5 +232,44 @@
     ],
     "test": "tests/recipes/launch-check-io.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "r36-netlify-unwired",
+    "why": "the real page read calls every host Netlify, so another host passes url",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check-io.ts",
+        "find": "netlify: servedByNetlify(res.headers)",
+        "replace": "netlify: true"
+      }
+    ],
+    "test": "tests/recipes/launch-check-io.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-reports-unwired",
+    "why": "the real run asks only as GA_SUBJECT's people",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check-io.ts",
+        "find": "(cfg ? withReportsAccount(cfg.subjects) : null)",
+        "replace": "(cfg ? cfg.subjects : null)"
+      }
+    ],
+    "test": "tests/recipes/launch-check-io.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-canonical-blank",
+    "why": "a blank canonical reads as the site's own address",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "    if (value.trim() === \"\") return true; // resolves to the page itself, but names nothing\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
   }
 ]

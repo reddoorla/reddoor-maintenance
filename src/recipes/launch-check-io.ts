@@ -88,7 +88,9 @@ export function withReportsAccount(subjects: string[]): string[] {
 /** Whether Netlify served a response. A proxy in front (Cloudflare) rewrites `server` but
  *  passes `x-nf-request-id` through. */
 export function servedByNetlify(headers: Headers): boolean {
-  return headers.has("x-nf-request-id") || headers.get("server")?.toLowerCase() === "netlify";
+  return (
+    headers.has("x-nf-request-id") || headers.get("server")?.trim().toLowerCase() === "netlify"
+  );
 }
 
 const READ_WINDOW_DAYS = 7;
