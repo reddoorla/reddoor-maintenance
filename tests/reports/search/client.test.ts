@@ -14,6 +14,8 @@ vi.mock("google-auth-library", () => ({
 import {
   fetchSearchDaily,
   fetchSearchPresence,
+  propertyCovers,
+  readIndexing,
   resolvePropertyCandidates,
   pickBrandQuery,
   selectBrandPosition,
@@ -803,5 +805,147 @@ describe("fetchSearchDaily", () => {
       fetchSearchDaily({ keyPath, subjects: ["s@x.com"], host: "x.com" }, range),
     ).rejects.toThrow("Internal error encountered.");
     expect(request).toHaveBeenCalledTimes(2); // sites.list and the first candidate only
+  });
+});
+
+describe("URL Inspection: is the home page in the index (R18)", () => {
+  const q = {
+    keyPath,
+    subjects: ["reports@reddoorla.com"],
+    host: "https://acme.com",
+    query: "acme",
+    property: "sc-domain:acme.com",
+    inspectUrl: "https://acme.com",
+  };
+  const inspection = (indexStatusResult: unknown) =>
+    ok({ inspectionResult: { indexStatusResult } });
+  const run = async (answer: () => Promise<unknown>) => {
+    request.mockResolvedValueOnce(ok({ rows: [{ position: 2 }] })).mockImplementationOnce(answer);
+    return fetchSearchPresence(q, start, end);
+  };
+
+  it("asks the property that answered about the home page, and keeps the position", async () => {
+    const out = await run(async () =>
+      inspection({ verdict: "PASS", coverageState: "Submitted and indexed" }),
+    );
+    expect(request.mock.calls[1]![0]).toMatchObject({
+      url: "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect",
+      method: "POST",
+      data: { inspectionUrl: "https://acme.com/", siteUrl: "sc-domain:acme.com" },
+      timeout: 30_000,
+    });
+    expect(out).toMatchObject({
+      foundOnPage1: true,
+      position: 2,
+      indexing: { state: "indexed", detail: "Submitted and indexed" },
+    });
+  });
+
+  it("asks even when the brand query found no rows", async () => {
+    request.mockResolvedValueOnce(ok({})).mockResolvedValueOnce(inspection({ verdict: "PASS" }));
+    const out = await fetchSearchPresence(q, start, end);
+    expect(out).toMatchObject({ position: null, indexing: { state: "indexed" } });
+  });
+
+  it("an API error is unknown, and does not cost the report its position", async () => {
+    const out = await run(async () => {
+      throw Object.assign(new Error("You do not own this site"), { status: 403 });
+    });
+    expect(out.position).toBe(2);
+    expect(out.indexing).toEqual({
+      state: "unknown",
+      detail: "URL Inspection failed: You do not own this site",
+    });
+  });
+
+  it("is not asked without inspectUrl", async () => {
+    request.mockResolvedValueOnce(ok({ rows: [{ position: 2 }] }));
+    const out = await fetchSearchPresence({ ...q, inspectUrl: undefined }, start, end);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(out.indexing).toBeUndefined();
+  });
+
+  it.each<[string | undefined, string]>([
+    ["PASS", "indexed"],
+    ["NEUTRAL", "not-indexed"],
+    ["FAIL", "not-indexed"],
+    ["PARTIAL", "unknown"],
+    ["VERDICT_UNSPECIFIED", "unknown"],
+    ["SOMETHING_NEW", "unknown"],
+    [undefined, "unknown"],
+  ])("verdict %s reads %s", (verdict, state) => {
+    const res = { inspectionResult: { indexStatusResult: verdict ? { verdict } : {} } };
+    expect(readIndexing(res, "https://acme.com/").state).toBe(state);
+  });
+
+  it("an empty answer is unknown", () => {
+    expect(readIndexing({}, "https://acme.com/").state).toBe("unknown");
+  });
+
+  it("names the address Google uses instead", () => {
+    const res = {
+      inspectionResult: {
+        indexStatusResult: {
+          verdict: "NEUTRAL",
+          coverageState: "Duplicate, Google chose different canonical than user",
+          googleCanonical: "https://www.acme.com/",
+        },
+      },
+    };
+    expect(readIndexing(res, "https://acme.com/").detail).toBe(
+      "Duplicate, Google chose different canonical than user (Google uses https://www.acme.com/)",
+    );
+  });
+
+  it.each<[string, boolean]>([
+    ["sc-domain:acme.com", true],
+    ["SC-DOMAIN:ACME.COM", true],
+    ["https://acme.com/", true],
+    ["https://www.acme.com/", false],
+    ["http://acme.com/", false],
+    ["https://acme.com/blog/", false],
+    ["https://old-acme.com/", false],
+    ["sc-domain:me.com", false],
+  ])("%s covers https://acme.com/: %s", (property, covers) => {
+    expect(propertyCovers(property, "https://acme.com/")).toBe(covers);
+  });
+
+  it("a Domain property covers its subdomains", () => {
+    expect(propertyCovers("sc-domain:acme.com", "https://shop.acme.com/")).toBe(true);
+  });
+
+  // Beachfront: the row is the apex, the one readable property is `www`, and `www` redirects.
+  // Asking about `www` answers "Page with redirect", which is not the home page's answer.
+  it.each(["https://www.acme.com/", "https://acme.com/blog/"])(
+    "is unknown, and asks Google nothing, when only %s is readable",
+    async (property) => {
+      request
+        .mockResolvedValueOnce(ok({ siteEntry: [{ siteUrl: property }] }))
+        .mockResolvedValueOnce(ok({ rows: [{ position: 2 }] }));
+      const out = await fetchSearchPresence({ ...q, property: undefined }, start, end);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(out.position).toBe(2);
+      expect(out.indexing).toEqual({
+        state: "unknown",
+        detail: `the Search Console property ${property} does not cover https://acme.com/, so Google cannot be asked about it`,
+      });
+    },
+  );
+
+  it("asks the property that covers the page, not the one that knew the brand", async () => {
+    request
+      .mockResolvedValueOnce(
+        ok({ siteEntry: [{ siteUrl: "https://www.acme.com/" }, { siteUrl: "https://acme.com/" }] }),
+      )
+      .mockResolvedValueOnce(ok({ rows: [{ position: 2 }] }))
+      .mockResolvedValueOnce(inspection({ verdict: "PASS" }));
+    const out = await fetchSearchPresence({ ...q, property: undefined }, start, end);
+    expect(request.mock.calls[2]![0]).toMatchObject({
+      data: { inspectionUrl: "https://acme.com/", siteUrl: "https://acme.com/" },
+    });
+    expect(out).toMatchObject({
+      property: "https://www.acme.com/",
+      indexing: { state: "indexed" },
+    });
   });
 });

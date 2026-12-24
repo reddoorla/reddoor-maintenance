@@ -1,7 +1,8 @@
 import type { ReportType } from "./types.js";
 import type { WebsiteRow } from "../fleet/site-row.js";
 import type { SearchPresence } from "./search/client.js";
-import { checklistFor, gatingFields } from "./checklist.js";
+import { checklistFor } from "./checklist.js";
+import { searchConsoleOptedOut } from "../fleet/opt-outs.js";
 import { isNetlifyAppUrl } from "../util/url.js";
 
 /** A persisted audit signal is only trusted within this window — a stale "pass" degrades to
@@ -34,6 +35,9 @@ export type AutoTickSignals = {
   search: {
     value: SearchPresence | null;
     softFailed: boolean;
+    /** Set beside `softFailed` when Google answered 403: the account we ask as has no access
+     *  to the property, which stays so until someone grants it. */
+    denied?: boolean;
     /** The site is analytics-enrolled but this environment has no GA/Search Console
      *  credentials, so the check could not run. Kept distinct from the un-enrolled skip
      *  (`value: null`, this false) so the evidence can name the environment gap instead
@@ -47,10 +51,9 @@ export type AutoTickSignals = {
  * invariant lives here: a box is only tickable when `result === "pass"`. Google Indexed is an
  * inline signal (fetched at draft), so its evidence is inherently fresh (`checkedAt = now`).
  *
- * The semantic inversion: every GATING item for this report type gets a status even with no
- * signal — a never-measured gating item resolves to `unknown` (which blocks the send gate), not
- * an omission the caller could read as "manual/OK". Only non-gating (advisory) items keep the old
- * omit-when-absent behavior, so an unconfigured advisory check stays silently manual.
+ * The semantic inversion: every item for this report type gets a status even with no
+ * signal — a never-measured item resolves to `unknown` (which blocks the send gate), not
+ * an omission the caller could read as "manual/OK".
  */
 export function autoTickChecklist(
   site: WebsiteRow,
@@ -59,13 +62,12 @@ export function autoTickChecklist(
   signals: AutoTickSignals,
 ): Map<string, EvidenceRecord> {
   const out = new Map<string, EvidenceRecord>();
-  const gating = new Set(gatingFields(reportType));
 
   for (const item of checklistFor(reportType)) {
     let ev: EvidenceRecord | null;
     switch (item.field) {
       case "Maint: Google Indexed":
-        ev = googleEvidence(now, signals.search);
+        ev = googleEvidence(site, now, signals.search);
         break;
       case "Maint: Deploy & Function Health":
         ev = deployEvidence(site, now);
@@ -115,14 +117,13 @@ export function autoTickChecklist(
       default:
         ev = null;
     }
-    // The semantic inversion: a GATING item with no fresh signal must still carry a status —
+    // The semantic inversion: an item with no fresh signal must still carry a status —
     // `unknown` (blocks) — so an unwired/absent signal can never leave the gate silently
-    // passable. Advisory items (e.g. Google Indexed on a Maintenance report) keep the old
-    // omit-when-absent behavior.
-    if (ev === null && gating.has(item.field)) {
+    // passable.
+    if (ev === null) {
       ev = { result: "unknown", checkedAt: null, note: "Not yet measured" };
     }
-    if (ev !== null) out.set(item.field, ev);
+    out.set(item.field, ev);
   }
 
   return out;
@@ -170,53 +171,58 @@ function securityEvidence(site: WebsiteRow, now: Date): EvidenceRecord | null {
 }
 
 /**
- * Search Console → Google Indexed evidence. A soft-fail (the API errored) and an unwired
- * environment (`notConfigured`) are both `unknown`, but they carry DIFFERENT notes — an
- * operator staring at an amber pill has to be able to tell "Google was unreachable this run"
- * from "this deployment has no Search Console credentials", because only the second one is
- * fixed by wiring a secret. An un-enrolled site (`value: null`, not configured, not failed)
- * emits nothing so the box stays manual.
+ * Google Indexed: URL Inspection's answer to "is the home page in Google's index" (R18; the
+ * operator, 2026-12-23). `pass` only when Google said so. Ranking is not evidence either way:
+ * the brand search's position goes in the note and the email, never in the verdict.
  *
- * No matching Search Console property (`propertyFound: false`) is `unknown`: no query ran, so
- * the site's ranking was never measured, and "Not on page 1" would be a false SEO verdict.
- * Only an explicit `false` counts; an absent flag keeps the page-1 verdict below (#942).
- *
- * Page-1 is `pass` (with the position in the note); off page 1 is `fail`.
+ * Every other outcome blocks the send and says which it is, because the fix differs: a page
+ * Google left out (`fail`), no property or no enrolment, no credentials here, or no answer
+ * (`unknown`). A site the operator took off Search Console (`no search console`) is `n/a`.
  */
-function googleEvidence(now: Date, search: AutoTickSignals["search"]): EvidenceRecord | null {
+function googleEvidence(
+  site: WebsiteRow,
+  now: Date,
+  search: AutoTickSignals["search"],
+): EvidenceRecord {
   const at = now.toISOString();
-  if (search.softFailed) {
-    return { result: "unknown", checkedAt: at, note: "Search Console unavailable this run" };
+  const unknown = (note: string): EvidenceRecord => ({ result: "unknown", checkedAt: at, note });
+  if (searchConsoleOptedOut(site)) {
+    return { result: "n/a", checkedAt: at, note: "Search Console is not used for this site" };
   }
+  if (search.denied) {
+    return unknown("The reports account has no access to this site's Search Console property");
+  }
+  if (search.softFailed) return unknown("Search Console unavailable this run");
   if (search.notConfigured) {
-    return {
-      result: "unknown",
-      checkedAt: at,
-      note: "Search Console not configured in the environment that drafted this report",
-    };
+    return unknown("Search Console not configured in the environment that drafted this report");
   }
-  if (search.value === null) return null;
+  if (search.value === null) {
+    return unknown(
+      "This site has no search settings: set its Search Console property, or accept `no search console`",
+    );
+  }
   if (search.value.propertyFound === false) {
-    return {
-      result: "unknown",
-      checkedAt: at,
-      note: "No Search Console property matched this site",
-    };
+    return unknown("No Search Console property matched this site");
   }
-  if (search.value.foundOnPage1) {
-    const pos = search.value.position;
-    return {
-      result: "pass",
-      checkedAt: at,
-      note: `Page 1 on Google${pos !== null ? ` (#${pos})` : ""}`,
-    };
+  const { indexing, position } = search.value;
+  switch (indexing?.state) {
+    case "indexed": {
+      const rank = position !== null ? `; brand search #${position}` : "";
+      return {
+        result: "pass",
+        checkedAt: at,
+        note: `Home page is in Google's index (${indexing.detail})${rank}`,
+      };
+    }
+    case "not-indexed":
+      return {
+        result: "fail",
+        checkedAt: at,
+        note: `Home page is not in Google's index: ${indexing.detail}`,
+      };
+    default:
+      return unknown(indexing?.detail ?? "The home page was not inspected");
   }
-  const pos = search.value.position;
-  return {
-    result: "fail",
-    checkedAt: at,
-    note: `Not on page 1${pos !== null ? ` (avg #${pos})` : ""}`,
-  };
 }
 
 /**

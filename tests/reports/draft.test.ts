@@ -548,6 +548,7 @@ describe("draftReportForSite", () => {
         foundOnPage1: true,
         position: 3,
         propertyFound: true,
+        indexing: { state: "indexed", detail: "Submitted and indexed" },
       });
 
       const result = await draftReportForSite(
@@ -560,6 +561,31 @@ describe("draftReportForSite", () => {
       const fields = writer.inserts[0]!.fields;
       expect(fields["Search found page 1"]).toBe(true);
       expect(fields["Search position"]).toBe(3);
+    });
+
+    it.each([
+      [
+        "refuses every account",
+        Object.assign(new Error("Forbidden"), { status: 403 }),
+        "The reports account has no access to this site's Search Console property",
+      ],
+      [
+        "is rate-limiting",
+        Object.assign(new Error("Quota exceeded"), { status: 403 }),
+        "Search Console unavailable this run",
+      ],
+      ["errors", new Error("backend error"), "Search Console unavailable this run"],
+      [
+        "rejects the key itself",
+        Object.assign(new Error("invalid_grant: Invalid JWT Signature."), { status: 400 }),
+        "Search Console unavailable this run",
+      ],
+    ])("records unknown, with the reason, when Search Console %s", async (_name, error, note) => {
+      process.env.GA_SUBJECT = "reports@reddoorla.com";
+      vi.mocked(fetchSearchPresence).mockRejectedValue(error);
+      await draftReportForSite(siteFixture({ searchQuery: "acme" }), "Maintenance", NO_HEADER);
+      const ev = JSON.parse(writer.inserts[0]!.fields["Checklist auto-evidence"] as string);
+      expect(ev["Maint: Google Indexed"]).toMatchObject({ result: "unknown", note });
     });
 
     it("flags a 'search' soft-failure when the Search API errors", async () => {
@@ -952,12 +978,13 @@ describe("draftReportForSite", () => {
   });
 
   describe("checklist auto-tick", () => {
-    it("auto-ticks Google Indexed + snapshots evidence when Search Console shows page 1", async () => {
+    it("auto-ticks Google Indexed + snapshots evidence when Google says the home page is indexed", async () => {
       process.env.GA_SUBJECT = "tucker@reddoorla.com";
       vi.mocked(fetchSearchPresence).mockResolvedValue({
         foundOnPage1: true,
         position: 2,
         propertyFound: true,
+        indexing: { state: "indexed", detail: "Submitted and indexed" },
       });
       await draftReportForSite(siteFixture({ searchQuery: "acme co" }), "Maintenance", NO_HEADER);
       const fields = writer.inserts[0]!.fields;
@@ -966,16 +993,22 @@ describe("draftReportForSite", () => {
       expect(ev["Maint: Google Indexed"].result).toBe("pass");
     });
 
-    it("does NOT auto-tick Google Indexed when not on page 1", async () => {
+    it("does NOT auto-tick Google Indexed, or show the client a row, when Google left the page out", async () => {
       process.env.GA_SUBJECT = "tucker@reddoorla.com";
       vi.mocked(fetchSearchPresence).mockResolvedValue({
-        foundOnPage1: false,
-        position: 22,
+        foundOnPage1: true,
+        position: 2,
         propertyFound: true,
+        indexing: { state: "not-indexed", detail: "Crawled - currently not indexed" },
       });
-      await draftReportForSite(siteFixture({ searchQuery: "acme co" }), "Maintenance", NO_HEADER);
+      const site = siteFixture({ searchQuery: "acme co" });
+      const result = await draftReportForSite(site, "Maintenance", NO_HEADER);
+      expect(vi.mocked(fetchSearchPresence).mock.calls[0]![0].inspectUrl).toBe(site.url);
       const fields = writer.inserts[0]!.fields;
       expect(fields["Maint: Google Indexed"]).toBeUndefined();
+      const ev = JSON.parse(fields["Checklist auto-evidence"] as string);
+      expect(ev["Maint: Google Indexed"].result).toBe("fail");
+      expect(result.html).not.toMatch(/Google Indexed|Page 1 Google/);
     });
 
     it("records unknown, not fail, when no Search Console property matched (#942)", async () => {

@@ -1107,18 +1107,19 @@ describe("renderSiteDashboardHtml — pending-your-yes list", () => {
     expect(html).toMatch(/<button class="approve"[^>]*data-report-id="recREP1"[^>]*disabled/);
   });
 
-  it("annotates an advisory item (Google Indexed on Maintenance) as never-blocking", () => {
+  it("shows why Google Indexed blocks a Maintenance report, and never calls it advisory (R18)", () => {
     const autoEvidence = {
       "Maint: Google Indexed": {
         result: "fail" as const,
         checkedAt: "2026-05-01T00:00:00Z",
-        note: "Not on page 1",
+        note: "Home page is not in Google's index: Crawled - currently not indexed",
       },
     };
     const html = renderSiteDashboardHtml(siteRow(), [
       reportRow({ id: "recREP1", approvedToSend: false, sentAt: null, autoEvidence }),
     ]);
-    expect(html).toContain("advisory — never blocks");
+    expect(html).toContain("Crawled - currently not indexed");
+    expect(html).not.toContain("never blocks");
   });
 
   it("renders a 'Send anyway…' override control on a health-red pending report", () => {
