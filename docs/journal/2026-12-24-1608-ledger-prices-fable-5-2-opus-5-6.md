@@ -6,6 +6,6 @@ The page gave the rates (platform.claude.com pricing, read 12-24). Fable 5.2 is 
 
 The prices were the small half. What hid the gap was that a zero looks like a cheap week, so `report` now says `N rows UNPRICED at $0 (…)` on its first line, the one the Monday pass copies, and lists each model with its rows and requests under the subagent table. `<synthetic>` rows are also `unpriced` but use no tokens, so they are left out; counting them would have printed the warning every week and taught everyone to skip it.
 
-No repricing command was needed. Transcript rows are rebuilt from `messages.jsonl` on every write, so any harvest re-prices them. Run on a scratch copy of the real ledger, the rebuild changed those 383 rows and no other of 4,232, and the past week's Opus share of subagent spend moved from 66% to 30%: the Fable reviews had been invisible.
+No repricing command was needed. Transcript rows are rebuilt from `messages.jsonl` on every write, so any harvest re-prices them. Run on a scratch copy of the real ledger, the rebuild moved the cost of those 383 rows and no other of 4,232 (every priced transcript row also takes the new price-list date in `cost_basis`, so the diff is far larger than the change), and the past week's Opus share of subagent spend moved from 66% to 30%: the Fable reviews had been invisible.
 
 Usage: not readable (`get_session` returned no usage figures before the session's first turn ended).

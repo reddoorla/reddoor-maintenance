@@ -1168,7 +1168,7 @@ export function formatReport(r) {
   ].join("; ");
   const unpricedRows = r.unpriced.reduce((n, m) => n + m.rows, 0);
   const gap = unpricedRows
-    ? ` ${count(unpricedRows, "row")} UNPRICED at $0 (${r.unpriced.map((m) => m.model).join(", ")}), so the subagent figures are short.`
+    ? ` ${count(unpricedRows, "row")} UNPRICED at $0 (${r.unpriced.map((m) => m.model).join(", ")}), so the main and subagent figures are short.`
     : "";
   const t = r.opusTokens;
   return [

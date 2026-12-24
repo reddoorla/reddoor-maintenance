@@ -236,11 +236,22 @@ describe("weeklyReport: rows with no price card", () => {
       unpriced("claude-new-2"),
     ]);
     expect(out[0]).toContain(
-      ". 3 rows UNPRICED at $0 (claude-new-1, claude-new-2), so the subagent figures are short.",
+      ". 3 rows UNPRICED at $0 (claude-new-1, claude-new-2), so the main and subagent figures are short.",
     );
     expect(out).toContain(
       "UNPRICED, counted at $0 above: claude-new-1 (2 rows, 7 requests), claude-new-2 (1 row, 3 requests). Add a card to PRICES in scripts/model-bakeoff/lib/ledger.mjs, then run any harvest to re-price the stored rows.",
     );
+  });
+
+  it.each([
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_5m_tokens",
+    "cache_write_1h_tokens",
+  ])("counts a row whose only tokens are %s", (k) => {
+    const [first] = lines([unpriced("claude-new-1", { output_tokens: 0, [k]: 1 })]);
+    expect(first).toContain(" 1 row UNPRICED at $0 (claude-new-1)");
   });
 
   it("stays quiet about a row outside the window or one that used no tokens", () => {
