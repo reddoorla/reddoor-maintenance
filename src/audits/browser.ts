@@ -2,6 +2,7 @@ import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import type { AuditResult } from "../types.js";
 import type { AuditContext } from "./util/inject.js";
 import { siteLabel } from "../util/site.js";
+import { launchBrowser } from "../util/analytics-block.js";
 import {
   discoverRoutes,
   familyCountsOf,
@@ -1288,8 +1289,8 @@ export async function defaultBrowserRunner(): Promise<BrowserRunner> {
 
   return {
     async probe(urls) {
-      const browsers = await Promise.all(desktopEngines.map((e) => e.type.launch()));
-      const mobileBrowsers = await Promise.all(mobileTargets.map(() => chromium.launch()));
+      const browsers = await Promise.all(desktopEngines.map((e) => launchBrowser(e.type)));
+      const mobileBrowsers = await Promise.all(mobileTargets.map(() => launchBrowser(chromium)));
       try {
         return await probeRoutes(urls, {
           desktop: desktopEngines.map((e, i) => ({ engine: e.engine, browser: browsers[i]! })),

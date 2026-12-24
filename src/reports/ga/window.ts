@@ -43,3 +43,49 @@ export function reportWindows(
     previous: { startDate: day(-2 * days), endDate: day(-days - 1) },
   };
 }
+
+const MS_PER_HOUR = 3_600_000;
+
+/** The zone Reddoor's nightly runs in, and its hours there: 10pm to midnight. */
+const NIGHTLY_ZONE = "America/Los_Angeles";
+const NIGHTLY_HOURS = ["22", "23"];
+
+/**
+ * The hours of `range` in which Reddoor's nightly audits load the fleet's sites,
+ * as GA4 `dateHour` values (`YYYYMMDDHH`) in the property's own timezone. PURE.
+ *
+ * GA4's `hour` is cut in the property's timezone, so "22" means 10pm Pacific
+ * only on a Pacific property. Walking the instants keeps the window Pacific in
+ * any zone a whole number of hours from it (`dateHour` cannot say half an hour).
+ *
+ * The nightly's clock is UTC (`netlify/functions/nightly-clock.mts`): it starts
+ * at 10:07pm in winter and 11:07pm in daylight time, when its last audits can
+ * run past midnight and stay counted.
+ */
+export function nightlyDateHours(range: GaDateRange, timeZone: string): string[] {
+  const pacific = new Intl.DateTimeFormat("en-US", {
+    timeZone: NIGHTLY_ZONE,
+    hour: "2-digit",
+    hourCycle: "h23",
+  });
+  const local = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23",
+  });
+  const first = range.startDate.replaceAll("-", "");
+  const last = range.endDate.replaceAll("-", "");
+  const out = new Set<string>();
+  // A day either side in UTC covers every zone's offset.
+  const end = Date.parse(`${range.endDate}T00:00:00Z`) + 2 * MS_PER_DAY;
+  for (let t = Date.parse(`${range.startDate}T00:00:00Z`) - MS_PER_DAY; t < end; t += MS_PER_HOUR) {
+    if (!NIGHTLY_HOURS.includes(pacific.format(t))) continue;
+    const dateHour = local.format(t).replace(/\D/g, "");
+    const day = dateHour.slice(0, 8);
+    if (day >= first && day <= last) out.add(dateHour);
+  }
+  return [...out];
+}
