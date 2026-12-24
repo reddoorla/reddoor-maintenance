@@ -10,17 +10,22 @@ function ev(id: string, ts: string): FleetEvent {
 }
 
 describe("recordFleetEventsBestEffort", () => {
-  it("writes all events and prunes the 30-day window via the injected opener", async () => {
+  it("keeps a year of events and prunes past 400 days, via the injected opener", async () => {
     const db = await openDb({ url: ":memory:" });
     const open = () => Promise.resolve(db);
     await recordFleetEventsBestEffort(
-      [ev("keep", "2026-06-24T00:00:00.000Z"), ev("old", "2026-05-01T00:00:00.000Z")],
+      [
+        ev("keep", "2026-06-24T00:00:00.000Z"),
+        // 372 days before NOW: a Yearly report's period, plus its 7-day draft lead.
+        ev("year", "2025-06-18T07:00:00.000Z"),
+        // 401 days before NOW.
+        ev("old", "2025-05-20T07:00:00.000Z"),
+      ],
       NOW,
       open,
     );
-    const rows = await listFleetEvents(db, { sinceIso: "2026-01-01T00:00:00.000Z", limit: 50 });
-    // "old" (>30d before NOW) is pruned; "keep" survives.
-    expect(rows.map((r) => r.id)).toEqual(["keep"]);
+    const rows = await listFleetEvents(db, { sinceIso: "2020-01-01T00:00:00.000Z", limit: 50 });
+    expect(rows.map((r) => r.id)).toEqual(["keep", "year"]);
   });
 
   it("is a no-op (resolves, never throws) on an empty list", async () => {

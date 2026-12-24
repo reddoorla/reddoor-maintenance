@@ -1,9 +1,12 @@
 import { openDb, readDbConfig, type Db } from "../db/client.js";
 import { recordFleetEvent, pruneFleetEvents, type FleetEvent } from "../db/fleet-events.js";
 
-const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+/** How long an event is kept. A client report counts the events of its own period,
+ *  up to a year for a Yearly site, plus its 7-day draft lead and a late cycle. It was
+ *  30 days, a third of a quarterly period. Readers that want less pass `sinceIso`. */
+const RETENTION_MS = 400 * 24 * 60 * 60 * 1000;
 
-/** Persist a batch of fleet events + prune the 30-day window — best-effort.
+/** Persist a batch of fleet events + prune those past retention — best-effort.
  *  Opens its OWN libSQL connection.
  *  A missing TURSO_* (creds not yet added to the workflow) or any write error is
  *  swallowed with a console.error: recording fleet activity must NEVER fail the
