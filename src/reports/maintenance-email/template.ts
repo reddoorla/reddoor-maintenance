@@ -9,7 +9,7 @@ import {
   GREY,
 } from "../email-sections.js";
 import { MAINTENANCE_CHECKLIST, TESTING_CHECKLIST, type ChecklistItem } from "../checklist.js";
-import { workDoneHeading, workDoneRows } from "../work-done.js";
+import { workDoneRows } from "../work-done.js";
 import { escapeHtml } from "../../util/html.js";
 import { isHttpUrl } from "../../util/url.js";
 
@@ -106,7 +106,7 @@ export function workDoneSection(data: ReportData): string {
     `
     <mj-section background-color="white">
       <mj-column>
-        <mj-text color="${RED}" font-size="20px" font-weight="700" padding-top="39px">${workDoneHeading(data.frequency)}</mj-text>
+        <mj-text color="${RED}" font-size="20px" font-weight="700" padding-top="39px">WORK DONE</mj-text>
         <mj-text color="${GREY}" font-family="helvetica, sans-serif" font-size="16px" font-weight="300" line-height="24px">What we did on your site from ${dates}.</mj-text>
       </mj-column>
     </mj-section>` + checklistRowsSection(rows, { background: "white", lastPaddingBottom: "36px" })

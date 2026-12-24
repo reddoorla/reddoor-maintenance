@@ -1,4 +1,3 @@
-import type { WorkDone } from "./work-done.js";
 /**
  * The report-row model and its pure, vendor-neutral coercers.
  *
@@ -6,6 +5,7 @@ import type { WorkDone } from "./work-done.js";
  * (`src/reports/report-fields.ts`) and the Turso report reader in
  * `src/db/fleet-state.ts`. `src/reports/report-fields.ts` re-exports every name.
  */
+import type { WorkDone } from "./work-done.js";
 import type { ReportType, LighthouseScores } from "./types.js";
 import type { EvidenceRecord } from "./auto-tick.js";
 

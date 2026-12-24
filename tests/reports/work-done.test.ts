@@ -1,52 +1,56 @@
 /** R22: the work-done block in a Maintenance report, from the fleet's recorded events. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
 import { openDb, type Db } from "../../src/db/client.js";
 import { recordFleetEvent, type FleetEventType } from "../../src/db/fleet-events.js";
-import { getReportById, mirrorHealthFields, mirrorSiteInsert } from "../../src/db/fleet-state.js";
-import { getSiteBySlug } from "../../src/db/fleet-state.js";
+import {
+  getReportById,
+  getSiteBySlug,
+  mirrorHealthFields,
+  mirrorSiteInsert,
+} from "../../src/db/fleet-state.js";
 import { draftReportForSite } from "../../src/reports/draft.js";
 import { renderReportHtml } from "../../src/reports/render.js";
 import { makeReportMirror } from "../../src/reports/report-mirror.js";
+import { renderReportFromRow } from "../../src/reports/send/render-from-row.js";
 import type { ReportData } from "../../src/reports/types.js";
 import {
   countWorkDone,
   parseWorkDone,
-  workDoneHeading,
   workDoneRows,
   type WorkDone,
 } from "../../src/reports/work-done.js";
 
 const period = { start: "2026-10-08", end: "2026-12-31" };
-const ev = (type: FleetEventType, ts: string, summary = "", data: unknown = null) => ({
+const ev = (type: FleetEventType, ts: string, summary = "") => ({
   type,
   ts,
   summary,
-  data,
 });
 const none: WorkDone = {
   from: "2026-10-08",
   to: "2026-12-31",
   updates: 0,
-  securityFixes: 0,
+  securityUpdates: 0,
   certRenewed: false,
 };
 
 describe("countWorkDone", () => {
-  it("counts updates on the live branch, vulnerabilities cleared and a renewed certificate", () => {
+  it("counts live updates, security ones apart, and a renewed certificate, but not a cleared alert", () => {
     const events = [
       ev("pr_automerged", "2026-12-07T04:56:16Z", "auto-merged all non-major dependencies (main)"),
       ev("pr_automerged", "2026-12-23T18:21:18Z", "auto-merged pnpm→12.10.0 [security] (main)"),
       ev("pr_automerged", "2026-12-23T18:21:50Z", "auto-merged pnpm→12.10.0 [security] (staging)"),
       ev("pr_automerged", "2026-12-22T04:54:59Z", "auto-merged lock file maintenance"),
-      ev("vuln_cleared", "2026-12-10T06:16:15.945Z", "cleared 3", { from: 3 }),
-      ev("vuln_cleared", "2026-12-24T06:17:45.000Z", "cleared 1", { from: 1 }),
-      ev("cert_renewed", "2026-12-10T06:45:51.516Z", "renewed", { days: 84 }),
+      ev("vuln_cleared", "2026-12-10T06:16:15.945Z", "cleared 3"),
+      ev("vuln_cleared", "2026-12-24T06:17:45.000Z", "cleared 1"),
+      ev("cert_renewed", "2026-12-10T06:45:51.516Z", "renewed"),
       ev("site_deployed", "2026-12-11T06:45:51.516Z"),
     ];
     expect(countWorkDone(events, period, "2026-09-01T00:00:00Z")).toEqual({
       ...none,
-      updates: 3,
-      securityFixes: 4,
+      updates: 2,
+      securityUpdates: 1,
       certRenewed: true,
     });
   });
@@ -66,32 +70,33 @@ describe("countWorkDone", () => {
   });
 });
 
-describe("workDoneRows and workDoneHeading", () => {
+describe("workDoneRows", () => {
   it("lists only what happened, in the singular for one", () => {
     expect(workDoneRows(none)).toEqual([]);
-    expect(workDoneRows({ ...none, updates: 1, securityFixes: 1 })).toEqual([
+    expect(workDoneRows({ ...none, updates: 1, securityUpdates: 1 })).toEqual([
       "1 round of software updates",
-      "1 security issue found and fixed",
+      "1 security update",
     ]);
-    expect(workDoneRows({ ...none, updates: 4, securityFixes: 3, certRenewed: true })).toEqual([
+    expect(workDoneRows({ ...none, updates: 4, securityUpdates: 3, certRenewed: true })).toEqual([
       "4 rounds of software updates",
-      "3 security issues found and fixed",
+      "3 security updates",
       "Security certificate renewed",
     ]);
-  });
-
-  it("names the site's own cycle", () => {
-    expect(workDoneHeading("Monthly")).toBe("THIS MONTH");
-    expect(workDoneHeading("Quarterly")).toBe("THIS QUARTER");
-    expect(workDoneHeading("Yearly")).toBe("THIS YEAR");
-    expect(workDoneHeading(undefined)).toBe("WORK DONE");
   });
 });
 
 describe("parseWorkDone", () => {
   it("round-trips a stored count, and is null for anything else", () => {
     expect(parseWorkDone(JSON.stringify(none))).toEqual(none);
-    for (const bad of [null, "", "null", "{}", "[1]", '{"from":"2026-10-08"}']) {
+    for (const bad of [
+      null,
+      "",
+      "null",
+      "{}",
+      "[1]",
+      '{"from":"2026-10-08"}',
+      JSON.stringify({ ...none, to: "y" }),
+    ]) {
       expect(parseWorkDone(bad)).toBeNull();
     }
   });
@@ -109,26 +114,25 @@ describe("the block in the email", () => {
         lastTestedDate: null,
         commentary: null,
         headerImageCid: "acme-header",
-        frequency: "Quarterly",
         ...over,
       })
     ).html;
 
   it("renders its rows and dates between the checks and the scores", async () => {
-    const out = await html({ workDone: { ...none, updates: 4, securityFixes: 3 } });
-    expect(out).toContain(">THIS QUARTER<");
+    const out = await html({ workDone: { ...none, updates: 4, securityUpdates: 3 } });
+    expect(out).toContain(">WORK DONE<");
     expect(out).toContain("What we did on your site from 10.08.2026 to 12.31.2026.");
     expect(out).toContain("4 rounds of software updates");
-    expect(out).toContain("3 security issues found and fixed");
+    expect(out).toContain("3 security updates");
     expect(out).not.toContain("Security certificate renewed");
-    expect(out.indexOf(">THIS QUARTER<")).toBeGreaterThan(out.indexOf(">MAINTENANCE CHECKS<"));
-    expect(out.indexOf(">THIS QUARTER<")).toBeLessThan(out.indexOf(">LIGHTHOUSE SCORES*<"));
+    expect(out.indexOf(">WORK DONE<")).toBeGreaterThan(out.indexOf(">MAINTENANCE CHECKS<"));
+    expect(out.indexOf(">WORK DONE<")).toBeLessThan(out.indexOf(">LIGHTHOUSE SCORES*<"));
   });
 
   it("renders nothing, heading included, when there is nothing to list", async () => {
     for (const workDone of [none, null, undefined]) {
       const out = await html({ workDone });
-      expect(out).not.toContain("THIS QUARTER");
+      expect(out).not.toContain("WORK DONE");
       expect(out).not.toContain("What we did on your site");
     }
   });
@@ -189,6 +193,23 @@ describe("drafting a Maintenance report", () => {
     expect(result.html).toContain("2 rounds of software updates");
     const row = await getReportById(db, result.reportRow!.id);
     expect(row).toMatchObject({ workDone: { updates: 2 }, commentary: null });
+
+    // The email the client gets is rendered from the stored row.
+    const site = (await getSiteBySlug(db, "acme"))!;
+    const plate = await sharp({ create: { width: 8, height: 8, channels: 3, background: "red" } })
+      .png()
+      .toBuffer();
+    const sent = await renderReportFromRow(site, row!, plate);
+    expect(sent.html).toContain(">WORK DONE<");
+    expect(sent.html).toContain("2 rounds of software updates");
+  });
+
+  it("leaves the draft day's own work to the next report", async () => {
+    await merged(1, "recSITE", 0);
+    await merged(2, "recSITE", 1);
+    const row = (await draft()).reportRow!;
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    expect(row.workDone).toMatchObject({ updates: 1, to: yesterday });
   });
 
   it("drafts without the block when the events cannot be read", async () => {
@@ -196,7 +217,7 @@ describe("drafting a Maintenance report", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const result = await draft();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("work-done count failed for Acme"));
-    expect(result.html).not.toContain("THIS QUARTER");
+    expect(result.html).not.toContain("WORK DONE");
     expect(result.reportRow!.workDone).toBeNull();
   });
 });

@@ -1,5 +1,4 @@
 import type { FleetEvent } from "../db/fleet-events.js";
-import type { ReportFrequency } from "./types.js";
 
 /**
  * R22: the work done on a site inside its Maintenance report's own period, counted from
@@ -13,21 +12,22 @@ export type WorkDone = {
    *  counted. */
   from: string;
   to: string;
-  /** Update PRs merged to the live branch. One PR can carry many packages. */
+  /** Merged update PRs, the security ones apart. One PR can carry many packages. */
   updates: number;
-  /** Critical and high vulnerabilities cleared. */
-  securityFixes: number;
+  /** Merged update PRs that Renovate marked `[security]`. */
+  securityUpdates: number;
   certRenewed: boolean;
 };
 
 /** The event types a {@link WorkDone} counts. Deploys are left out: they are recorded once
- *  a night at most, and a client's own publish is one too. */
-export const WORK_DONE_EVENTS = ["pr_automerged", "vuln_cleared", "cert_renewed"] as const;
+ *  a night at most, and a client's own publish is one too. So is `vuln_cleared`: an alert
+ *  someone dismissed, or one failed read of the alerts, records it just as a fix does. */
+export const WORK_DONE_EVENTS = ["pr_automerged", "cert_renewed"] as const;
 
 /** Count one site's events between two days, both included. `recordStart` is the oldest
  *  event on record, or null when there is none. PURE. */
 export function countWorkDone(
-  events: Array<Pick<FleetEvent, "ts" | "type" | "summary" | "data">>,
+  events: Array<Pick<FleetEvent, "ts" | "type" | "summary">>,
   period: { start: string; end: string },
   recordStart: string | null,
 ): WorkDone {
@@ -36,16 +36,17 @@ export function countWorkDone(
     return day >= period.start && day <= period.end;
   });
   const recordDay = recordStart?.slice(0, 10) ?? period.start;
+  // Where Renovate targets both branches of a site, an update merges once on each: the
+  // "(staging)" one is not yet work a visitor has.
+  const merged = inPeriod.filter(
+    (e) => e.type === "pr_automerged" && !/\(staging\)$/.test(e.summary),
+  );
+  const securityUpdates = merged.filter((e) => /\[security\]/i.test(e.summary)).length;
   return {
     from: recordDay > period.start ? recordDay : period.start,
     to: period.end,
-    // A site with a staging branch gets each update twice, once on each branch. Only the
-    // live one is work a visitor has.
-    updates: inPeriod.filter((e) => e.type === "pr_automerged" && !/\(staging\)$/.test(e.summary))
-      .length,
-    securityFixes: inPeriod
-      .filter((e) => e.type === "vuln_cleared")
-      .reduce((n, e) => n + (Number((e.data as { from?: unknown } | null)?.from) || 0), 0),
+    updates: merged.length - securityUpdates,
+    securityUpdates,
     certRenewed: inPeriod.some((e) => e.type === "cert_renewed"),
   };
 }
@@ -56,10 +57,10 @@ export function parseWorkDone(raw: string | null): WorkDone | null {
   if (raw === null) return null;
   try {
     const w = JSON.parse(raw) as Partial<WorkDone> | null;
-    return typeof w?.from === "string" &&
-      typeof w.to === "string" &&
-      typeof w.updates === "number" &&
-      typeof w.securityFixes === "number"
+    return !Number.isNaN(Date.parse(w?.from ?? "")) &&
+      !Number.isNaN(Date.parse(w?.to ?? "")) &&
+      typeof w?.updates === "number" &&
+      typeof w.securityUpdates === "number"
       ? { ...(w as WorkDone), certRenewed: w.certRenewed === true }
       : null;
   } catch {
@@ -69,26 +70,14 @@ export function parseWorkDone(raw: string | null): WorkDone | null {
 
 /** The block's rows, one per kind of work that happened. Empty when nothing did. PURE. */
 export function workDoneRows(w: WorkDone): string[] {
-  const { updates, securityFixes } = w;
+  const { updates, securityUpdates } = w;
   return [
     ...(updates > 0
       ? [`${updates} ${updates === 1 ? "round" : "rounds"} of software updates`]
       : []),
-    ...(securityFixes > 0
-      ? [`${securityFixes} security ${securityFixes === 1 ? "issue" : "issues"} found and fixed`]
+    ...(securityUpdates > 0
+      ? [`${securityUpdates} security ${securityUpdates === 1 ? "update" : "updates"}`]
       : []),
     ...(w.certRenewed ? ["Security certificate renewed"] : []),
   ];
-}
-
-const HEADINGS: Record<ReportFrequency, string> = {
-  Monthly: "THIS MONTH",
-  Quarterly: "THIS QUARTER",
-  Yearly: "THIS YEAR",
-  None: "WORK DONE",
-};
-
-/** The block's heading for a site's report frequency. PURE. */
-export function workDoneHeading(frequency: ReportFrequency | undefined): string {
-  return HEADINGS[frequency ?? "None"];
 }

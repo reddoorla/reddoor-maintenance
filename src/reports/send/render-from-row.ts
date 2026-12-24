@@ -105,7 +105,6 @@ export async function renderReportFromRow(
       ? {
           automatedTestsPassed: passedAutomatedTests(site, new Date()),
           workDone: report.workDone,
-          frequency: site.maintenanceFreq,
         }
       : {}),
     copy: resolveCopy(site),

@@ -32,7 +32,10 @@ import { listLeadTimestampsForSite } from "../db/submissions.js";
 import { workDoneForSite } from "../db/fleet-events.js";
 import type { WorkDone } from "./work-done.js";
 import { ymd } from "../util/date.js";
+import { DAY_MS } from "./due.js";
 import { loadHeaderImage } from "../db/header-images.js";
+
+const dayBefore = (d: Date): string => ymd(new Date(d.getTime() - DAY_MS));
 
 /** The drafting path's whole report surface. Injected as ONE object rather than
  *  as separate parameters because they share a db handle and always travel
@@ -143,6 +146,9 @@ export async function makeReportMirror(
     patch: (reportId, patch) =>
       run(reportId, "patch", (d) => mirrorReportPatch(d, reportId, patch)),
     leadsForSite: (site) => listLeadTimestampsForSite(db, site),
-    workDoneForSite: (siteId, start, end) => workDoneForSite(db, siteId, ymd(start), ymd(end)),
+    // A draft is made partway through its period's last day, and the next period starts the
+    // day after. Counting one day back puts that day's later work in the next report.
+    workDoneForSite: (siteId, start, end) =>
+      workDoneForSite(db, siteId, dayBefore(start), dayBefore(end)),
   };
 }

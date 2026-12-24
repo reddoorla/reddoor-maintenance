@@ -331,7 +331,6 @@ export async function draftReportForSite(
       ? {
           automatedTestsPassed: passedAutomatedTests(siteRow, completedOn),
           workDone,
-          frequency: siteRow.maintenanceFreq,
         }
       : {}),
     // Completing a half-made row re-stores ITS body, so render with the evidence that row holds:
