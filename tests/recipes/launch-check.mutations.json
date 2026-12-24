@@ -226,8 +226,8 @@
     "edits": [
       {
         "file": "src/recipes/launch-check-io.ts",
-        "find": "return headers.has(\"x-nf-request-id\") ||",
-        "replace": "return true || headers.has(\"x-nf-request-id\") ||"
+        "find": "    headers.has(\"x-nf-request-id\") ||",
+        "replace": "    true || headers.has(\"x-nf-request-id\") ||"
       }
     ],
     "test": "tests/recipes/launch-check-io.test.ts",
