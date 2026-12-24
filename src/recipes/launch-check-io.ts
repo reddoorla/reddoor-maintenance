@@ -71,6 +71,28 @@ export function githubRawReads(
   };
 }
 
+/** The account production reads Google as (`docs/runbooks/site-launch.md` step 4). */
+const REPORTS_ACCOUNT = "reports@reddoorla.com";
+
+/**
+ * The subjects the Google steps must each answer for: `GA_SUBJECT`'s, plus the reports
+ * account. A cloud session's `GA_SUBJECT` can name one person, and then `ok` proved only
+ * that the person can read the property, not that the reports can.
+ */
+export function withReportsAccount(subjects: string[]): string[] {
+  return subjects.some((s) => s.toLowerCase() === REPORTS_ACCOUNT)
+    ? subjects
+    : [REPORTS_ACCOUNT, ...subjects];
+}
+
+/** Whether Netlify served a response. A proxy in front (Cloudflare) rewrites `server` but
+ *  passes `x-nf-request-id` through. */
+export function servedByNetlify(headers: Headers): boolean {
+  return (
+    headers.has("x-nf-request-id") || headers.get("server")?.trim().toLowerCase() === "netlify"
+  );
+}
+
 const READ_WINDOW_DAYS = 7;
 const DAY_MS = 86_400_000;
 
@@ -95,7 +117,7 @@ export async function defaultLaunchCheckDeps(): Promise<LaunchCheckDeps> {
   const start = new Date(end.getTime() - READ_WINDOW_DAYS * DAY_MS);
 
   return {
-    subjects: () => cfg?.subjects ?? null,
+    subjects: () => (cfg ? withReportsAccount(cfg.subjects) : null),
     ...githubRawReads(fetch),
     readProperty: async (propertyId, subject, hostnames): Promise<PropertyRead> => {
       if (!cfg) return { ok: false, kind: "credentials", error: "no GA credentials" };
@@ -129,7 +151,12 @@ export async function defaultLaunchCheckDeps(): Promise<LaunchCheckDeps> {
         redirect: "follow",
         signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
       });
-      return { status: res.status, url: res.url, body: await res.text() };
+      return {
+        status: res.status,
+        url: res.url,
+        body: await res.text(),
+        netlify: servedByNetlify(res.headers),
+      };
     },
     readSearch: async (row: WebsiteRow, subject: string): Promise<SearchRead> => {
       if (!cfg) return { ok: false, kind: "credentials", error: "no Search Console credentials" };
