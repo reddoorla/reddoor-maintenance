@@ -10,6 +10,7 @@
  */
 import type { ReportType, LighthouseScores } from "./types.js";
 import type { EvidenceRecord } from "./auto-tick.js";
+import type { WorkDone } from "./work-done.js";
 import { ymd } from "../util/date.js";
 
 export type DraftInput = {
@@ -31,6 +32,8 @@ export type DraftInput = {
   /** P1-127: leads in the same two windows. Omitted when they could not be read. */
   leadsCurrent?: number;
   leadsPrevious?: number;
+  /** R22: work done in the period. Omitted when it could not be read. */
+  workDone?: WorkDone;
   /** Search-presence result. `searchFoundPage1` is written only when a query ran against a
    *  resolved Search Console property (true or false — false is the operator-only negative
    *  signal); with no matching property it is omitted and the column stays NULL.
@@ -81,6 +84,7 @@ export function draftFields(input: DraftInput): Record<string, unknown> {
   if (input.gaUsersPrevious !== undefined) fields["GA users (prev period)"] = input.gaUsersPrevious;
   if (input.leadsCurrent !== undefined) fields["Leads (period)"] = input.leadsCurrent;
   if (input.leadsPrevious !== undefined) fields["Leads (prev period)"] = input.leadsPrevious;
+  if (input.workDone) fields["Work done"] = JSON.stringify(input.workDone);
   if (input.searchFoundPage1 !== undefined) fields["Search found page 1"] = input.searchFoundPage1;
   if (input.searchPosition !== undefined) fields["Search position"] = input.searchPosition;
   if (input.period !== undefined) fields["Period"] = input.period;

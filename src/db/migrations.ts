@@ -928,4 +928,11 @@ export const MIGRATIONS: Migration[] = [
     id: "0076_site_health_registration_domain",
     sql: `ALTER TABLE site_health ADD COLUMN registration_domain TEXT;`,
   },
+  {
+    // R22: the work done in the report's own period (WorkDone JSON,
+    // reports/work-done.ts), counted once at draft, so the send renders what the
+    // draft showed. NULL renders no block. Add-only.
+    id: "0077_reports_work_done",
+    sql: `ALTER TABLE reports ADD COLUMN work_done TEXT;`,
+  },
 ];

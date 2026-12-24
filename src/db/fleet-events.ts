@@ -1,6 +1,7 @@
 import type { Selectable } from "kysely";
 import type { Db } from "./client.js";
 import type { FleetEventsTable } from "./schema.js";
+import { countWorkDone, WORK_DONE_EVENTS, type WorkDone } from "../reports/work-done.js";
 
 export type FleetEventType =
   | "pr_automerged"
@@ -95,4 +96,25 @@ export async function listFleetEvents(
 /** Retention prune: delete events strictly older than `beforeIso`. */
 export async function pruneFleetEvents(db: Db, beforeIso: string): Promise<void> {
   await db.deleteFrom("fleet_events").where("ts", "<", beforeIso).execute();
+}
+
+/** R22: the work done on one site between two days (`YYYY-MM-DD`, both included). */
+export async function workDoneForSite(
+  db: Db,
+  siteId: string,
+  start: string,
+  end: string,
+): Promise<WorkDone> {
+  const oldest = await db
+    .selectFrom("fleet_events")
+    .select((eb) => eb.fn.min("ts").as("ts"))
+    .executeTakeFirst();
+  const rows = await db
+    .selectFrom("fleet_events")
+    .selectAll()
+    .where("ts", ">=", start)
+    .where("site_id", "=", siteId)
+    .where("type", "in", [...WORK_DONE_EVENTS])
+    .execute();
+  return countWorkDone(rows.map(rowToEvent), { start, end }, oldest?.ts ?? null);
 }

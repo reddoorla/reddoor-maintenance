@@ -51,6 +51,9 @@ export type ReportData = {
    *  = not read, and the LEADS block is left out; a real 0 renders. */
   leadsCurrent?: number | undefined;
   leadsPrevious?: number | undefined;
+  /** R22, Maintenance-only: the work done in the report's period. Absent, or nothing to
+   *  list: no block. */
+  workDone?: import("./work-done.js").WorkDone | null | undefined;
   /** Length in days of the GA "current" window (compared against the equal-length prior window).
    *  Drives the analytics trend label ("vs the previous N days"); omitted → the generic
    *  "last period". `| undefined` for exactOptionalPropertyTypes. */

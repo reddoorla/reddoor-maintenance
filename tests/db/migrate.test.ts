@@ -82,6 +82,7 @@ describe("runMigrations", () => {
       "0074_site_health_registration_expires_at",
       "0075_site_health_registration_checked_at",
       "0076_site_health_registration_domain",
+      "0077_reports_work_done",
     ]);
     const tables = await client.execute(
       "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
@@ -175,6 +176,7 @@ describe("runMigrations", () => {
       "0074_site_health_registration_expires_at",
       "0075_site_health_registration_checked_at",
       "0076_site_health_registration_domain",
+      "0077_reports_work_done",
     ]);
   });
 
@@ -272,6 +274,7 @@ describe("runMigrations", () => {
       "0074_site_health_registration_expires_at",
       "0075_site_health_registration_checked_at",
       "0076_site_health_registration_domain",
+      "0077_reports_work_done",
     ]);
   });
 
@@ -372,6 +375,7 @@ describe("runMigrations", () => {
       "0074_site_health_registration_expires_at",
       "0075_site_health_registration_checked_at",
       "0076_site_health_registration_domain",
+      "0077_reports_work_done",
     ]);
   });
 });

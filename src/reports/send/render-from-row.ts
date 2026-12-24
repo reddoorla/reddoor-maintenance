@@ -102,7 +102,10 @@ export async function renderReportFromRow(
     checklistEvidence: report.autoEvidence ?? undefined,
     // Read at render, so the send shows the nightly results as of the send.
     ...(report.reportType === "Maintenance"
-      ? { automatedTestsPassed: passedAutomatedTests(site, new Date()) }
+      ? {
+          automatedTestsPassed: passedAutomatedTests(site, new Date()),
+          workDone: report.workDone,
+        }
       : {}),
     copy: resolveCopy(site),
     headerImageCid: cidName,

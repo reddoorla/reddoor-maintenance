@@ -5,6 +5,7 @@
  * (`src/reports/report-fields.ts`) and the Turso report reader in
  * `src/db/fleet-state.ts`. `src/reports/report-fields.ts` re-exports every name.
  */
+import type { WorkDone } from "./work-done.js";
 import type { ReportType, LighthouseScores } from "./types.js";
 import type { EvidenceRecord } from "./auto-tick.js";
 
@@ -41,6 +42,8 @@ export type ReportRow = {
   /** P1-127: leads in the last 30 complete Pacific days, and the 30 before. */
   leadsCurrent: number | null;
   leadsPrevious: number | null;
+  /** R22: work done in the period, counted at draft. Absent or null renders no block. */
+  workDone?: WorkDone | null;
   searchFoundPage1: boolean | null;
   searchPosition: number | null;
   lastTestedDate: string | null;

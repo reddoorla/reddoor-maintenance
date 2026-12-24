@@ -29,7 +29,13 @@ import {
 } from "../db/fleet-state.js";
 import type { ReportRow } from "./report-row.js";
 import { listLeadTimestampsForSite } from "../db/submissions.js";
+import { workDoneForSite } from "../db/fleet-events.js";
+import type { WorkDone } from "./work-done.js";
+import { ymd } from "../util/date.js";
+import { DAY_MS } from "./due.js";
 import { loadHeaderImage } from "../db/header-images.js";
+
+const dayBefore = (d: Date): string => ymd(new Date(d.getTime() - DAY_MS));
 
 /** The drafting path's whole report surface. Injected as ONE object rather than
  *  as separate parameters because they share a db handle and always travel
@@ -64,6 +70,8 @@ export type ReportMirror = {
   /** P1-127: when each of one site's leads arrived, for the report's LEADS block.
    *  Optional so a fake mirror need not answer it; absent, no block is drafted. */
   leadsForSite?: (site: { id: string; url: string }) => Promise<string[]>;
+  /** R22: the work done on one site in a report's period, each end moved back one day. Optional like `leadsForSite`. */
+  workDoneForSite?: (siteId: string, start: Date, end: Date) => Promise<WorkDone>;
 };
 
 /** Build the drafting-path mirror. Never returns null. `open` is injectable
@@ -138,5 +146,9 @@ export async function makeReportMirror(
     patch: (reportId, patch) =>
       run(reportId, "patch", (d) => mirrorReportPatch(d, reportId, patch)),
     leadsForSite: (site) => listLeadTimestampsForSite(db, site),
+    // A draft is made partway through its period's last day, and the next period starts the
+    // day after. Counting one day back puts that day's later work in the next report.
+    workDoneForSite: (siteId, start, end) =>
+      workDoneForSite(db, siteId, dayBefore(start), dayBefore(end)),
   };
 }
