@@ -67,7 +67,8 @@ export function retickEvidence(
   let columns: SearchColumns | null = null;
   for (const [field, record] of fresh) {
     if (field === GOOGLE_INDEXED) {
-      if (!search) continue;
+      // An opt-out is the site's own state, so it lands without a query.
+      if (!search && record.result !== "n/a") continue;
       if (record.result === "unknown" && isVerdict(stored[field])) continue;
     }
     if (sameRecord(stored[field], record)) continue;

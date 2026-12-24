@@ -14,6 +14,8 @@ vi.mock("google-auth-library", () => ({
 import {
   fetchSearchDaily,
   fetchSearchPresence,
+  inspectableUrl,
+  readIndexing,
   resolvePropertyCandidates,
   pickBrandQuery,
   selectBrandPosition,
@@ -803,5 +805,101 @@ describe("fetchSearchDaily", () => {
       fetchSearchDaily({ keyPath, subjects: ["s@x.com"], host: "x.com" }, range),
     ).rejects.toThrow("Internal error encountered.");
     expect(request).toHaveBeenCalledTimes(2); // sites.list and the first candidate only
+  });
+});
+
+describe("URL Inspection: is the home page in the index (R18)", () => {
+  const q = {
+    keyPath,
+    subjects: ["reports@reddoorla.com"],
+    host: "https://acme.com",
+    query: "acme",
+    property: "sc-domain:acme.com",
+    inspectUrl: "https://acme.com",
+  };
+  const inspection = (indexStatusResult: unknown) =>
+    ok({ inspectionResult: { indexStatusResult } });
+  const run = async (answer: () => Promise<unknown>) => {
+    request.mockResolvedValueOnce(ok({ rows: [{ position: 2 }] })).mockImplementationOnce(answer);
+    return fetchSearchPresence(q, start, end);
+  };
+
+  it("asks the property that answered about the home page, and keeps the position", async () => {
+    const out = await run(async () =>
+      inspection({ verdict: "PASS", coverageState: "Submitted and indexed" }),
+    );
+    expect(request.mock.calls[1]![0]).toMatchObject({
+      url: "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect",
+      method: "POST",
+      data: { inspectionUrl: "https://acme.com/", siteUrl: "sc-domain:acme.com" },
+    });
+    expect(out).toMatchObject({
+      foundOnPage1: true,
+      position: 2,
+      indexing: { state: "indexed", detail: "Submitted and indexed" },
+    });
+  });
+
+  it("asks even when the brand query found no rows", async () => {
+    request.mockResolvedValueOnce(ok({})).mockResolvedValueOnce(inspection({ verdict: "PASS" }));
+    const out = await fetchSearchPresence(q, start, end);
+    expect(out).toMatchObject({ position: null, indexing: { state: "indexed" } });
+  });
+
+  it("an API error is unknown, and does not cost the report its position", async () => {
+    const out = await run(async () => {
+      throw Object.assign(new Error("You do not own this site"), { status: 403 });
+    });
+    expect(out.position).toBe(2);
+    expect(out.indexing).toEqual({
+      state: "unknown",
+      detail: "URL Inspection failed: You do not own this site",
+    });
+  });
+
+  it("is not asked without inspectUrl", async () => {
+    request.mockResolvedValueOnce(ok({ rows: [{ position: 2 }] }));
+    const out = await fetchSearchPresence({ ...q, inspectUrl: undefined }, start, end);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(out.indexing).toBeUndefined();
+  });
+
+  it.each<[string | undefined, string]>([
+    ["PASS", "indexed"],
+    ["NEUTRAL", "not-indexed"],
+    ["FAIL", "not-indexed"],
+    ["PARTIAL", "unknown"],
+    ["VERDICT_UNSPECIFIED", "unknown"],
+    ["SOMETHING_NEW", "unknown"],
+    [undefined, "unknown"],
+  ])("verdict %s reads %s", (verdict, state) => {
+    const res = { inspectionResult: { indexStatusResult: verdict ? { verdict } : {} } };
+    expect(readIndexing(res, "https://acme.com/").state).toBe(state);
+  });
+
+  it("an empty answer is unknown", () => {
+    expect(readIndexing({}, "https://acme.com/").state).toBe("unknown");
+  });
+
+  it("names the address Google uses instead", () => {
+    const res = {
+      inspectionResult: {
+        indexStatusResult: {
+          verdict: "NEUTRAL",
+          coverageState: "Duplicate, Google chose different canonical than user",
+          googleCanonical: "https://www.acme.com/",
+        },
+      },
+    };
+    expect(readIndexing(res, "https://acme.com/").detail).toBe(
+      "Duplicate, Google chose different canonical than user (Google uses https://www.acme.com/)",
+    );
+  });
+
+  it("asks a URL-prefix property about a page it covers", () => {
+    const www = "https://www.beachfrontdentistry.com/";
+    expect(inspectableUrl("https://beachfrontdentistry.com/", www)).toBe(www);
+    expect(inspectableUrl("https://www.beachfrontdentistry.com", www)).toBe(www);
+    expect(inspectableUrl("https://acme.com", "sc-domain:acme.com")).toBe("https://acme.com/");
   });
 });

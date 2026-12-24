@@ -5,6 +5,7 @@ import { ymd } from "../../util/date.js";
 
 const WEBMASTERS_READONLY = "https://www.googleapis.com/auth/webmasters.readonly";
 const SC_BASE = "https://searchconsole.googleapis.com/webmasters/v3";
+const URL_INSPECTION = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect";
 /** Per request in the traffic read: a stalled socket must not hold the job open (P1-87, PR 6). */
 const READ_TIMEOUT_MS = 30_000;
 /** Average-position threshold for "on page 1" (10 organic results per page). */
@@ -30,6 +31,16 @@ export type SearchPresenceQuery = {
    *  phrasing ("red door creative" vs "…creative la"). An exact-query match is preferred when
    *  present; otherwise the most-searched matching query wins. */
   query: string;
+  /** Also ask URL Inspection whether this page is in Google's index (R18). */
+  inspectUrl?: string | undefined;
+};
+
+/** URL Inspection's answer for one page. `unknown` covers no answer, an API error and a
+ *  verdict this code does not know: only Google saying so makes a page `indexed`. */
+export type PageIndexing = {
+  state: "indexed" | "not-indexed" | "unknown";
+  /** Google's coverage state in its own words, or why there is no answer. */
+  detail: string;
 };
 
 export type SearchPresence = {
@@ -47,6 +58,8 @@ export type SearchPresence = {
   /** The property the query ran against (#943): the one that returned data, else
    *  the first candidate. Absent when no property resolved. */
   property?: string;
+  /** Set when `inspectUrl` was asked and a property resolved. */
+  indexing?: PageIndexing;
 };
 
 type SiteEntry = { siteUrl: string };
@@ -128,6 +141,54 @@ export function selectBrandPosition(
   return pickBrandQuery(rows);
 }
 
+type InspectionResponse = {
+  inspectionResult?: {
+    indexStatusResult?: { verdict?: string; coverageState?: string; googleCanonical?: string };
+  };
+};
+
+/** The address to inspect under `property`. A URL-prefix property answers only for URLs
+ *  under its prefix, so a row on the apex whose property is the `www` one is asked about
+ *  the property's own root, the same home page. PURE. */
+export function inspectableUrl(siteUrl: string, property: string): string {
+  const url = new URL(siteUrl).href;
+  return property.toLowerCase().startsWith("sc-domain:") || url.startsWith(property)
+    ? url
+    : property;
+}
+
+/** Read an inspection as in the index, not in it, or unknown. PURE. */
+export function readIndexing(res: InspectionResponse, inspected: string): PageIndexing {
+  const r = res.inspectionResult?.indexStatusResult;
+  const said = r?.coverageState || "no reason given";
+  if (r?.verdict === "PASS") return { state: "indexed", detail: said };
+  if (r?.verdict === "NEUTRAL" || r?.verdict === "FAIL") {
+    const other =
+      r.googleCanonical && r.googleCanonical !== inspected
+        ? ` (Google uses ${r.googleCanonical})`
+        : "";
+    return { state: "not-indexed", detail: `${said}${other}` };
+  }
+  return { state: "unknown", detail: `URL Inspection gave no verdict (${r?.verdict ?? "none"})` };
+}
+
+/** Never throws: the property already answered for this subject, so a failure here is this
+ *  one page's, and must not cost the report its search position. */
+async function inspectPage(jwt: JWT, siteUrl: string, property: string): Promise<PageIndexing> {
+  try {
+    const inspectionUrl = inspectableUrl(siteUrl, property);
+    const res = await jwt.request<InspectionResponse>({
+      url: URL_INSPECTION,
+      method: "POST",
+      data: { inspectionUrl, siteUrl: property },
+      timeout: READ_TIMEOUT_MS,
+    });
+    return readIndexing(res.data, inspectionUrl);
+  } catch (e) {
+    return { state: "unknown", detail: `URL Inspection failed: ${(e as Error).message}` };
+  }
+}
+
 /** Per-subject "this subject resolved NO matching Search Console property". sites.list only
  *  returns properties the impersonated user can access — a subject that lost access sees an
  *  empty list with no auth error at all — so this opts into subject failover explicitly.
@@ -151,6 +212,8 @@ export class NoPropertyForSubjectError extends Error {
  * auto-discovers all matching properties via `sites.list` and tries them in order (Domain
  * first) until one returns data. Throws on any non-auth API error, or once every subject
  * has failed auth — the caller (draftReportForSite) soft-fails.
+ *
+ * With `inspectUrl`, the resolved property is also asked whether that page is in the index.
  */
 export async function fetchSearchPresence(
   q: SearchPresenceQuery,
@@ -183,6 +246,8 @@ export async function fetchSearchPresence(
         candidates = resolvePropertyCandidates(list.data.siteEntry ?? [], q.host);
         if (candidates.length === 0) throw new NoPropertyForSubjectError(subject, q.host);
       }
+      const indexing = async (property: string): Promise<Pick<SearchPresence, "indexing">> =>
+        q.inspectUrl ? { indexing: await inspectPage(jwt, q.inspectUrl, property) } : {};
 
       for (const property of candidates) {
         const res = await jwt.request<{
@@ -213,6 +278,7 @@ export async function fetchSearchPresence(
             position: Math.max(1, Math.round(pos)),
             propertyFound: true,
             property,
+            ...(await indexing(property)),
           };
         }
       }
@@ -222,6 +288,7 @@ export async function fetchSearchPresence(
         position: null,
         propertyFound: true,
         property: candidates[0]!,
+        ...(await indexing(candidates[0]!)),
       };
     });
   } catch (e) {
@@ -237,7 +304,7 @@ export async function fetchSearchPresence(
 
 /** The query {@link fetchSearchDaily} takes: the same property and site as
  *  {@link SearchPresenceQuery}, without a brand query. */
-export type SearchDailyQuery = Omit<SearchPresenceQuery, "query">;
+export type SearchDailyQuery = Omit<SearchPresenceQuery, "query" | "inspectUrl">;
 
 /**
  * Search Console clicks and impressions for each day of `range`, across all search types

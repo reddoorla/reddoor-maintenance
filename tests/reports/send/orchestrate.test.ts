@@ -47,7 +47,7 @@ function reportRow(over: Record<string, unknown> = {}): RawRow {
       "Maint: Google Indexed": true,
       "Maint: Security Updates": true,
       "Maint: Uptime Checked": true,
-      // The gate now reads HEALTH evidence, not the manual booleans above — all 5 gating
+      // The gate now reads HEALTH evidence, not the manual booleans above — all 6 gating
       // fields pass so the many non-gate send tests (using this default fixture) keep passing.
       "Checklist auto-evidence": JSON.stringify({
         "Maint: Deploy & Function Health": {
@@ -57,6 +57,11 @@ function reportRow(over: Record<string, unknown> = {}): RawRow {
         },
         "Maint: CMS Checked": { result: "pass", checkedAt: "2026-05-26T00:00:00.000Z", note: "" },
         "Maint: Domain, DNS & SSL": {
+          result: "pass",
+          checkedAt: "2026-05-26T00:00:00.000Z",
+          note: "",
+        },
+        "Maint: Google Indexed": {
           result: "pass",
           checkedAt: "2026-05-26T00:00:00.000Z",
           note: "",

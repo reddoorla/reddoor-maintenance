@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { retickEvidence } from "../../src/reports/retick.js";
 import { approveBlockers } from "../../src/reports/preflight.js";
+import type { PageIndexing } from "../../src/reports/search/client.js";
 import { makeWebsiteRow } from "../_helpers/website-row.js";
 import type { ReportRow } from "../../src/reports/report-fields.js";
 import type { EvidenceRecord } from "../../src/reports/auto-tick.js";
@@ -12,6 +13,7 @@ const GATING = [
   "Maint: Deploy & Function Health",
   "Maint: CMS Checked",
   "Maint: Domain, DNS & SSL",
+  "Maint: Google Indexed",
   "Maint: Security Updates",
   "Maint: Uptime Checked",
 ];
@@ -61,9 +63,18 @@ function frozen(over: Partial<ReportRow> = {}): ReportRow {
 describe("retickEvidence (#890)", () => {
   it("turns a draft frozen before its site was measured into an approvable one", () => {
     const before = frozen();
-    expect(approveBlockers(SITE, before).filter((f) => f.check === "health-gate")).toHaveLength(5);
+    expect(approveBlockers(SITE, before).filter((f) => f.check === "health-gate")).toHaveLength(6);
 
-    const out = retickEvidence(SITE, before, NOW);
+    const out = retickEvidence(SITE, before, NOW, {
+      value: {
+        foundOnPage1: false,
+        position: null,
+        propertyFound: true,
+        indexing: { state: "indexed", detail: "Submitted and indexed" },
+      },
+      softFailed: false,
+      notConfigured: false,
+    });
     expect(out.status).toBe("reticked");
     if (out.status !== "reticked") return;
     expect(out.changed.sort()).toEqual([...GATING].sort());
@@ -152,7 +163,9 @@ describe("retickEvidence — a refresh that re-measured Google Indexed", () => {
     foundOnPage1: boolean;
     position: number | null;
     propertyFound: boolean;
+    indexing?: PageIndexing;
   }) => ({ value, softFailed: false, notConfigured: false });
+  const INDEXED: PageIndexing = { state: "indexed", detail: "Submitted and indexed" };
   const SOFT_FAIL = { value: null, softFailed: true, notConfigured: false };
   const testing = (over: Partial<ReportRow> = {}) =>
     frozen({
@@ -162,29 +175,34 @@ describe("retickEvidence — a refresh that re-measured Google Indexed", () => {
       ...over,
     });
 
-  it("replaces 'Not yet measured' with a page-1 pass, ticks it, and carries both search columns", () => {
+  it("replaces 'Not yet measured' with an indexed pass, ticks it, and carries both search columns", () => {
     const out = retickEvidence(
       SITE,
       testing(),
       NOW,
-      MEASURED({ foundOnPage1: true, position: 2, propertyFound: true }),
+      MEASURED({ foundOnPage1: true, position: 2, propertyFound: true, indexing: INDEXED }),
     );
     if (out.status !== "reticked") throw new Error("expected a re-tick");
     expect(out.autoEvidence[GOOGLE]).toEqual({
       result: "pass",
       checkedAt: NOW.toISOString(),
-      note: "Page 1 on Google (#2)",
+      note: "Home page is in Google's index (Submitted and indexed); brand search #2",
     });
     expect(out.ticked).toContain(GOOGLE);
     expect(out.search).toEqual({ searchFoundPage1: true, searchPosition: 2 });
   });
 
-  it("records off page 1 as a fail with found=false and no position", () => {
+  it("records a home page Google left out as a fail, with found=false and no position", () => {
     const out = retickEvidence(
       SITE,
       testing(),
       NOW,
-      MEASURED({ foundOnPage1: false, position: 14, propertyFound: true }),
+      MEASURED({
+        foundOnPage1: false,
+        position: 14,
+        propertyFound: true,
+        indexing: { state: "not-indexed", detail: "Crawled - currently not indexed" },
+      }),
     );
     if (out.status !== "reticked") throw new Error("expected a re-tick");
     expect(out.autoEvidence[GOOGLE]!.result).toBe("fail");
@@ -216,6 +234,17 @@ describe("retickEvidence — a refresh that re-measured Google Indexed", () => {
     expect(out.search).toBeNull();
   });
 
+  it("clears the block on a refresh once the site is taken off Search Console", () => {
+    const out = retickEvidence(
+      makeWebsiteRow({ ...SITE, acceptedWatchConditions: ["no search console"] }),
+      testing(),
+      NOW,
+    );
+    if (out.status !== "reticked") throw new Error("expected a re-tick");
+    expect(out.autoEvidence[GOOGLE]!.result).toBe("n/a");
+    expect(out.search).toBeNull();
+  });
+
   it("keeps a drafted verdict when the re-measure comes back unknown", () => {
     const google: EvidenceRecord = { result: "pass", checkedAt: CHECKED, note: "Page 1 on Google" };
     for (const signal of [
@@ -236,7 +265,12 @@ describe("retickEvidence — a refresh that re-measured Google Indexed", () => {
   });
 
   it("stays locked for an approved or a sent report, whatever the signal says", () => {
-    const pass = MEASURED({ foundOnPage1: true, position: 2, propertyFound: true });
+    const pass = MEASURED({
+      foundOnPage1: true,
+      position: 2,
+      propertyFound: true,
+      indexing: INDEXED,
+    });
     expect(retickEvidence(SITE, testing({ approvedToSend: true }), NOW, pass)).toEqual({
       status: "locked",
     });

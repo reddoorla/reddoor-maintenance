@@ -55,7 +55,12 @@ vi.mock("../../src/db/fleet-state.js", () => ({
 vi.mock("../../src/reports/draft.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/reports/draft.js")>()),
   fetchSearch: vi.fn(async () => ({
-    value: { foundOnPage1: true, position: 2, propertyFound: true },
+    value: {
+      foundOnPage1: true,
+      position: 2,
+      propertyFound: true,
+      indexing: { state: "indexed" as const, detail: "Submitted and indexed" },
+    },
     softFailed: false,
     notConfigured: false,
     lookup: { outcome: "resolved", property: "https://www.acme.com/" },

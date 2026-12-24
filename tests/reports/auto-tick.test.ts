@@ -1,51 +1,95 @@
 import { describe, it, expect } from "vitest";
-import { autoTickChecklist, type AutoTickSignals } from "../../src/reports/auto-tick.js";
+import {
+  autoTickChecklist,
+  type AutoTickSignals,
+  type EvidenceRecord,
+} from "../../src/reports/auto-tick.js";
 import { makeWebsiteRow } from "../_helpers/website-row.js";
 import { gatingFields, isHealthGateClear } from "../../src/reports/checklist.js";
-import type { SearchPresence } from "../../src/reports/search/client.js";
+import type { PageIndexing } from "../../src/reports/search/client.js";
 
 const NOW = new Date("2026-06-18T12:00:00.000Z");
 const GOOGLE = "Maint: Google Indexed";
+const PASS: EvidenceRecord = { result: "pass", checkedAt: NOW.toISOString(), note: "" };
 
 function signals(over: Partial<AutoTickSignals> = {}): AutoTickSignals {
   return { search: { value: null, softFailed: false, notConfigured: false }, ...over };
 }
 
 describe("autoTickChecklist — Google Indexed", () => {
-  it("passes when Search Console shows page 1, with the position in the note", () => {
-    const ev = autoTickChecklist(
+  const measured = (indexing: PageIndexing | undefined, position: number | null = 3) =>
+    autoTickChecklist(
       makeWebsiteRow(),
       "Maintenance",
       NOW,
       signals({
         search: {
-          value: { foundOnPage1: true, position: 3, propertyFound: true },
+          value: {
+            foundOnPage1: position !== null && position <= 10,
+            position,
+            propertyFound: true,
+            ...(indexing && { indexing }),
+          },
           softFailed: false,
           notConfigured: false,
         },
       }),
+    ).get(GOOGLE);
+
+  it("passes when Google says the home page is in the index, whatever its rank", () => {
+    const indexed = { state: "indexed", detail: "Submitted and indexed" } as const;
+    expect(measured(indexed)).toEqual({
+      result: "pass",
+      checkedAt: NOW.toISOString(),
+      note: "Home page is in Google's index (Submitted and indexed); brand search #3",
+    });
+    expect(measured(indexed, 18)!.result).toBe("pass");
+    expect(measured(indexed, null)!.note).toBe(
+      "Home page is in Google's index (Submitted and indexed)",
     );
-    const g = ev.get(GOOGLE)!;
-    expect(g.result).toBe("pass");
-    expect(g.checkedAt).toBe(NOW.toISOString());
-    expect(g.note).toMatch(/page 1/i);
-    expect(g.note).toContain("3");
   });
 
-  it("fails (no tick) when not on page 1", () => {
-    const ev = autoTickChecklist(
-      makeWebsiteRow(),
+  it("fails when Google left the home page out, even with the brand search on page 1", () => {
+    expect(
+      measured({ state: "not-indexed", detail: "Duplicate, Google chose different canonical" }),
+    ).toEqual({
+      result: "fail",
+      checkedAt: NOW.toISOString(),
+      note: "Home page is not in Google's index: Duplicate, Google chose different canonical",
+    });
+  });
+
+  it.each<[string, PageIndexing | undefined, string]>([
+    ["answered unknown", { state: "unknown", detail: "URL Inspection failed: 403" }, "403"],
+    ["was not asked", undefined, "not inspected"],
+  ])("is unknown, never a pass, when URL Inspection %s", (_name, indexing, note) => {
+    expect(measured(indexing)!.result).toBe("unknown");
+    expect(measured(indexing)!.note).toContain(note);
+  });
+
+  it("a fail and an unknown each block a Maintenance send; a pass and an opt-out do not", () => {
+    const clears = (google: EvidenceRecord | undefined) =>
+      isHealthGateClear({
+        reportType: "Maintenance",
+        autoEvidence: Object.fromEntries(
+          gatingFields("Maintenance").flatMap((f) => {
+            const ev = f === GOOGLE ? google : ({ ...PASS } as EvidenceRecord);
+            return ev ? [[f, ev]] : [];
+          }),
+        ),
+      });
+    expect(clears(measured({ state: "indexed", detail: "x" }))).toBe(true);
+    expect(clears(measured({ state: "not-indexed", detail: "x" }))).toBe(false);
+    expect(clears(measured({ state: "unknown", detail: "x" }))).toBe(false);
+    expect(clears(undefined)).toBe(false);
+    const optedOut = autoTickChecklist(
+      makeWebsiteRow({ acceptedWatchConditions: ["no search console"] }),
       "Maintenance",
       NOW,
-      signals({
-        search: {
-          value: { foundOnPage1: false, position: 18, propertyFound: true },
-          softFailed: false,
-          notConfigured: false,
-        },
-      }),
-    );
-    expect(ev.get(GOOGLE)!.result).toBe("fail");
+      signals(),
+    ).get(GOOGLE);
+    expect(optedOut!.result).toBe("n/a");
+    expect(clears(optedOut)).toBe(true);
   });
 
   it("is unknown, not fail, when no Search Console property matched the site (#942)", () => {
@@ -74,23 +118,6 @@ describe("autoTickChecklist — Google Indexed", () => {
     }
   });
 
-  it("keeps today's verdict when propertyFound is absent (a caller that predates the flag)", () => {
-    // Only an explicit `false` means "no property". An absent flag must not quietly turn a
-    // real off-page-1 result into unknown.
-    const legacy = { foundOnPage1: false, position: 18 } as SearchPresence;
-    const ev = autoTickChecklist(
-      makeWebsiteRow(),
-      "Maintenance",
-      NOW,
-      signals({ search: { value: legacy, softFailed: false, notConfigured: false } }),
-    );
-    expect(ev.get(GOOGLE)).toEqual({
-      result: "fail",
-      checkedAt: NOW.toISOString(),
-      note: "Not on page 1 (avg #18)",
-    });
-  });
-
   it("is unknown (no tick) when the Search Console call soft-failed", () => {
     const ev = autoTickChecklist(
       makeWebsiteRow(),
@@ -101,9 +128,13 @@ describe("autoTickChecklist — Google Indexed", () => {
     expect(ev.get(GOOGLE)!.result).toBe("unknown");
   });
 
-  it("emits no Google evidence when the site is not analytics-enrolled (nothing to measure)", () => {
+  it("reads 'Not yet measured' when the site is not enrolled, which blocks", () => {
     const ev = autoTickChecklist(makeWebsiteRow(), "Maintenance", NOW, signals());
-    expect(ev.has(GOOGLE)).toBe(false);
+    expect(ev.get(GOOGLE)).toEqual({
+      result: "unknown",
+      checkedAt: null,
+      note: "Not yet measured",
+    });
   });
 
   it("is unknown, and SAYS SO, when the site is enrolled but Search Console is unconfigured here", () => {
@@ -130,7 +161,12 @@ describe("autoTickChecklist — Google Indexed", () => {
       NOW,
       signals({
         search: {
-          value: { foundOnPage1: true, position: 1, propertyFound: true },
+          value: {
+            foundOnPage1: true,
+            position: 1,
+            propertyFound: true,
+            indexing: { state: "indexed", detail: "Submitted and indexed" },
+          },
           softFailed: false,
           notConfigured: false,
         },
@@ -146,7 +182,12 @@ describe("autoTickChecklist — Google Indexed", () => {
       NOW,
       signals({
         search: {
-          value: { foundOnPage1: true, position: 1, propertyFound: true },
+          value: {
+            foundOnPage1: true,
+            position: 1,
+            propertyFound: true,
+            indexing: { state: "indexed", detail: "Submitted and indexed" },
+          },
           softFailed: false,
           notConfigured: false,
         },
@@ -334,8 +375,6 @@ describe("autoTickChecklist — the semantic inversion (a status for every gatin
     for (const field of gatingFields("Maintenance")) {
       expect(ev.get(field)?.result).toBe("unknown");
     }
-    // Google Indexed is ADVISORY for Maintenance → still omitted when unconfigured.
-    expect(ev.has("Maint: Google Indexed")).toBe(false);
   });
   it("emits 'unknown' for every one of the 13 gating Testing fields when nothing has been measured", () => {
     const ev = autoTickChecklist(makeWebsiteRow(), "Testing", NOW, signals());

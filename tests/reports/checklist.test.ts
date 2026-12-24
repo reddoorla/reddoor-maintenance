@@ -67,15 +67,15 @@ const allPass = (type: "Maintenance" | "Testing"): Record<string, EvidenceRecord
   Object.fromEntries(gatingFields(type).map((f) => [f, rec("pass")]));
 
 describe("gatingFields", () => {
-  it("gates Maintenance on the 5 availability items, EXCLUDING advisory Google Indexed", () => {
+  it("gates Maintenance on all 6 items, Google Indexed included (R18)", () => {
     expect(gatingFields("Maintenance")).toEqual([
       "Maint: Deploy & Function Health",
       "Maint: CMS Checked",
       "Maint: Domain, DNS & SSL",
+      "Maint: Google Indexed",
       "Maint: Security Updates",
       "Maint: Uptime Checked",
     ]);
-    expect(gatingFields("Maintenance")).not.toContain("Maint: Google Indexed");
   });
   it("gates Testing on all 13 fields (maintenance incl. Google Indexed + testing)", () => {
     expect(gatingFields("Testing")).toEqual(checklistFor("Testing").map((i) => i.field));
@@ -115,9 +115,9 @@ describe("isHealthGateClear", () => {
     delete ev["Maint: Domain, DNS & SSL"];
     expect(isHealthGateClear({ reportType: "Maintenance", autoEvidence: ev })).toBe(false);
   });
-  it("ignores a failing ADVISORY item on Maintenance (Google Indexed never blocks)", () => {
-    const ev = { ...allPass("Maintenance"), "Maint: Google Indexed": rec("fail") };
-    expect(isHealthGateClear({ reportType: "Maintenance", autoEvidence: ev })).toBe(true);
+  it.each(["fail", "unknown"] as const)("blocks Maintenance on a Google Indexed %s (R18)", (r) => {
+    const ev = { ...allPass("Maintenance"), "Maint: Google Indexed": rec(r) };
+    expect(isHealthGateClear({ reportType: "Maintenance", autoEvidence: ev })).toBe(false);
   });
 });
 

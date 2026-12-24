@@ -21,6 +21,7 @@ import { queueDraft, type QueueOutcome } from "./queue.js";
 import { autoTickChecklist } from "./auto-tick.js";
 import { passedAutomatedTests } from "./automated-tests.js";
 import { readGaConfig } from "./ga/config.js";
+import { isAuthShapedError, isQuotaShapedError } from "./ga/failover.js";
 import { searchEnrolled } from "./search-enrolled.js";
 import { fetchReportVisits, measuredHostnames, REPORT_WINDOW_DAYS } from "./ga/client.js";
 import { leadPeriods } from "./lead-periods.js";
@@ -555,6 +556,8 @@ export async function measureLeads(
  *  `DraftResult.searchDefaultMissed` / `DraftResult.searchPropertyMissing`) and the
  *  environment-gap flag `notConfigured`. */
 type SearchEnrichment = Enrichment<SearchPresence> & {
+  /** Google refused every configured account (see `AutoTickSignals`). */
+  denied?: boolean;
   defaultQueryMissed: boolean;
   propertyMissing: boolean;
   /** True when the site IS analytics-enrolled but this environment has no GA/SC
@@ -651,6 +654,7 @@ export async function fetchSearch(
         property: siteRow.searchConsoleProperty ?? undefined,
         host: siteRow.url,
         query,
+        inspectUrl: siteRow.url,
       },
       periodStart,
       periodEnd,
@@ -682,6 +686,7 @@ export async function fetchSearch(
     return {
       value: null,
       softFailed: true,
+      denied: isAuthShapedError(e) && !isQuotaShapedError(e),
       defaultQueryMissed: false,
       propertyMissing: false,
       notConfigured: false,

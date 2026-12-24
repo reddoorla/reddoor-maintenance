@@ -1,0 +1,132 @@
+[
+  {
+    "id": "r18-unknown-verdict-passes",
+    "why": "a verdict this code does not know, or none, renders as a pass",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "  return { state: \"unknown\", detail: `URL Inspection gave no verdict",
+        "replace": "  return { state: \"indexed\", detail: `URL Inspection gave no verdict"
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r18-api-error-passes",
+    "why": "an API error renders as a pass",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "    return { state: \"unknown\", detail: `URL Inspection failed",
+        "replace": "    return { state: \"indexed\", detail: `URL Inspection failed"
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r18-evidence-unknown-passes",
+    "why": "the evidence turns an unknown inspection into a tick",
+    "edits": [
+      {
+        "file": "src/reports/auto-tick.ts",
+        "find": "      return unknown(indexing?.detail ?? \"The home page was not inspected\");",
+        "replace": "      return { result: \"pass\", checkedAt: at, note: \"\" };"
+      }
+    ],
+    "test": "tests/reports/auto-tick.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r18-softfail-passes",
+    "why": "a Search Console outage renders as a pass",
+    "edits": [
+      {
+        "file": "src/reports/auto-tick.ts",
+        "find": "  if (search.softFailed) return unknown(\"Search Console unavailable this run\");",
+        "replace": "  if (search.softFailed) return { result: \"pass\", checkedAt: at, note: \"\" };"
+      }
+    ],
+    "test": "tests/reports/auto-tick.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r18-neutral-passes",
+    "why": "a page Google left out reads as indexed",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "r?.verdict === \"NEUTRAL\" || r?.verdict === \"FAIL\"",
+        "replace": "r?.verdict === \"FAIL\""
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r18-gate-advisory",
+    "why": "Google Indexed goes back to never blocking a Maintenance send",
+    "edits": [
+      {
+        "file": "src/reports/checklist.ts",
+        "find": "  return checklistFor(type).map((i) => i.field);",
+        "replace": "  return checklistFor(type)\n    .map((i) => i.field)\n    .filter((f) => type === \"Testing\" || f !== \"Maint: Google Indexed\");"
+      }
+    ],
+    "test": "tests/reports/checklist.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r18-not-asked",
+    "why": "the draft never asks about the home page",
+    "edits": [
+      {
+        "file": "src/reports/draft.ts",
+        "find": "        inspectUrl: siteRow.url,\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/reports/draft.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r18-optout-stuck",
+    "why": "a site taken off Search Console stays blocked after a refresh",
+    "edits": [
+      {
+        "file": "src/reports/retick.ts",
+        "find": "if (!search && record.result !== \"n/a\") continue;",
+        "replace": "if (!search) continue;"
+      }
+    ],
+    "test": "tests/reports/retick.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r18-prefix-property",
+    "why": "a www property is asked about an apex page it does not cover",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "    ? url\n    : property;",
+        "replace": "    ? url\n    : url;"
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r18-denied-hidden",
+    "why": "a refused property reads as a passing outage",
+    "edits": [
+      {
+        "file": "src/reports/draft.ts",
+        "find": "denied: isAuthShapedError(e) && !isQuotaShapedError(e)",
+        "replace": "denied: false"
+      }
+    ],
+    "test": "tests/reports/draft.test.ts",
+    "expect": "red"
+  }
+]
