@@ -910,10 +910,29 @@ export const MIGRATIONS: Migration[] = [
     sql: `ALTER TABLE sites ADD COLUMN billing_state TEXT;`,
   },
   {
+    // R26: when the domain's registration lapses, from RDAP
+    // (audits/registration.ts). Not the TLS certificate, which renews itself.
+    // Add-only; one column per migration, for the reason 0015 gives.
+    id: "0074_site_health_registration_expires_at",
+    sql: `ALTER TABLE site_health ADD COLUMN registration_expires_at TEXT;`,
+  },
+  {
+    // R26: the last lookup that ANSWERED. A failed one writes nothing, so this
+    // stamp ages and the domain reads unknown.
+    id: "0075_site_health_registration_checked_at",
+    sql: `ALTER TABLE site_health ADD COLUMN registration_checked_at TEXT;`,
+  },
+  {
+    // R26: the domain those two are about, so a row whose url changes does not keep
+    // the old domain's date.
+    id: "0076_site_health_registration_domain",
+    sql: `ALTER TABLE site_health ADD COLUMN registration_domain TEXT;`,
+  },
+  {
     // R22: the work done in the report's own period (WorkDone JSON,
     // reports/work-done.ts), counted once at draft, so the send renders what the
     // draft showed. NULL renders no block. Add-only.
-    id: "0074_reports_work_done",
+    id: "0077_reports_work_done",
     sql: `ALTER TABLE reports ADD COLUMN work_done TEXT;`,
   },
 ];

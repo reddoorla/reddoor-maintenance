@@ -100,9 +100,7 @@
           {#if p.checklist}<ul class="checklist" data-checklist-for={p.id}>
               {#each p.checklist.items as item, i (i)}<li class="check-item">
                   <span class="pill {item.cls}" title={item.title}>{item.word}</span>
-                  {item.label}{#if item.advisory}{" "}<span class="advisory">
-                      advisory — never blocks
-                    </span>{/if}{#if item.note !== null}{" "}<span class="check-note">
+                  {item.label}{#if item.note !== null}{" "}<span class="check-note">
                       {item.note}
                     </span>{/if}
                 </li>{/each}

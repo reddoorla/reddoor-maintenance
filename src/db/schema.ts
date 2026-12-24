@@ -210,6 +210,9 @@ export interface SiteHealthTable {
   search_console_outcome: string | null;
   search_console_resolved: string | null;
   search_console_checked_at: string | null;
+  registration_domain: string | null;
+  registration_expires_at: string | null;
+  registration_checked_at: string | null;
 }
 
 /** Code-derived schedule (migration 0007) — written by the report cron (`nextDueDatesFields`). */
@@ -241,7 +244,7 @@ export interface ReportsTable {
   ga_users_previous: number | null;
   leads_current: number | null;
   leads_previous: number | null;
-  /** R22 (migration 0074). `WorkDone` JSON (reports/work-done.ts). */
+  /** R22 (migration 0077). `WorkDone` JSON (reports/work-done.ts). */
   work_done: string | null;
   search_found_page1: number | null;
   search_position: number | null;

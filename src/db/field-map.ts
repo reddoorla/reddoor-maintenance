@@ -200,6 +200,9 @@ export const HEALTH_FIELDS: Record<string, keyof SiteHealthTable> = {
   "Search Console Outcome": "search_console_outcome",
   "Search Console Resolved": "search_console_resolved",
   "Search Console Checked At": "search_console_checked_at",
+  "Registration Domain": "registration_domain",
+  "Registration Expires At": "registration_expires_at",
+  "Registration Checked At": "registration_checked_at",
 };
 
 /** Numeric health columns (everything else in HEALTH_FIELDS stores as text). */

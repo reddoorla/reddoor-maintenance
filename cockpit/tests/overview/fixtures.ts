@@ -19,6 +19,7 @@ export function healthy(over: Partial<WebsiteRow> = {}): WebsiteRow {
     status: "maintained",
     urlResolves: "pass",
     urlCheckedAt: FRESH,
+    registrationCheckedAt: FRESH,
     reachableOk: "pass",
     browserCheckedAt: FRESH,
     certDaysRemaining: 60,
