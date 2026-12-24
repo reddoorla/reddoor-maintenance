@@ -9,7 +9,8 @@
         "replace": "REGISTRATION_ALERT_DAYS = 61;"
       }
     ],
-    "test": "tests/alerts/production-signals.test.ts"
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
   },
   {
     "id": "r26-window-58",
@@ -21,7 +22,8 @@
         "replace": "REGISTRATION_ALERT_DAYS = 58;"
       }
     ],
-    "test": "tests/alerts/production-signals.test.ts"
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
   },
   {
     "id": "r26-second-alert",
@@ -33,7 +35,8 @@
         "replace": "days < REGISTRATION_URGENT_DAYS;"
       }
     ],
-    "test": "tests/alerts/production-signals.test.ts"
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
   },
   {
     "id": "r26-rdap-error-healthy",
@@ -45,7 +48,8 @@
         "replace": "    return new Date(now.getTime() + 365 * 86_400_000).toISOString();\n  };"
       }
     ],
-    "test": "tests/cli/registration-expiry-command.test.ts"
+    "test": "tests/cli/registration-expiry-command.test.ts",
+    "expect": "red"
   },
   {
     "id": "r26-unknown-counted-known",
@@ -57,7 +61,8 @@
         "replace": "      [].push(\n"
       }
     ],
-    "test": "tests/cli/registration-expiry-command.test.ts"
+    "test": "tests/cli/registration-expiry-command.test.ts",
+    "expect": "red"
   },
   {
     "id": "r26-control-skipped",
@@ -69,7 +74,8 @@
         "replace": "(await lookup(REGISTRATION_CONTROL_DOMAIN)) === null"
       }
     ],
-    "test": "tests/cli/registration-expiry-command.test.ts"
+    "test": "tests/cli/registration-expiry-command.test.ts",
+    "expect": "red"
   },
   {
     "id": "r26-stale-reads-fine",
@@ -81,7 +87,8 @@
         "replace": "!fresh(s) && s.registrationCheckedAt === null && anyFresh"
       }
     ],
-    "test": "tests/alerts/production-signals.test.ts"
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
   },
   {
     "id": "r26-maintained-only",
@@ -93,7 +100,8 @@
         "replace": ""
       }
     ],
-    "test": "tests/cli/registration-expiry-command.test.ts"
+    "test": "tests/cli/registration-expiry-command.test.ts",
+    "expect": "red"
   },
   {
     "id": "r26-digest-unwired",
@@ -105,7 +113,8 @@
         "replace": ""
       }
     ],
-    "test": "tests/alerts/production-signals.test.ts"
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
   },
   {
     "id": "r26-cockpit-unwired",
@@ -117,7 +126,8 @@
         "replace": ""
       }
     ],
-    "test": "tests/alerts/production-signals.test.ts"
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
   },
   {
     "id": "r26-writes-without-flag",
@@ -129,6 +139,7 @@
         "replace": "const mirror = true\n"
       }
     ],
-    "test": "tests/cli/registration-expiry-command.test.ts"
+    "test": "tests/cli/registration-expiry-command.test.ts",
+    "expect": "red"
   }
 ]
