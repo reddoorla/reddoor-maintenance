@@ -211,7 +211,7 @@ export async function alarmClockFailed(
       `${clock.name} hit an error starting ${clock.workflow}: ${deps.error}. Unless the run list below shows a run anyway: ${clock.missed}`,
       deps.usesApp
         ? "The clocks use the GitHub App. Check CLOCK_APP_ID and CLOCK_APP_KEY on the reddoor-maintenance site in Netlify, and that the App is still installed on the repo with Actions: write."
-        : `If the error is a 401, GH_TOKEN has expired or been revoked. ${ROTATE}`,
+        : `If the error is a 401 or names the token, GH_TOKEN has expired, been revoked or was pasted wrong. ${ROTATE}`,
       runNow(clock, deps.repo),
     ],
   );
