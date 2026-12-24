@@ -22,10 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     # Backstop for the steps that carry no budget of their own (setup, install,
     # build). Every budgeted step fits inside it: ~3 min setup + 75 audit +
-    # 5 mint + 10 signal sweep + 10 url probe + 10 Search Console re-check is
-    # ~113 of the 120. Without it a wedge in any unbudgeted step sits to
+    # 5 mint + 10 signal sweep + 10 url probe + 12 registration expiry + 10
+    # Search Console re-check is ~125 of the 135. Without it a wedge in any unbudgeted step sits to
     # GitHub's 6-hour limit — the limit 36451921171's unbudgeted sweep hit.
-    timeout-minutes: 120
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -159,9 +159,10 @@ jobs:
         # the verdict the AUDIT gave it: after a failed audit the run is red and
         # the tracking issue gets its turn, but a sweep-only hang ends GREEN and
         # files nothing. The signals then go stale, and after 3 days the digest's
-        # CI/Renovate collectors silently skip the site (GITHUB_SIGNALS_STALE_DAYS
-        # in src/alerts/digest-collectors.ts). The step's timed-out annotation on
-        # an otherwise green run is the only trace of it.
+        # CI/Renovate collectors skip the site (GITHUB_SIGNALS_STALE_DAYS in
+        # src/alerts/digest-collectors.ts) and one `github-signals-stale` item says
+        # so on the digest and the cockpit. Until then the step's timed-out
+        # annotation on an otherwise green run is the only trace of it.
         timeout-minutes: 10
         continue-on-error: true
         env:
@@ -201,6 +202,23 @@ jobs:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: node dist/cli/bin.js roster-urls --fleet --write-back
+
+      - name: Check domain registration expiry to Turso
+        if: ${{ !cancelled() }}
+        # R26: the domain audit above reads only the TLS certificate. This asks the
+        # registry (RDAP, no key) when each site's domain lapses; the digest and the
+        # cockpit alert at 60 and 30 days. A domain the registry gives no date for is a
+        # ::warning:: and is not written, so its stamp ages into "unknown". The control
+        # goes first: if it reads unknown, nothing is written and the step fails.
+        # Each domain is at most two 10 s requests, one at a time: ~9.5 min at worst for
+        # the 27 of 2026-12-24, and past 12 at about 35. continue-on-error for the same
+        # reason as the sweeps above: the job keeps the AUDIT's verdict.
+        timeout-minutes: 12
+        continue-on-error: true
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: node dist/cli/bin.js registration-expiry --fleet --write-back
 
       - name: Re-check Search Console no-property sites to Turso
         if: ${{ !cancelled() }}

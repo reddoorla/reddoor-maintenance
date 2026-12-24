@@ -69,9 +69,17 @@ export type WebsiteRow = {
   /** Last manually-recorded maintenance day (used as fallback when no Reports row exists). */
   maintenanceDay: string | null;
   testingDay: string | null;
+  /** What the client is on, filled by the operator in Site details; null = nobody has
+   *  said. No amount is stored (roadmap R6). */
+  planName: string | null;
+  planAddons: string[];
+  /** How often the plan is billed (a FREQ_OPTIONS value). */
+  planPeriod: string | null;
+  /** A BILLING_STATE_OPTIONS value (src/dashboard/site-details.ts). */
+  billingState: string | null;
   ga4PropertyId: string | null;
-  /** Operator-supplied query for the Google search-presence check (e.g. the business name).
-   *  Null = no query set → the check is skipped for this site. */
+  /** Operator-supplied brand query for the search position a report shows (e.g. the business
+   *  name). Null = the site's own name. It does not decide the Google Indexed check. */
   searchQuery: string | null;
   /** Explicit Search Console property for this site (`sc-domain:...` or `https://.../`).
    *  Null = auto-resolve from the SA's visible properties by host. */
@@ -363,6 +371,12 @@ export type WebsiteRow = {
   searchConsoleResolved: string | null;
   /** When that lookup ran, stamped on every outcome. */
   searchConsoleCheckedAt: string | null;
+  /** When the domain's registration lapses, from RDAP, and the last lookup that
+   *  answered, both about `registrationDomain`: a row whose url moved to another domain
+   *  is unknown until the next lookup. See `src/audits/registration.ts`. */
+  registrationDomain: string | null;
+  registrationExpiresAt: string | null;
+  registrationCheckedAt: string | null;
   notifyRouting: NotifyRouting | null;
   /** The RAW `Notify Routing` cell, verbatim. Same reason `statusRaw` exists: the
    *  dashboard editor round-trips this JSON, and re-serializing the PARSED object

@@ -17,6 +17,7 @@ import {
 import type { CrawlResult, PageCapture, RobotsAgentAccess } from "./types.js";
 import { extractPage, formShape, UNRENDERED_TAGS } from "./extract.js";
 import { isPrivateOrLoopbackHost } from "../util/url.js";
+import { launchBrowser } from "../util/analytics-block.js";
 import { pathDepth } from "../util/path-depth.js";
 
 /** The answer-engine crawlers the report scores. */
@@ -1933,7 +1934,7 @@ export function defaultCrawlDeps(
     async renderPages(urls) {
       const { chromium } = await import("@playwright/test");
       const out = new Map<string, string | RenderedPage>();
-      const browser = await chromium.launch();
+      const browser = await launchBrowser(chromium, undefined, { allowLoader: true });
       try {
         const ctx = await browser.newContext({
           userAgent: USER_AGENT,

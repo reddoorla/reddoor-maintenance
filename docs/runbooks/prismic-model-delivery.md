@@ -22,7 +22,7 @@ A repo with no Prismic in it gets a short "not a Prismic site" comment and a gre
 
 ### What a red PR check means
 
-Every exit from the command is a verdict somebody acts on, so "I could not read X" never exits 0. The six that bite:
+Every exit from the command is a verdict somebody acts on, so "I could not read X" never exits 0. The five that bite:
 
 | Symptom                                          | Exit | Means                                                                                                             |
 | ------------------------------------------------ | ---- | ----------------------------------------------------------------------------------------------------------------- |
@@ -61,16 +61,18 @@ The token is sent as `Authorization: Bearer <token>` plus a `repository: <reposi
 
 ### The names come from the Prismic repository, not the repo directory
 
-The central sweep needs one `PRISMIC_TOKEN_<PRISMIC REPOSITORY NAME>` per Prismic repository, upper-snaked. The live list is what `prismic-models --fleet turso --tokens` prints; the two sweep workflows mapped 20 on 2026-11-03 and 21 on 2026-12-10, when `mantis-landscaping` was added after its first night as `maintained` failed without it (#2361). Four do not match their GitHub repo's name, and they are exactly the four a list written from repo names gets wrong:
+The central sweep needs one `PRISMIC_TOKEN_<PRISMIC REPOSITORY NAME>` per Prismic repository, upper-snaked. The live list is what `prismic-models --fleet turso --tokens` prints; the two sweep workflows map each one by hand, and a site missing from them fails its first night as `maintained` (`mantis-landscaping`, #2361). Some do not match their GitHub repo's name, and those are exactly the ones a list written from repo names gets wrong:
 
-| GitHub repo                  | Prismic repository   | Secret                             |
-| ---------------------------- | -------------------- | ---------------------------------- |
-| `medical-solutions-of-texas` | `msot`               | `PRISMIC_TOKEN_MSOT`               |
-| `reddoor-website`            | `reddoor-la`         | `PRISMIC_TOKEN_REDDOOR_LA`         |
-| `data-dynamiq`               | `reddoor-wireframer` | `PRISMIC_TOKEN_REDDOOR_WIREFRAMER` |
-| `beachfront-dentistry`       | `48bb12d1`           | `PRISMIC_TOKEN_48BB12D1`           |
+| GitHub repo                  | Prismic repository        | Secret                                  |
+| ---------------------------- | ------------------------- | --------------------------------------- |
+| `medical-solutions-of-texas` | `msot`                    | `PRISMIC_TOKEN_MSOT`                    |
+| `reddoor-website`            | `reddoor-la`              | `PRISMIC_TOKEN_REDDOOR_LA`              |
+| `data-dynamiq`               | `reddoor-wireframer`      | `PRISMIC_TOKEN_REDDOOR_WIREFRAMER`      |
+| `williamson-construction-co` | `williamson-construction` | `PRISMIC_TOKEN_WILLIAMSON_CONSTRUCTION` |
+| `vida-legacy-foundation`     | `vida-legacy`             | `PRISMIC_TOKEN_VIDA_LEGACY`             |
+| `beachfront-dentistry`       | `48bb12d1`                | `PRISMIC_TOKEN_48BB12D1`                |
 
-The last one is a hash, not a name. An early draft of the nightly hardcoded `PRISMIC_TOKEN_MEDICAL_SOLUTIONS_OF_TEXAS` and omitted the other three; those secrets would never have resolved, four live sites would have reported MISSING, and the failure would have looked like a credentials problem rather than a naming one.
+The last one is a hash, not a name. An early draft of the nightly hardcoded `PRISMIC_TOKEN_MEDICAL_SOLUTIONS_OF_TEXAS` and omitted `reddoor-la`, `reddoor-wireframer` and `48bb12d1`; those secrets would never have resolved, four live sites would have reported MISSING, and the failure would have looked like a credentials problem rather than a naming one.
 
 **Never hand-write the list.** The authority is:
 
@@ -133,7 +135,7 @@ The recipe also refuses when:
 
 ### The pin — and what an unresolved one does
 
-`src/recipes/prismic-ci/template.ts` pins the reusable workflow by 40-hex SHA. Between one `reddoorla/.github` release and the next it can hold the placeholder `UNRESOLVED-publish-and-tag-reddoorla-dot-github-first`, which is deliberately not SHA-shaped: a placeholder that looked like a real commit would be indistinguishable in review and would install a workflow referencing a nonexistent commit into fifteen client repositories, failing at workflow-load time on every model PR with an error naming neither the file nor the reason.
+`src/recipes/prismic-ci/template.ts` pins the reusable workflow by 40-hex SHA. Between one `reddoorla/.github` release and the next it can hold the placeholder `UNRESOLVED-publish-and-tag-reddoorla-dot-github-first`, which is deliberately not SHA-shaped: a placeholder that looked like a real commit would be indistinguishable in review and would install a workflow referencing a nonexistent commit into every client repository it is rolled out to, failing at workflow-load time on every model PR with an error naming neither the file nor the reason.
 
 While it is unresolved, `isPinResolved()` is false and **`prismic-ci` refuses on every site — including under `--dry`, which exits non-zero rather than previewing a rollout that cannot happen**. To resolve: publish and tag the workflow in `reddoorla/.github`, then set `REUSABLE_WORKFLOW_PIN.sha` to `gh api repos/reddoorla/.github/commits/<tag> --jq .sha` and `.tag` to that tag. Then propagate — see "After every `reddoorla/.github` tag" below.
 

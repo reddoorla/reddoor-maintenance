@@ -15,6 +15,7 @@ import { readJsonIfExists } from "../util/fs.js";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { selfDependencyRange } from "../util/self-version.js";
+import { LIGHTHOUSE_BLOCKED_URLS } from "../util/analytics-block.js";
 
 /** The range this package's own package.json declares for @lhci/cli, read at
  *  load so it cannot drift from the one Renovate bumps (P1-155: a hand-written
@@ -431,6 +432,7 @@ async function deployedLighthouse(
           preset: "desktop",
           throttlingMethod: "devtools",
           skipAudits: ["uses-http2"],
+          blockedUrlPatterns: LIGHTHOUSE_BLOCKED_URLS,
         }),
       },
       assert: lighthouseConfig.ci.assert,

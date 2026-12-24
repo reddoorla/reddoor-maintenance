@@ -66,6 +66,10 @@ export const SITE_FIELDS: Record<string, keyof SitesTable> = {
   "testing freq": "testing_freq",
   "maintenance day": "maintenance_day",
   "testing day": "testing_day",
+  "Plan name": "plan_name",
+  "Plan add-ons": "plan_addons",
+  "Plan period": "plan_period",
+  "Billing state": "billing_state",
   "GA4 property ID": "ga4_property_id",
   "Search query": "search_query",
   "Search Console property": "search_console_property",
@@ -122,7 +126,11 @@ function normalizeAwc(raw: unknown): string[] {
  */
 export function siteValueFor(column: keyof SitesTable, raw: unknown): string | number | null {
   if (column === "require_turnstile") return b01(raw);
-  if (column === "accepted_watch_conditions" || column === "form_webhook_types") {
+  if (
+    column === "accepted_watch_conditions" ||
+    column === "form_webhook_types" ||
+    column === "plan_addons"
+  ) {
     const awc = normalizeAwc(raw);
     return awc.length > 0 ? JSON.stringify(awc) : null;
   }
@@ -192,6 +200,9 @@ export const HEALTH_FIELDS: Record<string, keyof SiteHealthTable> = {
   "Search Console Outcome": "search_console_outcome",
   "Search Console Resolved": "search_console_resolved",
   "Search Console Checked At": "search_console_checked_at",
+  "Registration Domain": "registration_domain",
+  "Registration Expires At": "registration_expires_at",
+  "Registration Checked At": "registration_checked_at",
 };
 
 /** Numeric health columns (everything else in HEALTH_FIELDS stores as text). */
@@ -281,6 +292,10 @@ export function mapWebsiteRecord(rec: RawRecord, computedAt: string): MappedWebs
     testing_freq: null,
     maintenance_day: null,
     testing_day: null,
+    plan_name: null,
+    plan_addons: null,
+    plan_period: null,
+    billing_state: null,
     ga4_property_id: null,
     search_query: null,
     search_console_property: null,

@@ -973,8 +973,8 @@ describe("a Broken item renders a red chip on the pages", () => {
 });
 
 describe("red marks Broken only, in the views", () => {
-  // Review round 2: a failing report check rendered "pill broken" (red) beside
-  // "advisory — never blocks". A pre-send check is not the ladder's Broken.
+  // Review round 2: a failing report check rendered "pill broken" (red).
+  // A pre-send check is not the ladder's Broken.
   it("a report checklist row is never the Broken class, whatever its result", () => {
     for (const r of ["pass", "fail", "n/a", "unknown"] as const) {
       expect(healthPresentation(r).cls).not.toBe("broken");

@@ -75,6 +75,16 @@ export function isQuotaShapedError(e: unknown): boolean {
   return QUOTA_MESSAGE.test(msg);
 }
 
+/** True when Google answered 403 for lack of access: not a quota, and not a dead key or
+ *  account (`invalid_grant`), which fails every site and is no grant to ask for. */
+export function isForbidden(e: unknown): boolean {
+  const err = e as ErrorShape | null | undefined;
+  return (
+    [err?.status, err?.response?.status, err?.code].some((s) => Number(s) === 403) &&
+    !isQuotaShapedError(e)
+  );
+}
+
 /**
  * Run `attempt` with each subject in order until one succeeds. Auth-shaped failures fall
  * through to the next subject; anything else throws immediately. When all subjects fail,
