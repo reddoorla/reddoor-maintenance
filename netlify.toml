@@ -15,7 +15,7 @@
 # the config lives there) and the browser assets to `publish`, which the
 # adapter takes as its own `publish` option and must name the same directory. What stays a function in `functions` has a
 # caller outside the dashboard (the fleet's contact forms, Resend, the prospect
-# report and its JSON) or runs on a timer (the two clocks). maintenance#1642.
+# report and its JSON) or runs on a timer (the two clocks and their watchdog). maintenance#1642.
 [build]
   command = "pnpm cockpit:build"
   publish = "cockpit/build"

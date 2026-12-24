@@ -1,11 +1,14 @@
 /**
  * P1-78g: the two clocks' schedules, for the overview's timeline. The Netlify
- * functions keep their own literal (`netlify/functions/nightly-clock.mts:5`,
- * `nightly-send-clock.mts:5`), because Netlify reads `config.schedule` statically;
+ * functions keep their own literal (`nightly-clock.mts`, `nightly-send-clock.mts`), because Netlify reads `config.schedule` statically;
  * tests/dashboard/nightly-schedule.test.ts fails if either drifts from these.
  */
+export const NIGHTLY_CONDUCTOR_WORKFLOW = "fleet-nightly.yml";
+export const SEND_WORKFLOW = "daily-reports.yml";
 export const NIGHTLY_CRON = "7 6 * * *";
 export const SEND_CRON = "7 16 * * *";
+/** The watchdog: 30 and 90 minutes after each clock. */
+export const CLOCK_WATCH_CRON = "37 6,7,16,17 * * *";
 
 const PACIFIC_TIME = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/Los_Angeles",
