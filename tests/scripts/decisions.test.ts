@@ -272,6 +272,7 @@ describe("a format slip in a settled file is a warning (R5, O03-02)", () => {
     expect(c.code).toBe(0);
     const l = cli(["list", d, "--open", "--offline"]);
     expect(l.out).toContain("1 open, oldest first");
+    expect(l.out.split("\n")[0]).toContain(" warnings=3");
     expect(l.code).toBe(0);
   });
 

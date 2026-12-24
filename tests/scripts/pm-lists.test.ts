@@ -4,9 +4,11 @@
  * that could not be read never prints as empty.
  */
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openDb } from "../../src/db/client.js";
 import {
   formatPmLists,
   parseArgs,
@@ -90,7 +92,8 @@ describe("open Prismic releases", () => {
   const repos = {
     msot: [
       rel("new1", [doc("p", "Process"), doc("a", "About")]),
-      rel("old1", [doc("p", "Process")]),
+      // Another page that only shares a title.
+      rel("old1", [doc("p", "Process"), doc("a2", "About")]),
     ],
     hedloc: [rel("never1")],
     vineyard: [rel("shell1", [], "2026-11-21T02:00:00Z")],
@@ -103,7 +106,7 @@ describe("open Prismic releases", () => {
     expect(under(out, "Open Prismic releases")).toEqual([
       "- [Release new1](https://msot.prismic.io/builder/upcoming/new1) · msot · 2 documents",
       '  - Process also in "Release old1": whichever is published last wins',
-      "- [Release old1](https://msot.prismic.io/builder/upcoming/old1) · msot · 1 document",
+      "- [Release old1](https://msot.prismic.io/builder/upcoming/old1) · msot · 2 documents",
     ]);
   });
 
@@ -150,6 +153,14 @@ describe("open Prismic releases", () => {
       expect(() => parseReleases({ repositories: { acme: [r] } }), k).toThrow(/acme: a release/);
     }
   });
+
+  it("refuses an id or a date it cannot use, a bad repository name, and a value that is no list", () => {
+    const parse = (repositories: Record<string, unknown>) => () => parseReleases({ repositories });
+    expect(parse({ acme: [{ ...rel("r1"), id: "x)(y" }] })).toThrow(/acme: a release/);
+    expect(parse({ acme: [{ ...rel("r1"), publishedAt: "soon" }] })).toThrow(/acme: a release/);
+    expect(parse({ "Acme Site": [] })).toThrow(/not a repository/);
+    expect(parse({ acme: null, other: [] })).toThrow(/acme: neither a list nor an error/);
+  });
 });
 
 describe("offers out", () => {
@@ -169,6 +180,16 @@ describe("offers out", () => {
       "- Scope · with Erik · whether it was sent is not recorded · no next date · proposals/scope",
     ]);
   });
+});
+
+it("counts days in Pacific time: a date is not due the evening before", () => {
+  const out = run({
+    now: new Date("2026-12-25T02:00:00Z"),
+    md: md({ "Offers out": ["| Bid | Erik | 2026-12-23 | 2026-12-25 | x |"] }),
+  });
+  expect(under(out, "Offers out")[0]).toContain(
+    "(1 day), no answer recorded · next 2026-12-25 · x",
+  );
 });
 
 describe("waiting on a client (quiet clients)", () => {
@@ -212,6 +233,7 @@ describe("waiting on a client (quiet clients)", () => {
 
   it("matches a name only on whole words", () => {
     expect(sameClient("Vida", "Vida Legacy Foundation")).toBe(true);
+    expect(sameClient("Vida Legacy Foundation", "Vida")).toBe(true);
     expect(sameClient("Williamson Homes", "Williamson Construction Co")).toBe(false);
     expect(sameClient("Red", "Reddoor")).toBe(false);
   });
@@ -269,6 +291,12 @@ describe("pm-lists.md is refused, not half read", () => {
       md({ "Offers out": ["| Bid | Erik | not sent | none |"] }),
       /5 filled cells/,
     ],
+    ["an empty cell", md({ "Offers out": ["| Bid |  | not sent | none | x |"] }), /5 filled cells/],
+    [
+      "a missing divider",
+      md({ Holds: HOLDS }).replace("| --- | --- | --- | --- | --- |\n", ""),
+      /no divider row/,
+    ],
     [
       "a row with no leading pipe",
       md({ Holds: [HOLDS[0]!, "Vida | vida-legacy | parked | 2026-12-23 | x |"] }),
@@ -292,4 +320,44 @@ describe("parseArgs", () => {
     expect(() => parseArgs(["--home", "--releases"])).toThrow(/needs a path/);
     expect(() => parseArgs(["--dir", "/w"])).toThrow(/unknown argument/);
   });
+});
+
+describe("the command", () => {
+  it("reads the home base and the roster, and exits 1 when a list was not read", async () => {
+    const d = mkdtempSync(join(tmpdir(), "pm-lists-cli-"));
+    try {
+      const url = `file:${join(d, "db.sqlite")}`;
+      const db = await openDb({ url });
+      for (const [slug, status] of [
+        ["new-site", "launching"],
+        ["old-site", "maintained"],
+      ])
+        await db
+          .insertInto("sites")
+          .values({ id: slug, slug, name: slug, url: null, status } as never)
+          .execute();
+      await db.destroy();
+      writeFileSync(join(d, "pm-lists.md"), md({ Holds: HOLDS }).replace(/\n/g, "\r\n"));
+      mkdirSync(join(d, "closing-lines"));
+      writeFileSync(join(d, "closing-lines", "a.md"), "- #web · for Tim · https://acme.com/x\n");
+      writeFileSync(join(d, "ok.json"), JSON.stringify({ repositories: { acme: [] } }));
+      writeFileSync(join(d, "part.json"), JSON.stringify({ repositories: { acme: [], b: "500" } }));
+      const cli = (...args: string[]) =>
+        spawnSync("node_modules/.bin/tsx", ["scripts/pm-lists.mts", "--home", d, ...args], {
+          encoding: "utf-8",
+          env: { ...process.env, TURSO_DATABASE_URL: url, TURSO_AUTH_TOKEN: "" },
+        });
+      const ok = cli("--releases", join(d, "ok.json"));
+      expect(ok.stderr).toBe("");
+      expect(ok.status).toBe(0);
+      expect(ok.stdout).toContain("Launching with no next date: new-site.");
+      expect(ok.stdout).toContain("- #web · for Tim · https://acme.com/x · closing-lines/a.md");
+      expect(cli("--releases", join(d, "part.json")).status).toBe(1);
+      const none = cli();
+      expect(none.status).toBe(1);
+      expect(none.stdout).toContain("Releases not read: no --releases file was given");
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

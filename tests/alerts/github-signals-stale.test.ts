@@ -85,6 +85,10 @@ describe("where it is read", () => {
   it("reaches the cockpit as a cardless item, and no site's own page", () => {
     const model = buildCockpitModel([stale], [], {}, BASE, NOW);
     expect((model.cardless ?? []).map((i) => i.key)).toEqual(["github-signals-stale"]);
+    // Off the card list (still in build), yet counted, as the digest counts it.
+    const building = row({ id: "b", name: "Built", status: "building", githubSignalsAt: at(100) });
+    const both = buildCockpitModel([stale, building], [], {}, BASE, NOW);
+    expect(both.cardless?.[0]?.metric).toBe(2);
     const page = buildSiteAlarmContext(stale, [], BASE, NOW);
     expect(page.items.map((i) => i.key)).not.toContain("github-signals-stale");
   });
