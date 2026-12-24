@@ -12,4 +12,6 @@ Landed as the PR that carries this file (R5, R40 and R8 of the Reddoor-wide revi
 
 **Round 2's one code finding was made by a round-1 fix.** To stop a billing-hold client vanishing without a word, round 1 listed their asks, and a due one would then have reached the top of stack, against the operator's 12-22 answer. The cut was simpler than either version: any held client is named on one line and never listed.
 
+**Round 3's was made by round 2's.** The closing-lines reader had learned to join wrapped lines and skip headings, and `#web · …` counted as a heading, so the line vanished. The joining is cut: one ask is one line, and everything but a blank or a real heading is printed, as read or as not read. A wrapped line now shows as two pieces instead of being guessed at.
+
 **Known gap.** One unreadable row in `pm-lists.md` stops the whole script, by name and with exit 1. The pass keeps that file and can fix the row, so it was left.

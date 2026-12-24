@@ -271,19 +271,19 @@ describe("closing lines to post", () => {
     expect(readClosingLines(join(d, "absent"))).toEqual([]);
     mkdirSync(join(d, "c"));
     writeFileSync(join(d, "c", "README.md"), "- not a line\n");
-    writeFileSync(join(d, "c", "b.md"), "# B\n\n- #web · for Tim · it's\n  up\n");
-    writeFileSync(join(d, "c", "a.md"), "- #web · for Erik · live:\r\n  https://acme.com/x\r\n");
+    writeFileSync(join(d, "c", "b.md"), "# B\n\n- #web · for Tim · it's up\n");
+    writeFileSync(join(d, "c", "a.md"), "- #web · for Erik · live: https://acme.com/x\r\n");
     writeFileSync(join(d, "c", "emptied.md"), "# All posted\n");
     writeFileSync(
       join(d, "c", "z.md"),
-      "- #web · for Tim · https://acme.com/z\n* two\n\n  - three\nfour\n",
+      "- #web · for Tim · https://acme.com/z\n* two\n\n  - three\n# Title\n  four\n#web · five\n",
     );
     const out = run({ closing: readClosingLines(join(d, "c")) });
     expect(under(out, "Closing lines to post")).toEqual([
       "- #web · for Erik · live: https://acme.com/x · closing-lines/a.md",
       "- #web · for Tim · it's up (NO URL) · closing-lines/b.md",
       "- #web · for Tim · https://acme.com/z · closing-lines/z.md",
-      ...["* two", "- three", "four"].map(
+      ...["* two", "- three", "four", "#web · five"].map(
         (l) => `- NOT READ, not a "- " bullet: ${l} · closing-lines/z.md`,
       ),
     ]);

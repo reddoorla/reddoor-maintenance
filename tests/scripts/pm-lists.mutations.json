@@ -226,7 +226,7 @@
     "edits": [
       {
         "file": "scripts/pm-lists.mts",
-        "find": "l.trim() !== \"\" && !l.startsWith(\"#\")",
+        "find": "l.trim() !== \"\" && !/^#{1,6}\\s/.test(l)",
         "replace": "l.startsWith(\"- \")"
       }
     ],
@@ -335,6 +335,19 @@
       }
     ],
     "test": "tests/alerts/github-signals-stale.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "21-channel-as-heading",
+    "why": "a line that starts with a channel name is taken for a heading and dropped",
+    "edits": [
+      {
+        "file": "scripts/pm-lists.mts",
+        "find": "!/^#{1,6}\\s/.test(l)",
+        "replace": "!l.startsWith(\"#\")"
+      }
+    ],
+    "test": "tests/scripts/pm-lists.test.ts",
     "expect": "red"
   }
 ]

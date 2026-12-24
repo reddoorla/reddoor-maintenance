@@ -242,7 +242,7 @@ export type Inputs = {
   releases: Releases | { error: string };
   /** Names of the `launching` rows in Turso. */
   launching: string[] | { error: string };
-  /** `read` is false for a line that is not a bullet, a continuation or a heading. */
+  /** `read` is false for a line that is not a bullet. */
   closing: Array<{ file: string; line: string; read: boolean }>;
   now: Date;
 };
@@ -397,9 +397,8 @@ export function formatPmLists(i: Inputs): string {
   );
 }
 
-/** One `- ` bullet per ask, in one file per session, deleted once it is posted. An
- *  indented line continues the bullet above it. Any other line but a heading is
- *  returned as unread, never skipped. The folder may not exist yet. */
+/** One `- ` bullet on one line per ask, deleted once it is posted. Any other line but a
+ *  heading or a blank is returned as unread, never skipped. The folder may not exist yet. */
 export function readClosingLines(dir: string): Inputs["closing"] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
@@ -407,10 +406,8 @@ export function readClosingLines(dir: string): Inputs["closing"] {
     .sort()
     .flatMap((file) =>
       readFileSync(join(dir, file), "utf-8")
-        .replace(/\r\n/g, "\n")
-        .replace(/\n[ \t]+(?![-*+] |\d+\. )(?=\S)/g, " ")
-        .split("\n")
-        .filter((l) => l.trim() !== "" && !l.startsWith("#"))
+        .split(/\r?\n/)
+        .filter((l) => l.trim() !== "" && !/^#{1,6}\s/.test(l))
         .map((l) =>
           l.startsWith("- ")
             ? { file, line: l.slice(2).trim(), read: true }
