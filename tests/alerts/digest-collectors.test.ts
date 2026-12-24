@@ -753,6 +753,7 @@ describe("collectPreflightBlocked", () => {
     const base = {
       ...report({ reportType: "Maintenance", gaUsersCurrent: 9, gaUsersPrevious: 8 }),
       draftReady: true,
+      approvedToSend: false,
       sentAt: null,
     };
     const sent = draft({ ...base, id: "recOLD", siteId: s.id, sentAt: "2026-10-07T16:07:00Z" });
@@ -763,7 +764,9 @@ describe("collectPreflightBlocked", () => {
         "https://d",
         now,
       )[0]!.ask;
-    expect(ask({})).toMatch(/, then it sends on its own$/);
+    expect(ask({})).toMatch(
+      /, then it sends on its own up to Thu 01-14, 8:07am PT \(an override needs your approval\)$/,
+    );
     expect(ask({ commentary: "a note" })).toMatch(/, then approve$/);
   });
 

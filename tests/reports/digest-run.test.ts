@@ -1351,6 +1351,34 @@ describe("runDigest — sends only on change, with ages and exact asks (P1-20)",
     expect(w.captured[1]!.html).not.toContain("no click needed");
   });
 
+  it("mails a blocked report again once it is too late to send on its own (R19)", async () => {
+    const w = world();
+    const sent = {
+      ...readyReport({ "Approved to send": true, "Sent at": "2026-06-01T16:07:00.000Z" }),
+      id: "rec_report_sent",
+    };
+    const site = (to?: string) => ({
+      ...navy.Websites[0]!,
+      fields: {
+        ...navy.Websites[0]!.fields,
+        Status: "maintained",
+        "maintenence freq": "Quarterly",
+        "point of contact": to,
+      },
+    });
+    const due = readyReport({
+      "Due on": day(0).toISOString().slice(0, 10),
+      "GA users (period)": 420,
+      "GA users (prev period)": 400,
+    });
+    const tables = (to?: string) => ({ Reports: [sent, due], Websites: [site(to)] });
+    await run(w, tables(), day(1));
+    expect(w.captured[0]!.html).toContain("then it sends on its own up to");
+    const late = await run(w, tables("owner@acme.example.com"), day(8));
+    expect(late.output).toContain("Digest sent (added)");
+    expect(w.captured[1]!.html).not.toContain("no click needed");
+  });
+
   it("mails a second take-back for the same move, and not the same take-back on a later night (#2157)", async () => {
     const w = world();
     const A = "nightly: due date moved 2026-06-01 → 2026-06-02";

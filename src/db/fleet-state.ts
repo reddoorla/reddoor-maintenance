@@ -1058,14 +1058,14 @@ export async function claimReportForSend(
     .where((eb) =>
       approvedAt === null ? eb("approved_at", "is", null) : eb("approved_at", "=", approvedAt),
     )
-    // R19: a note added after the run approved the report itself keeps the click. Not on a
-    // retry of a claimed row, whose first email may have gone out.
+    // R19: a note or a new subject line added after the run approved the report itself keeps
+    // the click. Not on a retry of a claimed row, whose first email may have gone out.
     .where((eb) =>
       eb.or([
         eb("approved_by", "is", null),
         eb("approved_by", "!=", UNATTENDED_BY),
         eb("send_started_at", "is not", null),
-        eb(sql<string>`trim(coalesce(commentary, ''))`, "=", ""),
+        eb(sql<string>`trim(coalesce(commentary, '') || coalesce(subject_override, ''))`, "=", ""),
       ]),
     )
     .where("draft_ready", "=", 1)

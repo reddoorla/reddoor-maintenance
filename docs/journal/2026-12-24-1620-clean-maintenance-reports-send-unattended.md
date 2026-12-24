@@ -20,6 +20,8 @@ A Maintenance report with no blockers now sends on its due date without the appr
 - A digest that had said "no click needed" stayed quiet when that stopped being true. It now mails again.
 - `docs/runbooks/continuity.md` told a stand-in that nothing client-facing goes out without a human. It now says which reports do, and that a note holds one.
 
+**What the second round caught.** One major: a report held only by a blocker was promised "then it sends on its own", and if the blocker cleared after the 7-day cut-off, the digest never said the promise had lapsed. The ask now names the last day it can send, and the digest mails when that passes. One site's unreadable maintenance day would also have stopped every unattended send and the digest; it now holds only its own report.
+
 **Assertions changed.** Two in `cockpit/tests/how/page.ssr.test.ts` pinned "reports a person has approved go out at …", which is no longer the whole truth.
 
 **Mutations,** each against `tests/reports/unattended.test.ts`, the file restored after:

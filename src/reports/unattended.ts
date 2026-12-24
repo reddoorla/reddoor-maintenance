@@ -15,6 +15,11 @@ import { approveBlockers, formatBlockers } from "./preflight.js";
  *  old news, so it waits for a person. */
 const LATE_DAYS = 7;
 
+/** The last day a clean report due on `dueOn` still sends on its own. PURE. */
+export function lastUnattendedDay(dueOn: string): string {
+  return ymd(new Date(Date.parse(dueOn) + LATE_DAYS * DAY_MS));
+}
+
 const written = (s: string | null): boolean => (s ?? "").trim() !== "";
 
 /**
@@ -46,10 +51,13 @@ export function keepsClick(
   ) {
     return "the site's Maintenance reports are off";
   }
-  const next = nextDueDate(site, reports, "Maintenance", now);
-  if (next === null || ymd(next) > report.dueOn) return "its cycle has moved to a later date";
-  if (now.getTime() - Date.parse(report.dueOn) > (LATE_DAYS + 1) * DAY_MS) {
-    return `over ${LATE_DAYS} days late`;
+  // One site's unreadable schedule holds its own report, never the run or the digest.
+  try {
+    const next = nextDueDate(site, reports, "Maintenance", now);
+    if (next === null || ymd(next) > report.dueOn) return "its cycle has moved to a later date";
+    if (ymd(now) > lastUnattendedDay(report.dueOn)) return `over ${LATE_DAYS} days late`;
+  } catch {
+    return "its schedule could not be read";
   }
   if (report.unapprovedBy !== null && redatedMove(report) === null) return "approval taken back";
   if (written(report.commentary)) return "has a note";
@@ -123,23 +131,29 @@ export async function approveCleanReports(
   deps: UnattendedDeps,
   now: Date,
 ): Promise<{ lines: string[]; failed: boolean }> {
+  const lines: string[] = [];
+  let failed = false;
+  const notDecided = (r: ReportRow, e: unknown): void => {
+    lines.push(`✗ ${r.reportId} — unattended send not decided: ${(e as Error).message}`);
+    failed = true;
+  };
   const reports: ReportRow[] = [];
   for (const r of await deps.allReports()) {
     const leftover =
       r.approvedBy === UNATTENDED_BY && r.sentAt === null && r.sendStartedAt === null;
-    reports.push(
-      leftover && (await deps.takeBack(r.id))
-        ? { ...r, approvedToSend: false, approvedAt: null, approvedBy: null }
-        : r,
-    );
+    let taken = false;
+    try {
+      taken = leftover && (await deps.takeBack(r.id));
+    } catch (e) {
+      notDecided(r, e);
+    }
+    reports.push(taken ? { ...r, approvedToSend: false, approvedAt: null, approvedBy: null } : r);
   }
   const due = reports.filter(
     (r) => isPendingApproval(r) && r.dueOn !== null && !heldUntilDue(r, now),
   );
-  if (due.length === 0) return { lines: [], failed: false };
+  if (due.length === 0) return { lines, failed };
   const sites = new Map((await deps.roster()).map((s) => [s.id, s]));
-  const lines: string[] = [];
-  let failed = false;
   const waits = (r: ReportRow, why: string): void => {
     lines.push(`• waits for approval (${why}): ${r.reportId}`);
   };
@@ -164,8 +178,7 @@ export async function approveCleanReports(
         lines.push(`• clean on its due date, sending without a click: ${row.reportId}`);
       } else waits(row, "it changed while this run worked");
     } catch (e) {
-      lines.push(`✗ ${row.reportId} — unattended send not decided: ${(e as Error).message}`);
-      failed = true;
+      notDecided(row, e);
     }
   }
   return { lines, failed };

@@ -276,6 +276,23 @@ describe("approveCleanReports", () => {
     }
   });
 
+  it("one site's bad schedule, or a failed take-back, never stops another's report", async () => {
+    const bad = { ...site, id: "recBAD", maintenanceDay: "01/2027x" };
+    const theirs = draft({ id: "recBADREP", siteId: "recBAD" });
+    const r = await run([theirs, earlier, draft()], ON_DUE, {}, [bad, site]);
+    expect(r.approve).toHaveBeenCalledExactlyOnceWith("recREP", DUE, ON_DUE);
+    expect(r.lines.join()).toContain("its schedule could not be read");
+
+    const left = draft({ id: "recLEFT", approvedToSend: true, approvedBy: UNATTENDED_BY });
+    const takeBack = async () => {
+      throw new Error("store down");
+    };
+    const t = await run([left, earlier, draft()], ON_DUE, { takeBack });
+    expect(t.approve).toHaveBeenCalledExactlyOnceWith("recREP", DUE, ON_DUE);
+    expect(t.failed).toBe(true);
+    expect(t.lines[0]).toMatch(/^✗ .*store down/);
+  });
+
   it("a report whose site is gone waits", async () => {
     const r = await run([earlier, draft()], ON_DUE, {}, []);
     expect(r.approve).not.toHaveBeenCalled();
@@ -364,6 +381,11 @@ describe("approveUnattended", () => {
     await note("wait");
     expect(await claim()).toBe(false);
     await note(null);
+    const subject = (subject_override: string | null) =>
+      db.updateTable("reports").set({ subject_override }).where("id", "=", "recREP").execute();
+    await subject("New subject");
+    expect(await claim()).toBe(false);
+    await subject(null);
     expect(await claim()).toBe(true);
     await note("wait");
     expect(await claim()).toBe(true);

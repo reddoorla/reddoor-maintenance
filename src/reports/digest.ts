@@ -1,6 +1,6 @@
 // src/reports/digest.ts
 import { isPendingApproval, redatedMove, type ReportRow } from "./report-row.js";
-import { sendsOnItsOwn } from "./unattended.js";
+import { keepsClick, sendsOnItsOwn } from "./unattended.js";
 import type { NotifyBounceCounts } from "../db/submissions.js";
 import { isDashboardVisible, siteSlug, type WebsiteRow } from "../fleet/site-row.js";
 import { defaultResendClient, type ResendClient } from "./send/resend.js";
@@ -291,14 +291,16 @@ function digestSubjectSuffix(input: Parameters<typeof digestSubject>[0]): string
     const more = critical.length > 1 ? ` (+${critical.length - 1} more)` : "";
     return `Act: ${first.siteName} — ${first.title}${ask}${more}`;
   }
-  const waiting = input.readyForYourYes.filter((r) => r.sendsOnItsOwn === undefined);
+  const waiting = input.readyForYourYes.filter(
+    (r) => r.sendsOnItsOwn === undefined && !r.blockedOnly,
+  );
   const n = waiting.length;
   if (n > 0) {
     const oldest = Math.max(...waiting.map((r) => r.ageDays ?? 0));
     const age = ageLabel(oldest);
     return `${n} ${n === 1 ? "report" : "reports"} ready for your yes${age ? ` — oldest ${age}` : ""}`;
   }
-  const own = input.readyForYourYes.length;
+  const own = input.readyForYourYes.filter((r) => r.sendsOnItsOwn !== undefined).length;
   if (own > 0) return `${own} ${own === 1 ? "report sends" : "reports send"} without a click`;
   const added = ordered.filter((it) => touchedBy(it, input.changes.added));
   if (added.length > 0) return `${added.length} new — ${added[0]!.title}`;
@@ -893,6 +895,7 @@ export async function runDigest(
             : null
         : null;
       const own = sendsOnItsOwn(site, r, reports, today);
+      const click = keepsClick(site, r, reports, today) !== null;
       readyForYourYes.push({
         siteName: site.name,
         reportType: r.reportType,
@@ -900,13 +903,15 @@ export async function runDigest(
         dashboardUrl: slug ? `${baseUrl}/s/${slug}` : `${baseUrl}${TRIAGE_PATH}`,
         ...(move && moveEnd !== null ? { dueMoved: { ...move, finished: moveEnd } } : {}),
         ...(own !== null ? { sendsOnItsOwn: own } : {}),
+        ...(own === null && !click ? { blockedOnly: true } : {}),
       });
-      // R19: "click" makes it news when a report mailed as sending on its own stops doing so.
+      // R19: "click" makes it news when a report mailed as sending on its own, now or once its
+      // blocker clears, will wait for a person after all.
       const asks = [
         ...(move && moveEnd !== null
           ? [`moved:${move.from}→${move.to}@${r.unapprovedAt ?? ""}`]
           : []),
-        ...(own === null ? ["click"] : []),
+        ...(click ? ["click"] : []),
       ];
       readyAsks.push(asks.length > 0 ? asks : undefined);
     }

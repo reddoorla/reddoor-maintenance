@@ -78,7 +78,7 @@ so the tracking issue says so.
 | conducted                                                  | `fleet-smoke`             | Clones each active site and runs that site's own `pnpm test:smoke`                                                                                                                                                                                                                                              | "Nightly fleet smoke failing"                                                                                                                                                                                                                                           |
 | conducted                                                  | `fleet-form-e2e`          | Playwright drives each deployed `/contact` form with the `testMode` marker (reaches no real inbox, DB or webhook)                                                                                                                                                                                               | "Nightly fleet form-e2e failing"                                                                                                                                                                                                                                        |
 | conducted, last (`mode=draft`)                             | `daily-reports`           | Drafts due reports and emails the operator digest                                                                                                                                                                                                                                                               | "Daily reports run failing (draft)"                                                                                                                                                                                                                                     |
-| Netlify `nightly-send-clock` 16:07; `23 13 * * *` fallback | `daily-reports`           | `mode=send`: sends **approved** reports, and clean Maintenance ones (section 2).The fallback sends only after 16:37 and only if no send succeeded that day                                                                                                                                                      | "Daily reports run failing (send)"; a late fallback send says `send-clock-missed`                                                                                                                                                                                       |
+| Netlify `nightly-send-clock` 16:07; `23 13 * * *` fallback | `daily-reports`           | `mode=send`: sends **approved** reports, and clean Maintenance ones (section 2). The fallback sends only after 16:37 and only if no send succeeded that day                                                                                                                                                     | "Daily reports run failing (send)"; a late fallback send says `send-clock-missed`                                                                                                                                                                                       |
 | `30 14 * * *`                                              | `release-health`          | npm `latest` vs `main`'s version, **and** the release workflow's own redness                                                                                                                                                                                                                                    | "npm registry is behind main" / "Release workflow is failing on main"; the check itself failing or hanging files "Daily release-health check failing"                                                                                                                   |
 | `23 7 * * 0`                                               | `fleet-config-drift`      | Read-only, weekly: `sync-configs --fleet turso --dry` behind a positive control; lists each repo whose shared configs differ from the templates                                                                                                                                                                 | "Weekly config drift sweep failing"; drift itself files "Fleet config drift"                                                                                                                                                                                            |
 | `23 5 * * 1`                                               | `fleet-a11y`              | Weekly, Sunday night PT: clones each fleet site (`--fleet turso`), installs it, and runs its accessibility gate; writes the counts, the skipped routes (`a11y_routes_skipped`, #910) and `a11y_checked_at` (P1-78c). The cockpit reads a run as fresh for 8 days, so GitHub's 5–9 h `schedule` slip is absorbed | "Weekly fleet a11y failing"                                                                                                                                                                                                                                             |
@@ -130,13 +130,13 @@ empty, nothing needs you.
 **Almost everything — and the reason is a feature, not an accident: a client-facing report goes
 out only on a human approval, or, for a Maintenance report, when it is due and has nothing
 wrong.** The send run approves that second kind itself (`src/reports/unattended.ts`). It never
-does so for a report with a note, an override or a hidden analytics block, or a site's first
-report. To hold one back, add a note to it on the site's page. Two independent gates:
+does so for a report with a note, an override or a hidden analytics block, a site's first
+report, one over 7 days late, or one whose cycle has moved to a later date. To hold one back, add a note to it on the site's page. Two independent gates:
 
 - `cockpit/src/lib/server/endpoints/approve-report.ts:73` — `requireOperator(req, { wants: "json" })`. Every
   approval by a person runs through the operator sign-in (Google, or the fallback password), checked before any store read, behind a
   CSRF check. No credential, no approval.
-- `src/reports/send/orchestrate.ts:232–254` — `sendOne` **throws** rather than send when the health
+- `src/reports/send/orchestrate.ts:261–283` — `sendOne` **throws** rather than send when the health
   gate is not clear, _even if "Approved to send" was set directly in the database_. The row is
   skipped, `Sent at` stays null, and the at-least-once retry is preserved.
 
@@ -343,8 +343,7 @@ Some channels (`#new-business`, `#schedule`, `#msot`, `#rd-marketing`) have no o
 participation at all — if something needs a Reddoor voice this week, a colleague already in
 that channel is the right sender, not you via a bot.
 
-**Email — via Resend, and only through the approval queue.** Two producers, both of which draft
-and never send:
+**Email — via Resend, and only through the report queue.** Two producers:
 
 - Monthly/maintenance reports — `daily-reports` drafts what is due, and sends what a human
   has approved, plus Maintenance reports with nothing wrong (section 2).
@@ -360,7 +359,7 @@ bounce/complaint attention items in §3.4.
 **The per-site recipient field.** Who a report actually reaches is configured per site, not per
 message: `Report recipients (To)` and `Report recipients (CC)` in the site details on its console
 page (`/s/<slug>`), stored in Turso as `sites.report_recipients_to` / `report_recipients_cc`
-(`src/dashboard/site-details.ts:94–95`, `src/db/fleet-state.ts:126–127`). Form
+(`src/dashboard/site-details.ts:94–95`, `src/db/fleet-state.ts:128–129`). Form
 notifications have their own per-site routing, including field-value → recipient routes with a
 fallback (`NotifyRouting`, `src/fleet/site-row.ts:23–41`).
 

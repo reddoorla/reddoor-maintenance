@@ -27,6 +27,8 @@ export type ReadyItem = {
   dueMoved?: { from: string; to: string; finished: boolean };
   /** R19: when it sends without a click (`sendsOnItsOwn`); absent when it waits for one. */
   sendsOnItsOwn?: string;
+  /** R19: only a blocker holds it, so clearing that is the ask, not a yes. */
+  blockedOnly?: true;
 };
 
 /** Severity of a "Needs attention" entry. `critical` sorts above `warning`. */

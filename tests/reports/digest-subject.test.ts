@@ -79,6 +79,9 @@ describe("digestSubject", () => {
     expect(subject({ readyForYourYes: [own] })).toBe(
       "Your fleet — 2026-10-07: 1 report sends without a click",
     );
+    const blocked = { ...ready(6), blockedOnly: true as const };
+    expect(subject({ readyForYourYes: [blocked, ready()] })).toContain(": 1 report ready");
+    expect(subject({ readyForYourYes: [blocked] })).not.toMatch(/ready|click/);
   });
 
   it("names the first new line in render order when no report waits", () => {
