@@ -2,8 +2,15 @@ import type { ResendClient } from "../reports/send/resend.js";
 import { REPORT_FROM_ADDRESS } from "../reports/send/addresses.js";
 import { isIdempotencyConflict } from "../reports/send/idempotency.js";
 import { operatorEmail } from "../util/operator.js";
-import { NIGHTLY_CONDUCTOR_WORKFLOW, SEND_WORKFLOW } from "./nightly-clock.js";
-import { NIGHTLY_CRON, SEND_CRON } from "./nightly-schedule.js";
+import { sendableToken } from "../github/sendable-token.js";
+// Never from nightly-clock.ts: a load error in the clocks' credential code must not stop
+// the watchdog too.
+import {
+  NIGHTLY_CONDUCTOR_WORKFLOW,
+  NIGHTLY_CRON,
+  SEND_CRON,
+  SEND_WORKFLOW,
+} from "./nightly-schedule.js";
 
 /**
  * The alarms on the clocks (O02-06). Both clocks dispatch with one GitHub token,
@@ -84,6 +91,7 @@ export async function readTokenExpiry(deps: {
 }): Promise<TokenExpiry> {
   let res: Response;
   try {
+    sendableToken(deps.token);
     res = await (deps.fetch ?? fetch)(`${GITHUB}/repos/${deps.repo}`, {
       headers: {
         authorization: `Bearer ${deps.token}`,
@@ -117,20 +125,25 @@ const ROTATE =
 const stops = (clocksUseIt: boolean) =>
   clocksUseIt
     ? "the cockpit's GitHub buttons and both nightly clocks"
-    : "the cockpit's GitHub buttons (the clocks use the GitHub App, so they carry on)";
+    : "the cockpit's GitHub buttons (the clocks use the GitHub App instead)";
 
-/** Read `token`'s expiry and email every night from {@link WARN_DAYS} days out, until it is replaced. */
+/** Read `token`'s expiry and email every night it is refused, unreadable, or {@link WARN_DAYS} days or less from expiring. */
 export async function checkTokenExpiry(
   deps: AlarmDeps & { token: string | undefined; clocksUseIt: boolean },
 ): Promise<TokenExpiry> {
   const token = deps.token?.trim();
-  if (!token) return { state: "unknown", error: "GH_TOKEN is not configured" };
-  const r = await readTokenExpiry({ token, repo: deps.repo, now: deps.now, fetch: deps.fetch });
+  const r: TokenExpiry = token
+    ? await readTokenExpiry({ token, repo: deps.repo, now: deps.now, fetch: deps.fetch })
+    : { state: "unknown", error: "GH_TOKEN is not configured" };
   const day = deps.now.toISOString().slice(0, 10);
   if (r.state === "refused") {
     await alarm(deps, `gh-token-refused-${day}`, "GitHub refused the dashboard's token", [
       `GitHub refused the dashboard's GH_TOKEN (401), so it has expired or been revoked. That stops ${stops(deps.clocksUseIt)}.`,
       ROTATE,
+    ]);
+  } else if (r.state === "unknown") {
+    await alarm(deps, `gh-token-unknown-${day}`, "Could not read when the GitHub token expires", [
+      `The nightly check could not read when GH_TOKEN expires: ${r.error}. One night of this can be GitHub's fault. Every night means nobody will be warned before it runs out.`,
     ]);
   } else if (r.state === "expiring") {
     const left =
@@ -188,7 +201,7 @@ const runNow = (clock: Clock, repo: string) =>
  * for the watchdog. It shares the watchdog's key, so one miss is one email.
  */
 export async function alarmClockFailed(
-  deps: AlarmDeps & { workflow: string; error: string },
+  deps: AlarmDeps & { workflow: string; error: string; usesApp: boolean },
 ): Promise<void> {
   const clock = WATCHED_CLOCKS.find((c) => c.workflow === deps.workflow);
   if (!clock) throw new Error(`no clock starts ${deps.workflow}`);
@@ -198,7 +211,9 @@ export async function alarmClockFailed(
     `${clock.name} could not start its run`,
     [
       `${clock.name} ran but could not start ${clock.workflow}: ${deps.error}. ${clock.missed}`,
-      `If the error is a 401, the credential has expired or been revoked. ${ROTATE}`,
+      deps.usesApp
+        ? "The clocks use the GitHub App. Check CLOCK_APP_ID and CLOCK_APP_KEY on the reddoor-maintenance site in Netlify, and that the App is still installed on the repo with Actions: write."
+        : `If the error is a 401, GH_TOKEN has expired or been revoked. ${ROTATE}`,
       runNow(clock, deps.repo),
     ],
   );
@@ -276,7 +291,7 @@ export async function watchClocks(deps: AlarmDeps): Promise<ClockWatch[]> {
     if (!fired)
       await alarm(deps, missedKey(clock, due), `${clock.name} did not fire`, [
         `${clock.name} was due ${pacific(due)} and has started no ${clock.workflow} run. ${clock.missed}`,
-        `First suspect: the credential the clocks use, which is GH_TOKEN, or the GitHub App when CLOCK_APP_ID is set. The function's log in Netlify (Logs, Functions, ${clock.name}) names the error. ${ROTATE}`,
+        `First suspect: the credential the clocks use, which is GH_TOKEN, or the GitHub App when CLOCK_APP_ID is set. The function's log in Netlify (Logs, Functions, ${clock.name}) names the error. If it is GH_TOKEN: ${ROTATE}`,
         runNow(clock, deps.repo),
       ]);
   }

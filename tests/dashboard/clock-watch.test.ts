@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+const resend = vi.hoisted(() => ({ down: false }));
 const sent = vi.hoisted(
   () => [] as { subject: string; html: string; to: string[]; key?: string }[],
 );
 vi.mock("../../src/reports/send/resend.js", () => ({
   defaultResendClient: () => ({
     send: async (i: { subject: string; html: string; to: string[]; idempotencyKey?: string }) => {
+      if (resend.down) throw new Error("Resend error: down");
       sent.push({ subject: i.subject, html: i.html, to: i.to, key: i.idempotencyKey! });
       return { messageId: "m" };
     },
@@ -62,6 +64,7 @@ const runs = (...list: { created_at: string; display_title?: string }[]) =>
 
 afterEach(() => {
   sent.length = 0;
+  resend.down = false;
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.useRealTimers();
@@ -113,12 +116,20 @@ describe("when the dashboard's token runs out", () => {
     expect(await read(null, 503)).toMatchObject({ state: "unknown" });
   });
 
-  it("says the clocks carry on when they use the App", async () => {
-    await check("2027-03-02 18:47:34 UTC", 200, false);
-    expect(sent[0]!.html).toContain("so they carry on");
+  it("emails when it cannot tell, so a changed header cannot silence the warning", async () => {
+    await check("soon");
+    await checkTokenExpiry({ token: " ", clocksUseIt: false, repo: REPO, now: NOW, send });
+    expect(sent.map((s) => s.subject)).toEqual(
+      Array(2).fill("Could not read when the GitHub token expires"),
+    );
   });
 
-  it("the nightly clock checks it after dispatching, never prints it, and a failed check leaves the dispatch standing", async () => {
+  it("says the clocks carry on when they use the App", async () => {
+    await check("2027-03-02 18:47:34 UTC", 200, false);
+    expect(sent[0]!.html).toContain("the clocks use the GitHub App instead");
+  });
+
+  it("the nightly clock checks it after dispatching and never prints it", async () => {
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     vi.stubEnv("GH_TOKEN", TOKEN);
     vi.stubEnv("CLOCK_APP_ID", "");
@@ -127,12 +138,11 @@ describe("when the dashboard's token runs out", () => {
     vi.spyOn(console, "log").mockImplementation((s) => void out.push(String(s)));
     vi.spyOn(console, "error").mockImplementation((s) => void out.push(String(s)));
     let dispatched = false;
-    const { f } = stubGitHub((_url, method) => {
+    const { f, calls } = stubGitHub((_url, method) => {
       if (method === "POST") {
         dispatched = true;
         return new Response(null, { status: 204 });
       }
-      if (dispatched && sent.length > 0) throw new Error("GitHub is down");
       return Response.json(
         { default_branch: "main" },
         { headers: { [EXPIRY_HEADER]: "2027-03-02 18:47:34 UTC" } },
@@ -144,6 +154,12 @@ describe("when the dashboard's token runs out", () => {
     expect(sent).toHaveLength(1);
     expect(out.join("\n")).toContain("2027-03-02T18:47:34.000Z");
     expect(out.join("\n") + JSON.stringify(sent)).not.toContain(TOKEN);
+    // The check's read, after the clock's own two requests.
+    expect(calls.map((c) => c.method)).toEqual(["GET", "POST", "GET"]);
+
+    resend.down = true;
+    expect((await nightlyClock()).status).toBe(200);
+    expect(out.at(-1)).toContain("expiry check failed: Error: Resend error: down");
   });
 });
 
@@ -251,6 +267,44 @@ describe("whether each clock fired", () => {
 });
 
 describe("a clock whose dispatch is refused", () => {
+  it("a token pasted with a line break is never printed, by either check or the clock", async () => {
+    // The real fetch: it is what quotes the whole header in its error. It throws before any request.
+    vi.stubEnv("GH_TOKEN", `${TOKEN}\nx`);
+    vi.stubEnv("CLOCK_APP_ID", "");
+    vi.stubEnv("CLOCK_APP_KEY", "");
+    const out: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((s) => void out.push(String(s)));
+    const res = await nightlyClock();
+    const seen = await checkTokenExpiry({
+      token: `${TOKEN}\nx`,
+      clocksUseIt: true,
+      repo: REPO,
+      now: NOW,
+      send,
+    });
+    const all = out.join() + (await res.text()) + JSON.stringify([seen, sent]);
+    expect(all).toContain("line break");
+    expect(all).not.toContain(TOKEN);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("on the App, the email points at the App and GH_TOKEN is still checked", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    vi.stubEnv("GH_TOKEN", TOKEN);
+    vi.stubEnv("CLOCK_APP_ID", "12");
+    vi.stubEnv("CLOCK_APP_KEY", "");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", expiring("2027-03-02 18:47:34 UTC"));
+    await nightlyClock();
+    expect(sent.map((s) => s.subject)).toEqual([
+      "nightly-clock could not start its run",
+      "The dashboard's GitHub token expires in 1 day",
+    ]);
+    expect(sent[0]!.html).toContain("CLOCK_APP_KEY is not configured");
+    expect(sent[0]!.html).toContain("App is still installed");
+    expect(sent[0]!.html).not.toContain("Personal access tokens");
+  });
+
   it.each([
     ["nightly-clock", nightlyClock, "2026-12-16T06:07:03Z"],
     ["nightly-send-clock", nightlySendClock, "2026-12-16T16:07:03Z"],
@@ -265,8 +319,10 @@ describe("a clock whose dispatch is refused", () => {
       stubGitHub(() => Response.json({ message: "Bad credentials" }, { status: 401 })).f,
     );
     expect((await clock()).status).toBe(502);
-    const mine = sent.find((s) => s.subject === `${name} could not start its run`)!;
+    const mine = sent[0]!;
+    expect(mine.subject).toBe(`${name} could not start its run`);
     expect(mine.html).toContain("401");
+    expect(sent).toHaveLength(1);
     expect(JSON.stringify(sent)).not.toContain(TOKEN);
 
     vi.setSystemTime(new Date(new Date(iso).getTime() + 30 * 60_000));

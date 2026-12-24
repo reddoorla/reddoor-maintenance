@@ -1,8 +1,7 @@
 import { makeGitHubRest } from "../github/gh-rest.js";
 import { installationToken } from "../video-pipeline/app-token.js";
 
-export const NIGHTLY_CONDUCTOR_WORKFLOW = "fleet-nightly.yml";
-export const SEND_WORKFLOW = "daily-reports.yml";
+export { NIGHTLY_CONDUCTOR_WORKFLOW, SEND_WORKFLOW } from "./nightly-schedule.js";
 export const SEND_INPUTS: Readonly<Record<string, string>> = { mode: "send" };
 
 export async function fireWorkflow(deps: {
@@ -43,7 +42,14 @@ export async function runClock(deps: {
   inputs?: Record<string, string>;
   fetch?: typeof fetch;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { env, ...rest } = deps;
+  // One limit for every request, so a hung one leaves the function time to email.
+  const signal = AbortSignal.timeout(15_000);
+  const doFetch = deps.fetch ?? fetch;
+  const rest = {
+    ...deps,
+    fetch: ((url: string, init?: RequestInit) => doFetch(url, { ...init, signal })) as typeof fetch,
+  };
+  const { env } = deps;
   if (!clocksUseApp(env)) return fireWorkflow({ ...rest, token: env.GH_TOKEN });
   const appId = env.CLOCK_APP_ID?.trim();
   const privateKey = env.CLOCK_APP_KEY?.trim();
@@ -54,7 +60,7 @@ export async function runClock(deps: {
       repo: deps.repo,
       appId,
       privateKey,
-      fetch: deps.fetch ?? fetch,
+      fetch: rest.fetch,
     });
     return await fireWorkflow({ ...rest, token });
   } catch (err) {

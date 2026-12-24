@@ -263,6 +263,8 @@ This runs the chain — **bootstrap (`self-updating`) → first audit → draft 
 | `RENOVATE_APP_PRIVATE_KEY` |                                                 |                         |            ✓ (org)            |                  |
 | `RENOVATE_APP_ID`          |                                                 |                         |                               |     ✓ (org)      |
 | `GH_TOKEN`                 |                ✓ (or `gh auth`)                 |            ✓            |                               |                  |
+| `CLOCK_APP_ID`             |                                                 |  ✓ (optional, clocks)   |                               |                  |
+| `CLOCK_APP_KEY`            |                                                 |  ✓ (optional, clocks)   |                               |                  |
 | `GITHUB_TOKEN`             |      omit — falls back to `gh auth token`       |                         |                               |                  |
 | `OPERATOR_EMAIL`           |                        ✓                        |                         |                               |        ✓         |
 | `GA_SUBJECT`               |                        ✓                        |                         |               ✓               |                  |

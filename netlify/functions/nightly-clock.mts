@@ -13,7 +13,7 @@ export const config: Config = {
 
 const CENTRAL_REPO = process.env.GITHUB_REPOSITORY?.trim() || "reddoorla/reddoor-maintenance";
 
-/** Nightly, and after the dispatch: whatever happens here, the clock has already fired. */
+/** Always after the dispatch and its own alarm, so nothing here can cost either. */
 async function checkToken(): Promise<void> {
   try {
     const r = await checkTokenExpiry({
@@ -37,13 +37,13 @@ export default async (): Promise<Response> => {
     repo: CENTRAL_REPO,
     workflow: NIGHTLY_CONDUCTOR_WORKFLOW,
   });
-  await checkToken();
   if (!r.ok) {
     console.error(`[nightly-clock] could not dispatch ${NIGHTLY_CONDUCTOR_WORKFLOW}: ${r.error}`);
     try {
       await alarmClockFailed({
         workflow: NIGHTLY_CONDUCTOR_WORKFLOW,
         error: r.error,
+        usesApp: clocksUseApp(process.env),
         repo: CENTRAL_REPO,
         now: new Date(),
         send: (input) => defaultResendClient().send(input),
@@ -51,8 +51,11 @@ export default async (): Promise<Response> => {
     } catch (err) {
       console.error(`[nightly-clock] could not email the miss: ${String(err)}`);
     }
+    // On GH_TOKEN, that email already says what is wrong with it.
+    if (clocksUseApp(process.env)) await checkToken();
     return new Response(JSON.stringify(r), { status: 502 });
   }
   console.log(`[nightly-clock] dispatched ${NIGHTLY_CONDUCTOR_WORKFLOW}`);
+  await checkToken();
   return new Response(JSON.stringify(r), { status: 200 });
 };

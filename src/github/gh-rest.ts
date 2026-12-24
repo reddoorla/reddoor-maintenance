@@ -1,3 +1,4 @@
+import { sendableToken } from "./sendable-token.js";
 import { assertUrlSegment } from "./gh.js";
 
 /**
@@ -173,6 +174,7 @@ function mapDependabotAlert(raw: Record<string, unknown>): DependabotAlert | nul
 }
 
 export function makeGitHubRest(deps: { token: string; fetch?: typeof fetch }): GitHubRest {
+  sendableToken(deps.token);
   const doFetch = deps.fetch ?? fetch;
   // GitHub requires a User-Agent; the rest are the documented JSON-API headers.
   const baseHeaders: Record<string, string> = {

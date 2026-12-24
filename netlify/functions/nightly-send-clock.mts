@@ -1,5 +1,10 @@
 import type { Config } from "@netlify/functions";
-import { runClock, SEND_INPUTS, SEND_WORKFLOW } from "../../src/dashboard/nightly-clock.js";
+import {
+  clocksUseApp,
+  runClock,
+  SEND_INPUTS,
+  SEND_WORKFLOW,
+} from "../../src/dashboard/nightly-clock.js";
 import { alarmClockFailed } from "../../src/dashboard/clock-watch.js";
 import { defaultResendClient } from "../../src/reports/send/resend.js";
 
@@ -22,6 +27,7 @@ export default async (): Promise<Response> => {
       await alarmClockFailed({
         workflow: SEND_WORKFLOW,
         error: r.error,
+        usesApp: clocksUseApp(process.env),
         repo: CENTRAL_REPO,
         now: new Date(),
         send: (input) => defaultResendClient().send(input),
