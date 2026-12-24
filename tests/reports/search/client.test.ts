@@ -14,7 +14,7 @@ vi.mock("google-auth-library", () => ({
 import {
   fetchSearchDaily,
   fetchSearchPresence,
-  inspectableUrl,
+  propertyCovers,
   readIndexing,
   resolvePropertyCandidates,
   pickBrandQuery,
@@ -832,6 +832,7 @@ describe("URL Inspection: is the home page in the index (R18)", () => {
       url: "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect",
       method: "POST",
       data: { inspectionUrl: "https://acme.com/", siteUrl: "sc-domain:acme.com" },
+      timeout: 30_000,
     });
     expect(out).toMatchObject({
       foundOnPage1: true,
@@ -896,10 +897,55 @@ describe("URL Inspection: is the home page in the index (R18)", () => {
     );
   });
 
-  it("asks a URL-prefix property about a page it covers", () => {
-    const www = "https://www.beachfrontdentistry.com/";
-    expect(inspectableUrl("https://beachfrontdentistry.com/", www)).toBe(www);
-    expect(inspectableUrl("https://www.beachfrontdentistry.com", www)).toBe(www);
-    expect(inspectableUrl("https://acme.com", "sc-domain:acme.com")).toBe("https://acme.com/");
+  it.each<[string, boolean]>([
+    ["sc-domain:acme.com", true],
+    ["SC-DOMAIN:ACME.COM", true],
+    ["https://acme.com/", true],
+    ["https://www.acme.com/", false],
+    ["http://acme.com/", false],
+    ["https://acme.com/blog/", false],
+    ["https://old-acme.com/", false],
+    ["sc-domain:me.com", false],
+  ])("%s covers https://acme.com/: %s", (property, covers) => {
+    expect(propertyCovers(property, "https://acme.com/")).toBe(covers);
+  });
+
+  it("a Domain property covers its subdomains", () => {
+    expect(propertyCovers("sc-domain:acme.com", "https://shop.acme.com/")).toBe(true);
+  });
+
+  // Beachfront: the row is the apex, the one readable property is `www`, and `www` redirects.
+  // Asking about `www` answers "Page with redirect", which is not the home page's answer.
+  it.each(["https://www.acme.com/", "https://acme.com/blog/"])(
+    "is unknown, and asks Google nothing, when only %s is readable",
+    async (property) => {
+      request
+        .mockResolvedValueOnce(ok({ siteEntry: [{ siteUrl: property }] }))
+        .mockResolvedValueOnce(ok({ rows: [{ position: 2 }] }));
+      const out = await fetchSearchPresence({ ...q, property: undefined }, start, end);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(out.position).toBe(2);
+      expect(out.indexing).toEqual({
+        state: "unknown",
+        detail: `the Search Console property ${property} does not cover https://acme.com/, so Google cannot be asked about it`,
+      });
+    },
+  );
+
+  it("asks the property that covers the page, not the one that knew the brand", async () => {
+    request
+      .mockResolvedValueOnce(
+        ok({ siteEntry: [{ siteUrl: "https://www.acme.com/" }, { siteUrl: "https://acme.com/" }] }),
+      )
+      .mockResolvedValueOnce(ok({ rows: [{ position: 2 }] }))
+      .mockResolvedValueOnce(inspection({ verdict: "PASS" }));
+    const out = await fetchSearchPresence({ ...q, property: undefined }, start, end);
+    expect(request.mock.calls[2]![0]).toMatchObject({
+      data: { inspectionUrl: "https://acme.com/", siteUrl: "https://acme.com/" },
+    });
+    expect(out).toMatchObject({
+      property: "https://www.acme.com/",
+      indexing: { state: "indexed" },
+    });
   });
 });

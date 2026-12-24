@@ -448,6 +448,24 @@ describe("sendApprovedReports", () => {
     expect(h.stamps).toEqual([]);
   });
 
+  it.each(["fail", "unknown"])(
+    "does NOT send when Google Indexed alone reads %s (R18)",
+    async (result) => {
+      const row = reportRow();
+      const evidence = JSON.parse(row.fields["Checklist auto-evidence"] as string);
+      evidence["Maint: Google Indexed"].result = result;
+      const h = harness({
+        Reports: [reportRow({ "Checklist auto-evidence": JSON.stringify(evidence) })],
+        Websites: [siteRow()],
+      });
+      const { client, captured } = captureClient();
+      const res = await sendApprovedReports({ ...h.io, resend: client });
+      expect(res.code).toBe(1);
+      expect(res.output).toContain("Maint: Google Indexed");
+      expect(captured).toHaveLength(0);
+    },
+  );
+
   it("sends a Maintenance report once its checklist is complete (default fixture is complete)", async () => {
     const h = harness({ Reports: [reportRow()], Websites: [siteRow()] });
     const { client, captured } = captureClient();

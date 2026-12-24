@@ -245,6 +245,37 @@ describe("retickEvidence — a refresh that re-measured Google Indexed", () => {
     expect(out.search).toBeNull();
   });
 
+  it("a pass becomes a fail once Google leaves the page out, and an opt-out clears a fail", () => {
+    const stored = (result: "pass" | "fail") =>
+      testing({
+        autoEvidence: {
+          ...frozen().autoEvidence,
+          [GOOGLE]: { result, checkedAt: CHECKED, note: "stored" },
+        },
+      });
+    const left = retickEvidence(
+      SITE,
+      stored("pass"),
+      NOW,
+      MEASURED({
+        foundOnPage1: true,
+        position: 1,
+        propertyFound: true,
+        indexing: { state: "not-indexed", detail: "Excluded by 'noindex' tag" },
+      }),
+    );
+    if (left.status !== "reticked") throw new Error("expected a re-tick");
+    expect(left.autoEvidence[GOOGLE]!.result).toBe("fail");
+
+    const off = retickEvidence(
+      makeWebsiteRow({ ...SITE, acceptedWatchConditions: ["no search console"] }),
+      stored("fail"),
+      NOW,
+    );
+    if (off.status !== "reticked") throw new Error("expected a re-tick");
+    expect(off.autoEvidence[GOOGLE]!.result).toBe("n/a");
+  });
+
   it("keeps a drafted verdict when the re-measure comes back unknown", () => {
     const google: EvidenceRecord = { result: "pass", checkedAt: CHECKED, note: "Page 1 on Google" };
     for (const signal of [

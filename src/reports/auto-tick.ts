@@ -1,7 +1,7 @@
 import type { ReportType } from "./types.js";
 import type { WebsiteRow } from "../fleet/site-row.js";
 import type { SearchPresence } from "./search/client.js";
-import { checklistFor, gatingFields } from "./checklist.js";
+import { checklistFor } from "./checklist.js";
 import { searchConsoleOptedOut } from "../fleet/opt-outs.js";
 import { isNetlifyAppUrl } from "../util/url.js";
 
@@ -35,8 +35,8 @@ export type AutoTickSignals = {
   search: {
     value: SearchPresence | null;
     softFailed: boolean;
-    /** Set beside `softFailed` when Google refused every account we ask as, which stays
-     *  broken until someone grants access. Any other soft-fail may clear by itself. */
+    /** Set beside `softFailed` when Google answered 403: the account we ask as has no access
+     *  to the property, which stays so until someone grants it. */
     denied?: boolean;
     /** The site is analytics-enrolled but this environment has no GA/Search Console
      *  credentials, so the check could not run. Kept distinct from the un-enrolled skip
@@ -51,10 +51,9 @@ export type AutoTickSignals = {
  * invariant lives here: a box is only tickable when `result === "pass"`. Google Indexed is an
  * inline signal (fetched at draft), so its evidence is inherently fresh (`checkedAt = now`).
  *
- * The semantic inversion: every GATING item for this report type gets a status even with no
- * signal — a never-measured gating item resolves to `unknown` (which blocks the send gate), not
- * an omission the caller could read as "manual/OK". A non-gating item would keep the old
- * omit-when-absent behavior; since R18 no report type has one.
+ * The semantic inversion: every item for this report type gets a status even with no
+ * signal — a never-measured item resolves to `unknown` (which blocks the send gate), not
+ * an omission the caller could read as "manual/OK".
  */
 export function autoTickChecklist(
   site: WebsiteRow,
@@ -63,7 +62,6 @@ export function autoTickChecklist(
   signals: AutoTickSignals,
 ): Map<string, EvidenceRecord> {
   const out = new Map<string, EvidenceRecord>();
-  const gating = new Set(gatingFields(reportType));
 
   for (const item of checklistFor(reportType)) {
     let ev: EvidenceRecord | null;
@@ -119,13 +117,13 @@ export function autoTickChecklist(
       default:
         ev = null;
     }
-    // The semantic inversion: a GATING item with no fresh signal must still carry a status —
+    // The semantic inversion: an item with no fresh signal must still carry a status —
     // `unknown` (blocks) — so an unwired/absent signal can never leave the gate silently
     // passable.
-    if (ev === null && gating.has(item.field)) {
+    if (ev === null) {
       ev = { result: "unknown", checkedAt: null, note: "Not yet measured" };
     }
-    if (ev !== null) out.set(item.field, ev);
+    out.set(item.field, ev);
   }
 
   return out;
@@ -185,7 +183,7 @@ function googleEvidence(
   site: WebsiteRow,
   now: Date,
   search: AutoTickSignals["search"],
-): EvidenceRecord | null {
+): EvidenceRecord {
   const at = now.toISOString();
   const unknown = (note: string): EvidenceRecord => ({ result: "unknown", checkedAt: at, note });
   if (searchConsoleOptedOut(site)) {
@@ -198,7 +196,11 @@ function googleEvidence(
   if (search.notConfigured) {
     return unknown("Search Console not configured in the environment that drafted this report");
   }
-  if (search.value === null) return null; // not enrolled: "Not yet measured", which blocks
+  if (search.value === null) {
+    return unknown(
+      "This site has no search settings: set its Search Console property, or accept `no search console`",
+    );
+  }
   if (search.value.propertyFound === false) {
     return unknown("No Search Console property matched this site");
   }

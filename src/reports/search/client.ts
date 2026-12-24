@@ -147,14 +147,15 @@ type InspectionResponse = {
   };
 };
 
-/** The address to inspect under `property`. A URL-prefix property answers only for URLs
- *  under its prefix, so a row on the apex whose property is the `www` one is asked about
- *  the property's own root, the same home page. PURE. */
-export function inspectableUrl(siteUrl: string, property: string): string {
-  const url = new URL(siteUrl).href;
-  return property.toLowerCase().startsWith("sc-domain:") || url.startsWith(property)
-    ? url
-    : property;
+/** Whether `property` answers for `url`: a Domain property for its host and every subdomain,
+ *  a URL-prefix one only for addresses under its prefix, so the `www` one does not cover the
+ *  apex. PURE. */
+export function propertyCovers(property: string, url: string): boolean {
+  const p = property.trim();
+  if (!/^sc-domain:/i.test(p)) return url.startsWith(p);
+  const host = new URL(url).hostname;
+  const domain = p.slice("sc-domain:".length).toLowerCase();
+  return host === domain || host.endsWith(`.${domain}`);
 }
 
 /** Read an inspection as in the index, not in it, or unknown. PURE. */
@@ -172,11 +173,19 @@ export function readIndexing(res: InspectionResponse, inspected: string): PageIn
   return { state: "unknown", detail: `URL Inspection gave no verdict (${r?.verdict ?? "none"})` };
 }
 
-/** Never throws: the property already answered for this subject, so a failure here is this
+/** Asks about `siteUrl` and no other address: another page's answer is not the home page's.
+ *  Never throws: the property already answered for this subject, so a failure here is this
  *  one page's, and must not cost the report its search position. */
-async function inspectPage(jwt: JWT, siteUrl: string, property: string): Promise<PageIndexing> {
+async function inspectPage(jwt: JWT, siteUrl: string, candidates: string[]): Promise<PageIndexing> {
   try {
-    const inspectionUrl = inspectableUrl(siteUrl, property);
+    const inspectionUrl = new URL(siteUrl).href;
+    const property = candidates.find((p) => propertyCovers(p, inspectionUrl));
+    if (property === undefined) {
+      return {
+        state: "unknown",
+        detail: `the Search Console property ${candidates.join(", ")} does not cover ${inspectionUrl}, so Google cannot be asked about it`,
+      };
+    }
     const res = await jwt.request<InspectionResponse>({
       url: URL_INSPECTION,
       method: "POST",
@@ -213,7 +222,7 @@ export class NoPropertyForSubjectError extends Error {
  * first) until one returns data. Throws on any non-auth API error, or once every subject
  * has failed auth — the caller (draftReportForSite) soft-fails.
  *
- * With `inspectUrl`, the resolved property is also asked whether that page is in the index.
+ * With `inspectUrl`, a property that covers that page is also asked whether it is in the index.
  */
 export async function fetchSearchPresence(
   q: SearchPresenceQuery,
@@ -246,8 +255,8 @@ export async function fetchSearchPresence(
         candidates = resolvePropertyCandidates(list.data.siteEntry ?? [], q.host);
         if (candidates.length === 0) throw new NoPropertyForSubjectError(subject, q.host);
       }
-      const indexing = async (property: string): Promise<Pick<SearchPresence, "indexing">> =>
-        q.inspectUrl ? { indexing: await inspectPage(jwt, q.inspectUrl, property) } : {};
+      const indexing = async (): Promise<Pick<SearchPresence, "indexing">> =>
+        q.inspectUrl ? { indexing: await inspectPage(jwt, q.inspectUrl, candidates) } : {};
 
       for (const property of candidates) {
         const res = await jwt.request<{
@@ -278,7 +287,7 @@ export async function fetchSearchPresence(
             position: Math.max(1, Math.round(pos)),
             propertyFound: true,
             property,
-            ...(await indexing(property)),
+            ...(await indexing()),
           };
         }
       }
@@ -288,7 +297,7 @@ export async function fetchSearchPresence(
         position: null,
         propertyFound: true,
         property: candidates[0]!,
-        ...(await indexing(candidates[0]!)),
+        ...(await indexing()),
       };
     });
   } catch (e) {

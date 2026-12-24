@@ -128,13 +128,10 @@ describe("autoTickChecklist — Google Indexed", () => {
     expect(ev.get(GOOGLE)!.result).toBe("unknown");
   });
 
-  it("reads 'Not yet measured' when the site is not enrolled, which blocks", () => {
+  it("is unknown, and says what to set, when the site is not enrolled", () => {
     const ev = autoTickChecklist(makeWebsiteRow(), "Maintenance", NOW, signals());
-    expect(ev.get(GOOGLE)).toEqual({
-      result: "unknown",
-      checkedAt: null,
-      note: "Not yet measured",
-    });
+    expect(ev.get(GOOGLE)).toMatchObject({ result: "unknown" });
+    expect(ev.get(GOOGLE)!.note).toContain("set its Search Console property");
   });
 
   it("is unknown, and SAYS SO, when the site is enrolled but Search Console is unconfigured here", () => {

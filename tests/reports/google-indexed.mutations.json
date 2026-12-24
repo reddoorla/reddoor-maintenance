@@ -105,12 +105,12 @@
   },
   {
     "id": "r18-prefix-property",
-    "why": "a www property is asked about an apex page it does not cover",
+    "why": "a property that does not cover the home page is asked anyway",
     "edits": [
       {
         "file": "src/reports/search/client.ts",
-        "find": "    ? url\n    : property;",
-        "replace": "    ? url\n    : url;"
+        "find": "candidates.find((p) => propertyCovers(p, inspectionUrl))",
+        "replace": "candidates[0]"
       }
     ],
     "test": "tests/reports/search/client.test.ts",
@@ -118,15 +118,28 @@
   },
   {
     "id": "r18-denied-hidden",
-    "why": "a refused property reads as a passing outage",
+    "why": "a refused property reads like a passing outage",
     "edits": [
       {
         "file": "src/reports/draft.ts",
-        "find": "denied: isAuthShapedError(e) && !isQuotaShapedError(e)",
+        "find": "denied: isForbidden(e)",
         "replace": "denied: false"
       }
     ],
     "test": "tests/reports/draft.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r18-stale-pass-kept",
+    "why": "a stored pass survives Google leaving the page out",
+    "edits": [
+      {
+        "file": "src/reports/retick.ts",
+        "find": "record.result === \"unknown\" && isVerdict",
+        "replace": "record.result !== \"pass\" && isVerdict"
+      }
+    ],
+    "test": "tests/reports/retick.test.ts",
     "expect": "red"
   }
 ]

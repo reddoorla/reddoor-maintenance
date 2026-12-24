@@ -575,6 +575,11 @@ describe("draftReportForSite", () => {
         "Search Console unavailable this run",
       ],
       ["errors", new Error("backend error"), "Search Console unavailable this run"],
+      [
+        "rejects the key itself",
+        Object.assign(new Error("invalid_grant: Invalid JWT Signature."), { status: 400 }),
+        "Search Console unavailable this run",
+      ],
     ])("records unknown, with the reason, when Search Console %s", async (_name, error, note) => {
       process.env.GA_SUBJECT = "reports@reddoorla.com";
       vi.mocked(fetchSearchPresence).mockRejectedValue(error);
