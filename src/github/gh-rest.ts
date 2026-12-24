@@ -1,3 +1,4 @@
+import { assertHeaderSafe } from "../util/header-safe.js";
 import { assertUrlSegment } from "./gh.js";
 
 /**
@@ -173,7 +174,11 @@ function mapDependabotAlert(raw: Record<string, unknown>): DependabotAlert | nul
 }
 
 export function makeGitHubRest(deps: { token: string; fetch?: typeof fetch }): GitHubRest {
-  const doFetch = deps.fetch ?? fetch;
+  // Per request, not here: callers build the client outside the handling their requests have.
+  const doFetch: typeof fetch = async (input, init) => {
+    assertHeaderSafe(deps.token, "the GitHub token");
+    return (deps.fetch ?? fetch)(input, init);
+  };
   // GitHub requires a User-Agent; the rest are the documented JSON-API headers.
   const baseHeaders: Record<string, string> = {
     authorization: `Bearer ${deps.token}`,
