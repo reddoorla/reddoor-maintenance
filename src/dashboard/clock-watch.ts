@@ -73,8 +73,6 @@ export const EXPIRY_HEADER = "github-authentication-token-expiration";
 export type TokenExpiry =
   | { state: "ok"; expires: Date; daysLeft: number }
   | { state: "expiring"; expires: Date; daysLeft: number }
-  /** GitHub names no date: the token does not expire. */
-  | { state: "no-expiry" }
   /** GitHub refused the token: it has expired, or was revoked. */
   | { state: "refused" }
   /** GitHub did not say, or said something this cannot read. */
@@ -106,10 +104,9 @@ export async function readTokenExpiry(deps: {
   }
   if (res.status === 401) return { state: "refused" };
   const raw = res.headers.get(EXPIRY_HEADER);
+  // Never read as healthy: a renamed header would look the same as a token with no end date.
   if (raw === null)
-    return res.ok
-      ? { state: "no-expiry" }
-      : { state: "unknown", error: `GitHub answered ${res.status} and named no expiry` };
+    return { state: "unknown", error: `GitHub answered ${res.status} and named no expiry` };
   // "2027-03-16 18:47:34 UTC", or with an offset ("2027-03-16 11:47:34 -0700").
   const expires = new Date(raw);
   if (Number.isNaN(expires.getTime()))
@@ -144,6 +141,7 @@ export async function checkTokenExpiry(
   } else if (r.state === "unknown") {
     await alarm(deps, `gh-token-unknown-${day}`, "Could not read when the GitHub token expires", [
       `The nightly check could not read when GH_TOKEN expires: ${r.error}. One night of this can be GitHub's fault. Every night means nobody will be warned before it runs out.`,
+      `If the reason is the token itself: ${ROTATE}`,
     ]);
   } else if (r.state === "expiring") {
     const left =

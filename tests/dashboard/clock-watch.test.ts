@@ -35,12 +35,17 @@ const REPO = "reddoorla/reddoor-maintenance";
 const TOKEN = "github_pat_do_not_print_me";
 const NOW = new Date("2027-03-01T06:07:03Z");
 
-type Call = { url: string; method: string; auth: string | null };
+type Call = { url: string; method: string; auth: string | null; signal?: unknown };
 function stubGitHub(answer: (url: string, method: string) => Response | Promise<Response>) {
   const calls: Call[] = [];
   const f = (async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
-    calls.push({ url, method, auth: new Headers(init?.headers).get("authorization") });
+    calls.push({
+      url,
+      method,
+      auth: new Headers(init?.headers).get("authorization"),
+      signal: init?.signal,
+    });
     return answer(url, method);
   }) as typeof fetch;
   return { f, calls };
@@ -111,16 +116,17 @@ describe("when the dashboard's token runs out", () => {
   it("a refused token emails; no date, an unreadable date and a failed read are never 'ok'", async () => {
     expect(await check(null, 401)).toEqual({ state: "refused" });
     expect(sent.map((s) => s.subject)).toEqual(["GitHub refused the dashboard's token"]);
-    expect(await read(null)).toEqual({ state: "no-expiry" });
+    expect(await read(null)).toMatchObject({ state: "unknown" });
     expect(await read("soon")).toMatchObject({ state: "unknown" });
     expect(await read(null, 503)).toMatchObject({ state: "unknown" });
   });
 
   it("emails when it cannot tell, so a changed header cannot silence the warning", async () => {
     await check("soon");
+    await check(null);
     await checkTokenExpiry({ token: " ", clocksUseIt: false, repo: REPO, now: NOW, send });
     expect(sent.map((s) => s.subject)).toEqual(
-      Array(2).fill("Could not read when the GitHub token expires"),
+      Array(3).fill("Could not read when the GitHub token expires"),
     );
   });
 
@@ -285,7 +291,7 @@ describe("a clock whose dispatch is refused", () => {
     const all = out.join() + (await res.text()) + JSON.stringify([seen, sent]);
     expect(all).toContain("line break");
     expect(all).not.toContain(TOKEN);
-    expect(sent).toHaveLength(2);
+    expect(sent).toHaveLength(3);
   });
 
   it("on the App, the email points at the App and GH_TOKEN is still checked", async () => {
@@ -303,6 +309,9 @@ describe("a clock whose dispatch is refused", () => {
     expect(sent[0]!.html).toContain("CLOCK_APP_KEY is not configured");
     expect(sent[0]!.html).toContain("App is still installed");
     expect(sent[0]!.html).not.toContain("Personal access tokens");
+    expect(sent[1]!.html).toContain("the clocks use the GitHub App instead");
+    await nightlySendClock();
+    expect(sent[2]!.html).toContain("App is still installed");
   });
 
   it.each([
@@ -322,7 +331,8 @@ describe("a clock whose dispatch is refused", () => {
     const mine = sent[0]!;
     expect(mine.subject).toBe(`${name} hit an error starting its run`);
     expect(mine.html).toContain("401");
-    expect(sent).toHaveLength(1);
+    // The night clock also checks the token, and says it was refused.
+    expect(sent).toHaveLength(name === "nightly-clock" ? 2 : 1);
     expect(JSON.stringify(sent)).not.toContain(TOKEN);
 
     vi.setSystemTime(new Date(new Date(iso).getTime() + 30 * 60_000));
@@ -359,6 +369,9 @@ describe("which credential the clocks dispatch with", () => {
       ok: true,
     });
     expect(dispatch(calls)!.auth).toBe("Bearer app-token");
+    // One time limit across all four requests.
+    expect(calls[0]!.signal).toBeInstanceOf(AbortSignal);
+    expect(new Set(calls.map((c) => c.signal)).size).toBe(1);
   });
 
   it("half an App, or one GitHub refuses, fails the clock and never falls back to GH_TOKEN", async () => {

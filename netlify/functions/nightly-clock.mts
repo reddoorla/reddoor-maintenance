@@ -24,7 +24,7 @@ async function checkToken(): Promise<void> {
       send: (input) => defaultResendClient().send(input),
     });
     const line = `[nightly-clock] GH_TOKEN: ${JSON.stringify(r)}`;
-    if (r.state === "ok" || r.state === "no-expiry") console.log(line);
+    if (r.state === "ok") console.log(line);
     else console.error(line);
   } catch (err) {
     console.error(`[nightly-clock] GH_TOKEN expiry check failed: ${String(err)}`);
@@ -51,8 +51,7 @@ export default async (): Promise<Response> => {
     } catch (err) {
       console.error(`[nightly-clock] could not email the miss: ${String(err)}`);
     }
-    // On GH_TOKEN, that email covers it for tonight.
-    if (clocksUseApp(process.env)) await checkToken();
+    await checkToken();
     return new Response(JSON.stringify(r), { status: 502 });
   }
   console.log(`[nightly-clock] dispatched ${NIGHTLY_CONDUCTOR_WORKFLOW}`);
