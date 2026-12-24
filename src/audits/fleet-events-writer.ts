@@ -2,8 +2,8 @@ import { openDb, readDbConfig, type Db } from "../db/client.js";
 import { recordFleetEvent, pruneFleetEvents, type FleetEvent } from "../db/fleet-events.js";
 
 /** How long an event is kept. A client report counts the events of its own period,
- *  up to a year for a Yearly site, plus its 7-day draft lead and a late cycle. It was
- *  30 days, a third of a quarterly period. Readers that want less pass `sinceIso`. */
+ *  up to a year for a Yearly site; the rest is slack for a cycle that sends late. It
+ *  was 30 days, a third of a quarterly period. Readers that want less pass `sinceIso`. */
 const RETENTION_MS = 400 * 24 * 60 * 60 * 1000;
 
 /** Persist a batch of fleet events + prune those past retention — best-effort.

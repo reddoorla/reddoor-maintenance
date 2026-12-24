@@ -16,7 +16,7 @@ describe("recordFleetEventsBestEffort", () => {
     await recordFleetEventsBestEffort(
       [
         ev("keep", "2026-06-24T00:00:00.000Z"),
-        // 372 days before NOW: a Yearly report's period, plus its 7-day draft lead.
+        // 372 days before NOW: a Yearly report's period, a week late.
         ev("year", "2025-06-18T07:00:00.000Z"),
         // 401 days before NOW.
         ev("old", "2025-05-20T07:00:00.000Z"),
