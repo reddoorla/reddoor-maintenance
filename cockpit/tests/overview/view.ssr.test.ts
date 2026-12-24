@@ -94,6 +94,24 @@ describe("section 1: the one-line status", () => {
     ]);
     expect(v.status.parts.find((p) => p.text === "1 site broken.")?.href).toBe("/triage#broken");
   });
+
+  it("does not call a lead email that never sent a bounce", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: "Acme" })],
+        rollup: {
+          spamTotals: { honeypot: 0, tooFast: 0, markedSpam: 0 },
+          notifyBounces: { recA: { total: 0, permanent: 0, failed: 1 } },
+          windowDays: { screenOuts: 30, bounces: 14 },
+          computedAt: NOW.toISOString(),
+        },
+      }),
+      NOW,
+    );
+    expect(v.status.broken.map((b) => b.reasons)).toEqual([
+      "a lead came in but the email about it never sent, so nobody was told",
+    ]);
+  });
 });
 
 describe("section 2: is every site live?", () => {

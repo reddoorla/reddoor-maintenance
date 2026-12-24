@@ -45,7 +45,8 @@ export type SubmissionAckResult =
   | { status: "not-found"; submissionId: string };
 
 /**
- * Acknowledge a bounced notification as NOT a dead point-of-contact address.
+ * Acknowledge a bounced notification as NOT a dead point-of-contact address, or a
+ * lead whose notification never sent as seen.
  *
  * The row keeps its bounce record and stops counting toward the notify-bounce
  * alarm. Before this the only exits were fourteen days of aging or a hand-run
@@ -53,7 +54,7 @@ export type SubmissionAckResult =
  * Espada on 2026-09-14, and which destroyed the bounce evidence along with the
  * alarm.
  *
- * Refuses a row that never bounced, so the gesture cannot drift into a
+ * Refuses a row whose notification neither bounced nor failed to send, so the gesture cannot drift into a
  * general-purpose "hide this submission". A PERMANENT bounce IS ackable: the ack
  * means "I have looked at this", and the case most worth closing is the one
  * where the operator has just fixed the mailbox.
@@ -64,7 +65,7 @@ export async function acknowledgeNotifyBounce(
 ): Promise<SubmissionAckResult> {
   const row = await deps.getSubmissionById(submissionId);
   if (!row) return { status: "not-found", submissionId };
-  if (row.notifyStatus !== "bounced") {
+  if (row.notifyStatus !== "bounced" && row.notifyStatus !== "failed") {
     return { status: "noop", submissionId, reason: "not-bounced" };
   }
   const wrote = await deps.ackNotifyBounce(submissionId);

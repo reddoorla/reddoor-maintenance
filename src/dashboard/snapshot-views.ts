@@ -315,9 +315,11 @@ export function siteDashboardFromSnapshot(
     const since = screenOutsSince(now, NOTIFY_BOUNCE_WINDOW_DAYS);
     bounces = { total: 0, permanent: 0 };
     for (const r of subs) {
-      if (r.siteId !== site.id || r.notifyStatus !== "bounced" || !submittedSince(r, since))
-        continue;
+      if (r.siteId !== site.id) continue;
       if (r.bounceAckAt !== null && r.bounceAckAt !== undefined) continue;
+      if (r.notifyStatus === "failed" && !["spam", "spam_auto"].includes(storedStatus(s, r)))
+        bounces.failed = (bounces.failed ?? 0) + 1;
+      if (r.notifyStatus !== "bounced" || !submittedSince(r, since)) continue;
       bounces.total++;
       if (asciiLower(r.bounceType ?? "") === "permanent") bounces.permanent++;
     }
@@ -326,7 +328,9 @@ export function siteDashboardFromSnapshot(
   const oldest = s.deadLetterOldest.get(slug) ?? null;
   const inputs: SiteAlarmInputs = {
     notifyBounces:
-      bounces !== null && bounces.total > 0 ? new Map([[site.id, bounces]]) : new Map(),
+      bounces !== null && (bounces.total > 0 || bounces.failed)
+        ? new Map([[site.id, bounces]])
+        : new Map(),
     deadLetters: deadLetterCount > 0 ? new Map([[slug, deadLetterCount]]) : new Map(),
     deadLetterOldest:
       deadLetterCount > 0 && oldest !== null ? new Map([[slug, oldest]]) : new Map(),

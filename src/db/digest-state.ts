@@ -95,7 +95,8 @@ export const COCKPIT_ROLLUP_ID = "cockpit_rollup";
 export type CockpitRollup = {
   spamTotals: { honeypot: number; tooFast: number; markedSpam: number };
   /** site id → unacknowledged bounce counts inside the bounce window, split by
-   *  whether Resend called any of them Permanent (#783). */
+   *  whether Resend called any of them Permanent (#783), and the leads of any age
+   *  whose notification never sent. */
   notifyBounces: Record<string, NotifyBounceCounts>;
   /** The windows these were computed over, so a changed constant is visible
    *  rather than silently re-labelling old numbers. */
@@ -145,7 +146,12 @@ function coerceBounces(raw: unknown): Record<string, NotifyBounceCounts> {
       typeof o.permanent === "number" &&
       Number.isFinite(o.permanent)
     ) {
-      out[siteId] = { total: o.total, permanent: o.permanent };
+      out[siteId] = {
+        total: o.total,
+        permanent: o.permanent,
+        // Absent from a payload written before failed sends were counted.
+        ...(typeof o.failed === "number" && Number.isFinite(o.failed) ? { failed: o.failed } : {}),
+      };
     }
   }
   return out;

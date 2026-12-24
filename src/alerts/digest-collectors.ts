@@ -540,6 +540,9 @@ export const NOTIFY_BOUNCE_WINDOW_DAYS = 14;
  * share one diff key; `metric` is the bounce count (a rising count diffs WORSE).
  * A site absent from the map (or below threshold) is skipped, as is a count for a
  * site id not in `sites` (orphan → never render a broken link).
+ *
+ * A notification that never sent at all (`failed`) is a second item of the same kind,
+ * `notify-failed:<siteId>`, from one lead up, until it is acknowledged.
  */
 export function collectNotifyBounceAlerts(
   sites: WebsiteRow[],
@@ -549,6 +552,21 @@ export function collectNotifyBounceAlerts(
   const items: AttentionItem[] = [];
   for (const s of sites) {
     const counts = bouncedBySite.get(s.id);
+    // Before the threshold below: one failed send is a lead nobody was told about,
+    // not a blip, so it alarms at one and at any age.
+    const failed = counts?.failed ?? 0;
+    if (failed > 0) {
+      const [leads, them] = failed === 1 ? ["1 lead", "it"] : [`${failed} leads`, "them"];
+      items.push({
+        key: `notify-failed:${s.id}`,
+        kind: "notify-bounce",
+        siteName: s.name,
+        title: `${leads} came in but the email about ${them} never sent, so nobody was told — read ${them} on the site page, then acknowledge ${them}`,
+        url: dashboardUrl(baseUrl, s.name),
+        severity: "critical",
+        metric: failed,
+      });
+    }
     const n = counts?.total ?? 0;
     if (n < NOTIFY_BOUNCE_THRESHOLD) continue;
     // #783. ONE permanent bounce is enough to keep accusing the address: Resend
