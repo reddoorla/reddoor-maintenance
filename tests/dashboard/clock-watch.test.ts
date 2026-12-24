@@ -25,7 +25,7 @@ import {
 } from "../../src/dashboard/clock-watch.js";
 import { runClock, SEND_WORKFLOW } from "../../src/dashboard/nightly-clock.js";
 import { CLOCK_WATCH_CRON, NIGHTLY_CRON, SEND_CRON } from "../../src/dashboard/nightly-schedule.js";
-import watchdog, { config as watchConfig } from "../../netlify/functions/clock-watch.mjs";
+import watchdog, { config as watchConfig } from "../../netlify/functions/nightly-clock-watch.mjs";
 import nightlyClock from "../../netlify/functions/nightly-clock.mjs";
 import nightlySendClock from "../../netlify/functions/nightly-send-clock.mjs";
 

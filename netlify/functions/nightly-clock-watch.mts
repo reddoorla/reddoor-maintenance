@@ -17,10 +17,10 @@ export default async (): Promise<Response> => {
       send: (input) => defaultResendClient().send(input),
     });
     const ok = seen.every((c) => c.state === "fired");
-    (ok ? console.log : console.error)(`[clock-watch] ${JSON.stringify(seen)}`);
+    (ok ? console.log : console.error)(`[nightly-clock-watch] ${JSON.stringify(seen)}`);
     return new Response(JSON.stringify(seen), { status: ok ? 200 : 502 });
   } catch (err) {
-    console.error(`[clock-watch] failed: ${String(err)}`);
+    console.error(`[nightly-clock-watch] failed: ${String(err)}`);
     return new Response("failed", { status: 500 });
   }
 };

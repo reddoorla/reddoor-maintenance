@@ -36,7 +36,7 @@ function routePaths(file: "+page.svelte" | "+server.ts", dir = ROUTES, prefix = 
 
 /** Functions that declare no `path` and answer only on
  *  /.netlify/functions/<name>: two scheduled clocks, their watchdog and the Resend webhook. */
-const PATHLESS = ["clock-watch", "nightly-clock", "nightly-send-clock", "resend-webhook"];
+const PATHLESS = ["nightly-clock", "nightly-clock-watch", "nightly-send-clock", "resend-webhook"];
 
 const sources = (dir: string) =>
   readdirSync(dir)

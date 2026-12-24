@@ -68,7 +68,7 @@ so the tracking issue says so.
 
 Three alarms email the operator sooner than that. A clock whose dispatch is refused emails the
 error itself. After its dispatch, `nightly-clock` asks GitHub when
-`GH_TOKEN` expires, and emails every night from 14 days out until it is replaced. `clock-watch`
+`GH_TOKEN` expires, and emails every night from 14 days out until it is replaced. `nightly-clock-watch`
 (`37 6,7,16,17 * * *`, 30 and 90 minutes after each clock) reads this public repo's run list with no
 token at all and emails when a clock started nothing. It is a Netlify function too, so if Netlify
 itself or Resend is down only the two fallback crons notice. The clocks dispatch with `GH_TOKEN`, or, when
