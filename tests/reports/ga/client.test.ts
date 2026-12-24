@@ -22,6 +22,7 @@ import {
   fetchPeriodUsers,
   fetchReportVisits,
   measuredHostnames,
+  nightlyDateHours,
   reportWindows,
   REPORT_WINDOW_DAYS,
 } from "../../../src/reports/ga/client.js";
@@ -311,10 +312,26 @@ describe("fetchReportVisits (P1-73)", () => {
     for (const call of runReport.mock.calls) {
       expect(call[0]!.property).toBe("properties/471880366");
       expect(call[0]!.metrics).toEqual([{ name: "engagedSessions" }]);
+      const [range] = call[0]!.dateRanges;
+      const inList = (fieldName: string, values: string[]) => ({
+        filter: { fieldName, inListFilter: { values } },
+      });
       expect(call[0]!.dimensionFilter).toEqual({
-        filter: {
-          fieldName: "hostName",
-          inListFilter: { values: ["erpfunds.com", "www.erpfunds.com"] },
+        andGroup: {
+          expressions: [
+            inList("hostName", ["erpfunds.com", "www.erpfunds.com"]),
+            {
+              notExpression: {
+                andGroup: {
+                  expressions: [
+                    inList("screenResolution", ["800x600", "412x915", "390x844"]),
+                    inList("dateHour", nightlyDateHours(range, "America/Los_Angeles")),
+                    inList("sessionDefaultChannelGroup", ["Direct"]),
+                  ],
+                },
+              },
+            },
+          ],
         },
       });
     }
@@ -458,5 +475,172 @@ describe("fetchDailyEngaged", () => {
     runReport.mockResolvedValueOnce([{ rows: [] }]);
     await fetchDailyEngaged(query, range);
     expect(runReport.mock.calls[0]![1]).toEqual({ timeout: 30_000 });
+  });
+});
+
+describe("nightlyDateHours (R21)", () => {
+  const LA = "America/Los_Angeles";
+
+  it("is 10pm and 11pm Pacific on each day of the range, and nothing else", () => {
+    expect(nightlyDateHours({ startDate: "2026-12-01", endDate: "2026-12-03" }, LA)).toEqual([
+      "2026120122",
+      "2026120123",
+      "2026120222",
+      "2026120223",
+      "2026120322",
+      "2026120323",
+    ]);
+  });
+
+  it("keeps the same two Pacific hours on both sides of a daylight-saving change", () => {
+    // 2026-11-01 is the fall-back, 2026-03-08 the spring-forward.
+    expect(nightlyDateHours({ startDate: "2026-10-31", endDate: "2026-11-02" }, LA)).toEqual([
+      "2026103122",
+      "2026103123",
+      "2026110122",
+      "2026110123",
+      "2026110222",
+      "2026110223",
+    ]);
+    expect(nightlyDateHours({ startDate: "2026-03-07", endDate: "2026-03-08" }, LA)).toEqual([
+      "2026030722",
+      "2026030723",
+      "2026030822",
+      "2026030823",
+    ]);
+  });
+
+  it("names the Pacific window in the property's own clock when that is not Pacific", () => {
+    // 10pm PT is 1am ET the next day; the range is the property's days.
+    expect(
+      nightlyDateHours({ startDate: "2026-12-01", endDate: "2026-12-02" }, "America/New_York"),
+    ).toEqual(["2026120101", "2026120102", "2026120201", "2026120202"]);
+    // UTC has no daylight saving, so the window moves an hour there on 11-01.
+    expect(nightlyDateHours({ startDate: "2026-11-01", endDate: "2026-11-02" }, "UTC")).toEqual([
+      "2026110105",
+      "2026110106",
+      "2026110206",
+      "2026110207",
+    ]);
+  });
+});
+
+/** One GA4 session, as far as the report's filter reads it. */
+type Session = {
+  hostName: string;
+  screenResolution: string;
+  dateHour: string;
+  sessionDefaultChannelGroup: string;
+};
+
+/** GA4's own evaluation of a dimension filter, over one session. */
+function passes(f: Record<string, never> | undefined, s: Session): boolean {
+  const expr = f as unknown as {
+    filter?: { fieldName: keyof Session; inListFilter: { values: string[] } };
+    andGroup?: { expressions: never[] };
+    orGroup?: { expressions: never[] };
+    notExpression?: never;
+  };
+  if (!expr) return true;
+  if (expr.filter) {
+    // GA4 refuses a query on a dimension it does not know; undefined here is that.
+    const value = s[expr.filter.fieldName];
+    if (value === undefined) throw new Error(`no such dimension: ${expr.filter.fieldName}`);
+    return expr.filter.inListFilter.values.includes(value);
+  }
+  if (expr.andGroup) return expr.andGroup.expressions.every((e) => passes(e, s));
+  if (expr.orGroup) return expr.orGroup.expressions.some((e) => passes(e, s));
+  if (expr.notExpression) return !passes(expr.notExpression, s);
+  throw new Error(`unread filter: ${JSON.stringify(f)}`);
+}
+
+describe("fetchReportVisits leaves Reddoor's own monitoring out (R21)", () => {
+  const MONITOR: Session = {
+    hostName: "reddoorla.com",
+    screenResolution: "800x600",
+    dateHour: "2026121022",
+    sessionDefaultChannelGroup: "Direct",
+  };
+
+  async function counted(sessions: Session[], timeZone = "America/Los_Angeles") {
+    adminRequest.mockResolvedValue({ data: { timeZone } });
+    runReport.mockImplementation(async (req) => [
+      {
+        rows: [
+          {
+            metricValues: [
+              { value: String(sessions.filter((s) => passes(req.dimensionFilter, s)).length) },
+            ],
+          },
+        ],
+      },
+    ]);
+    const { current } = await fetchReportVisits(
+      { propertyId: "1", subjects: ["s@x.com"], keyPath, hostnames: ["reddoorla.com"] },
+      new Date("2026-12-24T16:00:00Z"),
+    );
+    return current;
+  }
+
+  it.each(["800x600", "412x915", "390x844"])("drops a %s monitor session", async (screen) => {
+    expect(await counted([{ ...MONITOR, screenResolution: screen }])).toBe(0);
+    expect(await counted([{ ...MONITOR, screenResolution: screen, dateHour: "2026121023" }])).toBe(
+      0,
+    );
+  });
+
+  it("keeps a session on any other screen", async () => {
+    expect(await counted([{ ...MONITOR, screenResolution: "1440x900" }])).toBe(1);
+  });
+
+  it("keeps a session outside 10pm to midnight Pacific", async () => {
+    expect(await counted([{ ...MONITOR, dateHour: "2026121021" }])).toBe(1);
+    expect(await counted([{ ...MONITOR, dateHour: "2026121100" }])).toBe(1);
+    // 10pm UTC, which is 2pm Pacific on a property that reports in UTC.
+    expect(await counted([{ ...MONITOR, dateHour: "2026121022" }], "UTC")).toBe(1);
+    expect(await counted([{ ...MONITOR, dateHour: "2026121106" }], "UTC")).toBe(0);
+  });
+
+  it("keeps a session that did not arrive Direct", async () => {
+    expect(await counted([{ ...MONITOR, sessionDefaultChannelGroup: "Organic Search" }])).toBe(1);
+  });
+
+  it("keeps every real visitor who meets one or two of the three conditions", async () => {
+    const real: Session[] = [
+      { ...MONITOR, screenResolution: "390x844", dateHour: "2026121014" },
+      { ...MONITOR, screenResolution: "390x844", sessionDefaultChannelGroup: "Paid Social" },
+      { ...MONITOR, screenResolution: "1920x1080" },
+      {
+        ...MONITOR,
+        screenResolution: "1920x1080",
+        dateHour: "2026121009",
+        sessionDefaultChannelGroup: "Organic Search",
+      },
+    ];
+    expect(await counted([...real, MONITOR])).toBe(real.length);
+  });
+
+  it("filters the comparison window by its own dates", async () => {
+    adminRequest.mockResolvedValue({ data: { timeZone: "America/Los_Angeles" } });
+    runReport.mockResolvedValue(resp(1));
+    await fetchReportVisits(
+      { propertyId: "1", subjects: ["s@x.com"], keyPath, hostnames: [] },
+      new Date("2026-12-24T16:00:00Z"),
+    );
+    const [current, previous] = runReport.mock.calls.map(
+      (c) =>
+        c[0].dimensionFilter.notExpression.andGroup.expressions[1].filter.inListFilter
+          .values as string[],
+    );
+    expect([current!.length, current![0], current!.at(-1)]).toEqual([
+      60,
+      "2026112422",
+      "2026122323",
+    ]);
+    expect([previous!.length, previous![0], previous!.at(-1)]).toEqual([
+      60,
+      "2026102522",
+      "2026112323",
+    ]);
   });
 });
