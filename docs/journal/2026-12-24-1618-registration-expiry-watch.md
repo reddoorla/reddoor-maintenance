@@ -10,10 +10,12 @@ The first run over the real roster, read-only, answered for all 27 domains. One 
 
 **Wider than the other audits.** It covers hosted-only, launching and building sites too, not just maintained ones. A hosted-only site has no cockpit card, so its lapse alert reaches only the digest and its own page.
 
-**The alert is Attention, not Broken, even at 30 days.** The site still works. The metric goes from 1 to 2 at 30 days, so the digest mails at each threshold and not every day between.
+**The alert is Attention, not Broken, even at 30 days.** A domain with days left still works. One already on hold is Attention here too, and the uptime and domain checks carry the Broken for a maintained site. The metric goes from 1 to 2 at 30 days, so the digest mails at each threshold and not every day between.
 
 `registrableDomain` moved from `src/prospect/dns.ts` to `src/util/`, so the cockpit's bundle does not pull in `node:dns`.
 
 **Review round 1** changed four things. The unknown was a Watch item per site, which the digest drops and which a hosted-only or building site has no card to show, so it reached nobody; and it stayed quiet until some lookup had worked, so a lookup that never worked said nothing. It is now one Attention item over the whole roster. A row whose url moved to another domain kept the old domain's date, so the domain is stored too. A lapsed `.com` read as a year away, because its registry renews the date by itself; a hold or redemption status now reads as lapsed. A failed fetch of IANA's server list was remembered for the whole run, so the retry could not help.
 
-**Not covered:** the 45 days after a `.com`'s expiry when its owner has not paid and the registrar has not yet put it on hold. The registry's record looks the same as a paid one.
+**Review round 2** was clean, minors only.
+
+**Not covered:** a site on a TLD with no RDAP server (`.co`, `.us`, `.io` and `.me` on this date) would stand as unknown with no way to accept it; none is in the fleet. A launching site's card is quiet from 60 to 31 days; the digest is not. When one domain recovers the same night another goes unknown, the count does not rise, so the mail waits for the weekly heartbeat. Also the 45 days after a `.com`'s expiry when its owner has not paid and the registrar has not yet put it on hold. The registry's record looks the same as a paid one.

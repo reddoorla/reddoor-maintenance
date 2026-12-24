@@ -1109,7 +1109,7 @@ cli
     "--fleet",
     "Check every maintained, hosted-only, launching or building site's domain in the Turso roster.",
   )
-  .option("--write-back", "Write registration_expires_at / _checked_at to site_health.")
+  .option("--write-back", "Write registration_domain / _expires_at / _checked_at to site_health.")
   .action(async (opts: { fleet?: boolean; writeBack?: boolean; cwd?: string; verbose?: boolean }) =>
     runOrExit(
       async () =>

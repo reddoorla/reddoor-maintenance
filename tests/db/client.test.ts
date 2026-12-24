@@ -103,9 +103,13 @@ describe("openDb", () => {
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
       "0068_reports_preview_header",
-      "0069_site_health_registration_expires_at",
-      "0070_site_health_registration_checked_at",
-      "0071_site_health_registration_domain",
+      "0070_sites_plan_name",
+      "0071_sites_plan_addons",
+      "0072_sites_plan_period",
+      "0073_sites_billing_state",
+      "0074_site_health_registration_expires_at",
+      "0075_site_health_registration_checked_at",
+      "0076_site_health_registration_domain",
     ]);
     await db.destroy();
   });

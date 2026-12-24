@@ -311,7 +311,7 @@ async function txtStartingWith(
 
 /** The first plausible ISO date in an RDAP event list. Registries disagree
  *  about casing and about which event names they publish. */
-export function expiryFrom(rdap: unknown): string | undefined {
+function expiryFrom(rdap: unknown): string | undefined {
   if (!rdap || typeof rdap !== "object") return undefined;
   const events = (rdap as { events?: unknown }).events;
   if (!Array.isArray(events)) return undefined;
