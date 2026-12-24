@@ -100,7 +100,7 @@ from the cockpit's Re-test button or `gh workflow run site-retest.yml -f site=<s
    signal — the `if: failure()` step is `continue-on-error`, so the alert machinery can never
    turn a green run red. Start here: `gh issue list --repo reddoorla/reddoor-maintenance`.
 2. **A best-effort GitHub email to the last pusher.** That is you only if you pushed last. Do
-   not rely on it (`.github/workflows/fleet-lighthouse.yml:236`).
+   not rely on it (`.github/workflows/fleet-lighthouse.yml:237`).
 3. **The daily digest email** from the `daily-reports` `mode=draft` run, the conductor's last dispatch. It goes to
    `OPERATOR_EMAIL` (a GitHub Actions repo variable), falling back to `tucker@reddoorla.com` —
    deliberately the operator's monitored personal inbox, **never** `info@reddoorla.com`, which
@@ -109,14 +109,14 @@ from the cockpit's Re-test button or `gh workflow run site-retest.yml -f site=<s
 
 **The cockpit.** The dashboard served by this repo's Netlify deploy: cockpit at `/`, per-site
 at `/s/:slug`, behind Google sign-in (`DASHBOARD_ALLOWED_EMAILS`). It sorts every visible site into five
-tiers — `broken`, `attention`, `watch`, `healthy`, `pre-launch` (`src/dashboard/fleet-cockpit.ts:59`) —
+tiers — `broken`, `attention`, `watch`, `healthy`, `pre-launch` (`src/dashboard/fleet-cockpit.ts:61`) —
 worst-band-wins on the severity ladder (`src/alerts/ladder.ts`, P1-78b), with the watch band being
 the soft zone beneath the alert floor (a Lighthouse score in [75, 85), a check stale past 30 days).
 A watch reason the operator has explicitly accepted is routed to `acceptedReasons` and leaves the
-band rather than raising it (`fleet-cockpit.ts:363`, `:431–434`).
+band rather than raising it (`fleet-cockpit.ts:365`, `:433–436`).
 
 **The "Needs you" feed** is real and is the thing to read first
-(`src/dashboard/fleet-cockpit.ts:612–727`, built by `buildNeedsYouFeed`, rendered as the triage page's `needs-you` section,
+(`src/dashboard/fleet-cockpit.ts:614–729`, built by `buildNeedsYouFeed`, rendered as the triage page's `needs-you` section,
 `cockpit/src/routes/triage/+page.svelte:44–64`).
 One row per site, every reason combined, ordered `broken` → `attention` → `watch` → `approval`,
 critical-first within `broken`. The level comes from `src/alerts/ladder.ts`. A vuln still
@@ -173,7 +173,7 @@ learns its slug does not resolve, but **the lead now exists somewhere**
 (`src/forms/ingest.ts:209–238`). Probes (`testMode`) are never dead-lettered.
 
 **What a week-long break looks like now.** The queue grows and the alarm gets louder, not
-quieter. `collectDeadLetterAlerts` (`src/alerts/digest-collectors.ts:567–601`) raises one
+quieter. `collectDeadLetterAlerts` (`src/alerts/digest-collectors.ts:601–635`) raises one
 `deadletter` attention item per slug, counting unreplayed rows, and it reaches both the cockpit
 and the digest. Two shapes:
 
@@ -271,7 +271,7 @@ right direction but means a red quota job is sometimes the probe, not the plan.
 
 ### 3.4 A bounced or complained-on report
 
-`collectDeliveryFailures` (`src/alerts/digest-collectors.ts:285–307`) raises an attention item
+`collectDeliveryFailures` (`src/alerts/digest-collectors.ts:287–309`) raises an attention item
 for any report row whose `deliveryStatus` is `bounced` (warning) or `complained` (**critical**).
 A spam complaint from a client is worth a same-day human reply; do not let it sit a week.
 
