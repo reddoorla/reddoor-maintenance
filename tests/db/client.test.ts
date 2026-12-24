@@ -103,6 +103,10 @@ describe("openDb", () => {
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
       "0068_reports_preview_header",
+      "0069_sites_plan_name",
+      "0070_sites_plan_addons",
+      "0071_sites_plan_period",
+      "0072_sites_billing_state",
     ]);
     await db.destroy();
   });
