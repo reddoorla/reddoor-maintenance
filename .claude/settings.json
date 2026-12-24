@@ -35,6 +35,10 @@
       "Bash(git stash pop:*)",
       "Bash(rm -rf:*)",
       "Bash(rm -fr:*)",
+      "Bash(git push *--force*)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git push * +*)",
       "Read(~/.config/reddoor-maint/**)"
     ],
     "ask": [
@@ -44,6 +48,8 @@
       "Bash(pnpm release:*)",
       "Bash(changeset publish:*)",
       "Bash(npx changeset publish:*)",
+      "Bash(pnpm changeset publish:*)",
+      "Bash(pnpm exec changeset publish:*)",
       "Bash(npm unpublish:*)",
       "Bash(npm deprecate:*)",
       "Bash(gh release:*)",
