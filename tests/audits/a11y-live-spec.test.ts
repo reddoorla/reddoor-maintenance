@@ -27,6 +27,7 @@ import {
 } from "../../src/audits/util/contrast-equal.js";
 import { defaultSpawn, type SpawnFn } from "../../src/audits/util/spawn.js";
 import type { AuditResult } from "../../src/types.js";
+import { analyticsCounter, TAGGED_PAGE } from "../_helpers/analytics-counter.js";
 
 /**
  * THE GENERATED SPEC, RUN FOR REAL.
@@ -527,6 +528,8 @@ type SiteConfig = {
   redirects?: Record<string, string>;
   /** The CSP's style-src sources. Default: 'self', 'unsafe-inline' and the cross origin. */
   styleSrc?: string;
+  /** Serve no CSP: the default one stops a Google tag before it sends. */
+  noCsp?: boolean;
   /** Stands in for a `/dev` guard from before #948: its build never carries the
    *  fixtures, whatever the environment says. */
   guardIgnoresFlag?: boolean;
@@ -646,7 +649,7 @@ createServer((req, res) => {
     // A page ending .svg is an image the site serves itself, which img-src
     // 'self' lets load (#2322's hero photo).
     const type = path.endsWith(".svg") ? "image/svg+xml" : "text/html; charset=utf-8";
-    res.writeHead(200, { "content-type": type, "content-security-policy": csp });
+    res.writeHead(200, { "content-type": type${config.noCsp ? "" : ', "content-security-policy": csp'} });
     res.end(html);
   }, delaysMs[path] ?? 0);
 }).listen(port);
@@ -1303,6 +1306,51 @@ describe("audits/a11y — the generated spec, run in a real Chromium (#100, #52)
     // Only with both shown does the missing connect-src report mean anything.
     expect(reports.filter((r) => String(r.directive).startsWith("connect-src"))).toEqual([]);
   });
+});
+
+describe("audits/a11y — the generated spec sends a site's GA4 no hit (R21)", () => {
+  /** What reached Google while the audit scanned a tagged site, with the
+   *  generated spec put through `edit` first. */
+  async function leakedBy(edit: (spec: string) => string): Promise<string[]> {
+    const net = await analyticsCounter();
+    const site = await makeFixtureSite({
+      pages: {
+        "/dev/a11y-fixtures": TAGGED_PAGE,
+        "/dev/animate-in": plainPage("Animate-in"),
+        "/": TAGGED_PAGE,
+      },
+      noCsp: true,
+    });
+    const throughCounter: SpawnFn = async (cmd, args, opts) => {
+      const config = args.find((a) => a.startsWith("--config="))!.slice("--config=".length);
+      const use = (await readFile(config, "utf-8")).split("use: {");
+      expect(use).toHaveLength(2);
+      const proxy = `use: { proxy: { server: "${net.origin}", bypass: "localhost" },`;
+      await writeFile(config, use.join(proxy));
+      const spec = args.at(-1)!;
+      await writeFile(spec, edit(await readFile(spec, "utf-8")));
+      return livePlaywright(cmd, args, opts);
+    };
+    try {
+      const result = await a11yAudit({ site: { path: site }, spawn: throughCounter });
+      expect(result.status, result.summary).toBe("pass");
+      return net.leaked;
+    } finally {
+      await net.close();
+      await rm(site, { recursive: true, force: true });
+    }
+  }
+
+  it("lets nothing through to Google, where the same scan without its block does", async () => {
+    expect(await leakedBy((spec) => spec)).toEqual([]);
+    const unblocked = await leakedBy((spec) => {
+      const call = /^ *await refuseRequests\(.*$/m;
+      expect(spec).toMatch(call);
+      return spec.replace(call, "");
+    });
+    expect(unblocked).toContain("www.googletagmanager.com/gtag/js");
+    expect(unblocked).toContain("CONNECT www.google-analytics.com:443");
+  }, 180_000);
 });
 
 describe("audits/a11y — a real reveal pass that cannot finish cleanly warns (#100)", () => {
