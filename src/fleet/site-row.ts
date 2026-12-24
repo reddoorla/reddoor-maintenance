@@ -78,8 +78,8 @@ export type WebsiteRow = {
   /** A BILLING_STATE_OPTIONS value (src/dashboard/site-details.ts). */
   billingState: string | null;
   ga4PropertyId: string | null;
-  /** Operator-supplied query for the Google search-presence check (e.g. the business name).
-   *  Null = no query set → the check is skipped for this site. */
+  /** Operator-supplied brand query for the search position a report shows (e.g. the business
+   *  name). Null = the site's own name. It does not decide the Google Indexed check. */
   searchQuery: string | null;
   /** Explicit Search Console property for this site (`sc-domain:...` or `https://.../`).
    *  Null = auto-resolve from the SA's visible properties by host. */

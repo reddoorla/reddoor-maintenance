@@ -44,7 +44,7 @@ function searchColumns(value: NonNullable<AutoTickSignals["search"]["value"]>): 
  * Re-derive an unsent, unapproved report's evidence from the site's current health.
  *
  * Google Indexed is an inline Search Console signal, so without `search` it is kept
- * exactly as drafted (#929). With `search` (the refresh ran the draft's own
+ * exactly as drafted (#929), unless the site has opted out of Search Console. With `search` (the refresh ran the draft's own
  * `fetchSearch`), a measured result replaces it, but an `unknown` never replaces a
  * stored pass or fail: a soft-fail or an unwired environment is not evidence that
  * the earlier verdict was wrong.
@@ -67,7 +67,8 @@ export function retickEvidence(
   let columns: SearchColumns | null = null;
   for (const [field, record] of fresh) {
     if (field === GOOGLE_INDEXED) {
-      if (!search) continue;
+      // An opt-out is the site's own state, so it lands without a query.
+      if (!search && record.result !== "n/a") continue;
       if (record.result === "unknown" && isVerdict(stored[field])) continue;
     }
     if (sameRecord(stored[field], record)) continue;

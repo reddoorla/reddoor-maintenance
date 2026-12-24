@@ -842,7 +842,7 @@ export const CHECK_PROOF: Record<string, (n: (file: string) => number) => string
   "Domain, DNS & SSL": (n) =>
     `Step ${n(LIGHTHOUSE_STEP)} resolves the domain and reads the security certificate's days left.`,
   "Google Indexed": (n) =>
-    `Step ${n("daily-reports.yml")} asks Google Search Console (Google's report on which pages it has indexed) when it drafts the report.`,
+    `Step ${n("daily-reports.yml")} asks Google Search Console (Google's report on which pages it has indexed) whether the home page is in the index, when it drafts the report.`,
   "Security Updates": (n) =>
     `Step ${n("fleet-security.yml")} lists known vulnerabilities. Automatic updates open the fixes; a direct one that waits too long comes to us, and a deeper one moves to Watch.`,
   "Uptime Checked": (n) =>
