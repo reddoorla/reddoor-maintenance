@@ -53,6 +53,8 @@ type ObserverCtor = {
   supportedEntryTypes?: readonly string[];
 };
 
+type PerformanceLike = { getEntriesByType(type: string): TimingEntry[] };
+
 /** Injected DOM for tests; production callers omit it and the globals are used. */
 export type AnalyticsEnv = {
   document?: DocumentLike | undefined;
@@ -204,31 +206,34 @@ export function gtagLoaderUrl(measurementId: string): string {
 /**
  * Send one `generate_lead` for each submission this package's form handlers
  * stored, with the form's type as `form_type`. The response carries the
- * {@link LEAD_TIMING} mark, so a failed or bot-screened submission sends none.
+ * {@link LEAD_TIMING} mark; one that failed, or that the site's own bot screen
+ * dropped, has none.
  *
- * `resource` entries cover a form sent with JavaScript, redirect included; the
- * `navigation` entry covers a plain post whose answer is this very page. A plain
- * post answered with a redirect sends nothing: no browser shows a page the
- * headers of a redirect that led to it.
+ * The page's own response is read once, for a plain post answered by this very
+ * page. It is not observed: Chromium and Firefox hand an observer that entry
+ * twice when the tag starts before `load`. A plain post answered with a redirect
+ * sends nothing, because no browser shows a page the headers of a redirect that
+ * led to it. A form sent with JavaScript, redirect included, is a `resource`.
  */
 function sendLeads(
+  timing: PerformanceLike | undefined,
   Observer: ObserverCtor | undefined,
   gtag: (...args: unknown[]) => void,
   id: string,
 ): void {
-  if (!Observer) return;
-  const observer = new Observer((list) => {
-    for (const entry of list.getEntries()) {
-      for (const mark of Array.from(entry.serverTiming ?? [])) {
-        if (mark.name !== LEAD_TIMING) continue;
-        gtag("event", "generate_lead", { send_to: id, form_type: mark.description });
-      }
+  const send = (entry: TimingEntry | undefined) => {
+    for (const mark of Array.from(entry?.serverTiming ?? [])) {
+      if (mark.name !== LEAD_TIMING) continue;
+      gtag("event", "generate_lead", { send_to: id, form_type: mark.description });
     }
+  };
+  send(timing?.getEntriesByType("navigation")[0]);
+  if (!Observer?.supportedEntryTypes?.includes("resource")) return;
+  // Buffered: a site may load the tag after the visitor's first interaction.
+  new Observer((list) => list.getEntries().forEach(send)).observe({
+    type: "resource",
+    buffered: true,
   });
-  for (const type of ["resource", "navigation"]) {
-    // Buffered: a site may load the tag after the visitor's first interaction.
-    if (Observer.supportedEntryTypes?.includes(type)) observer.observe({ type, buffered: true });
-  }
 }
 
 /**
@@ -244,6 +249,7 @@ export function initAnalytics(opts: InitAnalyticsOptions): AnalyticsOutcome {
     document?: DocumentLike;
     window?: WindowLike;
     location?: LocationLike;
+    performance?: PerformanceLike;
     PerformanceObserver?: ObserverCtor;
   };
   const doc = env.document ?? g.document;
@@ -299,7 +305,12 @@ export function initAnalytics(opts: InitAnalyticsOptions): AnalyticsOutcome {
 
   // Only here: a second call returned "already-loaded" above, so one page has
   // one observer and a lead is sent once.
-  sendLeads(g.PerformanceObserver, gtag, id);
+  try {
+    sendLeads(g.performance, g.PerformanceObserver, gtag, id);
+  } catch {
+    // A browser that knows the entry type but not `observe({ type })` throws.
+    // It loses the lead count, not the rest of the site's startup.
+  }
 
   return "loaded";
 }

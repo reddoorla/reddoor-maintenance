@@ -127,7 +127,7 @@ export function createIngestAction(
       console.error(`[forms-ingest] ${opts.formType} → ${result.status}: ${result.error}`);
       return fail(502, { error: failed });
     }
-    markLead(event, opts.formType);
+    markLead(event, opts.formType, result.id);
     return succeed();
   };
 

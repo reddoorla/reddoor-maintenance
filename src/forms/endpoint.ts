@@ -127,7 +127,7 @@ export function createIngestEndpoint(
       console.error(`[forms-ingest] ${payload.formType} → ${result.status}: ${result.error}`);
       return json({ ok: false, error: failed }, { status: 502 });
     }
-    markLead(event, payload.formType);
+    markLead(event, payload.formType, result.id);
     return json({ ok: true });
   };
 }
