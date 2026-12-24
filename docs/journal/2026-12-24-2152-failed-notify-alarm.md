@@ -4,7 +4,7 @@ Landed in reddoorla/reddoor-maintenance (this PR), part 1 of the workspace brief
 
 On 2026-11-10 two people wrote in through reddoorla.com, the notification send failed for both, and both were stored with `notify_status = 'failed'`. Nothing read that value. The bounce alarm counts `bounced` only, so the two leads sat there, status `new`, for 44 days, until the Reddoor-wide review found them.
 
-**Why it rides the bounce count instead of getting its own.** `NotifyBounceCounts` already reaches the nightly digest, the cockpit, the site page and the morning report. One optional `failed` number on it reaches all four with no migration and no new wiring. It gets its own item (`notify-failed:<site>:<newest lead's time>`) and its own words, because the fix differs: a bounce means a bad address, a failed send means a lead to read now.
+**Why it rides the bounce count instead of getting its own.** `NotifyBounceCounts` already reaches the nightly digest, the cockpit, the site page and the morning report. One optional `failed` field on it (how many, and when the newest came in) reaches all four with no migration and no new wiring. It gets its own item (`notify-failed:<site>:<newest lead's time>`) and its own words, because the fix differs: a bounce means a bad address, a failed send means a lead to read now.
 
 **One is enough, and age does not clear it.** The bounce alarm needs two inside 14 days. A failed send gets neither allowance. A 14-day window would have dropped the two 11-10 rows a month ago, and they are the case this exists for. The existing acknowledge button on the submission clears it, and so does marking the lead as spam. Marking the row read does not, because opening a lead is not the same as someone having answered it.
 
@@ -13,7 +13,7 @@ On 2026-11-10 two people wrote in through reddoorla.com, the notification send f
 **What the review caught.** Three reviewers, two majors, both reproduced and both from the missing age limit or the threshold of one.
 
 - The alarm said to acknowledge the lead on the site page, but that page lists the newest 25 (the reads behind it stop at 200). A lead behind 25 newer ones raised an alarm nobody could clear from there. Every unacknowledged failed lead is now on the page, however old.
-- On the count alone, acknowledging one lead and having another fail before the next digest left the same key and the same number, so the digest saw nothing new and was not sent. The newest failed lead's time is now part of the key. The cost: acknowledging the newest while an older one is still open makes the older one read as new once.
+- On the count alone, acknowledging one lead and having another fail before the next digest left the same key and the same number, so the digest saw nothing new and was not sent. The newest failed lead's time is now part of the key. The cost: acknowledging the newest while an older one is still open makes the older one read as new once, and a new failure restarts the item's "first flagged" date even while an older lead is still open.
 
 **Left as it is.** After an acknowledge, the site page clears at once and the overview clears at the next nightly digest, because it reads the nightly roll-up. Bounces have always worked that way.
 

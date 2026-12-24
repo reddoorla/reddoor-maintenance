@@ -15,7 +15,7 @@ export function isVisibleInStrip(s: SubmissionRow): boolean {
 
 /** A lead whose notification failed to send and nobody has acknowledged: what the
  *  `notify-failed:` alarm counts, so every list that alarm points at must show the
- *  row however old it is. `undelivered` in db/submissions.ts is the SQL twin. PURE. */
+ *  row however old it is. `unsentLead` in db/submissions.ts is the SQL twin. PURE. */
 export function isUnsentLead(s: SubmissionRow): boolean {
   return (
     s.notifyStatus === "failed" && !s.bounceAckAt && s.status !== "spam" && s.status !== "spam_auto"
