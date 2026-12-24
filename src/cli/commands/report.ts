@@ -176,10 +176,15 @@ export async function runReportCommand(
       listSendableReports,
       listApprovedUnqueuedReports,
       listSites,
+      listAllReports,
+      getReportById,
+      approveUnattended,
       claimReportForSend,
       releaseSendClaim,
     } = await import("../../db/fleet-state.js");
     const { loadHeaderImage } = await import("../../db/header-images.js");
+    const { approveCleanReports } = await import("../../reports/unattended.js");
+    const { rerenderReport } = await import("../../reports/send/rerender.js");
     // #646 step 4: the queue, the roster and the header plate all come from Turso,
     // over ONE connection opened on the first of those reads and closed when the
     // run ends.
@@ -191,6 +196,27 @@ export async function runReportCommand(
     const getFleetDb = async (): Promise<FleetDb> => (held.db ??= await openDb(readDbConfig()));
     try {
       return await sendApprovedReports({
+        approveUnattended: async (now) => {
+          const db = await getFleetDb();
+          // Evidence, scores and the body only. The send step holds no Google
+          // credentials, and leads refreshed without GA would cover other days than it.
+          const {
+            measureSearch: _s,
+            measureVisits: _v,
+            measureLeads: _l,
+            ...refreshDeps
+          } = await bindRerender(db);
+          return approveCleanReports(
+            {
+              roster: () => listSites(db),
+              allReports: () => listAllReports(db),
+              refresh: async (id) => (await rerenderReport(refreshDeps, id)).status,
+              getReport: (id) => getReportById(db, id),
+              approve: (id, dueOn, at) => approveUnattended(db, id, dueOn, at),
+            },
+            now,
+          );
+        },
         sendable: async () => listSendableReports(await getFleetDb()),
         approvedUnqueued: async () => listApprovedUnqueuedReports(await getFleetDb()),
         roster: async () => listSites(await getFleetDb()),

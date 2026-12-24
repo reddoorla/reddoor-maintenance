@@ -1,5 +1,6 @@
 // src/reports/digest.ts
 import { isPendingApproval, redatedMove, type ReportRow } from "./report-row.js";
+import { sendsOnItsOwn } from "./unattended.js";
 import type { NotifyBounceCounts } from "../db/submissions.js";
 import { isDashboardVisible, siteSlug, type WebsiteRow } from "../fleet/site-row.js";
 import { defaultResendClient, type ResendClient } from "./send/resend.js";
@@ -104,11 +105,14 @@ function readySection(items: ReadyItem[]): string {
           : `its approval was taken back for a due-date move ${m.from.slice(5)} → ${m.to.slice(5)} that did not finish`
         : null;
       const movedHtml = moveText ? ` <span style="color:${GREY}">(${esc(moveText)})</span>` : "";
+      const ownHtml = it.sendsOnItsOwn
+        ? ` <span style="color:${GREY}">(no click needed: sends on its own ${esc(it.sendsOnItsOwn)})</span>`
+        : "";
       return `
       <tr>
         <td style="color:${GREY};font-family:helvetica,sans-serif;font-size:16px;line-height:24px;padding-bottom:8px">
           <strong style="color:#222">${esc(it.siteName)}</strong> — ${esc(it.reportType)} (${esc(it.period)})
-          — ${link}${ageHtml}${movedHtml}
+          — ${link}${ageHtml}${movedHtml}${ownHtml}
         </td>
       </tr>`;
     })
@@ -885,12 +889,14 @@ export async function runDigest(
             ? false
             : null
         : null;
+      const own = sendsOnItsOwn(site, r, reports, today);
       readyForYourYes.push({
         siteName: site.name,
         reportType: r.reportType,
         period: r.period ?? "—",
         dashboardUrl: slug ? `${baseUrl}/s/${slug}` : `${baseUrl}${TRIAGE_PATH}`,
         ...(move && moveEnd !== null ? { dueMoved: { ...move, finished: moveEnd } } : {}),
+        ...(own !== null ? { sendsOnItsOwn: own } : {}),
       });
       readyAsks.push(
         move && moveEnd !== null

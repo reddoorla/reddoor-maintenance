@@ -39,7 +39,11 @@ import {
   pacificTimeOfCron,
 } from "../../../../src/dashboard/nightly-schedule.js";
 import { DEFAULT_COPY } from "../../../../src/reports/copy.js";
-import { isPendingApproval, type ReportRow } from "../../../../src/reports/report-row.js";
+import {
+  isPendingApproval,
+  UNATTENDED_BY,
+  type ReportRow,
+} from "../../../../src/reports/report-row.js";
 import { nextDueDate } from "../../../../src/reports/due.js";
 import type { SubmissionRow } from "../../../../src/reports/submission-row.js";
 import { isLeadFormType } from "../../../../src/forms/types.js";
@@ -886,7 +890,10 @@ function reportsView(model: CockpitModel, reports: ReportRow[] | null, now: Date
   const real = sentRows.filter((r) => !isTestSend(r));
   // Compared as instants: "…:00Z" and "…:00.000Z" are one moment but not one string.
   const approvedFirst = real.filter(
-    (r) => r.approvedAt !== null && Date.parse(r.approvedAt) <= Date.parse(r.sentAt!),
+    (r) =>
+      r.approvedAt !== null &&
+      r.approvedBy !== UNATTENDED_BY &&
+      Date.parse(r.approvedAt) <= Date.parse(r.sentAt!),
   );
   return {
     checks: DEFAULT_COPY.maintenanceChecks.map((name) => {
@@ -2899,7 +2906,7 @@ export const HOW_WE_COUNT: ReadonlyArray<{ term: string; text: string }> = [
   },
   {
     term: "Reports sent",
-    text: 'Reports that went out to clients, less every test send (one whose approval is marked "test send", as the August ones were). Approved first means one of us said yes before it went; the rest went without that yes.',
+    text: 'Reports that went out to clients, less every test send (one whose approval is marked "test send", as the August ones were). Approved first means one of us said yes before it went; the rest went without that yes, as a Maintenance report with nothing wrong does on its due date.',
   },
   {
     term: "Checks per report",

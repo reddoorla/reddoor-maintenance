@@ -627,7 +627,7 @@ Nothing is written and nothing is sent.
    reddoor-maint report --send-ready
    ```
 
-   Renders + sends every report with `draft_ready` and `approved_to_send` set and no `sent_at`. Stamps `sent_at` (and the Resend message id) on each; its delivery status reads `pending` until the webhook reports.
+   Renders + sends every report with `draft_ready` and `approved_to_send` set and no `sent_at`. Before that it approves, without a click, each Maintenance report that is due and has no blockers, re-checked against the site's current health; a report with a note, an override, a hidden analytics block, or a site's first report waits for the click (`src/reports/unattended.ts`). Stamps `sent_at` (and the Resend message id) on each; its delivery status reads `pending` until the webhook reports.
 
 5. **Delivery status updates automatically** via the Resend webhook (Netlify Function at `netlify/functions/resend-webhook.mts`) — the report's `delivery_status` flips to `delivered` / `bounced` / `complained` as events arrive. Deploy procedure: see [Site deployment](#site-deployment-netlify--resend) below.
 

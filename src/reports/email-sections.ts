@@ -1,6 +1,9 @@
 import { escapeHtml } from "../util/html.js";
 import { CHECK_CID } from "./maintenance-email/assets/index.js";
 import type { ReportData } from "./types.js";
+import { gaCountVisible } from "./analytics-visible.js";
+
+export { gaCountVisible };
 
 /**
  * Shared MJML section builders for the report family of emails (maintenance/testing report,
@@ -177,17 +180,6 @@ function trendLine(color: string, text: string): string {
 /** A 12px muted footnote line (the SEO call-to-action / Lighthouse note style). */
 function footnoteLine(text: string): string {
   return `<mj-text color="${GREY}" font-family="helvetica, sans-serif" font-size="12px" font-weight="300" padding-top="24px" padding-bottom="36px" line-height="20px">${text}</mj-text>`;
-}
-
-/** True when the GA user count is worth showing: a count exists AND the previous window is not a
- *  literal 0. A zero last period means the tag wasn't collecting for a full window yet (new
- *  property, mid-window install), so any count/trend is partial-window noise — suppress it until
- *  a real comparison exists. `previous === undefined` (GA gave no prior window) still shows. PURE. */
-export function gaCountVisible(opts: {
-  current?: number | undefined;
-  previous?: number | undefined;
-}): boolean {
-  return opts.current !== undefined && opts.previous !== 0;
 }
 
 /** True when the analytics block has at least one real datum to show — a visible GA user count

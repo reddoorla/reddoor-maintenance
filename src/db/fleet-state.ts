@@ -37,6 +37,7 @@ import {
   toReportType,
   parseAutoEvidence,
   REDATED_BY_LIKE,
+  UNATTENDED_BY,
   type ReportRow,
   type DeliveryStatus,
 } from "../reports/report-row.js";
@@ -904,6 +905,37 @@ export async function patchReportIfOpen(
     .where("draft_ready", "=", 1);
   if (guard === "withdrawable") q = q.where("approved_to_send", "=", 0);
   const res = await q.executeTakeFirst();
+  return res.numUpdatedRows > 0n;
+}
+
+/** R19: the approval a clean Maintenance report gets from the send run itself. Every
+ *  condition the run decided on that a person can change is in the WHERE (a note, an
+ *  override, a take-back of his own, a withdraw, a moved due date), so a change that
+ *  lands after the read wins and the report waits. Returns whether a row matched. */
+export async function approveUnattended(
+  db: Db,
+  reportId: string,
+  dueOn: string,
+  at: Date,
+): Promise<boolean> {
+  const res = await db
+    .updateTable("reports")
+    .set({ approved_to_send: 1, approved_at: at.toISOString(), approved_by: UNATTENDED_BY })
+    .where("id", "=", reportId)
+    .where("report_type", "=", "Maintenance")
+    .where("due_on", "=", dueOn)
+    .where("draft_ready", "=", 1)
+    .where("approved_to_send", "=", 0)
+    .where("sent_at", "is", null)
+    .where("withdrawn_at", "is", null)
+    .where("send_override", "=", 0)
+    .where("override_at", "is", null)
+    .where(sql<string>`trim(coalesce(commentary, ''))`, "=", "")
+    .where(sql<string>`trim(coalesce(subject_override, ''))`, "=", "")
+    .where((eb) =>
+      eb.or([eb("unapproved_by", "is", null), eb("unapproved_by", "like", REDATED_BY_LIKE)]),
+    )
+    .executeTakeFirst();
   return res.numUpdatedRows > 0n;
 }
 

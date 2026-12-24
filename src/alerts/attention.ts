@@ -25,6 +25,8 @@ export type ReadyItem = {
    *  (both `YYYY-MM-DD`). `finished` is false while the row is still on the
    *  old date: the re-render or its write did not land. */
   dueMoved?: { from: string; to: string; finished: boolean };
+  /** R19: when it sends without a click (`sendsOnItsOwn`); absent when it waits for one. */
+  sendsOnItsOwn?: string;
 };
 
 /** Severity of a "Needs attention" entry. `critical` sorts above `warning`. */

@@ -1036,3 +1036,58 @@ describe("sendApprovedReports — P1-117 hold to due date", () => {
     expect(res.output).toContain("• held");
   });
 });
+
+describe("sendApprovedReports — unattended approvals (R19)", () => {
+  const now = () => new Date("2026-05-27T16:07:00Z");
+
+  it("runs before the queue is read, so a report it approves goes in the same send", async () => {
+    const seed = {
+      Reports: [reportRow({ "Approved to send": false })],
+      Websites: [siteRow()],
+    };
+    const h = harness(seed);
+    const { client, captured } = captureClient();
+    const result = await sendApprovedReports({
+      ...h.io,
+      resend: client,
+      now,
+      approveUnattended: async (at) => {
+        expect(at).toEqual(now());
+        seed.Reports[0]!.fields["Approved to send"] = true;
+        return { lines: ["• clean on its due date"], failed: false };
+      },
+    });
+    expect(captured).toHaveLength(1);
+    expect(result.code).toBe(0);
+    expect(result.output).toContain("• clean on its due date");
+  });
+
+  it("a failure reds the run and still sends what a person approved", async () => {
+    const h = harness({ Reports: [reportRow()], Websites: [siteRow()] });
+    const { client, captured } = captureClient();
+    const result = await sendApprovedReports({
+      ...h.io,
+      resend: client,
+      now,
+      approveUnattended: async () => {
+        throw new Error("no database");
+      },
+    });
+    expect(captured).toHaveLength(1);
+    expect(result.code).toBe(1);
+    expect(result.output).toMatch(/^✗ could not check .*no database/m);
+  });
+
+  it("with an empty queue, a failure still reds the run, and a waiting line does not", async () => {
+    const h = harness({ Reports: [], Websites: [siteRow()] });
+    const run = (failed: boolean) =>
+      sendApprovedReports({
+        ...h.io,
+        resend: captureClient().client,
+        now,
+        approveUnattended: async () => ({ lines: ["a line"], failed }),
+      });
+    expect(await run(true)).toEqual({ output: "a line", code: 1 });
+    expect(await run(false)).toEqual({ output: "a line\nNo reports ready to send.", code: 0 });
+  });
+});

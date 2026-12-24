@@ -134,6 +134,10 @@ export function parseAutoEvidence(raw: unknown): Record<string, EvidenceRecord> 
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/** R19: the `approved_by` of a report the send run approved itself
+ *  (`approveCleanReports`), so no count of what a person approved includes it. */
+export const UNATTENDED_BY = "unattended: clean on its due date";
+
 const REDATED_BY = "nightly: due date moved";
 
 /** #2157: whether a stored `unapproved_by` is the nightly's take-back marker

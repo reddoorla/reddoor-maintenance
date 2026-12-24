@@ -323,6 +323,30 @@ describe("runDigest", () => {
     expect(stale).not.toContain("due-date move");
   });
 
+  it("says which report needs no click, and when it sends (R19)", async () => {
+    const send = async (over: Record<string, unknown>) => {
+      const sent = {
+        ...readyReport({ "Report ID": "R0", "Approved to send": true, "Sent at": "2026-03-01" }),
+        id: "rec_report_sent",
+      };
+      const ga = { "GA users (period)": 420, "GA users (prev period)": 400 };
+      const tables = {
+        Reports: [sent, readyReport({ "Due on": "2020-01-06", ...ga, ...over })],
+        Websites: [siteRow({ Status: "maintained", "maintenence freq": "Quarterly" })],
+      };
+      const { client, captured } = captureClient();
+      await runDigest({
+        digestState: memoryDigestState(),
+        ...io(tables),
+        resend: client,
+        baseUrl: "https://reddoor-maintenance.netlify.app",
+      });
+      return captured[0]!.html;
+    };
+    expect(await send({})).toContain("(no click needed: sends on its own at the next send)");
+    expect(await send({ Commentary: "a note" })).not.toContain("no click needed");
+  });
+
   it("sends a digest (Needs attention) when an APPROVED report has send blockers", async () => {
     const tables = {
       Reports: [approvedReport()],

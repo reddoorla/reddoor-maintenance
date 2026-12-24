@@ -353,7 +353,7 @@ describe("the fixture's values, pinned as literals", () => {
       "3 kinds of check ran on the night of Oct 26, reaching up to 2 sites",
     );
     expect(one(DOC, 'span[data-term="Times"]')).toBe(
-      "The run starts at 11:07pm PT, and reports a person has approved go out at 9:07am PT.",
+      "The run starts at 11:07pm PT, and reports go out at 9:07am PT: the ones a person has approved, and Maintenance reports with nothing wrong on their due date.",
     );
   });
 
@@ -642,7 +642,7 @@ describe("no count is typed into the page (the sentinel render)", () => {
 
   it("the run's start and send times are each in their own place", () => {
     expect(one(SDOC, '[data-term="Times"]')).toBe(
-      `The run starts at ${sent("nightly.startsAt")}, and reports a person has approved go out at ${sent("nightly.sendsAt")}.`,
+      `The run starts at ${sent("nightly.startsAt")}, and reports go out at ${sent("nightly.sendsAt")}: the ones a person has approved, and Maintenance reports with nothing wrong on their due date.`,
     );
   });
 

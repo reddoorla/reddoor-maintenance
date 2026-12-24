@@ -67,6 +67,10 @@ export type OrchestrateOptions = {
    *  queue returned "No reports ready to send." with exit 0 whether or not an
    *  approval existed. The CLI wires it; a test that omits it skips the check. */
   approvedUnqueued?: () => Promise<Array<{ id: string; reportId: string }>>;
+  /** R19: approves the clean Maintenance reports due today (`approveCleanReports`),
+   *  before the queue is read. The CLI wires it; a caller that omits it sends only what
+   *  a person approved. */
+  approveUnattended?: (now: Date) => Promise<{ lines: string[]; failed: boolean }>;
   /** The clock the due-date hold reads (P1-117). Defaults to the real time;
    *  tests pin it. */
   now?: () => Date;
@@ -76,6 +80,18 @@ export async function sendApprovedReports(
   options: OrchestrateOptions,
 ): Promise<{ output: string; code: number }> {
   const client = options.resend ?? defaultResendClient();
+
+  const now = (options.now ?? (() => new Date()))();
+  // R19. A failure here reds the run and never stops what a person approved.
+  let unattended: { lines: string[]; failed: boolean } = { lines: [], failed: false };
+  try {
+    unattended = (await options.approveUnattended?.(now)) ?? unattended;
+  } catch (e) {
+    unattended = {
+      lines: [`✗ could not check for reports to send unattended: ${(e as Error).message}`],
+      failed: true,
+    };
+  }
 
   const sendable = await options.sendable();
   // #1613. What the queue cannot see. A failed read of it reds the run, but never
@@ -94,7 +110,9 @@ export async function sendApprovedReports(
     ];
   }
   if (sendable.length === 0) {
-    if (invisibleLines.length > 0) return { output: invisibleLines.join("\n"), code: 1 };
+    if (invisibleLines.length > 0 || unattended.failed) {
+      return { output: [...unattended.lines, ...invisibleLines].join("\n"), code: 1 };
+    }
     // #1613. An empty queue from a store that holds no sites is not a quiet day:
     // it is an empty or wrong database, and every approval is somewhere else.
     if ((await options.roster()).length === 0) {
@@ -105,15 +123,14 @@ export async function sendApprovedReports(
         code: 1,
       };
     }
-    return { output: "No reports ready to send.", code: 0 };
+    return { output: [...unattended.lines, "No reports ready to send."].join("\n"), code: 0 };
   }
 
   const websites = await options.roster();
   const sites = new Map(websites.map((w) => [w.id, w]));
 
-  const lines: string[] = [...invisibleLines];
-  let anyFailed = invisibleLines.length > 0;
-  const now = (options.now ?? (() => new Date()))();
+  const lines: string[] = [...unattended.lines, ...invisibleLines];
+  let anyFailed = unattended.failed || invisibleLines.length > 0;
   for (const report of sendable) {
     // P1-28: the queue's WHERE already drops a withdrawn row; this is the
     // backstop for any other `sendable` source.
