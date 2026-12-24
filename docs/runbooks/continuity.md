@@ -60,12 +60,21 @@ central scheduler for the whole fleet. Times are UTC. All but
 
 Since P1-38 (2026-10-08) the fleet nightlies have no cron of their own: GitHub's `schedule`
 started them 5–9 h late. Two Netlify scheduled functions in this repo's dashboard fire them with
-the dashboard's `GH_TOKEN`. `nightly-clock` (`7 6 * * *`) dispatches `fleet-nightly`, which runs
+the dashboard's `GH_TOKEN` (or a GitHub App, below). `nightly-clock` (`7 6 * * *`) dispatches `fleet-nightly`, which runs
 the rows marked "conducted" in that order, each after the last finishes, and ends with
 `daily-reports` in `mode=draft`. `nightly-send-clock` (`7 16 * * *`) dispatches `daily-reports` in
 `mode=send`. If the Netlify site, its functions or `GH_TOKEN` stop working, the two GitHub crons
 marked "fallback" still run, late, and their runs fail with `clock-missed` / `send-clock-missed`
 so the tracking issue says so.
+
+Three alarms email the operator sooner than that. A clock whose dispatch is refused emails the
+error itself. After its dispatch, `nightly-clock` asks GitHub when
+`GH_TOKEN` expires, and emails every night from 14 days out until it is replaced. `nightly-clock-watch`
+(`37 6,7,16,17 * * *`, 30 and 90 minutes after each clock) reads this public repo's run list with no
+token at all and emails when a clock started nothing. It is a Netlify function too, so if Netlify
+itself or Resend is down only the two fallback crons notice. The clocks dispatch with `GH_TOKEN`, or, when
+`CLOCK_APP_ID` and `CLOCK_APP_KEY` are both set on the Netlify site, with a GitHub App's one-hour
+token, which leaves nothing to renew. Only one of the pair stops both clocks.
 
 | cron                                                       | workflow                  | what it does                                                                                                                                                                                                                                                                                                    | tracking issue it files on failure                                                                                                                                                                                                                                      |
 | ---------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
