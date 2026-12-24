@@ -73,6 +73,9 @@ export type AttentionItem = {
     /** #912. The nightly `roster-urls` probe: `url-unresolved:<siteId>` for a fresh
      *  `fail`, and one fleet-wide `url-probe-stale` when stamps age out. */
     | "url"
+    /** O02-11. One fleet-wide `github-signals-stale`: the GitHub sweep has aged out,
+     *  so the Renovate and default-branch CI items are missing, not clean. */
+    | "github-signals"
     /** P1-78b. A maintained site's latest production deploy failed: new content
      *  never ships. An item (not only a card flag) so it is dated and mailed. */
     | "deploy"

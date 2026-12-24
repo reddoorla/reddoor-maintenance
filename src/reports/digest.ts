@@ -12,6 +12,7 @@ import {
   collectLighthouseAlerts,
   collectRenovateAlerts,
   collectCiAlerts,
+  collectGitHubSignalsStale,
   collectAnalyticsFailures,
   collectTurnstileGuardrailAlerts,
   collectNotifyBounceAlerts,
@@ -722,6 +723,7 @@ export async function collectAttention(deps: CollectAttentionDeps): Promise<Atte
     ...runCollector("lighthouse", () => collectLighthouseAlerts(websites, deps.baseUrl)),
     ...runCollector("renovate", () => collectRenovateAlerts(websites, deps.baseUrl, now)),
     ...runCollector("ci", () => collectCiAlerts(websites, deps.baseUrl, now)),
+    ...runCollector("github-signals", () => collectGitHubSignalsStale(websites, deps.baseUrl, now)),
     ...runCollector("analytics", () => collectAnalyticsFailures(websites, deps.baseUrl, now)),
     ...runCollector("turnstile", () =>
       collectTurnstileGuardrailAlerts(websites, deps.baseUrl, now),

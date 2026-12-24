@@ -34,6 +34,8 @@ function dashboardUrl(baseUrl: string, siteName: string): string {
  * delivery signals come from other sweeps and are unaffected.
  */
 const GITHUB_SIGNALS_STALE_DAYS = 3;
+/** The key of the one fleet item that says the sweep itself is behind. */
+export const GITHUB_SIGNALS_STALE_KEY = "github-signals-stale";
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /** True when a site's GitHub-signals sweep is too old (or never ran) to trust the
@@ -397,6 +399,38 @@ export function collectCiAlerts(
     });
   }
   return items;
+}
+
+/**
+ * O02-11. The two collectors above skip a row whose GitHub sweep is stale, so three
+ * days after the sweep stops both alerts vanish and the digest reads cleaner. One
+ * fleet item, `github-signals-stale`, says so, on the pattern of `url-probe-stale`:
+ * `metric` is the count of stale rows, and a never-swept row counts only while no row
+ * is fresh (a site added since the last sweep is not an outage, and neither is one repo whose
+ * probe has never worked, which this item therefore does not name). Scope is what the
+ * sweep covers: a non-archived row with a repo. PURE.
+ */
+export function collectGitHubSignalsStale(
+  sites: WebsiteRow[],
+  baseUrl: string,
+  now: Date = new Date(),
+): AttentionItem[] {
+  const covered = sites.filter((s) => !isArchivedStatus(s.status) && s.gitRepo);
+  const behind = covered.filter((s) => gitHubSignalsStale(s.githubSignalsAt, now));
+  const anyFresh = behind.length < covered.length;
+  const stale = behind.filter((s) => s.githubSignalsAt !== null || !anyFresh).length;
+  if (stale === 0) return [];
+  return [
+    {
+      key: GITHUB_SIGNALS_STALE_KEY,
+      kind: "github-signals",
+      siteName: "(fleet)",
+      title: `GitHub sweep is over ${GITHUB_SIGNALS_STALE_DAYS} days old or has never run on ${stale} of ${covered.length} repos, so failing Renovate PRs and default-branch CI are not shown for them — check fleet-lighthouse's "Sweep GitHub signals to Turso" step`,
+      url: `${baseUrl.replace(/\/$/, "")}${TRIAGE_PATH}`,
+      severity: "warning",
+      metric: stale,
+    },
+  ];
 }
 
 /**
