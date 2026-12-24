@@ -14,6 +14,7 @@ import {
   formatOutcome,
   parseDesignRulesArgs,
 } from "../src/audits/design-rules/cli.js";
+import { launchBrowser } from "../src/util/analytics-block.js";
 
 const args = parseDesignRulesArgs(process.argv.slice(2));
 if ("error" in args) {
@@ -23,7 +24,7 @@ if ("error" in args) {
 
 let browser: Browser;
 try {
-  browser = await chromium.launch();
+  browser = await launchBrowser(chromium);
 } catch (error) {
   console.error(`UNMEASURED: the browser did not launch: ${String(error).split("\n")[0]}`);
   process.exit(2);

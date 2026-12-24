@@ -19,3 +19,7 @@ export const SIGNUP_FORM_TYPES = ["newsletter", "rsvp"] as const;
 export function isLeadFormType(t: FormType): boolean {
   return !(SIGNUP_FORM_TYPES as readonly string[]).includes(t);
 }
+
+/** The id the ingest answers for a `testMode` probe, which it accepts and never
+ *  stores. */
+export const TEST_MODE_ID = "test-mode";

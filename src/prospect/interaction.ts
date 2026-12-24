@@ -430,9 +430,10 @@ export async function probeForms(deps: InteractionDeps): Promise<FormProbe | nul
  * `intercept` is the whole safety argument, so it is worth being precise about
  * what it stops. A form submission is either a navigation (a plain `<form>`) or
  * an XHR/fetch to the site's own origin (every JS form library). Both are
- * aborted. Third-party GETs — fonts, images, an analytics beacon — are let
+ * aborted. Third-party GETs — fonts, images, a tag's script — are let
  * through, because blocking them changes how the page behaves without making
- * anyone safer.
+ * anyone safer. (Google Analytics hits are refused by the browser itself, see
+ * `util/analytics-block.ts`.)
  *
  * What is counted as an attempt is narrower still: only navigations and
  * same-origin non-GETs. An analytics POST to a third party fires on all sorts
@@ -528,9 +529,9 @@ export function pageInteractionDeps(
       // Returning nothing leaves Playwright nothing to await, and the abort or
       // continue still lands a tick later. The decision is made synchronously
       // so `blocked` is accurate the instant the request is seen.
-      await router.route("**/*", (route) => {
+      const holdSubmissions = (route: import("@playwright/test").Route): void => {
         if (!armed) {
-          void route.continue().catch(() => {});
+          void route.fallback().catch(() => {});
           return;
         }
         let stop: boolean;
@@ -623,8 +624,9 @@ export function pageInteractionDeps(
         }
         if (stop) stopped++;
         if (stop && looksLikeSubmission) submissions++;
-        void (stop ? route.abort() : route.continue()).catch(() => {});
-      });
+        void (stop ? route.abort() : route.fallback()).catch(() => {});
+      };
+      await router.route("**/*", holdSubmissions);
 
       return {
         blocked: () => submissions,
@@ -658,17 +660,17 @@ export function pageInteractionDeps(
           // lib on the declaration build, which does not have one.
           await withTimeout(page.evaluate(`(${REMOVE_MARKER})()`), 5_000);
 
-          // `unrouteAll`, NOT `unroute`, and with `ignoreErrors`.
+          // This route BY NAME, never `unrouteAll`: the context's other route is
+          // the analytics block (src/util/analytics-block.ts), and clearing it
+          // would count the rest of the crawl in the prospect's GA4.
           //
-          // This is the deadlock. `page.unroute` waits for route handlers that
-          // are still in flight, and the reload above leaves several — so the
-          // SECOND probe on a given page object hung here forever, taking a
-          // twenty-page crawl down with it. It reproduced two runs in four and
-          // never in a unit test, because the fakes have no router at all.
+          // An unroute that waited for handlers still in flight once hung here
+          // on the SECOND probe of a page, taking a twenty-page crawl down.
+          // `holdSubmissions` returns nothing to wait for.
           // Short, because it is now only tidying: the handler above is
           // already inert, so a timeout here costs nothing but a registration
           // that passes everything through.
-          await withTimeout(router.unrouteAll({ behavior: "ignoreErrors" }), 3_000);
+          await withTimeout(router.unroute("**/*", holdSubmissions), 3_000);
         },
       };
     },

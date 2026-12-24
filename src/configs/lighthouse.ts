@@ -1,3 +1,5 @@
+import { LIGHTHOUSE_BLOCKED_URLS } from "../util/analytics-block.js";
+
 export const lighthouseConfig = {
   ci: {
     collect: {
@@ -23,6 +25,7 @@ export const lighthouseConfig = {
       settings: {
         preset: "desktop",
         skipAudits: ["uses-http2"],
+        blockedUrlPatterns: LIGHTHOUSE_BLOCKED_URLS,
       },
     },
     assert: {

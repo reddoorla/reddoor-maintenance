@@ -1,5 +1,10 @@
+import { parse } from "node-html-parser";
 import type { WebsiteRow } from "../fleet/site-row.js";
-import { analyticsOptedOut, searchConsoleOptedOut } from "../fleet/opt-outs.js";
+import {
+  analyticsOptedOut,
+  customDomainOptedOut,
+  searchConsoleOptedOut,
+} from "../fleet/opt-outs.js";
 import { headerImageFindings, recipientFindings } from "../reports/preflight.js";
 import { gtagLoaderIds, type PropertyRead, type TagProbe } from "../audits/analytics.js";
 import { siteHostnames } from "../client/site-host.js";
@@ -7,6 +12,7 @@ import { isCalendarDate } from "../dashboard/site-details.js";
 import { addMonths, MONTHS } from "../reports/due.js";
 import { isPreLaunch } from "../fleet/site-row.js";
 import { prismicTokenEnvName } from "../prismic/models/token.js";
+import { isNetlifyAppUrl } from "../util/url.js";
 
 /**
  * Is this site ready to launch?
@@ -34,6 +40,7 @@ export const LAUNCH_CHECK_STEPS = [
   "header-image",
   "ga-property",
   "ga-tag",
+  "canonical",
   "privacy",
   "search-console",
   "prismic-token",
@@ -43,8 +50,10 @@ export type LaunchCheckStep = (typeof LAUNCH_CHECK_STEPS)[number];
 export type LaunchCheckState = "ok" | "missing" | "unverified";
 export type LaunchCheckLine = { step: LaunchCheckStep; state: LaunchCheckState; detail: string };
 
-/** A fetched page: the status after redirects, the url it ended on, and the body. */
-export type FetchedPage = { status: number; url: string; body: string };
+/** A fetched page: the status after redirects, the url it ended on, the body, and whether
+ *  Netlify served it. Every fleet site is on Netlify, so a page from anywhere else is the
+ *  host the domain has not left yet. */
+export type FetchedPage = { status: number; url: string; body: string; netlify: boolean };
 
 /** The web streams of a GA4 property, as the Admin API lists them. */
 export type StreamRead =
@@ -156,7 +165,76 @@ function checkUrl(row: WebsiteRow, home: FetchedPage | Error | null): LaunchChec
     );
   }
   if (!is2xx(home.status)) return line("url", "missing", `GET ${row.url} answered ${home.status}`);
-  return line("url", "ok", `${row.url} answers ${home.status}`);
+  if (!home.netlify) {
+    return line(
+      "url",
+      "missing",
+      `${row.url} answers ${home.status}, but it is not served by Netlify: the domain still points at another host. Cut the DNS over.`,
+    );
+  }
+  if (isNetlifyAppUrl(row.url) && !customDomainOptedOut(row)) {
+    return line(
+      "url",
+      "missing",
+      `${row.url} is the netlify.app address, so no custom domain is recorded. Record the client's domain once it is cut over, or accept \`no custom domain\` on the row.`,
+    );
+  }
+  return line("url", "ok", `${row.url} answers ${home.status} from Netlify`);
+}
+
+/**
+ * Do the home page's canonical and `og:url` name the site's own address? Prerendered pages
+ * take that origin from Netlify's `URL` at BUILD time, so a site built before its domain was
+ * added keeps naming the `noindex` netlify.app mirror until something rebuilds it (Julia
+ * Johnson, 2026-12-16). The host must be the row's exactly: the
+ * www twin is a different address to Google. A page that names neither points nowhere wrong.
+ */
+function checkCanonical(row: WebsiteRow, home: FetchedPage | Error | null): LaunchCheckLine {
+  if (
+    home instanceof Error ||
+    home === null ||
+    !is2xx(home.status) ||
+    offSite(row, home, row.url) !== null
+  ) {
+    return line("canonical", "unverified", "the home page was not read, so neither was its head");
+  }
+  const servedFrom = home.url || row.url;
+  const root = parse(home.body);
+  const named = [
+    ...root.querySelectorAll("link").flatMap((el) => {
+      const rel = (el.getAttribute("rel") ?? "").toLowerCase().split(/\s+/);
+      return rel.includes("canonical") ? [["canonical", el.getAttribute("href") ?? ""]] : [];
+    }),
+    ...root.querySelectorAll("meta").flatMap((el) => {
+      const key = el.getAttribute("property") ?? el.getAttribute("name") ?? "";
+      return key.trim().toLowerCase() === "og:url"
+        ? [["og:url", el.getAttribute("content") ?? ""]]
+        : [];
+    }),
+  ] as Array<[string, string]>;
+  const origin = httpsOrigin(row.url);
+  const wrong = named.filter(([, value]) => {
+    if (value.trim() === "") return true; // resolves to the page itself, but names nothing
+    try {
+      return new URL(value, servedFrom).origin !== origin;
+    } catch {
+      return true;
+    }
+  });
+  if (wrong.length > 0) {
+    return line(
+      "canonical",
+      "missing",
+      `the home page's ${wrong.map(([what, value]) => `${what} is ${JSON.stringify(value)}`).join(" and its ")}, not on ${origin}. Pages take that address from Netlify when they are built: once the domain's certificate is issued, trigger a production deploy. If a new build still names it, Netlify's primary domain, the row's url or the site's code holds the wrong one.`,
+    );
+  }
+  return line(
+    "canonical",
+    "ok",
+    named.length === 0
+      ? "the home page names no canonical or og:url, so it points at no other host"
+      : `the home page's ${named.map(([what]) => what).join(" and ")} on ${origin}`,
+  );
 }
 
 function checkContact(row: WebsiteRow): LaunchCheckLine {
@@ -376,7 +454,7 @@ async function checkGaProperty(
       return line(
         "ga-property",
         "missing",
-        `the GA4 Data API refused property ${id} for ${subject}: ${trimStop(read.error)}. Grant ${subject} Viewer on the property: every GA_SUBJECT subject must read it, or the failover list does not cover this site.`,
+        `the GA4 Data API refused property ${id} for ${subject}: ${trimStop(read.error)}. Grant ${subject} Viewer on the property: the reports account and every GA_SUBJECT subject must read it.`,
       );
     }
     unsure.push(`${subject}: ${read.kind}, ${read.error}`);
@@ -568,6 +646,24 @@ function linksToOwnPrivacy(row: WebsiteRow, html: string, servedFrom: string): b
   return false;
 }
 
+/** A bracketed run holding a letter: `[effective date]`, `[legal name]`. On one line of the
+ *  rendered text, so a button drawn as `[`, its label and `]` in separate blocks (MSOT's
+ *  "Contact Us") is not one. */
+const PLACEHOLDER = /\[[^[\]\n]*[a-z][^[\]\n]*\]/gi;
+/** What Cloudflare prints in place of an address it hides from bots. */
+const HIDDEN_EMAIL = /^\[email\sprotected\]$/i;
+
+/** The first sign, in the text a visitor reads, that a policy is still a draft: the word
+ *  itself, or a placeholder nobody filled in. Null when there is none. */
+function draftText(html: string): string | null {
+  const root = parse(html);
+  for (const el of root.querySelectorAll("script, style, template, noscript")) el.remove();
+  const text = root.structuredText;
+  const word = text.match(/\bdraft\b.{0,40}/i);
+  if (word) return word[0].trim();
+  return (text.match(PLACEHOLDER) ?? []).find((p) => !HIDDEN_EMAIL.test(p)) ?? null;
+}
+
 async function checkPrivacy(
   row: WebsiteRow,
   deps: LaunchCheckDeps,
@@ -594,6 +690,14 @@ async function checkPrivacy(
   }
   if (!is2xx(page.status)) {
     return line("privacy", "missing", `${origin}/privacy answered ${page.status}`);
+  }
+  const draft = draftText(page.body);
+  if (draft !== null) {
+    return line(
+      "privacy",
+      "missing",
+      `${origin}/privacy still carries draft text: ${JSON.stringify(draft)}`,
+    );
   }
   if (home instanceof Error || home === null || offSite(row, home, row.url) !== null) {
     return line(
@@ -774,6 +878,7 @@ export async function launchCheck(
     checkHeaderImage(row),
     await checkGaProperty(row, deps, subjects),
     await checkGaTag(row, deps, subjects, home),
+    checkCanonical(row, home),
     await checkPrivacy(row, deps, home),
     await checkSearchConsole(row, deps, subjects),
     await checkPrismicToken(row, deps),
