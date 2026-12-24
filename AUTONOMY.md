@@ -60,17 +60,17 @@ Local + reversible-remote. The agent does these freely:
   ([`docs/runbooks/staging-flow.md`](docs/runbooks/staging-flow.md); the
   operator, 2026-10-12, Operator decisions 113).
 - Secrets (`gh secret set`), branch-protection / org / billing changes —
-  including **minting or rotating any Prismic write token**: the fifteen central
+  including **minting or rotating any Prismic write token**: the central
   `PRISMIC_TOKEN_<PRISMIC REPOSITORY NAME>` secrets and each site's own
   `PRISMIC_WRITE_TOKEN`. Named here because the derivation invites a
-  hand-written list and four of the fifteen do not match their repo's directory
+  hand-written list and several do not match their repo's directory
   name; the agent may print the checklist
   (`prismic-models --fleet turso --tokens`, read-only) and never mint from it.
   See [`docs/runbooks/prismic-model-delivery.md`](docs/runbooks/prismic-model-delivery.md).
 - **Prismic model deletes** — always. A model delete destroys published content's
   schema and is not `git revert`-able. The `prismic-models` code has no delete
-  path at all (a module-wide capability guard over `src/prismic/models/` asserts
-  this); deleting a model is a human action in the Prismic dashboard.
+  path, and a test over `src/prismic/models/` catches one added by accident; it
+  is a tripwire, not a guarantee. Deleting a model is a human action in the Prismic dashboard.
 - **Fleet-wide mutations** — any operation that changes more than one client repo
   in one go (a codemod, a `sync-configs` sweep) lands as **per-repo PRs for
   review**, never an unattended mass push. **Any fleet-wide model push outside
