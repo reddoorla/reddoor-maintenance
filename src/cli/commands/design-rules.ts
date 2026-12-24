@@ -7,6 +7,7 @@ import {
   resolveDesignRulesUrls,
 } from "../../audits/design-rules/cli.js";
 import { readSiteConfig } from "../../audits/util/site-config.js";
+import { launchBrowser } from "../../util/analytics-block.js";
 
 export type DesignRulesCommandOptions = {
   /** `--rule R2`, once or more; none means every rule. */
@@ -26,7 +27,7 @@ export type DesignRulesDeps = {
 };
 
 const defaultDeps: DesignRulesDeps = {
-  launch: async () => (await import("@playwright/test")).chromium.launch(),
+  launch: async () => launchBrowser((await import("@playwright/test")).chromium),
   run: runDesignRules,
   readRoutes: async (cwd) => (await readSiteConfig(cwd)).a11yRoutes ?? [],
 };

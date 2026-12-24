@@ -23,6 +23,7 @@ import { SUBMISSION_FORM_TYPES } from "../../../../src/forms/types.js";
 import {
   SITE_STATUS_OPTIONS,
   FREQ_OPTIONS,
+  BILLING_STATE_OPTIONS,
   WATCH_CONDITION_OPTIONS,
   CLEAR_SECRET,
 } from "../../../../src/dashboard/site-details.js";
@@ -474,6 +475,10 @@ function detailRows(site: WebsiteRow, now: Date): DetailRowView[] {
     select("Status", "status", SITE_STATUS_OPTIONS, site.statusRaw),
     select("Maintenance cadence", "maintenanceFreq", FREQ_OPTIONS, site.maintenanceFreq),
     select("Testing cadence", "testingFreq", FREQ_OPTIONS, site.testingFreq),
+    input("Plan name", "planName", site.planName),
+    input("Plan add-ons (comma-separated)", "planAddons", site.planAddons.join(", ")),
+    select("Plan billed", "planPeriod", FREQ_OPTIONS, site.planPeriod),
+    select("Billing state", "billingState", BILLING_STATE_OPTIONS, site.billingState),
     input("Site URL", "url", site.url),
     input("Report recipients (To)", "reportRecipientsTo", site.reportRecipientsTo),
     input("Report recipients (CC)", "reportRecipientsCc", site.reportRecipientsCc),

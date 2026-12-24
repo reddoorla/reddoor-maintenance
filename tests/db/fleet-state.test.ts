@@ -79,6 +79,10 @@ const RICH: RawRecord = {
     "Newsletter Webhook": "https://acme.example.com/api/newsletter",
     "Form Webhook": "https://hooks.zapier.com/hooks/catch/1/acme",
     "Form Webhook Types": ["inquiry", "rsvp"],
+    "Plan name": "Plan A",
+    "Plan add-ons": ["scorecard", "extra hours"],
+    "Plan period": "Quarterly",
+    "Billing state": "Paid up",
     "Mailchimp API Key": "mc-key-1",
     "Mailchimp Audience ID": "aud-1",
     "Notify Routing": JSON.stringify({

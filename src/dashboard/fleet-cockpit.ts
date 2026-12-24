@@ -21,6 +21,8 @@ import {
   collectLighthouseAlerts,
   collectRenovateAlerts,
   collectCiAlerts,
+  collectGitHubSignalsStale,
+  GITHUB_SIGNALS_STALE_KEY,
   collectAnalyticsFailures,
   collectTurnstileGuardrailAlerts,
   collectNotifyBounceAlerts,
@@ -51,7 +53,11 @@ import { markWaiting } from "../alerts/waiting.js";
 import { LEVEL_RANK, levelOf, withLevels, worstLevel, type Level } from "../alerts/ladder.js";
 import { relativeTimeFromNow } from "./relative-time.js";
 import { isNetlifyAppUrl } from "../util/url.js";
-import { ANALYTICS_OPT_OUT_KEYS, SEARCH_CONSOLE_OPT_OUT_KEYS } from "../fleet/opt-outs.js";
+import {
+  ANALYTICS_OPT_OUT_KEYS,
+  NO_CUSTOM_DOMAIN_KEYS,
+  SEARCH_CONSOLE_OPT_OUT_KEYS,
+} from "../fleet/opt-outs.js";
 import { searchConsoleMissingLabel } from "./onboarding.js";
 
 /** P1-78b: the site's place on the severity ladder (src/alerts/ladder.ts), plus the
@@ -268,7 +274,7 @@ export function assignTier(
     candidates.push({
       signal: "no-domain",
       setup: true,
-      acceptKeys: ["no custom domain", "no-domain", "netlify", "netlify.app", "on netlify"],
+      acceptKeys: NO_CUSTOM_DOMAIN_KEYS,
       reason: "on *.netlify.app (no custom domain)",
     });
   }
@@ -780,6 +786,8 @@ function collectFleetAttentionItems(
     ...collectPreflightBlocked(reports, rosterById, baseUrl, now),
     ...collectRenovateAlerts(sites, baseUrl, now),
     ...collectCiAlerts(sites, baseUrl, now),
+    // O02-11. Counted over the whole roster, as the digest does, so the two agree.
+    ...collectGitHubSignalsStale(deadLetterSites, baseUrl, now),
     ...collectAnalyticsFailures(sites, baseUrl, now),
     ...collectTurnstileGuardrailAlerts(sites, baseUrl, now),
     ...collectNotifyBounceAlerts(sites, notifyBounces, baseUrl),
@@ -864,8 +872,8 @@ export function buildSiteAlarmContext(
 ): SiteAlarmContext {
   const sites = [site];
   const sitesById = new Map([[site.id, site]]);
-  // The fleet-wide `url-probe-stale` is about the probe, not this site: it belongs to
-  // no site's page, as it belongs to no card on the cockpit.
+  // The fleet-wide `url-probe-stale` and `github-signals-stale` are about the sweep, not
+  // this site: they belong to no site's page, as they belong to no card on the cockpit.
   const raw = collectFleetAttentionItems(
     sites,
     sitesById,
@@ -877,7 +885,7 @@ export function buildSiteAlarmContext(
     deadLetterOldest,
     sites,
     deps,
-  ).filter((it) => it.key !== "url-probe-stale");
+  ).filter((it) => it.key !== "url-probe-stale" && it.key !== GITHUB_SIGNALS_STALE_KEY);
   const { next } = diffAttention(raw, priorSnapshot, now.toISOString().slice(0, 10));
   const items = withLevels(
     markWaiting(raw, next, now, Object.keys(priorSnapshot).length > 0),
