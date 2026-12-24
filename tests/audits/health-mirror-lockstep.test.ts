@@ -11,6 +11,7 @@ import {
   gitHubSignalsFields,
   nextDueDatesFields,
   rosterUrlFields,
+  registrationFields,
   searchConsoleLookupFields,
 } from "../../src/fleet/site-fields.js";
 import { healthColumnFor, scheduleColumnFor } from "../../src/db/field-map.js";
@@ -126,6 +127,18 @@ describe("every audit-writer column is importer-claimed (dual-write lockstep)", 
     expect(Object.keys(fields)).toHaveLength(3);
     for (const key of Object.keys(fields)) {
       expect(healthColumnFor(key), `unclaimed search-console column '${key}'`).not.toBeNull();
+    }
+  });
+
+  it("registrationFields emits only claimed keys", () => {
+    const fields = registrationFields({
+      domain: "example.com",
+      expiresAt: "2027-02-18T00:00:00.000Z",
+      checkedAt: "2026-12-24T00:00:00.000Z",
+    });
+    expect(Object.keys(fields)).toHaveLength(3);
+    for (const key of Object.keys(fields)) {
+      expect(healthColumnFor(key), `unclaimed registration column '${key}'`).not.toBeNull();
     }
   });
 

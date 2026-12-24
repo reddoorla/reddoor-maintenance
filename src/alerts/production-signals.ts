@@ -8,7 +8,7 @@
 //
 // Where each lands is the plan's ladder table (`levelOf` in ladder.ts places the kinds):
 //   Broken    — uptime, domain, cert-expiring, function-health, cms, render, form
-//   Attention — cert, links, titles, a11y (and its a11y-coverage: items), deps-far
+//   Attention — cert, registration (and registration-unknown), links, titles, a11y (and its a11y-coverage: items), deps-far
 //   Watch     — smoke, deps, search-console
 // Broken and Attention collectors are registered in the cockpit's list AND the digest's
 // `collectAttention` (only the digest writes digest_state, so an item the digest lacks
@@ -24,6 +24,12 @@ import { siteSlug, type WebsiteRow } from "../fleet/site-row.js";
 import type { DepsSite } from "../fleet-daily/types.js";
 import { searchConsoleFreshDays } from "../fleet/search-console-evidence.js";
 import { searchConsoleOptedOut } from "../fleet/opt-outs.js";
+import {
+  REGISTRATION_ALERT_DAYS,
+  REGISTRATION_URGENT_DAYS,
+  registrationDays,
+  watchedDomain,
+} from "../audits/registration.js";
 import { TRIAGE_PATH } from "../dashboard/home-path.js";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -43,6 +49,9 @@ export const CERT_BROKEN_DAYS = 7;
 export const CERT_ATTENTION_DAYS = 20;
 /** A package a major behind for longer than this many calendar days is Attention. */
 export const DEPS_FAR_DAYS = 90;
+
+/** The fleet-wide item for domains whose registration expiry nobody could read. */
+export const REGISTRATION_UNKNOWN_KEY = "registration-unknown";
 
 /** The kinds only the cockpit collects (Watch: no mail, no age needed). Only the digest
  *  writes `digest_state`, so their keys never reach the snapshot, and a diff against it
@@ -185,6 +194,61 @@ export function collectDomainAlerts(
         ),
       );
     }
+  }
+  return items;
+}
+
+/** The domain's registration lapsing, at 60 days and again at 30 (R26). The stored date is
+ *  read against today, so it holds however old the lookup is; the metric steps once, at 30,
+ *  so the digest mails twice and not every day. A domain with no date this recent, or one
+ *  stored for another domain, is unknown: counted into one fleet item, as
+ *  `collectUrlResolveAlerts` does, so it is said even for a site with no cockpit card. Scope
+ *  is `watchedDomain`'s, not `maintained`: a hosted-only site's domain lapses too. */
+export function collectRegistrationAlerts(
+  sites: WebsiteRow[],
+  baseUrl: string,
+  now: Date = new Date(),
+): AttentionItem[] {
+  const items: AttentionItem[] = [];
+  const watched = new Set<string>();
+  const unknown = new Set<string>();
+  for (const s of sites) {
+    const domain = watchedDomain(s);
+    if (domain === null) continue;
+    watched.add(domain);
+    const expiresAt = s.registrationDomain === domain ? s.registrationExpiresAt : null;
+    const days = registrationDays(expiresAt, now);
+    if (days !== null && days <= REGISTRATION_ALERT_DAYS) {
+      const urgent = days <= REGISTRATION_URGENT_DAYS;
+      const when =
+        days <= 0
+          ? "lapses today, has lapsed or is on hold"
+          : `expires in ${days} day${days === 1 ? "" : "s"} (${expiresAt!.slice(0, 10)})`;
+      items.push(
+        item(
+          s,
+          baseUrl,
+          "registration",
+          "registration",
+          `the registration of ${domain} ${when} — confirm auto-renew with whoever holds the domain, or renew it`,
+          urgent ? "critical" : "warning",
+          urgent ? 2 : 1,
+        ),
+      );
+    } else if (days === null || !freshWithin(s.registrationCheckedAt, PRODUCTION_STALE_DAYS, now)) {
+      unknown.add(domain);
+    }
+  }
+  if (unknown.size > 0) {
+    items.push({
+      key: REGISTRATION_UNKNOWN_KEY,
+      kind: "registration",
+      siteName: "(fleet)",
+      title: `When the registration expires is unknown for ${unknown.size} of ${watched.size} domains (${[...unknown].sort().join(", ")}) — check fleet-lighthouse's "Check domain registration expiry to Turso" step`,
+      url: `${baseUrl.replace(/\/$/, "")}${TRIAGE_PATH}`,
+      severity: "warning",
+      metric: unknown.size,
+    });
   }
   return items;
 }

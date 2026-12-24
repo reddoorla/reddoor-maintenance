@@ -83,6 +83,8 @@ export function levelOf(
     case "cert":
       // Two flavours: 7 days or fewer (or expired) is Broken, 8 to 20 Attention.
       return it.key.startsWith("cert-expiring:") ? "broken" : "attention";
+    case "registration":
+      return "attention";
     case "links":
     case "titles":
     case "a11y":

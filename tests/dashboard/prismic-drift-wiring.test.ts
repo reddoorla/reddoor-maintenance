@@ -74,6 +74,9 @@ const siteRecord = (over: Record<string, unknown> = {}): RawRow => ({
     "Prismic Models Drift": "CHANGED  slice hero",
     "URL Resolves": "pass",
     "URL Checked At": FRESH,
+    "Registration Domain": "example.com",
+    "Registration Expires At": "2100-01-01T00:00:00.000Z",
+    "Registration Checked At": FRESH,
     ...over,
   },
 });

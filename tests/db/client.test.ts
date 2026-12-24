@@ -107,6 +107,9 @@ describe("openDb", () => {
       "0071_sites_plan_addons",
       "0072_sites_plan_period",
       "0073_sites_billing_state",
+      "0074_site_health_registration_expires_at",
+      "0075_site_health_registration_checked_at",
+      "0076_site_health_registration_domain",
     ]);
     await db.destroy();
   });
