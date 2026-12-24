@@ -14,7 +14,7 @@ A client's report said the site was healthy and never said what we did. It now c
 - "3 security issues found and fixed" was the row the review killed. `vuln_cleared` fires whenever the open-alert count reaches zero: a dismissed alert records it, and so does one failed read of the alerts, so 3 issues with a flap between them read as 6. Counts that fall over two nights (5, 2, 0) read as 2. A client would have been told something nobody could show. Merged security updates are a smaller number and a provable one.
 - "THIS QUARTER" could contradict its own dates: a first report covers 30 days, and a report whose neighbour was covered by a Testing one spans two cycles. The heading is now "WORK DONE", with the dates under it.
 
-**The window is the report's period, one day back.** A draft is made partway through its last day, and the next period starts the day after, so a merge that evening was in neither report. Both ends move back a day, so each day is in exactly one.
+**The window is the report's period, one day back.** A draft is made partway through its last day, and the next period starts the day after, so a merge that evening was in neither report. Both ends move back a day, so consecutive reports neither skip a day nor count one twice. Two rare gaps remain, both undercounts: a draft superseded by a Testing one and never sent keeps its days, and a merge first recorded after the draft is dated before the next period.
 
 **The first quarter is partial, and says so.** The block's dates start at the oldest recorded event, not at the period's first day, so January's reports read "from 11.24.2026" rather than claim a count for weeks nobody recorded.
 

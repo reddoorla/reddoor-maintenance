@@ -273,7 +273,8 @@ export async function draftReportForSite(
     (reportType === "Maintenance" || reportType === "Testing")
       ? await measureLeads(siteRow, () => store.leadsForSite!(siteRow), today)
       : null;
-  // R22: counted once here, over this report's own period, and stored on the row.
+  // R22: counted once here, over this report's own period less its draft day (the mirror moves
+  // both ends back one), and stored on the row.
   const workDone =
     reportType === "Maintenance" && !options.completeRowId && store?.workDoneForSite
       ? await softWorkDone(siteRow, () =>

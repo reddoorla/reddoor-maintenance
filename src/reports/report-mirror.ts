@@ -70,7 +70,7 @@ export type ReportMirror = {
   /** P1-127: when each of one site's leads arrived, for the report's LEADS block.
    *  Optional so a fake mirror need not answer it; absent, no block is drafted. */
   leadsForSite?: (site: { id: string; url: string }) => Promise<string[]>;
-  /** R22: the work done on one site between two dates. Optional like `leadsForSite`. */
+  /** R22: the work done on one site in a report's period, each end moved back one day. Optional like `leadsForSite`. */
   workDoneForSite?: (siteId: string, start: Date, end: Date) => Promise<WorkDone>;
 };
 
