@@ -5,6 +5,7 @@ import {
   submitScreenOut,
   type SubmissionPayload,
 } from "./client.js";
+import { markLead } from "./lead.js";
 import { buildSubmissionMeta } from "./meta.js";
 
 /** Endpoint + token for the dashboard ingest, read per-request from site env. */
@@ -126,6 +127,7 @@ export function createIngestAction(
       console.error(`[forms-ingest] ${opts.formType} → ${result.status}: ${result.error}`);
       return fail(502, { error: failed });
     }
+    markLead(event, opts.formType);
     return succeed();
   };
 

@@ -20,6 +20,7 @@
  * src/client/page-ready.ts and src/configs/svelte.ts.
  */
 
+import { LEAD_TIMING } from "../util/lead-timing.js";
 import { isSiteHost } from "./site-host.js";
 
 type ScriptLike = {
@@ -39,6 +40,17 @@ type LocationLike = { hostname: string };
 type WindowLike = {
   dataLayer?: unknown[];
   gtag?: (...args: unknown[]) => void;
+};
+
+type TimingEntry = {
+  serverTiming?: ArrayLike<{ name: string; description: string }>;
+};
+
+type ObserverCtor = {
+  new (callback: (list: { getEntries(): TimingEntry[] }) => void): {
+    observe(options: { type: string; buffered: boolean }): void;
+  };
+  supportedEntryTypes?: readonly string[];
 };
 
 /** Injected DOM for tests; production callers omit it and the globals are used. */
@@ -190,6 +202,36 @@ export function gtagLoaderUrl(measurementId: string): string {
 }
 
 /**
+ * Send one `generate_lead` for each submission this package's form handlers
+ * stored, with the form's type as `form_type`. The response carries the
+ * {@link LEAD_TIMING} mark, so a failed or bot-screened submission sends none.
+ *
+ * `resource` entries cover a form sent with JavaScript, redirect included; the
+ * `navigation` entry covers a plain post whose answer is this very page. A plain
+ * post answered with a redirect sends nothing: no browser shows a page the
+ * headers of a redirect that led to it.
+ */
+function sendLeads(
+  Observer: ObserverCtor | undefined,
+  gtag: (...args: unknown[]) => void,
+  id: string,
+): void {
+  if (!Observer) return;
+  const observer = new Observer((list) => {
+    for (const entry of list.getEntries()) {
+      for (const mark of Array.from(entry.serverTiming ?? [])) {
+        if (mark.name !== LEAD_TIMING) continue;
+        gtag("event", "generate_lead", { send_to: id, form_type: mark.description });
+      }
+    }
+  });
+  for (const type of ["resource", "navigation"]) {
+    // Buffered: a site may load the tag after the visitor's first interaction.
+    if (Observer.supportedEntryTypes?.includes(type)) observer.observe({ type, buffered: true });
+  }
+}
+
+/**
  * Install the GA4 tag, or explain why it was not installed.
  *
  * Idempotent: a layout effect can re-run, and a second call finds the loader
@@ -202,6 +244,7 @@ export function initAnalytics(opts: InitAnalyticsOptions): AnalyticsOutcome {
     document?: DocumentLike;
     window?: WindowLike;
     location?: LocationLike;
+    PerformanceObserver?: ObserverCtor;
   };
   const doc = env.document ?? g.document;
   const win = env.window ?? g.window;
@@ -253,6 +296,10 @@ export function initAnalytics(opts: InitAnalyticsOptions): AnalyticsOutcome {
   script.src = loader;
   script.setAttribute("data-reddoor-analytics", id);
   doc.head.appendChild(script);
+
+  // Only here: a second call returned "already-loaded" above, so one page has
+  // one observer and a lead is sent once.
+  sendLeads(g.PerformanceObserver, gtag, id);
 
   return "loaded";
 }
