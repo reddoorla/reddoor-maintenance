@@ -346,6 +346,7 @@ describe("tracking-issue conditions — the instrument finds what it polices", (
       "fleet-lighthouse.yml › id: app-token",
       "fleet-lighthouse.yml › Sweep GitHub signals to Turso",
       "fleet-lighthouse.yml › Probe roster urls to Turso",
+      "fleet-lighthouse.yml › Check domain registration expiry to Turso",
       "fleet-lighthouse.yml › Re-check Search Console no-property sites to Turso",
       "fleet-security.yml › id: app-token-late",
       "fleet-security.yml › Trigger Renovate for sites with actionable vulnerabilities",
@@ -662,6 +663,10 @@ const CONTINUE_ON_ERROR_ALLOWED = new Map<string, string>([
   [
     "fleet-lighthouse.yml › Probe roster urls to Turso",
     "#912: a url that does not resolve is a stored finding, not the run's failure; a misread control writes nothing, and its ::error:: plus the stale url_checked_at are the trace, so the run keeps the AUDIT's verdict",
+  ],
+  [
+    "fleet-lighthouse.yml › Check domain registration expiry to Turso",
+    "R26: a lapsing registration is a stored finding the digest and cockpit alert on, not the run's failure; a misread control writes nothing and logs an ::error::, and after 3 days the stale registration_checked_at reads unknown on the cockpit, so the run keeps the AUDIT's verdict",
   ],
   [
     "fleet-lighthouse.yml › Re-check Search Console no-property sites to Turso",

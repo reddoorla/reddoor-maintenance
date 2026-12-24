@@ -210,6 +210,9 @@ function rowFromJoined(r: JoinedRow): WebsiteRow {
     searchConsoleOutcome: toSearchConsoleOutcome(r.search_console_outcome),
     searchConsoleResolved: str(r.search_console_resolved),
     searchConsoleCheckedAt: str(r.search_console_checked_at),
+    registrationDomain: str(r.registration_domain),
+    registrationExpiresAt: str(r.registration_expires_at),
+    registrationCheckedAt: str(r.registration_checked_at),
     nextMaintenanceAt: str(r.next_maintenance_at),
     nextTestingAt: str(r.next_testing_at),
   };

@@ -20,6 +20,8 @@
  * that is our network outage printed as their security hole.
  */
 
+import { registrableDomain } from "../util/registrable-domain.js";
+
 export type DnsFindings = {
   /** False when the domain itself could not be determined — nothing below is
    *  then attributable to the prospect. */
@@ -83,7 +85,10 @@ async function rdapBootstrap(): Promise<Map<string, string> | null> {
       return null;
     }
   })();
-  return bootstrapPromise;
+  const map = await bootstrapPromise;
+  // One dropped request is not an answer: let the next lookup ask again.
+  if (map === null) bootstrapPromise = null;
+  return map;
 }
 
 async function rdapBaseFor(domain: string): Promise<string | null> {
@@ -259,61 +264,27 @@ export function defaultDnsDeps(backends: DnsBackend[] = defaultDnsBackends()): D
   return {
     resolveTxt: (name) => dns.resolveTxt(name),
     resolveMx: (name) => dns.resolveMx(name),
-    async rdap(domain) {
-      const base = await rdapBaseFor(domain);
-      if (!base) return null;
-      try {
-        const res = await fetch(`${base}domain/${encodeURIComponent(domain)}`, {
-          headers: { accept: "application/rdap+json" },
-          redirect: "follow",
-          signal: AbortSignal.timeout(10_000),
-        });
-        // A 404 is a real answer — this registry has no record — but it is not
-        // an expiry date, so it lands as "we learned nothing" either way.
-        if (!res.ok) return null;
-        return await res.json();
-      } catch {
-        return null;
-      }
-    },
+    rdap: fetchRdap,
   };
 }
 
-/**
- * The registrable domain, roughly.
- *
- * `www.acme.co.uk` → `acme.co.uk`. Done with a short list of known two-label
- * public suffixes rather than the full Public Suffix List, which is a
- * dependency and a monthly update for a job this small. A miss costs us one
- * lookup against the wrong name, which comes back unmeasured — never a wrong
- * finding.
- */
-const TWO_LABEL_SUFFIXES = new Set([
-  "co.uk",
-  "org.uk",
-  "me.uk",
-  "ac.uk",
-  "gov.uk",
-  "com.au",
-  "net.au",
-  "org.au",
-  "co.nz",
-  "co.za",
-  "com.br",
-  "co.jp",
-  "co.in",
-  "com.mx",
-  "com.sg",
-]);
-
-export function registrableDomain(hostname: string): string | null {
-  const host = hostname.toLowerCase().replace(/\.$/, "");
-  if (!host || !host.includes(".")) return null;
-  const parts = host.split(".");
-  if (parts.length < 2) return null;
-  const lastTwo = parts.slice(-2).join(".");
-  if (TWO_LABEL_SUFFIXES.has(lastTwo) && parts.length >= 3) return parts.slice(-3).join(".");
-  return lastTwo;
+/** The registry's RDAP record for a domain, or null when it did not answer. */
+export async function fetchRdap(domain: string): Promise<unknown | null> {
+  const base = await rdapBaseFor(domain);
+  if (!base) return null;
+  try {
+    const res = await fetch(`${base}domain/${encodeURIComponent(domain)}`, {
+      headers: { accept: "application/rdap+json" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(10_000),
+    });
+    // A 404 is a real answer — this registry has no record — but it is not
+    // an expiry date, so it lands as "we learned nothing" either way.
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
 }
 
 /** Joins the chunks a long TXT record is split into — a DKIM or SPF record over

@@ -96,7 +96,11 @@ export type AttentionItem = {
     | "a11y"
     | "deps"
     | "smoke"
-    | "search-console";
+    | "search-console"
+    /** R26. The domain's registration (not its certificate): `registration:<id>` lapses
+     *  within 60 days, and one fleet-wide `registration-unknown` counts the domains no
+     *  lookup answers for. Both Attention. */
+    | "registration";
   /** Grouping key in the (component-3) render. */
   siteName: string;
   title: string;
