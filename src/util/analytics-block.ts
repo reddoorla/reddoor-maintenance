@@ -69,10 +69,11 @@ export async function refuseRequests(
     const request = route.request();
     if (letThrough?.test(request.url())) return route.fallback();
     const script = request.resourceType() === "script";
+    // No CORS header of our own: Playwright then answers with the page's origin
+    // and credentials allowed, where `*` fails a credentialed fetch.
     await route
       .fulfill({
         status: script ? 200 : 204,
-        headers: { "access-control-allow-origin": "*" },
         contentType: script ? "text/javascript" : "text/plain",
         body: "",
       })
@@ -85,7 +86,7 @@ export async function refuseRequests(
  * Drops a running tag's hits in the page itself. A request sent from `pagehide`
  * is out of `context.route`'s reach (a probe of all three engines, 2026-12-24),
  * and gtag.js sends one there. Only a loader that ran can, so only `allowLoader`
- * needs this.
+ * needs this. Beacon, fetch and image pixel are the three ways gtag.js sends.
  */
 const DROP_HITS = `(() => {
   const hit = ${ANALYTICS_REQUEST};
@@ -99,15 +100,35 @@ const DROP_HITS = `(() => {
       ? Promise.resolve(new Response(null, { status: 204 }))
       : send.apply(this, arguments);
   };
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  Object.defineProperty(HTMLImageElement.prototype, "src", {
+    ...src,
+    set(url) {
+      src.set.call(this, hit.test(String(url)) ? "data:image/gif;base64,R0lGODlhAQABAAAAACw=" : url);
+    },
+  });
 })()`;
 
-/** Make every context `browser` opens refuse analytics, `newPage()`'s included. */
+/** On a guarded browser, its options; on a guarded type, `true`. */
+const GUARDED = Symbol.for("reddoor.analytics-block");
+
+/**
+ * Make every context `browser` opens refuse analytics, `newPage()`'s included.
+ * Once per browser, and the last options win: {@link guardLaunches} may have
+ * guarded it already, and a second block under the first would refuse the
+ * loader a caller asked to let through.
+ */
 function guardContexts(browser: Browser, opts: AnalyticsBlockOptions): Browser {
+  const guarded = browser as Browser & { [GUARDED]?: AnalyticsBlockOptions };
+  const already = guarded[GUARDED] !== undefined;
+  guarded[GUARDED] = opts;
+  if (already) return browser;
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (options) => {
     const context = await newContext(options);
-    await refuseRequests(context, ANALYTICS_REQUEST, opts.allowLoader ? TAG_LOADER : null);
-    if (opts.allowLoader) await context.addInitScript(DROP_HITS);
+    const allowLoader = guarded[GUARDED]?.allowLoader;
+    await refuseRequests(context, ANALYTICS_REQUEST, allowLoader ? TAG_LOADER : null);
+    if (allowLoader) await context.addInitScript(DROP_HITS);
     return context;
   };
   return browser;
@@ -122,15 +143,15 @@ export async function launchBrowser(
   return guardContexts(await type.launch(options), block);
 }
 
-const GUARDED = Symbol.for("reddoor.analytics-block");
-
 /**
  * Make `type.launch()` itself refuse analytics, for the shared Playwright config.
  *
  * A Playwright config has no option that intercepts requests, and the specs that
  * use it are the sites' own, with Playwright's own fixtures. The config module is
  * evaluated in every worker before its browser launches, so this is where one
- * package bump reaches every spec. Idempotent: a worker can load it twice.
+ * package bump reaches every spec. A spec that opens a persistent context of its
+ * own is not covered. Idempotent: a worker can load it twice. The
+ * CLI loads that module too, through the a11y audit.
  */
 export function guardLaunches(types: readonly BrowserType[]): void {
   for (const type of types as readonly (BrowserType & { [GUARDED]?: true })[]) {

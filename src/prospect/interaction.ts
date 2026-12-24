@@ -430,9 +430,10 @@ export async function probeForms(deps: InteractionDeps): Promise<FormProbe | nul
  * `intercept` is the whole safety argument, so it is worth being precise about
  * what it stops. A form submission is either a navigation (a plain `<form>`) or
  * an XHR/fetch to the site's own origin (every JS form library). Both are
- * aborted. Third-party GETs — fonts, images, an analytics beacon — are let
+ * aborted. Third-party GETs — fonts, images, a tag's script — are let
  * through, because blocking them changes how the page behaves without making
- * anyone safer.
+ * anyone safer. (Google Analytics hits are refused by the browser itself, see
+ * `util/analytics-block.ts`.)
  *
  * What is counted as an attempt is narrower still: only navigations and
  * same-origin non-GETs. An analytics POST to a third party fires on all sorts

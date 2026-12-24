@@ -93,7 +93,7 @@ describe("launchBrowser", () => {
       await page.goto("about:blank");
       await page.waitForTimeout(200);
       // The page did try: a fixture that sends nothing would pass on its own.
-      expect(asked.length).toBeGreaterThanOrEqual(6);
+      expect(asked.length).toBeGreaterThanOrEqual(7);
     } finally {
       await browser.close();
     }
@@ -190,6 +190,7 @@ describe("no audit or browser check reaches Google's analytics hosts", () => {
         join(dir, "playwright.config.ts"),
         `import base from ${JSON.stringify(join(REPO, "src/configs/playwright-a11y.ts"))};
 export default { ...base, testDir: ".", webServer: undefined, retries: 0, reporter: "line",
+  projects: ["chromium", "firefox", "webkit"].map((name) => ({ name, use: { browserName: name } })),
   use: { ...base.use, baseURL: ${JSON.stringify(net.origin)}, proxy: { server: ${JSON.stringify(net.origin)} } } };`,
       );
       await writeFile(
@@ -212,7 +213,7 @@ test("a page the spec opens itself", async ({ browser, baseURL }) => {
           resolve(stdout + stderr),
         ),
       );
-      expect(out).toContain("2 passed");
+      expect(out).toContain("6 passed");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -250,10 +251,10 @@ describe("every browser goes through the block", () => {
     for (const f of files) {
       if (f === "src/util/analytics-block.ts") continue;
       const code = (await readFile(join(REPO, f), "utf-8")).replace(/^\s*(\/\/|\*|\/\*).*$/gm, "");
-      if (
-        /\b(chromium|firefox|webkit|type)\.launch\w*\(|\.unrouteAll\(|route\.continue\(/.test(code)
-      )
-        direct.push(relative(REPO, join(REPO, f)));
+      // A launch, an alias to launch through, or a route that skips the block.
+      const past =
+        /\b(chromium|firefox|webkit|type)\s*\.\s*launch\w*\(|\bconst \w+ = (chromium|firefox|webkit)\b|\.connectOverCDP\(|\.unrouteAll\(|\.continue\(/;
+      if (past.test(code)) direct.push(relative(REPO, join(REPO, f)));
     }
     expect(direct).toEqual([]);
   });

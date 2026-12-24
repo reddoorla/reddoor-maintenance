@@ -16,6 +16,7 @@ const HITS = [
 const LOADER = `addEventListener("pagehide", () => {
   navigator.sendBeacon("https://www.google-analytics.com/g/collect?v=2&hide", "x");
   fetch("https://www.google-analytics.com/g/collect?v=2&hide", { method: "POST", mode: "no-cors", keepalive: true, body: "x" }).catch(() => {});
+  new Image().src = "https://www.google-analytics.com/g/collect?v=2&hide";
 });`;
 
 export const TAG_ID = "G-FIXTURE001";
@@ -33,8 +34,14 @@ export const TAGGED_PAGE = `<!doctype html>
 <img alt="" src="https://www.google-analytics.com/collect?v=1">
 <script>
   for (const u of ${JSON.stringify(HITS)}) fetch(u, { method: "POST", mode: "no-cors", keepalive: true, body: "x" }).catch(() => {});
+  fetch(${JSON.stringify(HITS[4])}, { method: "POST", credentials: "include", body: "x" }).catch(() => {});
   navigator.sendBeacon("https://www.google-analytics.com/g/collect?v=2&beacon", "x");
 </script></body></html>`;
+
+/** A page whose only tag is a Tag Manager container, which loads the GA4 tag. */
+const GTM_PAGE = `<!doctype html><title>GTM</title>
+<script async src="http://www.googletagmanager.com/gtm.js?id=GTM-FIXTURE"></script>`;
+const CONTAINER = `document.head.append(Object.assign(document.createElement("script"), { src: ${JSON.stringify(LOADER_URL)} }));`;
 
 const GOOGLE = /(googletagmanager|google-analytics|google|doubleclick)\.(com|net)(:\d+)?$/;
 
@@ -43,7 +50,10 @@ const GOOGLE = /(googletagmanager|google-analytics|google|doubleclick)\.(com|net
  * browser sends to Google arrives here and is counted, so `leaked` holds what
  * would have reached Google. Nothing leaves this machine.
  */
-export async function analyticsCounter(forms: Record<string, unknown> = { none: true }): Promise<{
+export async function analyticsCounter(
+  forms: Record<string, unknown> = { none: true },
+  loaderStatus = 200,
+): Promise<{
   origin: string;
   leaked: string[];
   close: () => Promise<void>;
@@ -53,13 +63,20 @@ export async function analyticsCounter(forms: Record<string, unknown> = { none: 
     const url = new URL(req.url ?? "/", "http://site.invalid");
     if (GOOGLE.test(url.host)) {
       leaked.push(`${url.host}${url.pathname}`);
-      res.writeHead(200, { "content-type": "text/javascript" });
-      res.end(url.pathname === "/gtag/js" ? LOADER : "");
+      const loader = url.pathname === "/gtag/js";
+      const container = url.pathname === "/gtm.js" ? CONTAINER : "";
+      res.writeHead(loader ? loaderStatus : 200, { "content-type": "text/javascript" });
+      res.end(loader ? LOADER : container);
       return;
     }
     if (url.pathname === "/health") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ forms }));
+      return;
+    }
+    if (url.pathname === "/gtm") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(GTM_PAGE);
       return;
     }
     if (url.pathname !== "/" && url.pathname !== "/contact") {
