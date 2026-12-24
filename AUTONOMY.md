@@ -70,7 +70,8 @@ Local + reversible-remote. The agent does these freely:
 - **Prismic model deletes** — always. A model delete destroys published content's
   schema and is not `git revert`-able. The `prismic-models` code has no delete
   path, and a test over `src/prismic/models/` catches one added by accident; it
-  is a tripwire, not a guarantee. Deleting a model is a human action in the Prismic dashboard.
+  is a tripwire, not a guarantee. Deleting a model is a human action in the
+  Prismic dashboard.
 - **Fleet-wide mutations** — any operation that changes more than one client repo
   in one go (a codemod, a `sync-configs` sweep) lands as **per-repo PRs for
   review**, never an unattended mass push. **Any fleet-wide model push outside
