@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { initAnalytics, gtagLoaderUrl, type AnalyticsEnv } from "../../src/client/analytics.js";
 
 const PROD = "www.beachfrontdentistry.com";
@@ -280,5 +280,27 @@ describe("initAnalytics survives an ID it was never meant to get", () => {
       expect(initAnalytics({ measurementId, productionHost: PROD, env })).toBe("already-loaded");
       expect(appended).toHaveLength(1);
     }
+  });
+});
+
+describe("a browser that cannot watch for form responses", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["has no PerformanceObserver", undefined],
+    [
+      "throws from observe({ type })",
+      class {
+        static supportedEntryTypes: string[] = ["resource"];
+        observe(): void {
+          throw new TypeError("entryTypes is required");
+        }
+      },
+    ],
+  ])("still installs the tag when it %s", (_what, Observer) => {
+    vi.stubGlobal("PerformanceObserver", Observer);
+    const { env, appended } = fakeDom({ hostname: PROD });
+    expect(initAnalytics({ measurementId: ID, productionHost: PROD, env })).toBe("loaded");
+    expect(appended).toHaveLength(1);
   });
 });
