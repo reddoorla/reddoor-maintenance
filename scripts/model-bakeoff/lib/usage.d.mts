@@ -131,6 +131,8 @@ export interface WeeklyReport {
     serverCost: number;
     unpriced: string[];
   };
+  /** Models whose rows used tokens and have no card in PRICES, so each cost $0 above. */
+  unpriced: { model: string; rows: number; requests: number }[];
 }
 export function weeklyReport(
   store: Pick<Store, "rows" | "sessions">,

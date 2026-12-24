@@ -631,12 +631,16 @@ A cost that counts a request with no `stop_reason` on its last line prints as
 `≥$x (n of m unfinished)`, with a note under the table: that request's transcript kept only its
 stream-start usage (#1435, recipe step 8).
 
-Prices come from `PRICES` in `lib/ledger.mjs`, read on 2026-11-03 from the pricing page
-(`platform.claude.com/docs/en/about-claude/pricing`). Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1
-are listed. Any other model is reported as unpriced, never estimated.
+Prices come from `PRICES` in `lib/ledger.mjs`, read on 2026-12-24 from the pricing page
+(`platform.claude.com/docs/en/about-claude/pricing`). Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, Haiku
+5.5, and Fable 5.1 and 5.2 are listed. Any other model is reported as unpriced, never estimated,
+and `usage-ledger.mjs report` names it on its first line. Fable 5.2's card also reproduces the
+server's own cost to the cent on all 54 `modelUsage` rows held on 2026-12-24; Opus 5.6 and Sonnet
+5.6 had no server rows yet, so theirs rest on the page alone. After adding a card, any harvest
+re-prices the stored transcript rows, which are rebuilt from `messages.jsonl`.
 
-**Sonnet 5.5 cache reads are $0.10/M, not $0.20/M.** Opus 5.5 and Sonnet 5.5 bill cache reads at
-0.05x input and Fable 5.1 at 0.025x, against the usual 0.1x (Haiku 5.5's). All four cards were
+**Sonnet 5.5 cache reads are $0.10/M, not $0.20/M.** The Opus and Sonnet models here bill cache reads at
+0.05x input and the Fable models at 0.025x, against the usual 0.1x (Haiku 5.5's). Every card was
 checked against the page. Until 2026-11-03 the card read $0.20/M, copied from the
 claude-api skill's price list (cached 2026-10-06), which still says so. P1-83e found the server's
 rate in all 163 Sonnet `modelUsage` entries it checked, and one agent's transcript row differed from
@@ -765,6 +769,9 @@ prints, after one summary line with its times in Pacific:
 - **Main thread against subagents** by model, from `transcript` rows, and Opus's share of the
   subagent spend. Those rows include laptop sessions, which hold no cloud usage, so this split
   covers a different set of sessions from the cloud figures.
+- **Unpriced rows**: a transcript row on a model with no card in `PRICES` costs $0 above. The first
+  line says how many there are and on which models, and a line under the subagent table gives each
+  model's rows and requests. A row that used no tokens (`<synthetic>`) is not counted.
 - **Opus cost by token class** on the cloud rows, priced from `PRICES`. Most `modelUsage` rows
   carry cache writes with no TTL split, and pricing those at the 5-minute rate, as `ledger.mjs`
   does, read 1% to 10% short of the rows' own `cost_usd` in aggregate on 10-27, and more on some rows. So a row's unsplit write is
