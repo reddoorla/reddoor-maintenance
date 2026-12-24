@@ -51,8 +51,8 @@ export function composeAnalyticsAlertEmail(
   const subject = `⚠ Fleet analytics enrichment failing — ${h.softFailedSites}/${h.configuredSites} sites`;
   const { reason } = assessAnalyticsAlert(h);
   const html = `<p><strong>${escapeHtml(reason)}</strong></p>
-<p>This usually means the Google Workspace user the service account impersonates can no longer read the GA4 / Search Console properties. Reports still send — but with blank analytics — until the subject is restored.</p>
-<p>Next step: follow the GA/Search subject runbook (<code>docs/runbooks/ga-search-role-account-cutover.md</code>) to restore or move the subject, then re-run <code>reddoor-maint report --due</code> and confirm the warning clears.</p>
+<p>This usually means the Google Workspace user the service account impersonates can no longer read the GA4 / Search Console properties. Until the subject is restored, new reports draft with blank analytics, and a new Maintenance report cannot be sent: its Google Indexed check has no answer.</p>
+<p>Next step: follow the GA/Search subject runbook (<code>docs/runbooks/ga-search-role-account-cutover.md</code>) to restore or move the subject, then press “refresh preview” on each blocked draft to ask Google again.</p>
 <p><a href="${escapeHtml(dashboardUrl)}">Open the fleet dashboard →</a></p>`;
   return { subject, html };
 }

@@ -9,11 +9,7 @@ import type { ScreenOutTotals } from "../../../../src/db/screenouts.js";
 import { relativeTimeFromNow } from "../../../../src/dashboard/relative-time.js";
 import { safeUrl } from "../../../../src/util/html.js";
 import { onboardingStatus, missingOnboarding } from "../../../../src/dashboard/onboarding.js";
-import {
-  checklistFor,
-  gatingFields,
-  isHealthGateClear,
-} from "../../../../src/reports/checklist.js";
+import { checklistFor, isHealthGateClear } from "../../../../src/reports/checklist.js";
 import { rendersCommentary } from "../../../../src/reports/template-for.js";
 import { heldUntilDue, sendDayLabel } from "../../../../src/reports/due.js";
 import { sendsOnItsOwn } from "../../../../src/reports/unattended.js";
@@ -77,7 +73,6 @@ export type PendingView = {
       word: string;
       title: string;
       label: string;
-      advisory: boolean;
       note: string | null;
     }>;
   } | null;
@@ -277,7 +272,6 @@ export function healthPresentation(status: EvidenceResult): { cls: string; word:
 function checklist(r: ReportRow): PendingView["checklist"] {
   const items = checklistFor(r.reportType);
   if (items.length === 0) return null;
-  const gating = new Set(gatingFields(r.reportType));
   return {
     items: items.map((item) => {
       const ev = r.autoEvidence?.[item.field];
@@ -287,7 +281,6 @@ function checklist(r: ReportRow): PendingView["checklist"] {
         word,
         title: ev?.note ?? "not yet measured",
         label: item.label,
-        advisory: !gating.has(item.field),
         note: ev?.note ? ev.note : null,
       };
     }),

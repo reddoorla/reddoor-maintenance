@@ -69,6 +69,7 @@ const healthCleanEvidence = (): string =>
     },
     "Maint: CMS Checked": { result: "pass", checkedAt: "2026-07-06T00:00:00.000Z", note: "" },
     "Maint: Domain, DNS & SSL": { result: "pass", checkedAt: "2026-07-06T00:00:00.000Z", note: "" },
+    "Maint: Google Indexed": { result: "pass", checkedAt: "2026-07-06T00:00:00.000Z", note: "" },
     "Maint: Security Updates": { result: "pass", checkedAt: "2026-07-06T00:00:00.000Z", note: "" },
     "Maint: Uptime Checked": { result: "pass", checkedAt: "2026-07-06T00:00:00.000Z", note: "" },
   });

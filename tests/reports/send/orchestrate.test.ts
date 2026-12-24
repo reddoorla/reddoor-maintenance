@@ -47,7 +47,7 @@ function reportRow(over: Record<string, unknown> = {}): RawRow {
       "Maint: Google Indexed": true,
       "Maint: Security Updates": true,
       "Maint: Uptime Checked": true,
-      // The gate now reads HEALTH evidence, not the manual booleans above — all 5 gating
+      // The gate now reads HEALTH evidence, not the manual booleans above — all 6 gating
       // fields pass so the many non-gate send tests (using this default fixture) keep passing.
       "Checklist auto-evidence": JSON.stringify({
         "Maint: Deploy & Function Health": {
@@ -57,6 +57,11 @@ function reportRow(over: Record<string, unknown> = {}): RawRow {
         },
         "Maint: CMS Checked": { result: "pass", checkedAt: "2026-05-26T00:00:00.000Z", note: "" },
         "Maint: Domain, DNS & SSL": {
+          result: "pass",
+          checkedAt: "2026-05-26T00:00:00.000Z",
+          note: "",
+        },
+        "Maint: Google Indexed": {
           result: "pass",
           checkedAt: "2026-05-26T00:00:00.000Z",
           note: "",
@@ -442,6 +447,24 @@ describe("sendApprovedReports", () => {
     // Sent at stays blank → the row replays next run once the evidence is fresh and green.
     expect(h.stamps).toEqual([]);
   });
+
+  it.each(["fail", "unknown"])(
+    "does NOT send when Google Indexed alone reads %s (R18)",
+    async (result) => {
+      const row = reportRow();
+      const evidence = JSON.parse(row.fields["Checklist auto-evidence"] as string);
+      evidence["Maint: Google Indexed"].result = result;
+      const h = harness({
+        Reports: [reportRow({ "Checklist auto-evidence": JSON.stringify(evidence) })],
+        Websites: [siteRow()],
+      });
+      const { client, captured } = captureClient();
+      const res = await sendApprovedReports({ ...h.io, resend: client });
+      expect(res.code).toBe(1);
+      expect(res.output).toContain("Maint: Google Indexed");
+      expect(captured).toHaveLength(0);
+    },
+  );
 
   it("sends a Maintenance report once its checklist is complete (default fixture is complete)", async () => {
     const h = harness({ Reports: [reportRow()], Websites: [siteRow()] });

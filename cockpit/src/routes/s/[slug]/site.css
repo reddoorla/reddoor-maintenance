@@ -267,10 +267,6 @@ button.unapprove:disabled {
   border: 1px solid var(--rule);
   color: var(--ink-muted);
 }
-.advisory {
-  font-size: 0.72rem;
-  color: var(--ink-muted);
-}
 .check-note {
   font-size: 0.75rem;
   color: var(--ink-muted);

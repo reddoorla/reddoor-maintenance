@@ -21,6 +21,7 @@ import { queueDraft, type QueueOutcome } from "./queue.js";
 import { autoTickChecklist } from "./auto-tick.js";
 import { passedAutomatedTests } from "./automated-tests.js";
 import { readGaConfig } from "./ga/config.js";
+import { isForbidden } from "./ga/failover.js";
 import { searchEnrolled } from "./search-enrolled.js";
 import { fetchReportVisits, measuredHostnames, REPORT_WINDOW_DAYS } from "./ga/client.js";
 import { leadPeriods } from "./lead-periods.js";
@@ -555,6 +556,8 @@ export async function measureLeads(
  *  `DraftResult.searchDefaultMissed` / `DraftResult.searchPropertyMissing`) and the
  *  environment-gap flag `notConfigured`. */
 type SearchEnrichment = Enrichment<SearchPresence> & {
+  /** Google refused every configured account (see `AutoTickSignals`). */
+  denied?: boolean;
   defaultQueryMissed: boolean;
   propertyMissing: boolean;
   /** True when the site IS analytics-enrolled but this environment has no GA/SC
@@ -603,14 +606,14 @@ export function analyticsEnrolled(row: WebsiteRow): boolean {
  * and the errored soft-fail path.
  *
  * `notConfigured` splits the old single skip in two. An un-enrolled site is a true skip —
- * there is nothing to measure, and the checklist row stays manual. But an ENROLLED site in an
+ * there is nothing to measure, and the check reads unknown. But an ENROLLED site in an
  * environment with no credentials is an environment gap: the check was supposed to run and
  * couldn't. Collapsing the two made a credential-less run (exactly what the daily-reports
  * workflow was) indistinguishable from "this site opted out", so the Google Indexed row
  * silently vanished from every drafted report instead of saying why.
  *
  * When the Search Console API errors it logs a one-line warning and returns `softFailed: true`.
- * Never throws, so a search problem can never block a draft.
+ * Never throws, so a search problem never blocks a draft; the send waits on the evidence.
  *
  * `quiet` drops the three ⚑ advice lines (no credentials, no property, default query
  * missed) for a caller that reports the outcome itself: `search-console-recheck` prints
@@ -651,6 +654,7 @@ export async function fetchSearch(
         property: siteRow.searchConsoleProperty ?? undefined,
         host: siteRow.url,
         query,
+        inspectUrl: siteRow.url,
       },
       periodStart,
       periodEnd,
@@ -682,6 +686,7 @@ export async function fetchSearch(
     return {
       value: null,
       softFailed: true,
+      denied: isForbidden(e),
       defaultQueryMissed: false,
       propertyMissing: false,
       notConfigured: false,

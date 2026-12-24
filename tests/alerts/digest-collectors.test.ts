@@ -780,6 +780,7 @@ describe("collectPreflightBlocked", () => {
     expect(it0!.ask).toBe(
       "add a Header image; clear the health gate: Maint: Deploy & Function Health (unknown), " +
         "Maint: CMS Checked (unknown), Maint: Domain, DNS & SSL (unknown), " +
+        "Maint: Google Indexed (unknown), " +
         "Maint: Security Updates (unknown), Maint: Uptime Checked (unknown), " +
         "or log a send-anyway override on /s/29-navy, then approve",
     );
