@@ -110,6 +110,13 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   land after an unasked sixth round; it waits for him. Every unasked round is
   recorded in the PR body and the journal.
 
+  **His answer at a round-stop may set a budget** (the operator, 2026-12-23,
+  Q21 of the workspace's
+  `decisions/2026-12-23-1643-reddoor-wide-review-answers.md`): "up to N more
+  fix-scoped rounds or $X, then land or cut". The worker returns only when the
+  budget is spent or a design choice appears. Why: P1-140 was asked at rounds
+  10, 11, 12, 13 and 14 inside sixteen hours (O03-04).
+
   At the hold your pick may not be "land as is"
   while a reproduced behaviour defect is unfixed (a concrete input and the
   wrong output it gives, through the entry point production uses); the
