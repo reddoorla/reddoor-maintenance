@@ -4,11 +4,11 @@
 # svix) — moved there so fleet sites don't inherit them. Netlify's default install
 # includes devDependencies (which is why this deploys today); NODE_ENV=production
 # would prune them and every function would fail to bundle with an unresolved module.
-# The cockpit's own build (svelte, vite, the SvelteKit adapter) is devDependencies
-# too, for the same reason.
+# The cockpit's own build (vite, the SvelteKit adapter) is devDependencies too, for
+# the same reason; `svelte` itself is in `dependencies`.
 #
 # The build is the SvelteKit cockpit (#582): the pages (`/`, `/fleet`,
-# `/s/:slug`, `/submissions`, `/audits`), the dashboard's own `/api/*`
+# `/triage`, `/s/:slug`, `/submissions`, `/audits`, `/how`), the dashboard's own `/api/*`
 # endpoints and sign-in (`/auth/*`). Its adapter writes them as one function,
 # `sveltekit-render` on `/*`, to `.netlify/v1/functions` (Netlify's Frameworks
 # API; the build runs `vite.cockpit.config.ts` at the repo root, which is why
