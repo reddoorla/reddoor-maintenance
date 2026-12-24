@@ -1,11 +1,11 @@
 name: daily-reports
 run-name: ${{ inputs.preview_site && format('daily-reports preview {0}', inputs.preview_site) || format('daily-reports {0}', inputs.mode || 'send') }}
 
-# M3 daily approval-only loop, split in two since P1-38 (Operator decisions 98):
+# M3 daily report loop, split in two since P1-38 (Operator decisions 98):
 # fleet-nightly dispatches `mode=draft` after the evidence sweeps (DRAFT due
 # reports, idempotent, then the operator DIGEST), and the nightly-send-clock
-# Netlify function dispatches `mode=send` at 16:07Z (SEND approved-but-unsent,
-# existing gate), so client email goes out at a fixed hour. This repo is the central scheduler; it's
+# Netlify function dispatches `mode=send` at 16:07Z (SEND approved-but-unsent, plus
+# the clean Maintenance reports the run approves itself, R19), so client email goes out at a fixed hour. This repo is the central scheduler; it's
 # active, so GitHub's 60-day cron auto-disable never fires — but the keepalive
 # step below is a belt-and-suspenders against a quiet stretch. Cron minute is
 # :23 (non-:00) to dodge the documented top-of-hour scheduler load spike.
@@ -221,7 +221,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      # 2. SEND — existing gate (Draft ready ∧ Approved to send ∧ Sent at BLANK).
+      # 2. SEND — existing gate (Draft ready ∧ Approved to send ∧ Sent at BLANK), after
+      # approving the due Maintenance reports with nothing wrong (reports/unattended.ts).
       # At-least-once: a failed send leaves Sent at null → retried tomorrow; the
       # Resend idempotency key (report:<id>) + the durable Sent at prevent dupes.
       - name: Send approved reports

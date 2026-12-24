@@ -1,8 +1,19 @@
 import type { WebsiteRow } from "../fleet/site-row.js";
-import { isPendingApproval, redatedMove, type ReportRow } from "./report-row.js";
-import { ELIGIBLE_STATUSES, heldUntilDue, sendDayLabel } from "./due.js";
+import { ymd } from "../util/date.js";
+import {
+  isPendingApproval,
+  isTestSend,
+  redatedMove,
+  UNATTENDED_BY,
+  type ReportRow,
+} from "./report-row.js";
+import { DAY_MS, ELIGIBLE_STATUSES, heldUntilDue, nextDueDate, sendDayLabel } from "./due.js";
 import { gaCountVisible } from "./analytics-visible.js";
 import { approveBlockers, formatBlockers } from "./preflight.js";
+
+/** How late a clean report still sends on its own. Past this its date and analytics are
+ *  old news, so it waits for a person. */
+const LATE_DAYS = 7;
 
 const written = (s: string | null): boolean => (s ?? "").trim() !== "";
 
@@ -14,7 +25,9 @@ const written = (s: string | null): boolean => (s ?? "").trim() !== "";
  * hold it. The operator's four cases are a note, an override, a site's first report and
  * a hidden analytics block. The others are not clean reports on a running schedule: any
  * other type, a row with no due date (drafted by hand), a site whose Maintenance reports
- * are switched off, and a report whose approval he took back himself. PURE.
+ * are switched off, a due date the cycle has since moved past (his edit of the frequency,
+ * or a Testing report that covers it), a report over {@link LATE_DAYS} late, and a report
+ * whose approval he took back himself. PURE.
  *
  * `reports` may be the whole table or the site's own rows.
  */
@@ -22,6 +35,7 @@ export function keepsClick(
   site: WebsiteRow,
   report: ReportRow,
   reports: ReportRow[],
+  now: Date,
 ): string | null {
   if (report.reportType !== "Maintenance") return `a ${report.reportType} report`;
   if (report.dueOn === null) return "no due date";
@@ -32,6 +46,11 @@ export function keepsClick(
   ) {
     return "the site's Maintenance reports are off";
   }
+  const next = nextDueDate(site, reports, "Maintenance", now);
+  if (next === null || ymd(next) > report.dueOn) return "its cycle has moved to a later date";
+  if (now.getTime() - Date.parse(report.dueOn) > (LATE_DAYS + 1) * DAY_MS) {
+    return `over ${LATE_DAYS} days late`;
+  }
   if (report.unapprovedBy !== null && redatedMove(report) === null) return "approval taken back";
   if (written(report.commentary)) return "has a note";
   // `overrideAt` outlives an approval taken back by the nightly, `sendOverride` does not.
@@ -39,7 +58,8 @@ export function keepsClick(
     return "has an override";
   }
   const sentBefore = reports.some(
-    (r) => r.siteId === site.id && r.reportType === "Maintenance" && r.sentAt !== null,
+    (r) =>
+      r.siteId === site.id && r.reportType === "Maintenance" && r.sentAt !== null && !isTestSend(r),
   );
   if (!sentBefore) return "the site's first report";
   const analyticsShown = gaCountVisible({
@@ -55,9 +75,12 @@ export function unattendedHold(
   site: WebsiteRow,
   report: ReportRow,
   reports: ReportRow[],
+  now: Date,
 ): string | null {
   return (
-    keepsClick(site, report, reports) ?? formatBlockers(approveBlockers(site, report))[0] ?? null
+    keepsClick(site, report, reports, now) ??
+    formatBlockers(approveBlockers(site, report))[0] ??
+    null
   );
 }
 
@@ -69,11 +92,16 @@ export function sendsOnItsOwn(
   reports: ReportRow[],
   now: Date,
 ): string | null {
-  if (!isPendingApproval(report) || unattendedHold(site, report, reports) !== null) return null;
+  if (!isPendingApproval(report) || unattendedHold(site, report, reports, now) !== null)
+    return null;
   return heldUntilDue(report, now) ? sendDayLabel(report.dueOn!) : "at the next send";
 }
 
 export type UnattendedDeps = {
+  /** Takes back an unattended approval an earlier run gave and could not send
+   *  (`takeBackUnattended`), so it is decided again on what is true today. False when the
+   *  row was claimed or sent meanwhile. */
+  takeBack: (reportId: string) => Promise<boolean>;
   roster: () => Promise<WebsiteRow[]>;
   allReports: () => Promise<ReportRow[]>;
   /** Re-ticks the row's evidence and scores from tonight's readings and re-renders its
@@ -95,13 +123,18 @@ export async function approveCleanReports(
   deps: UnattendedDeps,
   now: Date,
 ): Promise<{ lines: string[]; failed: boolean }> {
-  const reports = await deps.allReports();
+  const reports: ReportRow[] = [];
+  for (const r of await deps.allReports()) {
+    const leftover =
+      r.approvedBy === UNATTENDED_BY && r.sentAt === null && r.sendStartedAt === null;
+    reports.push(
+      leftover && (await deps.takeBack(r.id))
+        ? { ...r, approvedToSend: false, approvedAt: null, approvedBy: null }
+        : r,
+    );
+  }
   const due = reports.filter(
-    (r) =>
-      isPendingApproval(r) &&
-      r.reportType === "Maintenance" &&
-      r.dueOn !== null &&
-      !heldUntilDue(r, now),
+    (r) => isPendingApproval(r) && r.dueOn !== null && !heldUntilDue(r, now),
   );
   if (due.length === 0) return { lines: [], failed: false };
   const sites = new Map((await deps.roster()).map((s) => [s.id, s]));
@@ -116,7 +149,7 @@ export async function approveCleanReports(
       waits(row, "its site is not in the store");
       continue;
     }
-    const kept = keepsClick(site, row, reports);
+    const kept = keepsClick(site, row, reports, now);
     if (kept !== null) {
       waits(row, kept);
       continue;
@@ -124,11 +157,8 @@ export async function approveCleanReports(
     try {
       const status = await deps.refresh(row.id);
       const fresh = status === "rendered" ? await deps.getReport(row.id) : null;
-      if (!fresh) {
-        waits(row, `could not be refreshed: ${status}`);
-        continue;
-      }
-      const hold = unattendedHold(site, fresh, reports);
+      if (!fresh) throw new Error(`its preview could not be refreshed (${status})`);
+      const hold = unattendedHold(site, fresh, reports, now);
       if (hold !== null) waits(row, hold);
       else if (await deps.approve(row.id, row.dueOn!, now)) {
         lines.push(`• clean on its due date, sending without a click: ${row.reportId}`);

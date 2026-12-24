@@ -3,8 +3,6 @@ import { CHECK_CID } from "./maintenance-email/assets/index.js";
 import type { ReportData } from "./types.js";
 import { gaCountVisible } from "./analytics-visible.js";
 
-export { gaCountVisible };
-
 /**
  * Shared MJML section builders for the report family of emails (maintenance/testing report,
  * announcement). Centralizing them here guarantees the announcement renders the SAME polished

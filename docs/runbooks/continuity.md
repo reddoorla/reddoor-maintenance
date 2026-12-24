@@ -4,8 +4,9 @@ For a Reddoor colleague with access to this repo and the operator's machine, and
 context. Tucker is unreachable for a week. This page says **what to watch, what to leave
 alone, and what to do when something breaks** — in that order.
 
-The short version: almost everything here is designed to fail loudly and safely. Nothing
-client-facing can go out without a human approving it. The one failure that costs something
+The short version: almost everything here is designed to fail loudly and safely. The only
+client-facing email that goes out without a human approving it is a Maintenance report with
+nothing wrong, on its due date (section 2). The one failure that costs something
 irreversible is a lead that cannot be placed — section 3.
 
 ---
@@ -77,7 +78,7 @@ so the tracking issue says so.
 | conducted                                                  | `fleet-smoke`             | Clones each active site and runs that site's own `pnpm test:smoke`                                                                                                                                                                                                                                              | "Nightly fleet smoke failing"                                                                                                                                                                                                                                           |
 | conducted                                                  | `fleet-form-e2e`          | Playwright drives each deployed `/contact` form with the `testMode` marker (reaches no real inbox, DB or webhook)                                                                                                                                                                                               | "Nightly fleet form-e2e failing"                                                                                                                                                                                                                                        |
 | conducted, last (`mode=draft`)                             | `daily-reports`           | Drafts due reports and emails the operator digest                                                                                                                                                                                                                                                               | "Daily reports run failing (draft)"                                                                                                                                                                                                                                     |
-| Netlify `nightly-send-clock` 16:07; `23 13 * * *` fallback | `daily-reports`           | `mode=send`: sends already-**approved** reports. The fallback sends only after 16:37 and only if no send succeeded that day                                                                                                                                                                                     | "Daily reports run failing (send)"; a late fallback send says `send-clock-missed`                                                                                                                                                                                       |
+| Netlify `nightly-send-clock` 16:07; `23 13 * * *` fallback | `daily-reports`           | `mode=send`: sends **approved** reports, and clean Maintenance ones (section 2).The fallback sends only after 16:37 and only if no send succeeded that day                                                                                                                                                      | "Daily reports run failing (send)"; a late fallback send says `send-clock-missed`                                                                                                                                                                                       |
 | `30 14 * * *`                                              | `release-health`          | npm `latest` vs `main`'s version, **and** the release workflow's own redness                                                                                                                                                                                                                                    | "npm registry is behind main" / "Release workflow is failing on main"; the check itself failing or hanging files "Daily release-health check failing"                                                                                                                   |
 | `23 7 * * 0`                                               | `fleet-config-drift`      | Read-only, weekly: `sync-configs --fleet turso --dry` behind a positive control; lists each repo whose shared configs differ from the templates                                                                                                                                                                 | "Weekly config drift sweep failing"; drift itself files "Fleet config drift"                                                                                                                                                                                            |
 | `23 5 * * 1`                                               | `fleet-a11y`              | Weekly, Sunday night PT: clones each fleet site (`--fleet turso`), installs it, and runs its accessibility gate; writes the counts, the skipped routes (`a11y_routes_skipped`, #910) and `a11y_checked_at` (P1-78c). The cockpit reads a run as fresh for 8 days, so GitHub's 5–9 h `schedule` slip is absorbed | "Weekly fleet a11y failing"                                                                                                                                                                                                                                             |
@@ -126,17 +127,20 @@ empty, nothing needs you.
 
 ## 2. What is safe to ignore for a week
 
-**Almost everything — and the reason is a feature, not an accident: no client-facing report can
-go out without a human approval.** Two independent gates:
+**Almost everything — and the reason is a feature, not an accident: a client-facing report goes
+out only on a human approval, or, for a Maintenance report, when it is due and has nothing
+wrong.** The send run approves that second kind itself (`src/reports/unattended.ts`). It never
+does so for a report with a note, an override or a hidden analytics block, or a site's first
+report. To hold one back, add a note to it on the site's page. Two independent gates:
 
 - `cockpit/src/lib/server/endpoints/approve-report.ts:73` — `requireOperator(req, { wants: "json" })`. Every
-  approval runs through the operator sign-in (Google, or the fallback password), checked before any store read, behind a
+  approval by a person runs through the operator sign-in (Google, or the fallback password), checked before any store read, behind a
   CSRF check. No credential, no approval.
 - `src/reports/send/orchestrate.ts:232–254` — `sendOne` **throws** rather than send when the health
   gate is not clear, _even if "Approved to send" was set directly in the database_. The row is
   skipped, `Sent at` stays null, and the at-least-once retry is preserved.
 
-So the worst case for the report pipeline over a week is that drafts pile up unsent. Nothing
+So the worst case for the report pipeline over a week is that the other drafts pile up unsent. Nothing
 wrong reaches a client because nobody was watching. **Do not go looking for a way to send
 them.** There is a logged send-anyway override (`?override=1` plus a written reason); it is for
 the operator, not for a week of cover.
@@ -342,8 +346,8 @@ that channel is the right sender, not you via a bot.
 **Email — via Resend, and only through the approval queue.** Two producers, both of which draft
 and never send:
 
-- Monthly/maintenance reports — `daily-reports` drafts what is due, and sends only what a human
-  has already approved (section 2).
+- Monthly/maintenance reports — `daily-reports` drafts what is due, and sends what a human
+  has approved, plus Maintenance reports with nothing wrong (section 2).
 - The announcement email — `announce [site]` drafts the monthly-report announcement for every
   `maintenance` site into the same approve queue and **never sends**; the operator approves and
   the next send run delivers (`src/cli/commands/announce.ts:20–25`). It flags

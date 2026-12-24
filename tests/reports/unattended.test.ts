@@ -5,7 +5,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type Db } from "../../src/db/client.js";
-import { approveUnattended, getReportById, listSendableReports } from "../../src/db/fleet-state.js";
+import {
+  approveUnattended,
+  claimReportForSend,
+  getReportById,
+  listSendableReports,
+  takeBackUnattended,
+} from "../../src/db/fleet-state.js";
 import type { ReportRow } from "../../src/reports/report-fields.js";
 import { redatedBy, UNATTENDED_BY } from "../../src/reports/report-row.js";
 import {
@@ -95,6 +101,11 @@ const KEPT: Array<[string, Partial<ReportRow>, string]> = [
     { gaUsersCurrent: 0, gaUsersPrevious: 0 },
     "its analytics block is hidden",
   ],
+  [
+    "a due date its cycle moved past",
+    { dueOn: "2027-01-06" },
+    "its cycle has moved to a later date",
+  ],
   ["another type", { reportType: "Testing" }, "a Testing report"],
   ["no due date", { dueOn: null }, "no due date"],
   ["an approval he took back", { unapprovedBy: "op@example.com" }, "approval taken back"],
@@ -102,20 +113,27 @@ const KEPT: Array<[string, Partial<ReportRow>, string]> = [
 
 describe("unattendedHold", () => {
   it("lets a clean Maintenance report go", () => {
-    expect(unattendedHold(site, draft(), [earlier, draft()])).toBeNull();
+    expect(unattendedHold(site, draft(), [earlier, draft()], ON_DUE)).toBeNull();
+    // Analytics with no reading for the period before still show.
+    const r = draft({ gaUsersPrevious: null });
+    expect(unattendedHold(site, r, [earlier], ON_DUE)).toBeNull();
   });
 
   it.each(KEPT)("keeps the click for %s", (_name, over, why) => {
     const r = draft(over);
-    expect(unattendedHold(site, r, [earlier, r])).toBe(why);
+    expect(unattendedHold(site, r, [earlier, r], ON_DUE)).toBe(why);
   });
 
   it("keeps the click for a site's first Maintenance report, whatever else it was sent", () => {
     const first = "the site's first report";
-    expect(unattendedHold(site, draft(), [draft()])).toBe(first);
-    expect(unattendedHold(site, draft(), [{ ...earlier, reportType: "Testing" }])).toBe(first);
-    expect(unattendedHold(site, draft(), [{ ...earlier, siteId: "recOTHER" }])).toBe(first);
-    expect(unattendedHold(site, draft(), [{ ...earlier, sentAt: null }])).toBe(first);
+    expect(unattendedHold(site, draft(), [draft()], ON_DUE)).toBe(first);
+    expect(unattendedHold(site, draft(), [{ ...earlier, reportType: "Testing" }], ON_DUE)).toBe(
+      first,
+    );
+    expect(unattendedHold(site, draft(), [{ ...earlier, siteId: "recOTHER" }], ON_DUE)).toBe(first);
+    expect(unattendedHold(site, draft(), [{ ...earlier, sentAt: null }], ON_DUE)).toBe(first);
+    const testSend = { ...earlier, approvedBy: "test send via Claude" };
+    expect(unattendedHold(site, draft(), [testSend], ON_DUE)).toBe(first);
   });
 
   it.each([
@@ -123,19 +141,40 @@ describe("unattendedHold", () => {
     { status: "launching" as const },
     { status: null },
   ])("never lets a paused or unmaintained site's report go: %o", (over) => {
-    expect(unattendedHold({ ...site, ...over }, draft(), [earlier])).toBe(
+    expect(unattendedHold({ ...site, ...over }, draft(), [earlier], ON_DUE)).toBe(
       "the site's Maintenance reports are off",
     );
   });
 
+  it("holds a report whose cycle moved on: a slower frequency, or a Testing report that covers it", () => {
+    const moved = "its cycle has moved to a later date";
+    const yearly = { ...site, maintenanceFreq: "Yearly" as const };
+    expect(unattendedHold(yearly, draft(), [earlier], ON_DUE)).toBe(moved);
+    const testing = draft({
+      id: "recTEST",
+      reportType: "Testing",
+      sentAt: "2027-01-06T16:07:00.000Z",
+    });
+    expect(unattendedHold(site, draft(), [earlier, testing], ON_DUE)).toBe(moved);
+  });
+
+  it("holds a report over a week late", () => {
+    const at = (day: string) =>
+      unattendedHold(site, draft(), [earlier], new Date(`${day}T16:07:00Z`));
+    expect(at("2027-01-14")).toBeNull();
+    expect(at("2027-01-15")).toBe("over 7 days late");
+  });
+
   it("holds a report the approve gate blocks", () => {
-    expect(unattendedHold({ ...site, pointOfContact: null }, draft(), [earlier])).not.toBeNull();
-    expect(unattendedHold(site, draft({ autoEvidence: null }), [earlier])).not.toBeNull();
+    expect(
+      unattendedHold({ ...site, pointOfContact: null }, draft(), [earlier], ON_DUE),
+    ).not.toBeNull();
+    expect(unattendedHold(site, draft({ autoEvidence: null }), [earlier], ON_DUE)).not.toBeNull();
   });
 
   it("still lets a report go whose approval the nightly took back for a new date", () => {
     const r = draft({ unapprovedBy: redatedBy("2027-01-05", DUE) });
-    expect(unattendedHold(site, r, [earlier])).toBeNull();
+    expect(unattendedHold(site, r, [earlier], ON_DUE)).toBeNull();
   });
 });
 
@@ -157,18 +196,20 @@ describe("approveCleanReports", () => {
   ) => {
     const approve = vi.fn(async () => true);
     const refresh = vi.fn(async () => "rendered");
+    const takeBack = vi.fn(async () => true);
     const result = await approveCleanReports(
       {
         roster: async () => roster,
         allReports: async () => rows,
         refresh,
+        takeBack,
         getReport: async (id) => rows.find((r) => r.id === id) ?? null,
         approve,
         ...over,
       },
       now,
     );
-    return { ...result, approve, refresh };
+    return { ...result, approve, refresh, takeBack };
   };
 
   it("approves a clean report on its due date, and one whose day was missed", async () => {
@@ -214,10 +255,31 @@ describe("approveCleanReports", () => {
     expect(r.lines[0]).toMatch(/^• waits for approval/);
   });
 
-  it("a report that cannot be re-rendered waits", async () => {
+  it("a report that cannot be re-rendered waits, and reds the run", async () => {
     const r = await run([earlier, draft()], ON_DUE, { refresh: async () => "no-header" });
     expect(r.approve).not.toHaveBeenCalled();
-    expect(r.lines[0]).toContain("no-header");
+    expect(r.failed).toBe(true);
+    expect(r.lines[0]).toMatch(/^✗ .*no-header/);
+  });
+
+  it("decides an approval it gave and could not send again, from scratch", async () => {
+    const left = { approvedToSend: true, approvedBy: UNATTENDED_BY };
+    const clean = await run([earlier, draft(left)]);
+    expect(clean.takeBack).toHaveBeenCalledExactlyOnceWith("recREP");
+    const noted = await run([earlier, draft({ ...left, commentary: "wait" })]);
+    expect(noted.takeBack).toHaveBeenCalledOnce();
+    expect(noted.approve).not.toHaveBeenCalled();
+    expect(noted.lines[0]).toContain("has a note");
+    // Not one a person gave, nor one whose email may have gone out.
+    for (const over of [{ approvedBy: "op@example.com" }, { sendStartedAt: "2027-01-07" }]) {
+      expect((await run([earlier, draft({ ...left, ...over })])).takeBack).not.toHaveBeenCalled();
+    }
+  });
+
+  it("a report whose site is gone waits", async () => {
+    const r = await run([earlier, draft()], ON_DUE, {}, []);
+    expect(r.approve).not.toHaveBeenCalled();
+    expect(r.lines[0]).toContain("its site is not in the store");
   });
 
   it("says so when the row changed under it", async () => {
@@ -291,6 +353,43 @@ describe("approveUnattended", () => {
   ])("matches nothing when the row changed to %o", async (over) => {
     await seed(over);
     expect(await approveUnattended(db, "recREP", DUE, ON_DUE)).toBe(false);
+  });
+
+  it("a note added after its approval stops the claim, but not a retry of a claimed send", async () => {
+    await seed();
+    await approveUnattended(db, "recREP", DUE, ON_DUE);
+    const note = (commentary: string | null) =>
+      db.updateTable("reports").set({ commentary }).where("id", "=", "recREP").execute();
+    const claim = () => claimReportForSend(db, "recREP", ON_DUE.toISOString(), ON_DUE);
+    await note("wait");
+    expect(await claim()).toBe(false);
+    await note(null);
+    expect(await claim()).toBe(true);
+    await note("wait");
+    expect(await claim()).toBe(true);
+  });
+
+  it("takes back its own unsent approval only", async () => {
+    await seed();
+    await approveUnattended(db, "recREP", DUE, ON_DUE);
+    expect(await takeBackUnattended(db, "recREP")).toBe(true);
+    expect(await getReportById(db, "recREP")).toMatchObject({
+      approvedToSend: false,
+      approvedAt: null,
+      approvedBy: null,
+    });
+    const put = (over: Record<string, unknown>) =>
+      db
+        .updateTable("reports")
+        .set({ approved_to_send: 1, approved_by: UNATTENDED_BY, ...over })
+        .where("id", "=", "recREP")
+        .execute();
+    await put({ approved_by: "op@example.com" });
+    expect(await takeBackUnattended(db, "recREP")).toBe(false);
+    await put({ send_started_at: "2027-01-07T16:07:00Z" });
+    expect(await takeBackUnattended(db, "recREP")).toBe(false);
+    await put({ send_started_at: null, sent_at: "2027-01-07T16:07:00Z" });
+    expect(await takeBackUnattended(db, "recREP")).toBe(false);
   });
 
   it("matches a row the nightly took back, or one with a blank note", async () => {

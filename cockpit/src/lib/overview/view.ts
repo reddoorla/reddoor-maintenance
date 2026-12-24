@@ -41,6 +41,7 @@ import {
 import { DEFAULT_COPY } from "../../../../src/reports/copy.js";
 import {
   isPendingApproval,
+  isTestSend,
   UNATTENDED_BY,
   type ReportRow,
 } from "../../../../src/reports/report-row.js";
@@ -95,11 +96,6 @@ const FORM_KIND: Record<string, string> = {
 
 /** A submission kept as real: a lead or signup the client sees. */
 const ACCEPTED = new Set(["new", "read", "archived"]);
-
-/** August's "test send via Claude" reports went out but were never a client's report. */
-export function isTestSend(r: Pick<ReportRow, "approvedBy">): boolean {
-  return (r.approvedBy ?? "").toLowerCase().includes("test send");
-}
 
 const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
 const count = (n: number, one: string, many: string): string => `${n} ${plural(n, one, many)}`;

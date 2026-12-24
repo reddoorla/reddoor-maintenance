@@ -291,12 +291,15 @@ function digestSubjectSuffix(input: Parameters<typeof digestSubject>[0]): string
     const more = critical.length > 1 ? ` (+${critical.length - 1} more)` : "";
     return `Act: ${first.siteName} — ${first.title}${ask}${more}`;
   }
-  const n = input.readyForYourYes.length;
+  const waiting = input.readyForYourYes.filter((r) => r.sendsOnItsOwn === undefined);
+  const n = waiting.length;
   if (n > 0) {
-    const oldest = Math.max(...input.readyForYourYes.map((r) => r.ageDays ?? 0));
+    const oldest = Math.max(...waiting.map((r) => r.ageDays ?? 0));
     const age = ageLabel(oldest);
     return `${n} ${n === 1 ? "report" : "reports"} ready for your yes${age ? ` — oldest ${age}` : ""}`;
   }
+  const own = input.readyForYourYes.length;
+  if (own > 0) return `${own} ${own === 1 ? "report sends" : "reports send"} without a click`;
   const added = ordered.filter((it) => touchedBy(it, input.changes.added));
   if (added.length > 0) return `${added.length} new — ${added[0]!.title}`;
   const worse = ordered.filter((it) => touchedBy(it, input.changes.worse));
@@ -898,11 +901,14 @@ export async function runDigest(
         ...(move && moveEnd !== null ? { dueMoved: { ...move, finished: moveEnd } } : {}),
         ...(own !== null ? { sendsOnItsOwn: own } : {}),
       });
-      readyAsks.push(
-        move && moveEnd !== null
+      // R19: "click" makes it news when a report mailed as sending on its own stops doing so.
+      const asks = [
+        ...(move && moveEnd !== null
           ? [`moved:${move.from}→${move.to}@${r.unapprovedAt ?? ""}`]
-          : undefined,
-      );
+          : []),
+        ...(own === null ? ["click"] : []),
+      ];
+      readyAsks.push(asks.length > 0 ? asks : undefined);
     }
 
     // M5: collect the free signals (isolated), diff against yesterday's snapshot.

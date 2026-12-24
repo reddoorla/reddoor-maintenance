@@ -179,6 +179,7 @@ export async function runReportCommand(
       listAllReports,
       getReportById,
       approveUnattended,
+      takeBackUnattended,
       claimReportForSend,
       releaseSendClaim,
     } = await import("../../db/fleet-state.js");
@@ -208,6 +209,7 @@ export async function runReportCommand(
           } = await bindRerender(db);
           return approveCleanReports(
             {
+              takeBack: (id) => takeBackUnattended(db, id),
               roster: () => listSites(db),
               allReports: () => listAllReports(db),
               refresh: async (id) => (await rerenderReport(refreshDeps, id)).status,

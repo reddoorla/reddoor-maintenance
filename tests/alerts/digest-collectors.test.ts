@@ -742,6 +742,31 @@ describe("collectPreflightBlocked", () => {
     );
   });
 
+  it("says a report only its blockers hold sends on its own once they clear (R19)", () => {
+    const now = new Date("2027-01-07T16:07:00Z");
+    const s = site({
+      name: "29 Navy",
+      headerImage: null,
+      status: "maintained",
+      maintenanceFreq: "Quarterly",
+    });
+    const base = {
+      ...report({ reportType: "Maintenance", gaUsersCurrent: 9, gaUsersPrevious: 8 }),
+      draftReady: true,
+      sentAt: null,
+    };
+    const sent = draft({ ...base, id: "recOLD", siteId: s.id, sentAt: "2026-10-07T16:07:00Z" });
+    const ask = (over: Partial<ReportRow>) =>
+      collectPreflightBlocked(
+        [sent, draft({ ...base, siteId: s.id, dueOn: "2027-01-07", ...over })],
+        new Map([[s.id, s]]),
+        "https://d",
+        now,
+      )[0]!.ask;
+    expect(ask({})).toMatch(/, then it sends on its own$/);
+    expect(ask({ commentary: "a note" })).toMatch(/, then approve$/);
+  });
+
   it("names every health-gate field in one ask, beside the other fixes", () => {
     const sitesById = new Map([["recS1", site({ name: "29 Navy", headerImage: null })]]);
     const [it0] = collectPreflightBlocked(

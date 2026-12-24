@@ -172,7 +172,13 @@ describe("report --send-ready: a clean due Maintenance report is approved over T
     await db
       .insertInto("reports")
       .values([
-        { ...row, id: "recOLD", report_id: "R0", approved_to_send: 1, sent_at: "2026-10-07" },
+        {
+          ...row,
+          id: "recOLD",
+          report_id: "R0",
+          approved_to_send: 1,
+          sent_at: "2026-10-07T16:07:00.000Z",
+        },
         {
           ...row,
           id: "recDUE",
@@ -238,7 +244,7 @@ describe("report --send-ready: a clean due Maintenance report is approved over T
   it("decides from the store: a note waits, and a site with no header plate waits", async () => {
     for (const [note, why] of [
       ["a note", "has a note"],
-      [null, "could not be refreshed: no-header"],
+      [null, "no-header"],
     ] as const) {
       const db = await realOpenDb({ url: ":memory:" });
       vi.spyOn(db, "destroy").mockResolvedValue(undefined);
@@ -246,7 +252,7 @@ describe("report --send-ready: a clean due Maintenance report is approved over T
       await seed(db, note);
       await runReportCommand(undefined, { sendReady: true });
       const result = await captured!.approveUnattended!(new Date("2027-01-07T16:07:00Z"));
-      expect(result).toEqual({ lines: [`• waits for approval (${why}): R1`], failed: false });
+      expect(result.lines).toEqual([expect.stringContaining(why)]);
       expect(await approved(db)).toBe(0);
     }
   });

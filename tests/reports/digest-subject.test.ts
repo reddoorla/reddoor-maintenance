@@ -71,6 +71,16 @@ describe("digestSubject", () => {
     );
   });
 
+  it("counts only the reports that need his yes, and says so when none does (R19)", () => {
+    const own = { ...ready(6), sendsOnItsOwn: "Thu 01-07, 8:07am PT" };
+    expect(subject({ readyForYourYes: [own, ready()] })).toBe(
+      "Your fleet — 2026-10-07: 1 report ready for your yes",
+    );
+    expect(subject({ readyForYourYes: [own] })).toBe(
+      "Your fleet — 2026-10-07: 1 report sends without a click",
+    );
+  });
+
   it("names the first new line in render order when no report waits", () => {
     const needsAttention = [
       item({ key: "a1", siteName: "Acme", title: "old" }),

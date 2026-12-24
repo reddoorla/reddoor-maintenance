@@ -802,6 +802,15 @@ function scenarios(state: { createdId: string; reservedId: string }): Scenario[]
       run: (db) => fleetState.storeRedatedBody(db, "recA", "2026-10-25", "<html>"),
     },
     {
+      // R19: the send run's own approval, and its take-back, on the PK lookup.
+      name: "approveUnattended / takeBackUnattended (the unattended send)",
+      covers: ["approveUnattended", "takeBackUnattended"],
+      run: async (db) => {
+        await fleetState.approveUnattended(db, "recA", "2027-01-07", new Date("2027-01-07"));
+        await fleetState.takeBackUnattended(db, "recA");
+      },
+    },
+    {
       // #1262: the send batch's claim, conditioned on the row still sendable.
       name: "claimReportForSend (the send's claim before Resend)",
       covers: ["claimReportForSend"],

@@ -1089,5 +1089,13 @@ describe("sendApprovedReports — unattended approvals (R19)", () => {
       });
     expect(await run(true)).toEqual({ output: "a line", code: 1 });
     expect(await run(false)).toEqual({ output: "a line\nNo reports ready to send.", code: 0 });
+    const beside = await sendApprovedReports({
+      ...h.io,
+      resend: captureClient().client,
+      now,
+      approvedUnqueued: async () => [{ id: "recX", reportId: "R9" }],
+      approveUnattended: async () => ({ lines: ["a line"], failed: false }),
+    });
+    expect(beside.output).toMatch(/^a line\n✗ R9/);
   });
 });

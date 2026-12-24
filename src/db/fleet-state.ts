@@ -908,10 +908,24 @@ export async function patchReportIfOpen(
   return res.numUpdatedRows > 0n;
 }
 
+/** R19: takes back an approval the send run gave itself and did not send, so this run
+ *  decides again. A claimed row is left alone: its email may have gone out. */
+export async function takeBackUnattended(db: Db, reportId: string): Promise<boolean> {
+  const res = await db
+    .updateTable("reports")
+    .set({ approved_to_send: 0, approved_at: null, approved_by: null })
+    .where("id", "=", reportId)
+    .where("approved_by", "=", UNATTENDED_BY)
+    .where("sent_at", "is", null)
+    .where("send_started_at", "is", null)
+    .executeTakeFirst();
+  return res.numUpdatedRows > 0n;
+}
+
 /** R19: the approval a clean Maintenance report gets from the send run itself. Every
- *  condition the run decided on that a person can change is in the WHERE (a note, an
- *  override, a take-back of his own, a withdraw, a moved due date), so a change that
- *  lands after the read wins and the report waits. Returns whether a row matched. */
+ *  condition on the report's own row is in the WHERE (a note, an override, a take-back of
+ *  his own, a withdraw, a moved due date), so a change that lands after the read wins and
+ *  the report waits. Returns whether a row matched. */
 export async function approveUnattended(
   db: Db,
   reportId: string,
@@ -1043,6 +1057,16 @@ export async function claimReportForSend(
     .where("id", "=", reportId)
     .where((eb) =>
       approvedAt === null ? eb("approved_at", "is", null) : eb("approved_at", "=", approvedAt),
+    )
+    // R19: a note added after the run approved the report itself keeps the click. Not on a
+    // retry of a claimed row, whose first email may have gone out.
+    .where((eb) =>
+      eb.or([
+        eb("approved_by", "is", null),
+        eb("approved_by", "!=", UNATTENDED_BY),
+        eb("send_started_at", "is not", null),
+        eb(sql<string>`trim(coalesce(commentary, ''))`, "=", ""),
+      ]),
     )
     .where("draft_ready", "=", 1)
     .where("approved_to_send", "=", 1)
