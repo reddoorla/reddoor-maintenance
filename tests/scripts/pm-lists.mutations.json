@@ -70,8 +70,8 @@
     "edits": [
       {
         "file": "scripts/pm-lists.mts",
-        "find": "i.file.waiting.filter((w) => !isParked(w.client))",
-        "replace": "i.file.waiting.slice()"
+        "find": "!isHeld(w.client)",
+        "replace": "w.client !== \"\""
       }
     ],
     "test": "tests/scripts/pm-lists.test.ts",
@@ -195,13 +195,13 @@
     "expect": "red"
   },
   {
-    "id": "10-billing-hold-silent",
-    "why": "a billing-hold client's asks vanish",
+    "id": "10-billing-hold-chased",
+    "why": "a billing-hold client is chased",
     "edits": [
       {
         "file": "scripts/pm-lists.mts",
-        "find": "holds.filter((h) => h.state === \"parked\")",
-        "replace": "holds.slice()"
+        "find": "holds.some((h) => sameClient(h.name, client))",
+        "replace": "parked.some((h) => sameClient(h.name, client))"
       }
     ],
     "test": "tests/scripts/pm-lists.test.ts",
@@ -221,13 +221,13 @@
     "expect": "red"
   },
   {
-    "id": "12-closing-file-lost",
-    "why": "a closing-lines file with no bullet is dropped",
+    "id": "12-closing-line-lost",
+    "why": "a closing line that is no bullet is dropped",
     "edits": [
       {
         "file": "scripts/pm-lists.mts",
-        "find": "? [{ file, line: null }]",
-        "replace": "? []"
+        "find": "l.trim() !== \"\" && !l.startsWith(\"#\")",
+        "replace": "l.startsWith(\"- \")"
       }
     ],
     "test": "tests/scripts/pm-lists.test.ts",

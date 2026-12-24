@@ -242,8 +242,8 @@ export type Inputs = {
   releases: Releases | { error: string };
   /** Names of the `launching` rows in Turso. */
   launching: string[] | { error: string };
-  /** `line` is null for a file no line could be read from. */
-  closing: Array<{ file: string; line: string | null }>;
+  /** `read` is false for a line that is not a bullet, a continuation or a heading. */
+  closing: Array<{ file: string; line: string; read: boolean }>;
   now: Date;
 };
 
@@ -263,6 +263,9 @@ export function formatPmLists(i: Inputs): string {
   ];
 
   const { holds, offers } = i.file;
+  const parked = holds.filter((h) => h.state === "parked");
+  const billing = holds.filter((h) => h.state === "billing hold");
+  const isHeld = (client: string): boolean => holds.some((h) => sameClient(h.name, client));
   const body: string[] = [];
   let released = "unread";
   let empty = "unread";
@@ -271,7 +274,6 @@ export function formatPmLists(i: Inputs): string {
     body.push("", "## Open Prismic releases", `Releases not read: ${i.releases.error}`);
   } else {
     const all = i.releases.releases;
-    const billing = holds.filter((h) => h.state === "billing hold");
     const heldRepo = (r: Release): boolean => billing.some((h) => h.repository === r.repository);
     const shown = all.filter((r) => !heldRepo(r));
     const open = shown.filter((r) => r.documents.length > 0);
@@ -300,10 +302,6 @@ export function formatPmLists(i: Inputs): string {
       "",
       `Repositories read: ${i.releases.read}.`,
       ...i.releases.unread.map((u) => `Releases not read in ${u.repository}: ${u.why}`),
-      ...billing.flatMap((h) => {
-        const n = all.filter((r) => r.repository === h.repository).length;
-        return n > 0 ? [`On billing hold, not listed: ${h.name} (${plural(n, "release")}).`] : [];
-      }),
     );
   }
 
@@ -321,9 +319,7 @@ export function formatPmLists(i: Inputs): string {
     ),
   );
 
-  const parked = holds.filter((h) => h.state === "parked");
-  const isParked = (client: string): boolean => parked.some((h) => sameClient(h.name, client));
-  const chase = i.file.waiting.filter((w) => !isParked(w.client));
+  const chase = i.file.waiting.filter((w) => !isHeld(w.client));
   body.push(
     ...section(
       "Waiting on a client",
@@ -349,11 +345,23 @@ export function formatPmLists(i: Inputs): string {
       `Parked, not chased: ${parked.map((h) => `${h.name} (since ${h.since})`).join(", ")}.`,
     );
 
+  // The pass leaves this line out of the report unless something of theirs moved.
+  for (const h of billing) {
+    const n =
+      "error" in i.releases
+        ? "releases not read"
+        : plural(
+            i.releases.releases.filter((r) => r.repository === h.repository).length,
+            "release",
+          );
+    body.push("", `On billing hold, not listed: ${h.name} (since ${h.since}, ${n}).`);
+  }
+
   let undated = "unread";
   if (Array.isArray(i.launching)) {
     const none = i.launching.filter(
       (n) =>
-        !isParked(n) &&
+        !isHeld(n) &&
         !i.file.waiting.some((w) => w.nextNudge !== "none" && sameClient(w.client, n)),
     );
     undated = String(none.length);
@@ -369,8 +377,8 @@ export function formatPmLists(i: Inputs): string {
     ...section(
       "Closing lines to post",
       i.closing.map((c) =>
-        c.line === null
-          ? `- NOT READ: no "- " bullet in closing-lines/${c.file}`
+        !c.read
+          ? `- NOT READ, not a "- " bullet: ${c.line} · closing-lines/${c.file}`
           : `- ${c.line}${/https:\/\/\S/.test(c.line) ? "" : " (NO URL)"} · closing-lines/${c.file}`,
       ),
     ),
@@ -389,22 +397,26 @@ export function formatPmLists(i: Inputs): string {
   );
 }
 
-/** One bullet per ask, in one file per session, deleted once it is posted. An indented
- *  line continues the bullet above it. The folder may not exist yet. */
+/** One `- ` bullet per ask, in one file per session, deleted once it is posted. An
+ *  indented line continues the bullet above it. Any other line but a heading is
+ *  returned as unread, never skipped. The folder may not exist yet. */
 export function readClosingLines(dir: string): Inputs["closing"] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => f.endsWith(".md") && f !== "README.md")
     .sort()
-    .flatMap((file): Inputs["closing"] => {
-      const lines = readFileSync(join(dir, file), "utf-8")
-        .replace(/\r?\n[ \t]+(?=\S)/g, " ")
+    .flatMap((file) =>
+      readFileSync(join(dir, file), "utf-8")
+        .replace(/\r\n/g, "\n")
+        .replace(/\n[ \t]+(?![-*+] |\d+\. )(?=\S)/g, " ")
         .split("\n")
-        .filter((l) => l.startsWith("- "));
-      return lines.length === 0
-        ? [{ file, line: null }]
-        : lines.map((l) => ({ file, line: l.slice(2).trim() }));
-    });
+        .filter((l) => l.trim() !== "" && !l.startsWith("#"))
+        .map((l) =>
+          l.startsWith("- ")
+            ? { file, line: l.slice(2).trim(), read: true }
+            : { file, line: l.trim(), read: false },
+        ),
+    );
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));

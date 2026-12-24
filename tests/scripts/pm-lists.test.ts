@@ -128,7 +128,7 @@ describe("open Prismic releases", () => {
     const out = run({ md: md({ Holds: HOLDS }), repos });
     expect(out).toContain("Repositories read: 4.");
     expect(out).toContain("Releases not read in broken: HTTP 500");
-    expect(out).toContain("On billing hold, not listed: Sonder (2 releases).");
+    expect(out).toContain("On billing hold, not listed: Sonder (since 2026-12-17, 2 releases).");
     expect(out).not.toContain("gallerysonder.prismic.io");
   });
 
@@ -219,16 +219,20 @@ describe("waiting on a client (quiet clients)", () => {
     expect(out.split("\n")[0]).toContain("waiting=2 parked=2 ");
   });
 
-  it("still lists what a billing-hold client owes: only its releases are held back", () => {
+  it("never chases a client on billing hold, and still says it is held", () => {
     const out = run({
       md: md({
         Holds: HOLDS,
         "Waiting on a client": ["| Sonder | payment | 2026-12-01 | none | none | Erik | x |"],
       }),
       launching: ["Sonder"],
+      releases: { error: "x" },
     });
-    expect(under(out, "Waiting on a client")[0]).toContain("- Sonder · payment");
-    expect(out).toContain("Launching with no next date: Sonder.");
+    expect(under(out, "Waiting on a client")).toEqual(["(none)"]);
+    expect(out).toContain("Launching with no next date: none.");
+    expect(out).toContain(
+      "On billing hold, not listed: Sonder (since 2026-12-17, releases not read).",
+    );
   });
 
   it("matches a name only on whole words", () => {
@@ -268,16 +272,20 @@ describe("closing lines to post", () => {
     mkdirSync(join(d, "c"));
     writeFileSync(join(d, "c", "README.md"), "- not a line\n");
     writeFileSync(join(d, "c", "b.md"), "# B\n\n- #web · for Tim · it's\n  up\n");
+    writeFileSync(join(d, "c", "a.md"), "- #web · for Erik · live:\r\n  https://acme.com/x\r\n");
+    writeFileSync(join(d, "c", "emptied.md"), "# All posted\n");
     writeFileSync(
-      join(d, "c", "a.md"),
-      "- #web · for Erik · live:\r\n  https://acme.com/x\r\nprose\r\n",
+      join(d, "c", "z.md"),
+      "- #web · for Tim · https://acme.com/z\n* two\n\n  - three\nfour\n",
     );
-    writeFileSync(join(d, "c", "z.md"), "* #web · for Tim · https://acme.com/z\n");
     const out = run({ closing: readClosingLines(join(d, "c")) });
     expect(under(out, "Closing lines to post")).toEqual([
       "- #web · for Erik · live: https://acme.com/x · closing-lines/a.md",
       "- #web · for Tim · it's up (NO URL) · closing-lines/b.md",
-      '- NOT READ: no "- " bullet in closing-lines/z.md',
+      "- #web · for Tim · https://acme.com/z · closing-lines/z.md",
+      ...["* two", "- three", "four"].map(
+        (l) => `- NOT READ, not a "- " bullet: ${l} · closing-lines/z.md`,
+      ),
     ]);
   });
 });
