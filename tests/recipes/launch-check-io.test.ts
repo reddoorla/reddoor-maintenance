@@ -1,5 +1,18 @@
-import { describe, it, expect } from "vitest";
-import { githubRawReads } from "../../src/recipes/launch-check-io.js";
+import { afterEach, describe, it, expect, vi } from "vitest";
+
+vi.mock("../../src/audits/analytics.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/audits/analytics.js")>()),
+  defaultTagProbe: async () => null, // the real one opens a browser
+}));
+vi.mock("../../src/reports/ga/config.js", () => ({
+  readGaConfig: () => ({ keyPath: "/none.json", subjects: ["person@reddoorla.com"] }),
+}));
+import {
+  defaultLaunchCheckDeps,
+  githubRawReads,
+  servedByNetlify,
+  withReportsAccount,
+} from "../../src/recipes/launch-check-io.js";
 
 /** A fetch that answers from a map of raw.githubusercontent.com paths, 404 for the rest. */
 function rawFetch(files: Record<string, string | number>, seen: string[] = []): typeof fetch {
@@ -128,5 +141,59 @@ describe("githubRawReads — readSweepWorkflow", () => {
     await expect(r.readSweepWorkflow(".github/workflows/fleet-prismic-sync.yml")).rejects.toThrow(
       /without any PRISMIC_TOKEN_ line/,
     );
+  });
+});
+
+describe("servedByNetlify", () => {
+  it.each([
+    [{ server: "Netlify", "x-nf-request-id": "01M" }, true],
+    [{ server: "cloudflare", "x-nf-request-id": "01M" }, true],
+    [{ server: "Netlify" }, true],
+    [{ server: "nginx" }, false],
+    [{ server: "cloudflare" }, false],
+    [{}, false],
+  ])("%j reads %s", (headers, want) => {
+    expect(servedByNetlify(new Headers(headers as Record<string, string>))).toBe(want);
+  });
+});
+
+describe("withReportsAccount", () => {
+  // The cloud container's GA_SUBJECT names one person, so `ok` there proved only that the
+  // person can read the property, never that the account the reports run as can (C04-08).
+  it("adds the reports account when GA_SUBJECT names only a person", () => {
+    expect(withReportsAccount(["person@reddoorla.com"])).toEqual([
+      "reports@reddoorla.com",
+      "person@reddoorla.com",
+    ]);
+  });
+
+  it("does not ask twice when GA_SUBJECT already names it, whatever its case", () => {
+    expect(withReportsAccount(["Reports@reddoorla.com", "p@reddoorla.com"])).toEqual([
+      "Reports@reddoorla.com",
+      "p@reddoorla.com",
+    ]);
+  });
+});
+
+describe("defaultLaunchCheckDeps", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("asks as the reports account too", async () => {
+    expect((await defaultLaunchCheckDeps()).subjects()).toEqual([
+      "reports@reddoorla.com",
+      "person@reddoorla.com",
+    ]);
+  });
+
+  it.each([
+    ["nginx", 503, false],
+    ["Netlify", 200, true],
+  ])("a page served by %s with a %i reads netlify=%s", async (server, status, netlify) => {
+    vi.stubGlobal("fetch", async () => {
+      const res = new Response("<p>hi</p>", { status, headers: { server } });
+      return Object.defineProperty(res, "url", { value: "https://landed.example/" });
+    });
+    const page = await (await defaultLaunchCheckDeps()).fetchPage("https://www.example.com/");
+    expect(page).toEqual({ status, url: "https://landed.example/", body: "<p>hi</p>", netlify });
   });
 });

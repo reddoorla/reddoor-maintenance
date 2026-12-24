@@ -55,7 +55,7 @@ describe("cli/launch readinessDeps", () => {
       probeTag: null,
       fetchPage: async (url) => {
         seen.push(url);
-        return { status: 200, url, body: "" };
+        return { status: 200, url, body: "", netlify: true };
       },
       readSearch: async () => ({ ok: true, propertyFound: true, property: null }),
       readPrismicRepository: async () => null,
@@ -68,7 +68,7 @@ describe("cli/launch readinessDeps", () => {
       { id: "r", fields: { Name: "Acme", url: "https://acme.example.com/" } },
     ])[0]!;
     const lines = await d.readiness(row);
-    expect(lines).toHaveLength(9);
+    expect(lines).toHaveLength(10);
     expect(seen).toContain("https://acme.example.com/");
   });
 });

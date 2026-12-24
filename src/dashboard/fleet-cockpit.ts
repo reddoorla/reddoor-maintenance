@@ -53,7 +53,11 @@ import { markWaiting } from "../alerts/waiting.js";
 import { LEVEL_RANK, levelOf, withLevels, worstLevel, type Level } from "../alerts/ladder.js";
 import { relativeTimeFromNow } from "./relative-time.js";
 import { isNetlifyAppUrl } from "../util/url.js";
-import { ANALYTICS_OPT_OUT_KEYS, SEARCH_CONSOLE_OPT_OUT_KEYS } from "../fleet/opt-outs.js";
+import {
+  ANALYTICS_OPT_OUT_KEYS,
+  NO_CUSTOM_DOMAIN_KEYS,
+  SEARCH_CONSOLE_OPT_OUT_KEYS,
+} from "../fleet/opt-outs.js";
 import { searchConsoleMissingLabel } from "./onboarding.js";
 
 /** P1-78b: the site's place on the severity ladder (src/alerts/ladder.ts), plus the
@@ -270,7 +274,7 @@ export function assignTier(
     candidates.push({
       signal: "no-domain",
       setup: true,
-      acceptKeys: ["no custom domain", "no-domain", "netlify", "netlify.app", "on netlify"],
+      acceptKeys: NO_CUSTOM_DOMAIN_KEYS,
       reason: "on *.netlify.app (no custom domain)",
     });
   }
