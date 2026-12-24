@@ -4,10 +4,10 @@ import {
   defaultDnsDeps,
   dohDnsBackend,
   lookupDns,
-  registrableDomain,
   type DnsBackend,
   type DnsDeps,
 } from "../../src/prospect/dns.js";
+import { registrableDomain } from "../../src/util/registrable-domain.js";
 import { dmarcState, dnsChecks } from "../../src/prospect/site-checks.js";
 import type { DnsFindings } from "../../src/prospect/dns.js";
 

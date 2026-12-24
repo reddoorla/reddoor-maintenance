@@ -371,6 +371,12 @@ export type WebsiteRow = {
   searchConsoleResolved: string | null;
   /** When that lookup ran, stamped on every outcome. */
   searchConsoleCheckedAt: string | null;
+  /** When the domain's registration lapses, from RDAP, and the last lookup that
+   *  answered, both about `registrationDomain`: a row whose url moved to another domain
+   *  is unknown until the next lookup. See `src/audits/registration.ts`. */
+  registrationDomain: string | null;
+  registrationExpiresAt: string | null;
+  registrationCheckedAt: string | null;
   notifyRouting: NotifyRouting | null;
   /** The RAW `Notify Routing` cell, verbatim. Same reason `statusRaw` exists: the
    *  dashboard editor round-trips this JSON, and re-serializing the PARSED object

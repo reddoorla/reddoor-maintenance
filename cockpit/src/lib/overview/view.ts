@@ -1072,6 +1072,7 @@ type StampField = keyof Pick<
   | "deployCheckedAt"
   | "functionHealthCheckedAt"
   | "urlCheckedAt"
+  | "registrationCheckedAt"
   | "lastSmokeAt"
   | "formE2eCheckedAt"
 >;
@@ -1131,7 +1132,7 @@ export const NIGHTLY_STEPS: ReadonlyArray<{
     waitMinutes: 50,
     short: "Site checks",
     label:
-      "Site checks: Lighthouse (Google's speed and quality audit), the domain and certificate, browsers (each site opened in a real browser), the deploy, server functions, and the URL probe (does the address answer)",
+      "Site checks: Lighthouse (Google's speed and quality audit), the domain and certificate, browsers (each site opened in a real browser), the deploy, server functions, the URL probe (does the address answer), and when each domain registration expires",
     coverage: [
       "lighthouse_at",
       "domain_checked_at",
@@ -1139,6 +1140,7 @@ export const NIGHTLY_STEPS: ReadonlyArray<{
       "deploy_checked_at",
       "function_health_checked_at",
       "url_checked_at",
+      "registration_checked_at",
     ],
     stamps: [
       "lastLighthouseAuditAt",
@@ -1147,6 +1149,7 @@ export const NIGHTLY_STEPS: ReadonlyArray<{
       "deployCheckedAt",
       "functionHealthCheckedAt",
       "urlCheckedAt",
+      "registrationCheckedAt",
     ],
   },
   {

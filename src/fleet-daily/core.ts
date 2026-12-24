@@ -243,6 +243,7 @@ export const STEP_STAMPS: Readonly<Record<string, readonly string[]>> = {
     "deploy_checked_at",
     "function_health_checked_at",
     "url_checked_at",
+    "registration_checked_at",
   ],
   "fleet-smoke.yml": ["last_smoke_at"],
   "fleet-form-e2e.yml": ["form_e2e_checked_at"],

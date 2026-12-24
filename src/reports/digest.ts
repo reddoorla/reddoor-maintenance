@@ -26,6 +26,7 @@ import {
   collectA11yCoverageAlerts,
   collectDepsAlerts,
   collectDomainAlerts,
+  collectRegistrationAlerts,
   collectFunctionHealthAlerts,
   collectLinkAlerts,
   collectRenderAlerts,
@@ -754,6 +755,7 @@ export async function collectAttention(deps: CollectAttentionDeps): Promise<Atte
     // test is built but not registered until its probe is fixed (fleet-cockpit.ts).
     ...runCollector("uptime", () => collectUptimeAlerts(websites, deps.baseUrl, now)),
     ...runCollector("domain", () => collectDomainAlerts(websites, deps.baseUrl, now)),
+    ...runCollector("registration", () => collectRegistrationAlerts(websites, deps.baseUrl, now)),
     ...runCollector("function-health", () =>
       collectFunctionHealthAlerts(websites, deps.baseUrl, now),
     ),
