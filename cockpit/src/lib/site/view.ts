@@ -15,7 +15,7 @@ import { heldUntilDue, sendDayLabel } from "../../../../src/reports/due.js";
 import { sendsOnItsOwn } from "../../../../src/reports/unattended.js";
 import { approveBlockers, type PreflightFinding } from "../../../../src/reports/preflight.js";
 import { reportRecipients } from "../../../../src/reports/send/addresses.js";
-import { isVisibleInStrip } from "../../../../src/dashboard/submission-rules.js";
+import { isUnsentLead, isVisibleInStrip } from "../../../../src/dashboard/submission-rules.js";
 import { SUBMISSION_FORM_TYPES } from "../../../../src/forms/types.js";
 import {
   SITE_STATUS_OPTIONS,
@@ -649,7 +649,7 @@ export function buildSiteView(
   const visible = submissions.filter(isVisibleInStrip);
   const shown = [...visible]
     .sort((a, b) => (b.submittedAt ?? "").localeCompare(a.submittedAt ?? ""))
-    .slice(0, SUBMISSIONS_PER_SITE_CAP);
+    .filter((s, i) => i < SUBMISSIONS_PER_SITE_CAP || isUnsentLead(s));
 
   return {
     name: site.name,

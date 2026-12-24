@@ -154,7 +154,13 @@ export async function listLeadTimestampsForSite(
   );
 }
 
-/** Takes `{ id, name }` but filters by id alone. */
+/** `isUnsentLead` (dashboard/submission-rules.ts) in SQL. */
+const unsentLead = sql<boolean>`(notify_status = 'failed' and bounce_ack_at is null
+  and status not in ('spam', 'spam_auto'))`;
+
+/** The newest `max`, plus any older lead the failed-send alarm still counts, or that
+ *  alarm would point at a page without its lead. Takes `{ id, name }` but filters by
+ *  id alone. */
 export async function listSubmissionsForSite(
   db: Db,
   site: { id: string; name: string },
@@ -167,6 +173,17 @@ export async function listSubmissionsForSite(
     .orderBy("submitted_at", "desc")
     .limit(max)
     .execute();
+  if (rows.length === max) {
+    const listed = new Set(rows.map((r) => r.id));
+    const unsent = await db
+      .selectFrom("submissions")
+      .selectAll()
+      .where("site_id", "=", site.id)
+      .where(unsentLead)
+      .orderBy("submitted_at", "desc")
+      .execute();
+    rows.push(...unsent.filter((r) => !listed.has(r.id)));
+  }
   return rows.map(rowFromDb);
 }
 
@@ -672,7 +689,8 @@ export async function markNotifyBouncedByMessageId(
   return existing !== undefined;
 }
 
-/** Acknowledge ONE bounced notification as "not a dead address" (#783).
+/** Acknowledge ONE bounced notification as "not a dead address" (#783), or one
+ *  that failed to send as seen.
  *
  *  The row keeps its bounce record — status, type, sub-type and the receiving
  *  server's message all stay — and simply stops counting toward the alarm. That
@@ -680,7 +698,7 @@ export async function markNotifyBouncedByMessageId(
  *  `bounced` back to `sent` by id and destroyed the evidence along with the
  *  alarm.
  *
- *  Guarded on `notify_status = 'bounced'` (there is nothing to acknowledge on a
+ *  Guarded on `bounced` or `failed` (there is nothing to acknowledge on a
  *  healthy row) and on `bounce_ack_at IS NULL`, which makes it idempotent and
  *  keeps the FIRST acknowledgement's timestamp — the honest one, since that is
  *  when the operator actually looked. Returns whether this call was the one that
@@ -692,7 +710,7 @@ export async function ackNotifyBounce(db: Db, id: string, now: Date): Promise<bo
     .updateTable("submissions")
     .set({ bounce_ack_at: now.toISOString() })
     .where("id", "=", id)
-    .where("notify_status", "=", "bounced")
+    .where("notify_status", "in", ["bounced", "failed"])
     .where("bounce_ack_at", "is", null)
     .executeTakeFirst();
   return Number(res.numUpdatedRows) > 0;
@@ -708,10 +726,45 @@ export type NotifyBounceCounts = {
    *  never toward this. Reading null as permanent would keep accusing the
    *  address on exactly the rows that caused the false alarm. */
   permanent: number;
+  /** Unacknowledged leads, of any age, whose notification never sent (`failed`),
+   *  spam left out, and when the newest came in. Not in `total`. Absent when there
+   *  are none. */
+  failed?: { n: number; latest: string };
 };
 
-/** Per-site counts of bounced lead notifications on/after `sinceDate` (ISO), keyed by
- *  the Websites record id (`site_id`). Powers the notify-bounce attention collector —
+/** The unacknowledged rows both counts read. Bounces are windowed on
+ *  `submitted_at`; a failed send is not, because it reached nobody and stays that
+ *  way until somebody looks (two leads of 2026-11-10 sat unseen for six weeks). */
+const undelivered = (sinceDate: string) =>
+  sql<boolean>`((bounce_ack_at is null and notify_status = ${"bounced"} and submitted_at >= ${sinceDate})
+    or ${unsentLead})`;
+
+const undeliveredCounts = [
+  sql<number>`sum(case when notify_status = 'bounced' then 1 else 0 end)`.as("n"),
+  // lower() is ASCII-only in SQLite, which is all this needs: the value is a
+  // Resend enum ("Permanent"/"Transient"/"Undetermined"). Matching it
+  // case-insensitively here keeps the SQL agreeing with isPermanentBounce.
+  sql<number>`sum(case when notify_status = 'bounced' and lower(bounce_type) = 'permanent' then 1 else 0 end)`.as(
+    "permanent_n",
+  ),
+  sql<number>`sum(case when notify_status = 'failed' then 1 else 0 end)`.as("failed_n"),
+  sql<string | null>`max(case when notify_status = 'failed' then submitted_at end)`.as(
+    "failed_latest",
+  ),
+] as const;
+
+function toBounceCounts(
+  r: { n: number; permanent_n: number; failed_n: number; failed_latest: string | null } | undefined,
+): NotifyBounceCounts {
+  return {
+    total: Number(r?.n) || 0,
+    permanent: Number(r?.permanent_n) || 0,
+    ...(r?.failed_latest ? { failed: { n: Number(r.failed_n), latest: r.failed_latest } } : {}),
+  };
+}
+
+/** Per-site counts of bounced lead notifications on/after `sinceDate` (ISO), and of
+ *  failed ones at any age, keyed by the Websites record id (`site_id`). Powers the notify-bounce attention collector —
  *  the caller picks the window (like `listScreenOutsSince`), keeping this query pure.
  *  Windowed on `submitted_at`: the bounce lands minutes after the submission, and
  *  submissions carry no bounce timestamp column (append-only schema, 2026-07-16).
@@ -726,27 +779,11 @@ export async function countNotifyBouncedBySite(
 ): Promise<Map<string, NotifyBounceCounts>> {
   const rows = await db
     .selectFrom("submissions")
-    .select([
-      "site_id",
-      (eb) => eb.fn.countAll<number>().as("n"),
-      // lower() is ASCII-only in SQLite, which is all this needs: the value is a
-      // Resend enum ("Permanent"/"Transient"/"Undetermined"). Matching it
-      // case-insensitively here keeps the SQL agreeing with isPermanentBounce.
-      sql<number>`sum(case when lower(bounce_type) = 'permanent' then 1 else 0 end)`.as(
-        "permanent_n",
-      ),
-    ])
-    .where("notify_status", "=", "bounced")
-    .where("submitted_at", ">=", sinceDate)
-    .where("bounce_ack_at", "is", null)
+    .select(["site_id", ...undeliveredCounts])
+    .where(undelivered(sinceDate))
     .groupBy("site_id")
     .execute();
-  return new Map(
-    rows.map((r) => [
-      r.site_id,
-      { total: Number(r.n) || 0, permanent: Number(r.permanent_n) || 0 },
-    ]),
-  );
+  return new Map(rows.map((r) => [r.site_id, toBounceCounts(r)]));
 }
 
 /** The same counts for ONE site — the `/s/:slug` page's bounce chip (MED-11).
@@ -768,16 +805,9 @@ export async function countNotifyBouncedForSite(
 ): Promise<NotifyBounceCounts> {
   const row = await db
     .selectFrom("submissions")
-    .select([
-      (eb) => eb.fn.countAll<number>().as("n"),
-      sql<number>`sum(case when lower(bounce_type) = 'permanent' then 1 else 0 end)`.as(
-        "permanent_n",
-      ),
-    ])
+    .select(undeliveredCounts)
     .where("site_id", "=", siteId)
-    .where("notify_status", "=", "bounced")
-    .where("submitted_at", ">=", sinceDate)
-    .where("bounce_ack_at", "is", null)
+    .where(undelivered(sinceDate))
     .executeTakeFirst();
-  return { total: Number(row?.n) || 0, permanent: Number(row?.permanent_n) || 0 };
+  return toBounceCounts(row);
 }

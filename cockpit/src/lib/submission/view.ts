@@ -85,17 +85,20 @@ export function buildSubmissionRowView(
   const bouncePermanent = (s.bounceType ?? "").toLowerCase() === "permanent";
   const bounceAcked = typeof s.bounceAckAt === "string" && s.bounceAckAt !== "";
   const bounceLabel = s.bounceSubType ?? s.bounceType ?? null;
-  const bounceTitle = bouncePermanent
-    ? "The lead notification email bounced — the point-of-contact address may be dead"
-    : bounceLabel !== null
-      ? "The receiving server refused this message — the client's mail filter is rejecting lead notifications, which is not the same as a dead address"
-      : "The lead notification email bounced — Resend recorded no classification for it";
+  const neverSent = s.notifyStatus === "failed";
+  const bounceTitle = neverSent
+    ? "The email about this lead failed, so nobody may know it came in"
+    : bouncePermanent
+      ? "The lead notification email bounced — the point-of-contact address may be dead"
+      : bounceLabel !== null
+        ? "The receiving server refused this message — the client's mail filter is rejecting lead notifications, which is not the same as a dead address"
+        : "The lead notification email bounced — Resend recorded no classification for it";
   const bounce =
-    s.notifyStatus === "bounced"
+    s.notifyStatus === "bounced" || neverSent
       ? {
           acked: bounceAcked,
           title: bounceTitle,
-          text: `notify bounced${bounceLabel !== null ? ` · ${bounceLabel}` : ""}${
+          text: `notify ${s.notifyStatus}${bounceLabel !== null ? ` · ${bounceLabel}` : ""}${
             bounceAcked ? " · acknowledged" : ""
           }`,
         }
@@ -123,17 +126,20 @@ export function buildSubmissionRowView(
   kv("Notify", s.notifyStatus);
   kv("Bounce", [s.bounceType, s.bounceSubType].filter((x) => !!x).join(" / "));
   kv("Bounce message", s.bounceMessage ?? null);
-  kv("Bounce acknowledged", s.bounceAckAt ?? null);
+  kv(neverSent ? "Failed send acknowledged" : "Bounce acknowledged", s.bounceAckAt ?? null);
   kv("Fan-out", s.fanoutStatus ?? null);
   kv("Resend ID", s.resendMessageId);
   kv("Submission #", s.submissionId);
 
   const buttons: SubmissionStatusButton[] = [];
   if (s.status === "spam_auto") buttons.push({ label: "Not spam → new", status: "new" });
-  // The bounce acknowledge is offered ONLY on an unacknowledged bounce, so it can
+  // The acknowledge is offered ONLY on an unacknowledged bounce or failed send, so it can
   // never become a general-purpose way to quiet a row (#783).
-  if (s.notifyStatus === "bounced" && !bounceAcked) {
-    buttons.push({ label: "Not dead — acknowledge", ack: "notify-bounce" });
+  if (bounce !== null && !bounceAcked) {
+    buttons.push({
+      label: neverSent ? "Seen — acknowledge" : "Not dead — acknowledge",
+      ack: "notify-bounce",
+    });
   }
   buttons.push(
     { label: "Read", status: "read" },

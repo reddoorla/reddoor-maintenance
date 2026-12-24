@@ -34,7 +34,8 @@ export interface SubmissionsTable {
   bounce_message: string | null;
   /** ISO-8601 of the operator acknowledging this bounce as NOT a dead address
    *  (migration 0021). Set, the row keeps its bounce record but stops counting
-   *  toward the notify-bounce alarm. Null on every unacknowledged row. */
+   *  toward the notify-bounce alarm. A notification that failed to send is
+   *  acknowledged here too. Null on every unacknowledged row. */
   bounce_ack_at: string | null;
 }
 

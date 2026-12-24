@@ -208,11 +208,16 @@ const BROKEN_IN_PLAIN_WORDS: Partial<Record<AttentionItem["kind"], string>> = {
   turnstile: "the form's spam check is turning people away",
 };
 
-/** One item's words. Two kinds say what the site's own reading says, so section 1
+/** One item's words. A failed lead email shares its kind with bounces, so it is told
+ *  apart by key. Two kinds say what the site's own reading says, so section 1
  *  never contradicts the site's cells: an expired certificate is "expired", and a
  *  failed deploy read too long ago is dated as an old reading, since the deploy
  *  collector has no freshness gate of its own (review round 5, R5-1, R5-4). */
 function plainWords(it: AttentionItem, site: WebsiteRow | undefined, now: Date): string {
+  if (it.key.startsWith("notify-failed:"))
+    return (it.metric ?? 1) > 1
+      ? `${it.metric} leads came in but the emails about them failed, so nobody may know`
+      : "a lead came in but the email about it failed, so nobody may know";
   if (it.kind === "cert" && site?.domainCheckedAt) {
     const d = certDaysNow(site.certDaysRemaining, site.domainCheckedAt, now);
     if (d !== null && d < 0) return "its security certificate has expired";

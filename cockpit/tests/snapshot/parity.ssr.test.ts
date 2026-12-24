@@ -189,7 +189,7 @@ async function seed() {
         status: r() < 0.7 ? "new" : pick(STATUSES),
         notify_status: bounced ? "bounced" : pick(["sent", "skipped", "failed"]),
         bounce_type: bounced ? pick(BOUNCE_TYPES) : null,
-        bounce_ack_at: bounced && r() < 0.3 ? "2026-10-01T00:00:00.000Z" : null,
+        bounce_ack_at: r() < 0.3 ? "2026-10-01T00:00:00.000Z" : null,
         spam_score: r() < 0.5 ? Math.floor(r() * 10) : null,
         spam_reason: pick(REASONS),
         submitted_at: at.toISOString(),

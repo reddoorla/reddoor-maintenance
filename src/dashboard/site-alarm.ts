@@ -84,7 +84,9 @@ export async function readSiteAlarmInputs(
   ]);
   return {
     notifyBounces:
-      bounces !== null && bounces.total > 0 ? new Map([[site.id, bounces]]) : new Map(),
+      bounces !== null && (bounces.total > 0 || bounces.failed)
+        ? new Map([[site.id, bounces]])
+        : new Map(),
     deadLetters: deadLetterCount > 0 ? new Map([[slug, deadLetterCount]]) : new Map(),
     deadLetterOldest:
       deadLetterCount > 0 && oldest !== null ? new Map([[slug, oldest]]) : new Map(),
