@@ -1,6 +1,6 @@
 # 2026-12-24: a Maintenance report lists the work done in its period
 
-Built in reddoorla/reddoor-maintenance (this PR), R22 of the 2026-12-22 wide review (#2430). Held for the operator's read of the wording.
+Built in reddoorla/reddoor-maintenance (this PR), R22 of the 2026-12-22 wide review (#2430). The operator read the wording on 12-24 and answered "Ship as written".
 
 A client's report said the site was healthy and never said what we did. It now carries a block between the checks and the Lighthouse scores: "WORK DONE", the dates counted, then one row for each kind of work that happened. With nothing to list, there is no block.
 
