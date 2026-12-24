@@ -297,7 +297,7 @@ describe("a clock whose dispatch is refused", () => {
     vi.stubGlobal("fetch", expiring("2027-03-02 18:47:34 UTC"));
     await nightlyClock();
     expect(sent.map((s) => s.subject)).toEqual([
-      "nightly-clock could not start its run",
+      "nightly-clock hit an error starting its run",
       "The dashboard's GitHub token expires in 1 day",
     ]);
     expect(sent[0]!.html).toContain("CLOCK_APP_KEY is not configured");
@@ -320,7 +320,7 @@ describe("a clock whose dispatch is refused", () => {
     );
     expect((await clock()).status).toBe(502);
     const mine = sent[0]!;
-    expect(mine.subject).toBe(`${name} could not start its run`);
+    expect(mine.subject).toBe(`${name} hit an error starting its run`);
     expect(mine.html).toContain("401");
     expect(sent).toHaveLength(1);
     expect(JSON.stringify(sent)).not.toContain(TOKEN);

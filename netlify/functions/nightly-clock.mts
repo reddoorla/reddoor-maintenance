@@ -51,7 +51,7 @@ export default async (): Promise<Response> => {
     } catch (err) {
       console.error(`[nightly-clock] could not email the miss: ${String(err)}`);
     }
-    // On GH_TOKEN, that email already says what is wrong with it.
+    // On GH_TOKEN, that email covers it for tonight.
     if (clocksUseApp(process.env)) await checkToken();
     return new Response(JSON.stringify(r), { status: 502 });
   }

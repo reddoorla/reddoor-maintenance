@@ -2,7 +2,7 @@ import type { ResendClient } from "../reports/send/resend.js";
 import { REPORT_FROM_ADDRESS } from "../reports/send/addresses.js";
 import { isIdempotencyConflict } from "../reports/send/idempotency.js";
 import { operatorEmail } from "../util/operator.js";
-import { sendableToken } from "../github/sendable-token.js";
+import { assertHeaderSafe } from "../util/header-safe.js";
 // Never from nightly-clock.ts: a load error in the clocks' credential code must not stop
 // the watchdog too.
 import {
@@ -91,7 +91,7 @@ export async function readTokenExpiry(deps: {
 }): Promise<TokenExpiry> {
   let res: Response;
   try {
-    sendableToken(deps.token);
+    assertHeaderSafe(deps.token, "GH_TOKEN");
     res = await (deps.fetch ?? fetch)(`${GITHUB}/repos/${deps.repo}`, {
       headers: {
         authorization: `Bearer ${deps.token}`,
@@ -208,9 +208,9 @@ export async function alarmClockFailed(
   await alarm(
     deps,
     missedKey(clock, lastFiring(clock.cron, deps.now)),
-    `${clock.name} could not start its run`,
+    `${clock.name} hit an error starting its run`,
     [
-      `${clock.name} ran but could not start ${clock.workflow}: ${deps.error}. ${clock.missed}`,
+      `${clock.name} hit an error starting ${clock.workflow}: ${deps.error}. Unless the run list below shows a run anyway: ${clock.missed}`,
       deps.usesApp
         ? "The clocks use the GitHub App. Check CLOCK_APP_ID and CLOCK_APP_KEY on the reddoor-maintenance site in Netlify, and that the App is still installed on the repo with Actions: write."
         : `If the error is a 401, GH_TOKEN has expired or been revoked. ${ROTATE}`,
