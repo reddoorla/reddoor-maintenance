@@ -215,6 +215,55 @@ describe("weeklyReport: Opus cost by token class", () => {
   });
 });
 
+describe("weeklyReport: rows with no price card", () => {
+  const at = "2026-01-13T00:00:00Z";
+  const unpriced = (model: string, extra: Record<string, unknown> = {}) =>
+    row("sD", "transcript", model, 0, at, {
+      cost_basis: "unpriced",
+      requests: 3,
+      output_tokens: 1000,
+      agent_id: "agent-d1",
+      ...extra,
+    });
+  const lines = (rs: LedgerRow[]) =>
+    formatReport(weeklyReport({ rows: rs, sessions }, { since, until })).split("\n");
+
+  it("says so on the summary line, and names each model with its rows and requests", () => {
+    const out = lines([
+      ...rows,
+      unpriced("claude-new-1"),
+      unpriced("claude-new-1", { agent_id: "main", requests: 4 }),
+      unpriced("claude-new-2"),
+    ]);
+    expect(out[0]).toContain(
+      ". 3 rows UNPRICED at $0 (claude-new-1, claude-new-2), so the main and subagent figures are short.",
+    );
+    expect(out).toContain(
+      "UNPRICED, counted at $0 above: claude-new-1 (2 rows, 7 requests), claude-new-2 (1 row, 3 requests). Add a card to PRICES in scripts/model-bakeoff/lib/ledger.mjs, then run any harvest to re-price the stored rows.",
+    );
+  });
+
+  it.each([
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_5m_tokens",
+    "cache_write_1h_tokens",
+  ])("counts a row whose only tokens are %s", (k) => {
+    const [first] = lines([unpriced("claude-new-1", { output_tokens: 0, [k]: 1 })]);
+    expect(first).toContain(" 1 row UNPRICED at $0 (claude-new-1)");
+  });
+
+  it("stays quiet about a row outside the window or one that used no tokens", () => {
+    const out = lines([
+      ...rows,
+      unpriced("claude-new-1", { as_of: "2026-01-16T00:00:00Z" }),
+      unpriced("<synthetic>", { output_tokens: 0 }),
+    ]);
+    expect(out.join("\n")).not.toContain("UNPRICED");
+  });
+});
+
 describe("weeklyReport: rows the ledger leaves undated", () => {
   it("dates a residual with no as_of by its session's get_session reading", () => {
     const undated = [
