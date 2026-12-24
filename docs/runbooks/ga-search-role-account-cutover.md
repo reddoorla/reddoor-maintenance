@@ -45,10 +45,10 @@ For each property: **GA Admin → Property → Property Access Management → `+
 
 ### 3. Grant it access to every Search Console property
 
-Enumerate from the same **`sites`** table. A site gets search enrichment when it has a `ga4_property_id` or a `search_query`; its property is **`search_console_property`** when set, otherwise the one matching the site's `url`:
+Enumerate from the same **`sites`** table. A site gets search enrichment when it has a `ga4_property_id`, a `search_query` or a `search_console_property`; its property is **`search_console_property`** when set, otherwise the one matching the site's `url`:
 
 ```bash
-turso db shell <db> "SELECT name, url, search_console_property, search_query FROM sites WHERE trim(coalesce(ga4_property_id, '')) <> '' OR trim(coalesce(search_query, '')) <> '' ORDER BY name"
+turso db shell <db> "SELECT name, url, search_console_property, search_query FROM sites WHERE trim(coalesce(ga4_property_id, '')) <> '' OR trim(coalesce(search_query, '')) <> '' OR trim(coalesce(search_console_property, '')) <> '' ORDER BY name"
 ```
 
 For each: **Search Console → Settings → Users and permissions → Add user → `reports@reddoorla.com`**, permission **`Full`** (or at least `Restricted` — read is enough).

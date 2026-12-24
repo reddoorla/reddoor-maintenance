@@ -267,13 +267,15 @@ describe("retickEvidence — a refresh that re-measured Google Indexed", () => {
     if (left.status !== "reticked") throw new Error("expected a re-tick");
     expect(left.autoEvidence[GOOGLE]!.result).toBe("fail");
 
-    const off = retickEvidence(
-      makeWebsiteRow({ ...SITE, acceptedWatchConditions: ["no search console"] }),
-      stored("fail"),
-      NOW,
-    );
-    if (off.status !== "reticked") throw new Error("expected a re-tick");
-    expect(off.autoEvidence[GOOGLE]!.result).toBe("n/a");
+    for (const was of ["fail", "pass"] as const) {
+      const off = retickEvidence(
+        makeWebsiteRow({ ...SITE, acceptedWatchConditions: ["no search console"] }),
+        stored(was),
+        NOW,
+      );
+      if (off.status !== "reticked") throw new Error("expected a re-tick");
+      expect(off.autoEvidence[GOOGLE]!.result).toBe("n/a");
+    }
   });
 
   it("keeps a drafted verdict when the re-measure comes back unknown", () => {

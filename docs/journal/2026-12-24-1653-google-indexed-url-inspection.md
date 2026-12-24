@@ -12,7 +12,9 @@ The old check read the brand search's rank and called page 1 "indexed". On today
 
 **A belief corrected.** The brief listed LA Homelessness Initiative and both Williamsons as unreadable. They are readable now.
 
-**A URL-prefix property answers only for addresses under it.** Beachfront's row is the apex and its one readable property is `www`, so Google cannot be asked about its home page, and the check says so (unknown). The first version asked about the property's own root instead. Review round 1 showed that wrong both ways: Beachfront's `www` redirects, which read as "not in the index", and a property for `/blog/` would have passed the home page on the blog's answer. Only the home page is ever asked about now.
+**A URL-prefix property answers only for addresses under it.** Beachfront's row is the apex and its property is `www`, so even with access the reports account could not ask about its home page; the check would say so (unknown). It needs an apex or Domain property. The first version asked about the property's own root instead. Review round 1 showed that wrong both ways: Beachfront's `www` redirects, which read as "not in the index", and a property for `/blog/` would have passed the home page on the blog's answer. Only the home page is ever asked about now.
+
+**Review round 2** was clean on all three lenses. What it left is filed as an issue, linked from the PR.
 
 **Kept as it was:** a refresh that comes back unknown does not replace a pass or a fail already on the draft (#929).
 
