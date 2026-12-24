@@ -25,6 +25,9 @@ import { isVerifiedSenderAddress } from "../forms/sender.js";
  */
 export const SITE_STATUS_OPTIONS: readonly string[] = [...CANONICAL_STATUSES];
 export const FREQ_OPTIONS = ["None", "Monthly", "Quarterly", "Yearly"] as const;
+/** What a site's billing is doing. "Not billed" is an answer (Reddoor's own site);
+ *  a site nobody has filled in stays NULL and shows "— select —". */
+export const BILLING_STATE_OPTIONS = ["Not billed", "Paid up", "Behind", "On hold"] as const;
 
 /**
  * The options of the `Accepted Watch Conditions` multi-select. Spelled out
@@ -68,6 +71,7 @@ type FieldKind =
   | "notifyRouting"
   | "bool"
   | "multiselect"
+  | "list"
   | "secret"
   | "searchConsoleProperty"
   | "formsFrom";
@@ -107,6 +111,12 @@ export const EDITABLE_SITE_FIELDS: Record<string, EditableField> = {
   status: { column: "Status", kind: "enum", options: SITE_STATUS_OPTIONS },
   maintenanceFreq: { column: "maintenence freq", kind: "enum", options: FREQ_OPTIONS },
   testingFreq: { column: "testing freq", kind: "enum", options: FREQ_OPTIONS },
+  // Roadmap R6. The plan's name is free text until the tiers have names; no amount
+  // has a field here, on the operator's word (2026-12-23).
+  planName: { column: "Plan name", kind: "text", maxLen: 200 },
+  planAddons: { column: "Plan add-ons", kind: "list", maxLen: 500 },
+  planPeriod: { column: "Plan period", kind: "enum", options: FREQ_OPTIONS },
+  billingState: { column: "Billing state", kind: "enum", options: BILLING_STATE_OPTIONS },
   // #539 Phase 4 — the fields the design lists as "the eight nothing renders
   // today". Kinds follow the column types: `maintenance day`/`testing day`
   // are dates, `Notify Routing` holds JSON, the rest are single-line text.
@@ -222,6 +232,11 @@ export function normalizeFieldValue(f: EditableField, raw: string): CellValue | 
         .filter(Boolean);
       return parts.every((p) => f.options!.includes(p)) ? parts : null;
     }
+    case "list":
+      // A comma-separated list of free names, stored as an array; empty clears it.
+      return v.length <= (f.maxLen ?? 500)
+        ? [...new Set(v.split(/[,\n]/).map((x) => x.trim()))].filter(Boolean)
+        : null;
     case "secret":
       // NOTE the caller contract: `""` here means "leave unchanged", and
       // `setSiteDetail` turns it into a no-op rather than a write. Every other
