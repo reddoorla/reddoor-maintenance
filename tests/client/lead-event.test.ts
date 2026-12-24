@@ -84,11 +84,15 @@ let vite: ChildProcess;
 let origin = "";
 /** Messages the stub ingest stored. */
 const stored: string[] = [];
+/** Answers to the plain page's image that a test holds back, if it does. */
+let held: (() => void)[] | null = null;
 
 beforeAll(async () => {
   ingest = createServer((req, res) => {
     if (req.url === "/slow.png") {
-      setTimeout(() => res.writeHead(404).end(), 700);
+      const answer = () => res.writeHead(404).end();
+      if (held) held.push(answer);
+      else answer();
       return;
     }
     let raw = "";
@@ -200,7 +204,10 @@ describe.each([
     browser = await type.launch();
   });
   afterAll(() => browser.close());
-  beforeEach(() => stored.splice(0));
+  beforeEach(() => {
+    stored.splice(0);
+    held = null;
+  });
 
   it.each([
     ["an enhanced form", "/enhanced", "contact"],
@@ -251,10 +258,13 @@ describe.each([
 
   it("is sent once while a plain post's answer still loads, and not again on Back", async () => {
     const page = await open(browser, "/plain");
+    held = [];
     await send(page, "hello");
     // Before `load`: Chromium and Firefox show an observer the page's own
     // response twice then, which once sent two events.
     expect(await page.getAttribute("html", "data-started")).toBe("interactive");
+    held.forEach((answer) => answer());
+    held = null;
     expect(await leads(page)).toHaveLength(1);
     await page.goto(`${origin}/`);
     await page.goBack();
