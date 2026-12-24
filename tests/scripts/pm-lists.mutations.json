@@ -265,7 +265,7 @@
     "edits": [
       {
         "file": "scripts/pm-lists.mts",
-        "find": "if (\"error\" in releases || releases.unread.length > 0 || \"error\" in launching) process.exitCode = 1;",
+        "find": "if (\"error\" in releases || releases.unread.length > 0 || \"error\" in launching)\n    process.exitCode = 1;",
         "replace": ""
       }
     ],
