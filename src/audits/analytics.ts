@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import type { AuditResult } from "../types.js";
 import type { AuditContext } from "./util/inject.js";
 import { siteLabel } from "../util/site.js";
+import { launchBrowser } from "../util/analytics-block.js";
 import { isSiteHost, siteHostnames } from "../client/site-host.js";
 import { isAuthShapedError, isQuotaShapedError } from "../reports/ga/failover.js";
 import { hostnameOf, isHttpUrl } from "../util/url.js";
@@ -1228,7 +1229,7 @@ export async function defaultTagProbe(
 ): Promise<(url: string) => Promise<TagProbe>> {
   const { chromium } = await import("@playwright/test");
   return async (url: string): Promise<TagProbe> => {
-    const browser = await chromium.launch();
+    const browser = await launchBrowser(chromium, undefined, { allowLoader: true });
     try {
       const context = await browser.newContext();
       return await probePage(await context.newPage(), url, settleMs);

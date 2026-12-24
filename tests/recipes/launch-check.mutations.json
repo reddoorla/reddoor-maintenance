@@ -76,5 +76,200 @@
     ],
     "test": "tests/recipes/launch-check.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "r36-url-other-host",
+    "why": "brief mutation 1: a domain served by another host passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "  if (!home.netlify) {\n",
+        "replace": "  if (false) {\n"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-url-netlify-app",
+    "why": "a *.netlify.app url passes as a cut-over domain",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "  if (isNetlifyAppUrl(row.url) && !customDomainOptedOut(row)) {\n",
+        "replace": "  if (false) {\n"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-url-opt-out-ignored",
+    "why": "a site accepted as having no custom domain could never launch",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "  if (isNetlifyAppUrl(row.url) && !customDomainOptedOut(row)) {\n",
+        "replace": "  if (isNetlifyAppUrl(row.url)) {\n"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-privacy-draft",
+    "why": "brief mutation 2: a page carrying draft text passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "  if (draft !== null) {\n",
+        "replace": "  if (false) {\n"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-privacy-word-only",
+    "why": "an unfilled [placeholder] passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "  return (text.match(PLACEHOLDER) ?? []).find((p) => !HIDDEN_EMAIL.test(p)) ?? null;\n",
+        "replace": "  return null;\n"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-privacy-across-lines",
+    "why": "MSOT's bracket-styled Contact Us button reads as a placeholder",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "const PLACEHOLDER = /\\[[^[\\]\\n]*[a-z][^[\\]\\n]*\\]/gi;\n",
+        "replace": "const PLACEHOLDER = /\\[[^[\\]]*[a-z][^[\\]]*\\]/gi;\n"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-privacy-scripts",
+    "why": "script and style text reads as page text",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "  for (const el of root.querySelectorAll(\"script, style, template, noscript\")) el.remove();\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-canonical-wrong-host",
+    "why": "a canonical on the mirror passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "  if (wrong.length > 0) {\n",
+        "replace": "  if (false) {\n"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-canonical-og-url",
+    "why": "og:url is not read",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "key.trim().toLowerCase() === \"og:url\"",
+        "replace": "key.trim().toLowerCase() === \"og:nothing\""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-canonical-unread",
+    "why": "a home page that answered 503 passes with no canonical to fault",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "    !is2xx(home.status) ||\n    offSite(row, home, row.url) !== null\n",
+        "replace": "    offSite(row, home, row.url) !== null\n"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-reports-account",
+    "why": "a person's own access stands in for the reports account's",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check-io.ts",
+        "find": "    : [REPORTS_ACCOUNT, ...subjects];\n",
+        "replace": "    : subjects;\n"
+      }
+    ],
+    "test": "tests/recipes/launch-check-io.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-served-by",
+    "why": "any response counts as Netlify's",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check-io.ts",
+        "find": "    headers.has(\"x-nf-request-id\") ||",
+        "replace": "    true || headers.has(\"x-nf-request-id\") ||"
+      }
+    ],
+    "test": "tests/recipes/launch-check-io.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-netlify-unwired",
+    "why": "the real page read calls every host Netlify, so another host passes url",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check-io.ts",
+        "find": "netlify: servedByNetlify(res.headers)",
+        "replace": "netlify: true"
+      }
+    ],
+    "test": "tests/recipes/launch-check-io.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-reports-unwired",
+    "why": "the real run asks only as GA_SUBJECT's people",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check-io.ts",
+        "find": "(cfg ? withReportsAccount(cfg.subjects) : null)",
+        "replace": "(cfg ? cfg.subjects : null)"
+      }
+    ],
+    "test": "tests/recipes/launch-check-io.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r36-canonical-blank",
+    "why": "a blank canonical reads as the site's own address",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "    if (value.trim() === \"\") return true; // resolves to the page itself, but names nothing\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
   }
 ]
