@@ -11,6 +11,7 @@ import {
   type A11yRoute,
 } from "../configs/playwright-a11y.js";
 import { readSiteConfig, readsPlaceholderPrismicRepo } from "./util/site-config.js";
+import { ANALYTICS_REQUEST, refuseRequests } from "../util/analytics-block.js";
 import { defaultSpawn, type SpawnResult } from "./util/spawn.js";
 import { installSiteDeps } from "./util/install-site.js";
 import type { AuditContext } from "./util/inject.js";
@@ -467,6 +468,8 @@ const isForeignUrl = ${isForeignUrl.toString()};
 const resolveTargetElement = ${resolveTargetElement.toString()};
 const splitCrossOriginFrameNodes = ${splitCrossOriginFrameNodes.toString()};
 const recordFrameErrors = ${recordFrameErrors.toString()};
+// Injected the same way — see src/util/analytics-block.ts.
+const refuseRequests = ${refuseRequests.toString()};
 const splitThirdPartyErrors = ${splitThirdPartyErrors.toString()};
 const firstStackUrl = ${firstStackUrl.toString()};
 const collectFrameErrorLogs = ${collectFrameErrorLogs.toString()};
@@ -540,6 +543,7 @@ const OUTPUT = process.env.REDDOOR_A11Y_OUTPUT;
 test.setTimeout(5 * 60_000);
 
 test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
+  await refuseRequests(page.context(), ${ANALYTICS_REQUEST}, null);
   const violations = [];
   // Routes navigated but deliberately not scanned. Separate from violations so
   // they cannot fail the run, and written to the artifact so they cannot vanish

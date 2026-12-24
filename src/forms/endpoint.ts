@@ -7,6 +7,7 @@ import {
 } from "./client.js";
 import { SUBMISSION_FORM_TYPES, type FormType } from "./types.js";
 import type { IngestActionConfig } from "./action.js";
+import { markLead } from "./lead.js";
 import { buildSubmissionMeta } from "./meta.js";
 
 /**
@@ -126,6 +127,7 @@ export function createIngestEndpoint(
       console.error(`[forms-ingest] ${payload.formType} → ${result.status}: ${result.error}`);
       return json({ ok: false, error: failed }, { status: 502 });
     }
+    markLead(event, payload.formType, result.id);
     return json({ ok: true });
   };
 }

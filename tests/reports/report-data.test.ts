@@ -37,6 +37,7 @@ function site(over: Partial<WebsiteRow> = {}): WebsiteRow {
     bpScore: 100,
     seoScore: 100,
     lastLighthouseAuditAt: "2026-06-20T00:00:00Z",
+    acceptedWatchConditions: [],
     ...over,
   } as WebsiteRow;
 }

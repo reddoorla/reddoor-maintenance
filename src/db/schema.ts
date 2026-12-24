@@ -103,6 +103,11 @@ export interface SitesTable {
   testing_freq: string | null;
   maintenance_day: string | null;
   testing_day: string | null;
+  plan_name: string | null;
+  /** JSON array of add-on names, like accepted_watch_conditions; NULL = none given. */
+  plan_addons: string | null;
+  plan_period: string | null;
+  billing_state: string | null;
   ga4_property_id: string | null;
   search_query: string | null;
   search_console_property: string | null;
@@ -205,6 +210,9 @@ export interface SiteHealthTable {
   search_console_outcome: string | null;
   search_console_resolved: string | null;
   search_console_checked_at: string | null;
+  registration_domain: string | null;
+  registration_expires_at: string | null;
+  registration_checked_at: string | null;
 }
 
 /** Code-derived schedule (migration 0007) — written by the report cron (`nextDueDatesFields`). */

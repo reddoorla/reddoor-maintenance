@@ -265,7 +265,12 @@ describe("rerenderReport — Google Indexed re-measure", () => {
     searchPosition: null,
   });
   const PAGE_1 = {
-    value: { foundOnPage1: true, position: 2, propertyFound: true },
+    value: {
+      foundOnPage1: true,
+      position: 2,
+      propertyFound: true,
+      indexing: { state: "indexed" as const, detail: "Submitted and indexed" },
+    },
     softFailed: false,
     notConfigured: false,
   };
@@ -604,7 +609,12 @@ describe("rerenderReport — Search Console lookup write-back (P1-36)", () => {
     periodEnd: "2026-09-30",
   });
   const RESOLVED = {
-    value: { foundOnPage1: true, position: 2, propertyFound: true },
+    value: {
+      foundOnPage1: true,
+      position: 2,
+      propertyFound: true,
+      indexing: { state: "indexed" as const, detail: "Submitted and indexed" },
+    },
     softFailed: false,
     notConfigured: false,
     lookup: { outcome: "resolved" as const, property: "https://www.acme.com/" },

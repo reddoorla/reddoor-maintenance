@@ -57,12 +57,15 @@ function williamson(): WebsiteRow {
   ])[0]!;
 }
 
-function pages(map: Record<string, FetchedPage | Error>): LaunchCheckDeps["fetchPage"] {
+/** A page served by Netlify unless it says otherwise, as every fleet site is. */
+type Page = Omit<FetchedPage, "netlify"> & { netlify?: boolean };
+
+function pages(map: Record<string, Page | Error>): LaunchCheckDeps["fetchPage"] {
   return async (url) => {
     const hit = map[url];
     if (hit instanceof Error) throw hit;
-    if (hit) return hit;
-    return { status: 404, url, body: "<h1>404</h1>" };
+    if (hit) return { netlify: true, ...hit };
+    return { status: 404, url, body: "<h1>404</h1>", netlify: true };
   };
 }
 
@@ -119,6 +122,7 @@ describe("launchCheck", () => {
       "header-image": "missing",
       "ga-property": "missing",
       "ga-tag": "missing",
+      canonical: "unverified",
       privacy: "unverified",
       "search-console": "missing",
       // The fixture carries no Git repo, so the fleet sweeps cannot clone it.
@@ -605,7 +609,7 @@ describe("launchCheck", () => {
 
   // #1374: a relative href resolves against the page the browser shows, which is
   // where the home page landed, and against its <base href> when it has one.
-  function privacyFor(home: FetchedPage) {
+  function privacyFor(home: Page) {
     return launchCheck(
       row(),
       goodDeps({
@@ -680,6 +684,145 @@ describe("launchCheck", () => {
       goodDeps({ fetchPage: pages({ [URL_]: { status: 503, url: URL_, body: "" } }) }),
     );
     expect(stateOf(lines, "url")).toBe("missing");
+  });
+
+  describe("url: who serves the domain (C04-08)", () => {
+    const home = (over: Partial<FetchedPage>) =>
+      goodDeps({ fetchPage: pages({ [URL_]: { status: 200, url: URL_, body: HOME, ...over } }) });
+
+    it("is missing when another host answers on the domain", async () => {
+      const lines = await launchCheck(row(), home({ netlify: false }));
+      expect(stateOf(lines, "url")).toBe("missing");
+      expect(detailOf(lines, "url")).toContain("not served by Netlify");
+    });
+
+    const mirror = "https://example-co.netlify.app/";
+    const onMirror = goodDeps({
+      fetchPage: pages({ [mirror]: { status: 200, url: mirror, body: HOME } }),
+    });
+
+    it("is missing on a *.netlify.app url: no domain has been cut over", async () => {
+      const lines = await launchCheck(row({ url: mirror }), onMirror);
+      expect(stateOf(lines, "url")).toBe("missing");
+      expect(detailOf(lines, "url")).toContain("no custom domain");
+    });
+
+    it("accepts a *.netlify.app url on a row that accepts `no custom domain`", async () => {
+      const accepted = row({ url: mirror, "Accepted Watch Conditions": ["no custom domain"] });
+      expect(stateOf(await launchCheck(accepted, onMirror), "url")).toBe("ok");
+    });
+  });
+
+  describe("canonical (F09-02)", () => {
+    const withHead = (head: string, over: Partial<FetchedPage> = {}) =>
+      goodDeps({
+        fetchPage: pages({
+          [URL_]: { status: 200, url: URL_, body: `<head>${head}</head>${HOME}`, ...over },
+        }),
+      });
+
+    it("is missing when the canonical names the netlify.app mirror", async () => {
+      const lines = await launchCheck(
+        row(),
+        withHead(`<link rel="canonical" href="https://example-co.netlify.app/"/>`),
+      );
+      expect(stateOf(lines, "canonical")).toBe("missing");
+      expect(detailOf(lines, "canonical")).toContain("https://example-co.netlify.app/");
+      expect(detailOf(lines, "canonical")).toMatch(/certificate is issued.*production deploy/);
+    });
+
+    it("is missing when only og:url names the mirror", async () => {
+      const lines = await launchCheck(
+        row(),
+        withHead(
+          `<link rel="canonical" href="${URL_}"><meta property="og:url" content="https://example-co.netlify.app/">`,
+        ),
+      );
+      expect(stateOf(lines, "canonical")).toBe("missing");
+    });
+
+    it.each([
+      ["the apex twin of a www row", "https://example.com/"],
+      ["plain http", "http://www.example.com/"],
+      ["an unparseable href", "https://"],
+      ["a blank href", ""],
+    ])("is missing for %s", async (_name, href) => {
+      const lines = await launchCheck(row(), withHead(`<link rel="canonical" href="${href}">`));
+      expect(stateOf(lines, "canonical")).toBe("missing");
+    });
+
+    it.each([
+      [
+        "a wrong canonical beside a right og:url",
+        "https://example-co.netlify.app/",
+        "property",
+        URL_,
+      ],
+      ["og:url given as a name", URL_, "name", "https://example-co.netlify.app/"],
+    ])("is missing for %s", async (_name, canonical, key, og) => {
+      const head = `<link rel="canonical" href="${canonical}"><meta ${key}="og:url" content="${og}">`;
+      expect(stateOf(await launchCheck(row(), withHead(head)), "canonical")).toBe("missing");
+    });
+
+    it.each([
+      ["absolute", `<link rel="canonical" href="${URL_}">`],
+      ["unquoted, no trailing slash", `<link href=https://www.example.com rel=canonical>`],
+      ["relative", `<link rel="canonical" href="/">`],
+    ])("is ok for the row's own host, %s", async (_name, head) => {
+      expect(stateOf(await launchCheck(row(), withHead(head)), "canonical")).toBe("ok");
+    });
+
+    it("is ok, and says so, when the page names no canonical at all", async () => {
+      const lines = await launchCheck(row(), withHead(""));
+      expect(stateOf(lines, "canonical")).toBe("ok");
+      expect(detailOf(lines, "canonical")).toContain("names no canonical");
+    });
+
+    it("is unverified, not ok, when the home page did not answer 2xx", async () => {
+      const lines = await launchCheck(row(), withHead("", { status: 503 }));
+      expect(stateOf(lines, "canonical")).toBe("unverified");
+    });
+  });
+
+  describe("privacy: a draft is not a policy (C04-08)", () => {
+    const withPolicy = (body: string) =>
+      goodDeps({
+        fetchPage: pages({
+          [URL_]: { status: 200, url: URL_, body: HOME },
+          "https://www.example.com/privacy": { status: 200, url: "", body },
+        }),
+      });
+
+    // Julia Johnson's live page on 2026-12-16 opened with the first two.
+    it.each([
+      [
+        "a DRAFT banner",
+        "<p>DRAFT: this policy has not yet been reviewed by a lawyer and is not final.</p>",
+      ],
+      ["a bracketed placeholder", "<p>Effective [effective date]</p>"],
+      ["a placeholder in capitals", "<p>Effective [DATE]</p>"],
+      ["a placeholder after a hidden address", "<p>[email&#160;protected], [legal name]</p>"],
+      ["a placeholder split by markup", "<p>Contact [<em>legal name</em>]</p>"],
+      ["an entity-encoded placeholder", "<p>Contact &#91;legal name&#93;</p>"],
+      ["a lower-case draft heading", "<h1>Privacy policy (draft)</h1>"],
+    ])("is missing on %s", async (_name, body) => {
+      const lines = await launchCheck(row(), withPolicy(body));
+      expect(stateOf(lines, "privacy")).toBe("missing");
+      expect(detailOf(lines, "privacy")).toContain("draft text");
+    });
+
+    it.each([
+      ["markup and comments", `<!--[--><p class="[&>a]:mt-4 text-[14px]">We collect email.</p>`],
+      ["script and style", `<script>const draft = "[name]"</script><style>[data-x]{}</style>`],
+      ["Cloudflare's hidden email", "<p>Write to <a>[email&#160;protected]</a></p>"],
+      [
+        "MSOT's bracket-styled button",
+        "<a href=/contact><div>[</div><div>Contact Us</div><div>]</div></a>",
+      ],
+      ["a numeric citation and a longer word", "<p>See note [1]. Drafting is not a draftsman.</p>"],
+    ])("does not read %s as draft text", async (_name, body) => {
+      expect(stateOf(await launchCheck(row(), withPolicy(body)), "privacy")).toBe("ok");
+    });
   });
 
   describe("search-console", () => {

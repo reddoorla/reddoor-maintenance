@@ -11,6 +11,7 @@ import {
   collectLighthouseAlerts,
   collectRenovateAlerts,
   collectCiAlerts,
+  collectGitHubSignalsStale,
   collectAnalyticsFailures,
   collectTurnstileGuardrailAlerts,
   collectNotifyBounceAlerts,
@@ -25,6 +26,7 @@ import {
   collectA11yCoverageAlerts,
   collectDepsAlerts,
   collectDomainAlerts,
+  collectRegistrationAlerts,
   collectFunctionHealthAlerts,
   collectLinkAlerts,
   collectRenderAlerts,
@@ -713,6 +715,7 @@ export async function collectAttention(deps: CollectAttentionDeps): Promise<Atte
     ...runCollector("lighthouse", () => collectLighthouseAlerts(websites, deps.baseUrl)),
     ...runCollector("renovate", () => collectRenovateAlerts(websites, deps.baseUrl, now)),
     ...runCollector("ci", () => collectCiAlerts(websites, deps.baseUrl, now)),
+    ...runCollector("github-signals", () => collectGitHubSignalsStale(websites, deps.baseUrl, now)),
     ...runCollector("analytics", () => collectAnalyticsFailures(websites, deps.baseUrl, now)),
     ...runCollector("turnstile", () =>
       collectTurnstileGuardrailAlerts(websites, deps.baseUrl, now),
@@ -752,6 +755,7 @@ export async function collectAttention(deps: CollectAttentionDeps): Promise<Atte
     // test is built but not registered until its probe is fixed (fleet-cockpit.ts).
     ...runCollector("uptime", () => collectUptimeAlerts(websites, deps.baseUrl, now)),
     ...runCollector("domain", () => collectDomainAlerts(websites, deps.baseUrl, now)),
+    ...runCollector("registration", () => collectRegistrationAlerts(websites, deps.baseUrl, now)),
     ...runCollector("function-health", () =>
       collectFunctionHealthAlerts(websites, deps.baseUrl, now),
     ),

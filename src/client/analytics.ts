@@ -20,6 +20,7 @@
  * src/client/page-ready.ts and src/configs/svelte.ts.
  */
 
+import { LEAD_TIMING } from "../util/lead-timing.js";
 import { isSiteHost } from "./site-host.js";
 
 type ScriptLike = {
@@ -40,6 +41,19 @@ type WindowLike = {
   dataLayer?: unknown[];
   gtag?: (...args: unknown[]) => void;
 };
+
+type TimingEntry = {
+  serverTiming?: ArrayLike<{ name: string; description: string }>;
+};
+
+type ObserverCtor = {
+  new (callback: (list: { getEntries(): TimingEntry[] }) => void): {
+    observe(options: { type: string; buffered: boolean }): void;
+  };
+  supportedEntryTypes?: readonly string[];
+};
+
+type PerformanceLike = { getEntriesByType(type: string): TimingEntry[] };
 
 /** Injected DOM for tests; production callers omit it and the globals are used. */
 export type AnalyticsEnv = {
@@ -190,6 +204,39 @@ export function gtagLoaderUrl(measurementId: string): string {
 }
 
 /**
+ * Send one `generate_lead` for each submission this package's form handlers
+ * stored, with the form's type as `form_type`. The response carries the
+ * {@link LEAD_TIMING} mark; one that failed, or that the site's own bot screen
+ * dropped, has none.
+ *
+ * The page's own response is read once, for a plain post answered by this very
+ * page. It is not observed: Chromium and Firefox hand an observer that entry
+ * twice when the tag starts before `load`. A plain post answered with a redirect
+ * sends nothing, because no browser shows a page the headers of a redirect that
+ * led to it. A form sent with JavaScript, redirect included, is a `resource`.
+ */
+function sendLeads(
+  timing: PerformanceLike | undefined,
+  Observer: ObserverCtor | undefined,
+  gtag: (...args: unknown[]) => void,
+  id: string,
+): void {
+  const send = (entry: TimingEntry | undefined) => {
+    for (const mark of Array.from(entry?.serverTiming ?? [])) {
+      if (mark.name !== LEAD_TIMING) continue;
+      gtag("event", "generate_lead", { send_to: id, form_type: mark.description });
+    }
+  };
+  send(timing?.getEntriesByType("navigation")[0]);
+  if (!Observer?.supportedEntryTypes?.includes("resource")) return;
+  // Buffered: a site may load the tag after the visitor's first interaction.
+  new Observer((list) => list.getEntries().forEach(send)).observe({
+    type: "resource",
+    buffered: true,
+  });
+}
+
+/**
  * Install the GA4 tag, or explain why it was not installed.
  *
  * Idempotent: a layout effect can re-run, and a second call finds the loader
@@ -202,6 +249,8 @@ export function initAnalytics(opts: InitAnalyticsOptions): AnalyticsOutcome {
     document?: DocumentLike;
     window?: WindowLike;
     location?: LocationLike;
+    performance?: PerformanceLike;
+    PerformanceObserver?: ObserverCtor;
   };
   const doc = env.document ?? g.document;
   const win = env.window ?? g.window;
@@ -253,6 +302,15 @@ export function initAnalytics(opts: InitAnalyticsOptions): AnalyticsOutcome {
   script.src = loader;
   script.setAttribute("data-reddoor-analytics", id);
   doc.head.appendChild(script);
+
+  // Only here: a second call returned "already-loaded" above, so one page has
+  // one observer and a lead is sent once.
+  try {
+    sendLeads(g.performance, g.PerformanceObserver, gtag, id);
+  } catch {
+    // A browser that knows the entry type but not `observe({ type })` throws.
+    // It loses the lead count, not the rest of the site's startup.
+  }
 
   return "loaded";
 }

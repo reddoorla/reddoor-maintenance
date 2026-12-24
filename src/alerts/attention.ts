@@ -69,6 +69,9 @@ export type AttentionItem = {
     /** #912. The nightly `roster-urls` probe: `url-unresolved:<siteId>` for a fresh
      *  `fail`, and one fleet-wide `url-probe-stale` when stamps age out. */
     | "url"
+    /** O02-11. One fleet-wide `github-signals-stale`: the GitHub sweep has aged out,
+     *  so the Renovate and default-branch CI items are missing, not clean. */
+    | "github-signals"
     /** P1-78b. A maintained site's latest production deploy failed: new content
      *  never ships. An item (not only a card flag) so it is dated and mailed. */
     | "deploy"
@@ -89,7 +92,11 @@ export type AttentionItem = {
     | "a11y"
     | "deps"
     | "smoke"
-    | "search-console";
+    | "search-console"
+    /** R26. The domain's registration (not its certificate): `registration:<id>` lapses
+     *  within 60 days, and one fleet-wide `registration-unknown` counts the domains no
+     *  lookup answers for. Both Attention. */
+    | "registration";
   /** Grouping key in the (component-3) render. */
   siteName: string;
   title: string;

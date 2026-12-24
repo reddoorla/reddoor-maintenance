@@ -1,10 +1,12 @@
 export const PRICE_SOURCE =
-  "platform.claude.com pricing page, read 2026-11-03; $ per million tokens";
+  "platform.claude.com pricing page, read 2026-12-24; $ per million tokens";
 
 export const PRICES = Object.freeze({
   "claude-opus-5-5": { in: 4, out: 20, cr: 0.2, cw5m: 5, cw1h: 8 },
-  // Cache reads on Opus 5.5 and Sonnet 5.5 are 0.05x input, not the usual 0.1x (P1-83e).
+  "claude-opus-5-6": { in: 4, out: 20, cr: 0.2, cw5m: 5, cw1h: 8 },
+  // Cache reads on the Opus and Sonnet models here are 0.05x input, not the usual 0.1x (P1-83e).
   "claude-sonnet-5-5": { in: 2, out: 10, cr: 0.1, cw5m: 2.5, cw1h: 4 },
+  "claude-sonnet-5-6": { in: 2, out: 10, cr: 0.1, cw5m: 2.5, cw1h: 4 },
   "claude-haiku-5-5": {
     in: 0.1,
     out: 0.5,
@@ -13,7 +15,9 @@ export const PRICES = Object.freeze({
     cw1h: 0.2,
     long: { above: 100000, in: 0.5, out: 2.5, cr: 0.05, cw5m: 0.625, cw1h: 1 },
   },
+  // Cache reads on the Fable models here are 0.025x input.
   "claude-fable-5-1": { in: 10, out: 50, cr: 0.25, cw5m: 12.5, cw1h: 20 },
+  "claude-fable-5-2": { in: 8, out: 40, cr: 0.2, cw5m: 10, cw1h: 16 },
 });
 
 export function* splitLines(text) {

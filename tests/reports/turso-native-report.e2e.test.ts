@@ -102,7 +102,10 @@ describe("a Turso-only site receives a report end to end (#646 step 4)", () => {
     await seedPassingHealth(created.siteId);
     await db
       .updateTable("sites")
-      .set({ report_recipients_to: "client@e2e.example.com" })
+      .set({
+        report_recipients_to: "client@e2e.example.com",
+        accepted_watch_conditions: '["no search console"]',
+      })
       .where("id", "=", created.siteId)
       .execute();
 
@@ -198,7 +201,10 @@ describe("a Turso-only site receives a report end to end (#646 step 4)", () => {
       await seedPassingHealth(created.siteId);
       await db
         .updateTable("sites")
-        .set({ report_recipients_to: "client@hdr.example.com" })
+        .set({
+          report_recipients_to: "client@hdr.example.com",
+          accepted_watch_conditions: '["no search console"]',
+        })
         .where("id", "=", created.siteId)
         .execute();
       const plate = await readFile(

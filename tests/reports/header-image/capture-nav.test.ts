@@ -100,6 +100,7 @@ vi.mock("@playwright/test", () => {
   return {
     chromium: {
       launch: async () => ({
+        newContext: async () => ({ route: async () => {} }),
         newPage: async (...args: unknown[]) => {
           record("newPage", ...args);
           return page;

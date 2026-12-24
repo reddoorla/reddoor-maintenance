@@ -3,9 +3,9 @@
 > **Operator directives: `reddoorla/reddoor-workspace` `CLAUDE.md`.** That file holds every rule that is not about this repo (proving instruments, the fleet, asking and finishing, cloud sessions, journals' style, Discord). Read it first; this file holds only this repo's rules. The stories behind the rules moved to that repo's `directives/`.
 
 The autonomy and merge contract lives in [AUTONOMY.md](AUTONOMY.md) — read it before merging
-anything. What to work on, ranked, with each item's tier, evidence and "done
-when", is [docs/BACKLOG.md](docs/BACKLOG.md). It is a derived view: re-verify
-an item before starting it, and update the file in the PR that finishes it.
+anything. What to work on is the workspace's `BACKLOG.md`. It is a derived
+view: re-verify an item before starting it. A PR says what it changes there on
+a `Backlog:` line in its body. `docs/BACKLOG.md` here is frozen.
 
 ## Concurrent sessions
 
