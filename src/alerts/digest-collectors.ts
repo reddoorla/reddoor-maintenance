@@ -1,4 +1,5 @@
 // src/alerts/digest-collectors.ts
+import { keepsClick, lastUnattendedDay } from "../reports/unattended.js";
 import type { AttentionItem } from "./attention.js";
 import {
   allActionableVulnsTransitive,
@@ -263,7 +264,9 @@ export function collectPreflightBlocked(
     const where = slug ? ` on /s/${slug}` : "";
     // P1-117: an approved report due later is held to its due date's send (#2153).
     const then = !r.approvedToSend
-      ? "then approve"
+      ? keepsClick(site, r, reports, now) === null
+        ? `then it sends on its own up to ${sendDayLabel(lastUnattendedDay(r.dueOn!))} (an override needs your approval)`
+        : "then approve"
       : heldUntilDue(r, now)
         ? `then it sends ${sendDayLabel(r.dueOn!)}`
         : "then it sends on the next run";

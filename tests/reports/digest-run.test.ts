@@ -324,6 +324,31 @@ describe("runDigest", () => {
     expect(stale).not.toContain("due-date move");
   });
 
+  it("says which report needs no click, and when it sends (R19)", async () => {
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const send = async (over: Record<string, unknown>) => {
+      const sent = {
+        ...readyReport({ "Report ID": "R0", "Approved to send": true, "Sent at": ago(100) }),
+        id: "rec_report_sent",
+      };
+      const ga = { "GA users (period)": 420, "GA users (prev period)": 400 };
+      const tables = {
+        Reports: [sent, readyReport({ "Due on": ago(1).slice(0, 10), ...ga, ...over })],
+        Websites: [siteRow({ Status: "maintained", "maintenence freq": "Quarterly" })],
+      };
+      const { client, captured } = captureClient();
+      await runDigest({
+        digestState: memoryDigestState(),
+        ...io(tables),
+        resend: client,
+        baseUrl: "https://reddoor-maintenance.netlify.app",
+      });
+      return captured[0]!.html;
+    };
+    expect(await send({})).toContain("(no click needed: sends on its own at the next send)");
+    expect(await send({ Commentary: "a note" })).not.toContain("no click needed");
+  });
+
   it("sends a digest (Needs attention) when an APPROVED report has send blockers", async () => {
     const tables = {
       Reports: [approvedReport()],
@@ -1291,6 +1316,68 @@ describe("runDigest — sends only on change, with ages and exact asks (P1-20)",
     // The same move the next night is not news.
     expect((await run(w, again, day(3))).output).toContain("Digest skipped (unchanged");
     expect(w.captured).toHaveLength(3);
+  });
+
+  it("mails a report again when it stops sending on its own (R19)", async () => {
+    const w = world();
+    const sent = {
+      ...readyReport({ "Approved to send": true, "Sent at": "2026-06-01T16:07:00.000Z" }),
+      id: "rec_report_sent",
+    };
+    const site = {
+      ...navy.Websites[0]!,
+      fields: {
+        ...navy.Websites[0]!.fields,
+        Status: "maintained",
+        "maintenence freq": "Quarterly",
+        "point of contact": "owner@acme.example.com",
+      },
+    };
+    const row = (note?: string) => ({
+      Reports: [
+        sent,
+        readyReport({
+          "Due on": day(3).toISOString().slice(0, 10),
+          "GA users (period)": 420,
+          "GA users (prev period)": 400,
+          ...(note ? { Commentary: note } : {}),
+        }),
+      ],
+      Websites: [site],
+    });
+    await run(w, row(), day(0));
+    expect(w.captured[0]!.html).toContain("no click needed");
+    expect((await run(w, row(), day(1))).output).toContain("Digest skipped (unchanged");
+    expect((await run(w, row("wait"), day(2))).output).toContain("Digest sent (added)");
+    expect(w.captured[1]!.html).not.toContain("no click needed");
+  });
+
+  it("mails a blocked report again once it is too late to send on its own (R19)", async () => {
+    const w = world();
+    const sent = {
+      ...readyReport({ "Approved to send": true, "Sent at": "2026-06-01T16:07:00.000Z" }),
+      id: "rec_report_sent",
+    };
+    const site = (to?: string) => ({
+      ...navy.Websites[0]!,
+      fields: {
+        ...navy.Websites[0]!.fields,
+        Status: "maintained",
+        "maintenence freq": "Quarterly",
+        "point of contact": to,
+      },
+    });
+    const due = readyReport({
+      "Due on": day(0).toISOString().slice(0, 10),
+      "GA users (period)": 420,
+      "GA users (prev period)": 400,
+    });
+    const tables = (to?: string) => ({ Reports: [sent, due], Websites: [site(to)] });
+    await run(w, tables(), day(1));
+    expect(w.captured[0]!.html).toContain("then it sends on its own up to");
+    const late = await run(w, tables("owner@acme.example.com"), day(8));
+    expect(late.output).toContain("Digest sent (added)");
+    expect(w.captured[1]!.html).not.toContain("no click needed");
   });
 
   it("mails a second take-back for the same move, and not the same take-back on a later night (#2157)", async () => {

@@ -61,6 +61,17 @@ describe("/s/:slug — P1-117 an early-approved report shows its send day", () =
     );
   });
 
+  it("a clean Maintenance draft says it sends on its own, and one with a note does not (R19)", () => {
+    const earlier = reportRow({ id: "recSENT" });
+    const line = (over: Partial<ReportRow>) =>
+      view([earlier, pending({ id: "recPEND", dueOn: "2026-11-21", ...over })]).pending[0]!
+        .sendLine;
+    expect(line({})).toBe(
+      "no click needed: sends on its own Sat 11-21, 8:07am PT. A note keeps it waiting for you; withdraw skips it",
+    );
+    expect(line({ commentary: "a note" })).toMatch(/^approve ≠ send/);
+  });
+
   it("a pending draft with no due date keeps today's countdown line", () => {
     const v = view([pending({ id: "recPEND" })]);
     expect(v.pending[0]!.sendLine).toMatch(/^approve ≠ send: goes out at the next send, 16:07 UTC/);

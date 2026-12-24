@@ -309,8 +309,8 @@
   </ol>
   <p>
     <span data-term="Times">
-      The run starts at {v.nightly.startsAt}, and reports a person has approved go out at {v.nightly
-        .sendsAt}.
+      The run starts at {v.nightly.startsAt}, and reports go out at {v.nightly.sendsAt}: the ones a
+      person has approved, and most Maintenance reports with nothing wrong, on their due date.
     </span>
     Each step writes down what it found. Nothing is assumed to have worked: a check that did not run never
     reads as a pass.

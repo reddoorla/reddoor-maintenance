@@ -37,6 +37,7 @@ import {
   toReportType,
   parseAutoEvidence,
   REDATED_BY_LIKE,
+  UNATTENDED_BY,
   type ReportRow,
   type DeliveryStatus,
 } from "../reports/report-row.js";
@@ -918,6 +919,51 @@ export async function patchReportIfOpen(
   return res.numUpdatedRows > 0n;
 }
 
+/** R19: takes back an approval the send run gave itself and did not send, so this run
+ *  decides again. A claimed row is left alone: its email may have gone out. */
+export async function takeBackUnattended(db: Db, reportId: string): Promise<boolean> {
+  const res = await db
+    .updateTable("reports")
+    .set({ approved_to_send: 0, approved_at: null, approved_by: null })
+    .where("id", "=", reportId)
+    .where("approved_by", "=", UNATTENDED_BY)
+    .where("sent_at", "is", null)
+    .where("send_started_at", "is", null)
+    .executeTakeFirst();
+  return res.numUpdatedRows > 0n;
+}
+
+/** R19: the approval a clean Maintenance report gets from the send run itself. Every
+ *  condition on the report's own row is in the WHERE (a note, an override, a take-back of
+ *  his own, a withdraw, a moved due date), so a change that lands after the read wins and
+ *  the report waits. Returns whether a row matched. */
+export async function approveUnattended(
+  db: Db,
+  reportId: string,
+  dueOn: string,
+  at: Date,
+): Promise<boolean> {
+  const res = await db
+    .updateTable("reports")
+    .set({ approved_to_send: 1, approved_at: at.toISOString(), approved_by: UNATTENDED_BY })
+    .where("id", "=", reportId)
+    .where("report_type", "=", "Maintenance")
+    .where("due_on", "=", dueOn)
+    .where("draft_ready", "=", 1)
+    .where("approved_to_send", "=", 0)
+    .where("sent_at", "is", null)
+    .where("withdrawn_at", "is", null)
+    .where("send_override", "=", 0)
+    .where("override_at", "is", null)
+    .where(sql<string>`trim(coalesce(commentary, ''))`, "=", "")
+    .where(sql<string>`trim(coalesce(subject_override, ''))`, "=", "")
+    .where((eb) =>
+      eb.or([eb("unapproved_by", "is", null), eb("unapproved_by", "like", REDATED_BY_LIKE)]),
+    )
+    .executeTakeFirst();
+  return res.numUpdatedRows > 0n;
+}
+
 /** #1262: take back an approval, conditioned on the row still being approved,
  *  unsent, unwithdrawn and unclaimed, so a send that has started wins and this
  *  matches nothing. Clears the approval and the send-anyway flag with it (a later plain
@@ -1022,6 +1068,16 @@ export async function claimReportForSend(
     .where("id", "=", reportId)
     .where((eb) =>
       approvedAt === null ? eb("approved_at", "is", null) : eb("approved_at", "=", approvedAt),
+    )
+    // R19: a note or a new subject line added after the run approved the report itself keeps
+    // the click. Not on a retry of a claimed row, whose first email may have gone out.
+    .where((eb) =>
+      eb.or([
+        eb("approved_by", "is", null),
+        eb("approved_by", "!=", UNATTENDED_BY),
+        eb("send_started_at", "is not", null),
+        eb(sql<string>`trim(coalesce(commentary, '') || coalesce(subject_override, ''))`, "=", ""),
+      ]),
     )
     .where("draft_ready", "=", 1)
     .where("approved_to_send", "=", 1)
