@@ -45,7 +45,9 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   conditions, or a fork the brief did not settle, becomes a decision file in
   the workspace: the exact ask on its first line, your pick and why, and the
   branch or PR holding the work. `docs/BACKLOG.md` is frozen since the
-  2026-10-20 cutover. AskUserQuestion has no timeout in a cloud session, so do
+  2026-10-20 cutover. Offer an option only after checking it can be done (the
+  operator, 2026-12-23): he once chose a bypass merge that the ruleset made
+  impossible (O03-03). AskUserQuestion has no timeout in a cloud session, so do
   it in this order:
   1. Attach `reddoorla/reddoor-workspace` (push) if this session did not start
      there. Write the ask with
