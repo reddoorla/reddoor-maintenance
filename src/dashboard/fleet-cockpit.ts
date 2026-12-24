@@ -21,6 +21,8 @@ import {
   collectLighthouseAlerts,
   collectRenovateAlerts,
   collectCiAlerts,
+  collectGitHubSignalsStale,
+  GITHUB_SIGNALS_STALE_KEY,
   collectAnalyticsFailures,
   collectTurnstileGuardrailAlerts,
   collectNotifyBounceAlerts,
@@ -782,6 +784,8 @@ function collectFleetAttentionItems(
     ...collectPreflightBlocked(reports, rosterById, baseUrl, now),
     ...collectRenovateAlerts(sites, baseUrl, now),
     ...collectCiAlerts(sites, baseUrl, now),
+    // O02-11. Counted over the whole roster, as the digest does, so the two agree.
+    ...collectGitHubSignalsStale(deadLetterSites, baseUrl, now),
     ...collectAnalyticsFailures(sites, baseUrl, now),
     ...collectTurnstileGuardrailAlerts(sites, baseUrl, now),
     ...collectNotifyBounceAlerts(sites, notifyBounces, baseUrl),
@@ -871,8 +875,9 @@ export function buildSiteAlarmContext(
 ): SiteAlarmContext {
   const sites = [site];
   const sitesById = new Map([[site.id, site]]);
-  // The fleet-wide `url-probe-stale` and `registration-unknown` are about the lookup, not
-  // this site: they belong to no site's page, as they belong to no card on the cockpit.
+  // The fleet-wide `url-probe-stale`, `github-signals-stale` and `registration-unknown` are
+  // about the sweep, not this site: they belong to no site's page, as they belong to no
+  // card on the cockpit.
   const raw = collectFleetAttentionItems(
     sites,
     sitesById,
@@ -884,7 +889,12 @@ export function buildSiteAlarmContext(
     deadLetterOldest,
     sites,
     deps,
-  ).filter((it) => it.key !== "url-probe-stale" && it.key !== REGISTRATION_UNKNOWN_KEY);
+  ).filter(
+    (it) =>
+      it.key !== "url-probe-stale" &&
+      it.key !== GITHUB_SIGNALS_STALE_KEY &&
+      it.key !== REGISTRATION_UNKNOWN_KEY,
+  );
   const { next } = diffAttention(raw, priorSnapshot, now.toISOString().slice(0, 10));
   const items = withLevels(
     markWaiting(raw, next, now, Object.keys(priorSnapshot).length > 0),

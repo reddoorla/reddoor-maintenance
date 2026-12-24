@@ -952,6 +952,19 @@ describe("domain registration lapsing (R26, Attention at 60 days and again at 30
     expect(level(items[0]!)).toBe("attention");
   });
 
+  it("counts each unknown domain once, however many sites are on it", () => {
+    const none = { registrationDomain: null, registrationCheckedAt: null };
+    const [it] = collectRegistrationAlerts(
+      ["https://acme.com/", "https://shop.acme.com/", "https://other.com/"].map((url, i) =>
+        site({ id: `rec${i}`, url, ...none }),
+      ),
+      BASE,
+      NOW,
+    );
+    expect(it).toMatchObject({ metric: 2, severity: "warning" });
+    expect(it!.title).toContain("2 of 2 domains (acme.com, other.com)");
+  });
+
   it("does not report the old domain's lapse as the new one's when the url changed", () => {
     expect(keys(expiring(17, { registrationDomain: "old.com" }))).toEqual(["registration-unknown"]);
   });

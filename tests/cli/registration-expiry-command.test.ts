@@ -121,6 +121,7 @@ describe("registration-expiry", () => {
         events: [
           { eventAction: "registrar expiration", eventDate: inDays(400) },
           { eventAction: "expiration", eventDate: inDays(35) },
+          { eventAction: "expiration", eventDate: inDays(380) },
         ],
       },
     });

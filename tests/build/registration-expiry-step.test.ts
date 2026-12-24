@@ -37,6 +37,7 @@ describe("fleet-lighthouse › Check domain registration expiry to Turso (R26)",
     const bin = readFileSync(join(repoRoot, "src/cli/bin.ts"), "utf-8");
     const rest = bin.slice(bin.indexOf('"registration-expiry"'));
     const block = rest.slice(0, rest.indexOf("\ncli\n") >>> 0);
+    expect(block).toContain('.option("--write-back"');
     expect(block).toMatch(/fleet:\s*opts\.fleet,/);
     expect(block).toMatch(/writeBack:\s*opts\.writeBack,/);
   });

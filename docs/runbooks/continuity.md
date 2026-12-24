@@ -99,7 +99,7 @@ from the cockpit's Re-test button or `gh workflow run site-retest.yml -f site=<s
    signal — the `if: failure()` step is `continue-on-error`, so the alert machinery can never
    turn a green run red. Start here: `gh issue list --repo reddoorla/reddoor-maintenance`.
 2. **A best-effort GitHub email to the last pusher.** That is you only if you pushed last. Do
-   not rely on it (`.github/workflows/fleet-lighthouse.yml:183`).
+   not rely on it (`.github/workflows/fleet-lighthouse.yml:184`).
 3. **The daily digest email** from the `daily-reports` `mode=draft` run, the conductor's last dispatch. It goes to
    `OPERATOR_EMAIL` (a GitHub Actions repo variable), falling back to `tucker@reddoorla.com` —
    deliberately the operator's monitored personal inbox, **never** `info@reddoorla.com`, which
@@ -108,14 +108,14 @@ from the cockpit's Re-test button or `gh workflow run site-retest.yml -f site=<s
 
 **The cockpit.** The dashboard served by this repo's Netlify deploy: cockpit at `/`, per-site
 at `/s/:slug`, behind Google sign-in (`DASHBOARD_ALLOWED_EMAILS`). It sorts every visible site into five
-tiers — `broken`, `attention`, `watch`, `healthy`, `pre-launch` (`src/dashboard/fleet-cockpit.ts:60`) —
+tiers — `broken`, `attention`, `watch`, `healthy`, `pre-launch` (`src/dashboard/fleet-cockpit.ts:63`) —
 worst-band-wins on the severity ladder (`src/alerts/ladder.ts`, P1-78b), with the watch band being
 the soft zone beneath the alert floor (a Lighthouse score in [75, 85), a check stale past 30 days).
 A watch reason the operator has explicitly accepted is routed to `acceptedReasons` and leaves the
-band rather than raising it (`fleet-cockpit.ts:365`, `:433–436`).
+band rather than raising it (`fleet-cockpit.ts:367`, `:435–438`).
 
 **The "Needs you" feed** is real and is the thing to read first
-(`src/dashboard/fleet-cockpit.ts:601–723`, built by `buildNeedsYouFeed`, rendered as the triage page's `needs-you` section,
+(`src/dashboard/fleet-cockpit.ts:603–725`, built by `buildNeedsYouFeed`, rendered as the triage page's `needs-you` section,
 `cockpit/src/routes/triage/+page.svelte:44–60`).
 One row per site, every reason combined, ordered `broken` → `watch` → `approval`, critical-first
 within `broken`. A vuln the fleet is still auto-patching is amber `watch`; a vuln whose
@@ -149,7 +149,7 @@ Everything below degrades harmlessly. Leave it:
 | A Prismic drift ack expiring                   | When `prismicAckUntil` passes, the drift alarm comes back: that is the mute ending, not a new break. An alarm on a site whose ack has NOT expired is different: tonight's report is no longer the one the operator accepted, which can be a new finding (#1608). It can wait for the operator, but it is not noise, so do not re-ack it to quiet it. Acks carry the expiry and the accepted report, `prismicAckDrift`, set in one statement that binds the expiry and the site's Name: `UPDATE sites SET prismic_ack_until = ?, prismic_ack_drift = (SELECT prismic_models_drift FROM site_health WHERE site_health.site_id = sites.id) WHERE name = ?` (`PRISMIC_ACK_UPDATE_SQL`; the check is `prismicAckCovers` in `src/alerts/digest-collectors.ts`). Run it while the site shows the reviewed `fail`: on a `pass` or `unknown` night it copies a null or an error text and the ack covers nothing (it fails safe, but looks taken), so check `prismic_ack_drift IS NOT NULL` afterwards. An ack never mutes `unknown` or staleness, and one with no recorded report mutes nothing. |
 | A red nightly that goes green on the next run  | Every tracking issue in section 1 auto-closes on recovery. One red night in a week is noise; the same issue still open on day three is not.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Drafts accumulating in the approve queue       | See the two gates above. This is the system working.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Lighthouse scores drifting into the watch band | Watch is the soft band beneath the alert floor, by design (`src/dashboard/fleet-cockpit.ts:61–63`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Lighthouse scores drifting into the watch band | Watch is the soft band beneath the alert floor, by design (`src/dashboard/fleet-cockpit.ts:63–65`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ---
 
@@ -172,7 +172,7 @@ learns its slug does not resolve, but **the lead now exists somewhere**
 (`src/forms/ingest.ts:209–238`). Probes (`testMode`) are never dead-lettered.
 
 **What a week-long break looks like now.** The queue grows and the alarm gets louder, not
-quieter. `collectDeadLetterAlerts` (`src/alerts/digest-collectors.ts:567–601`) raises one
+quieter. `collectDeadLetterAlerts` (`src/alerts/digest-collectors.ts:601–635`) raises one
 `deadletter` attention item per slug, counting unreplayed rows, and it reaches both the cockpit
 and the digest. Two shapes:
 
@@ -270,7 +270,7 @@ right direction but means a red quota job is sometimes the probe, not the plan.
 
 ### 3.4 A bounced or complained-on report
 
-`collectDeliveryFailures` (`src/alerts/digest-collectors.ts:285–307`) raises an attention item
+`collectDeliveryFailures` (`src/alerts/digest-collectors.ts:287–309`) raises an attention item
 for any report row whose `deliveryStatus` is `bounced` (warning) or `complained` (**critical**).
 A spam complaint from a client is worth a same-day human reply; do not let it sit a week.
 

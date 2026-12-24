@@ -64,6 +64,7 @@ export function levelOf(
     case "preflight":
     case "delivery":
     case "ci":
+    case "github-signals":
     case "lighthouse":
     case "analytics":
       return "attention";

@@ -47,6 +47,8 @@ export interface Decision {
   links: string[];
   ask: string | undefined;
   errors: string[];
+  /** Closed beyond doubt, so its format errors are warnings. */
+  settled?: boolean;
   ageHours?: number;
   refStates?: RefState[];
 }
@@ -65,6 +67,7 @@ export interface Report {
   counts: Counts;
   ok: boolean;
   failed: Decision[];
+  warned?: Decision[];
   dirError?: string;
   decisions: Decision[];
 }
@@ -132,7 +135,7 @@ export function selectListed(
   rep: Report,
   o: { open?: boolean; parked?: boolean; since?: string },
 ): Decision[];
-export function summaryLine(c: Counts): string;
+export function summaryLine(c: Counts, warnings?: number): string;
 export function formatCheck(rep: Report): string;
 export function formatList(
   rep: Report,
