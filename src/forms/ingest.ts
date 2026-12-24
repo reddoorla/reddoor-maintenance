@@ -1,3 +1,4 @@
+import { TEST_MODE_ID } from "./types.js";
 import type { WebsiteRow } from "../fleet/site-row.js";
 import type {
   SubmissionRow,
@@ -248,7 +249,7 @@ export async function ingestSubmission(
   // is rejected, an unknown slug is unknown-site), so the marker can't smuggle
   // anything through. Return accepted+skipped so the probe asserts success.
   if (isTestMode(rawPayload)) {
-    return { status: "accepted", submissionId: "test-mode", notifyStatus: "skipped" };
+    return { status: "accepted", submissionId: TEST_MODE_ID, notifyStatus: "skipped" };
   }
 
   const n = normalized.value;
