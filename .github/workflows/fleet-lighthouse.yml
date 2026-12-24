@@ -202,6 +202,22 @@ jobs:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: node dist/cli/bin.js roster-urls --fleet --write-back
 
+      - name: Check domain registration expiry to Turso
+        if: ${{ !cancelled() }}
+        # R26: the domain audit above reads only the TLS certificate. This asks the
+        # registry (RDAP, no key) when each site's domain lapses; the digest and the
+        # cockpit alert at 60 and 30 days. A domain the registry gives no date for is a
+        # ::warning:: and is not written, so its stamp ages into "unknown". The control
+        # goes first: if it reads unknown, nothing is written and the step fails.
+        # Each domain is at most two 10 s requests, one at a time. continue-on-error for
+        # the same reason as the sweeps above: the job keeps the AUDIT's verdict.
+        timeout-minutes: 12
+        continue-on-error: true
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: node dist/cli/bin.js registration-expiry --fleet --write-back
+
       - name: Re-check Search Console no-property sites to Turso
         if: ${{ !cancelled() }}
         # P1-48: only a report draft wrote the #943 lookup, so a no-property

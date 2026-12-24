@@ -886,4 +886,17 @@ export const MIGRATIONS: Migration[] = [
     id: "0068_reports_preview_header",
     sql: `ALTER TABLE reports ADD COLUMN preview_header BLOB;`,
   },
+  {
+    // R26: when the domain's registration lapses, from RDAP
+    // (audits/registration.ts). Not the TLS certificate, which renews itself.
+    // Add-only; one column per migration, for the reason 0015 gives.
+    id: "0069_site_health_registration_expires_at",
+    sql: `ALTER TABLE site_health ADD COLUMN registration_expires_at TEXT;`,
+  },
+  {
+    // R26: the last lookup that ANSWERED. A failed one writes nothing, so this
+    // stamp ages and the site reads unknown.
+    id: "0070_site_health_registration_checked_at",
+    sql: `ALTER TABLE site_health ADD COLUMN registration_checked_at TEXT;`,
+  },
 ];

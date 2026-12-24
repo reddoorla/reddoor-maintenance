@@ -89,7 +89,10 @@ export type AttentionItem = {
     | "a11y"
     | "deps"
     | "smoke"
-    | "search-console";
+    | "search-console"
+    /** R26. The domain's registration (not its certificate): `registration:` lapses
+     *  within 60 days, Attention; `registration-unknown:` no lookup answers, Watch. */
+    | "registration";
   /** Grouping key in the (component-3) render. */
   siteName: string;
   title: string;

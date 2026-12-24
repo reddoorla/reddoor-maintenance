@@ -24,6 +24,12 @@ import { siteSlug, type WebsiteRow } from "../fleet/site-row.js";
 import type { DepsSite } from "../fleet-daily/types.js";
 import { searchConsoleFreshDays } from "../fleet/search-console-evidence.js";
 import { searchConsoleOptedOut } from "../fleet/opt-outs.js";
+import {
+  REGISTRATION_ALERT_DAYS,
+  REGISTRATION_URGENT_DAYS,
+  registrationDays,
+  watchedDomain,
+} from "../audits/registration.js";
 import { TRIAGE_PATH } from "../dashboard/home-path.js";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -182,6 +188,54 @@ export function collectDomainAlerts(
           `TLS certificate expires in ${days} days`,
           "warning",
           certUrgency(days),
+        ),
+      );
+    }
+  }
+  return items;
+}
+
+/** The domain's registration lapsing, at 60 days and again at 30 (R26). The stored date is
+ *  read against today, so it holds however old the lookup is; the metric steps once, at 30,
+ *  so the digest mails twice and not every day. With no lookup answered in 3 days and no
+ *  date inside the window, the expiry is unknown, which is said and never read as fine. A
+ *  row never looked up counts only once some row is fresh, as `collectUrlResolveAlerts`
+ *  does. Scope is `watchedDomain`'s, not `maintained`: a hosted-only site's domain lapses
+ *  too, so it can reach the digest with no cockpit card. */
+export function collectRegistrationAlerts(
+  sites: WebsiteRow[],
+  baseUrl: string,
+  now: Date = new Date(),
+): AttentionItem[] {
+  const watched = sites.filter((s) => watchedDomain(s) !== null);
+  const fresh = (s: WebsiteRow) => freshWithin(s.registrationCheckedAt, PRODUCTION_STALE_DAYS, now);
+  const anyFresh = watched.some(fresh);
+  const items: AttentionItem[] = [];
+  for (const s of watched) {
+    const domain = watchedDomain(s)!;
+    const days = registrationDays(s.registrationExpiresAt, now);
+    if (days !== null && days <= REGISTRATION_ALERT_DAYS) {
+      const urgent = days <= REGISTRATION_URGENT_DAYS;
+      const when = days < 0 ? "has expired" : `expires in ${days} day${days === 1 ? "" : "s"}`;
+      items.push(
+        item(
+          s,
+          baseUrl,
+          "registration",
+          "registration",
+          `the registration of ${domain} ${when} (${s.registrationExpiresAt!.slice(0, 10)})`,
+          urgent ? "critical" : "warning",
+          urgent ? 2 : 1,
+        ),
+      );
+    } else if (!fresh(s) && (s.registrationCheckedAt !== null || anyFresh)) {
+      items.push(
+        item(
+          s,
+          baseUrl,
+          "registration",
+          "registration-unknown",
+          `when the registration of ${domain} expires is unknown: no lookup has answered in ${PRODUCTION_STALE_DAYS} days`,
         ),
       );
     }

@@ -1102,6 +1102,24 @@ cli
 
 cli
   .command(
+    "registration-expiry",
+    "Days until each site's domain registration lapses, from RDAP (not the TLS certificate).",
+  )
+  .option("--fleet", "Check every live or launching site's domain in the Turso roster.")
+  .option("--write-back", "Write registration_expires_at / _checked_at to site_health.")
+  .action(async (opts: { fleet?: boolean; writeBack?: boolean; cwd?: string; verbose?: boolean }) =>
+    runOrExit(
+      async () =>
+        (await import("./commands/registration-expiry.js")).runRegistrationExpiryCommand({
+          fleet: opts.fleet,
+          writeBack: opts.writeBack,
+        }),
+      opts,
+    ),
+  );
+
+cli
+  .command(
     "db <action>",
     "Operate the libSQL store (migrate | replay-deadletters | dump | verify-dump | record-backup-event | restore | usage).",
   )

@@ -75,6 +75,8 @@ describe("runMigrations", () => {
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
       "0068_reports_preview_header",
+      "0069_site_health_registration_expires_at",
+      "0070_site_health_registration_checked_at",
     ]);
     const tables = await client.execute(
       "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
@@ -161,6 +163,8 @@ describe("runMigrations", () => {
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
       "0068_reports_preview_header",
+      "0069_site_health_registration_expires_at",
+      "0070_site_health_registration_checked_at",
     ]);
   });
 
@@ -251,6 +255,8 @@ describe("runMigrations", () => {
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
       "0068_reports_preview_header",
+      "0069_site_health_registration_expires_at",
+      "0070_site_health_registration_checked_at",
     ]);
   });
 
@@ -344,6 +350,8 @@ describe("runMigrations", () => {
       "0066_reports_leads_previous",
       "0067_sites_forms_from",
       "0068_reports_preview_header",
+      "0069_site_health_registration_expires_at",
+      "0070_site_health_registration_checked_at",
     ]);
   });
 });

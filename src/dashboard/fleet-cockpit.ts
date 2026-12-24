@@ -37,6 +37,7 @@ import {
   collectA11yCoverageAlerts,
   collectDepsAlerts,
   collectDomainAlerts,
+  collectRegistrationAlerts,
   collectFunctionHealthAlerts,
   collectLinkAlerts,
   collectRenderAlerts,
@@ -806,6 +807,7 @@ function collectFleetAttentionItems(
     // fixed (workspace decisions/2026-10-27-0131-p1-78c-form-and-smoke-wiring.md).
     ...collectUptimeAlerts(sites, baseUrl, now),
     ...collectDomainAlerts(sites, baseUrl, now),
+    ...collectRegistrationAlerts(sites, baseUrl, now),
     ...collectFunctionHealthAlerts(sites, baseUrl, now),
     ...collectRenderAlerts(sites, baseUrl, now),
     ...collectLinkAlerts(sites, baseUrl, now),

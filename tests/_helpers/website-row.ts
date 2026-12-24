@@ -115,6 +115,8 @@ export function makeWebsiteRow(over: Partial<WebsiteRow> = {}): WebsiteRow {
     searchConsoleOutcome: null,
     searchConsoleResolved: null,
     searchConsoleCheckedAt: null,
+    registrationExpiresAt: null,
+    registrationCheckedAt: null,
     lighthouseFailingAudits: null,
     nextMaintenanceAt: null,
     nextTestingAt: null,

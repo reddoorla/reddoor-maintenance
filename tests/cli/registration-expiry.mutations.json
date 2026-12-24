@@ -1,0 +1,134 @@
+[
+  {
+    "id": "r26-window-61",
+    "why": "the alert fires a day early, at 61 days",
+    "edits": [
+      {
+        "file": "src/audits/registration.ts",
+        "find": "REGISTRATION_ALERT_DAYS = 60;",
+        "replace": "REGISTRATION_ALERT_DAYS = 61;"
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts"
+  },
+  {
+    "id": "r26-window-58",
+    "why": "the alert stays quiet at 59 days",
+    "edits": [
+      {
+        "file": "src/audits/registration.ts",
+        "find": "REGISTRATION_ALERT_DAYS = 60;",
+        "replace": "REGISTRATION_ALERT_DAYS = 58;"
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts"
+  },
+  {
+    "id": "r26-second-alert",
+    "why": "the 30-day step waits until 29",
+    "edits": [
+      {
+        "file": "src/alerts/production-signals.ts",
+        "find": "days <= REGISTRATION_URGENT_DAYS;",
+        "replace": "days < REGISTRATION_URGENT_DAYS;"
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts"
+  },
+  {
+    "id": "r26-rdap-error-healthy",
+    "why": "a failed lookup is recorded as a year away, so it reads healthy",
+    "edits": [
+      {
+        "file": "src/cli/commands/registration-expiry.ts",
+        "find": "    return undefined;\n  };",
+        "replace": "    return new Date(now.getTime() + 365 * 86_400_000).toISOString();\n  };"
+      }
+    ],
+    "test": "tests/cli/registration-expiry-command.test.ts"
+  },
+  {
+    "id": "r26-unknown-counted-known",
+    "why": "a failed lookup is dropped from the output instead of warned about",
+    "edits": [
+      {
+        "file": "src/cli/commands/registration-expiry.ts",
+        "find": "      unknown.push(\n",
+        "replace": "      [].push(\n"
+      }
+    ],
+    "test": "tests/cli/registration-expiry-command.test.ts"
+  },
+  {
+    "id": "r26-control-skipped",
+    "why": "a dead RDAP path passes the control and the run goes on",
+    "edits": [
+      {
+        "file": "src/cli/commands/registration-expiry.ts",
+        "find": "(await lookup(REGISTRATION_CONTROL_DOMAIN)) === undefined",
+        "replace": "(await lookup(REGISTRATION_CONTROL_DOMAIN)) === null"
+      }
+    ],
+    "test": "tests/cli/registration-expiry-command.test.ts"
+  },
+  {
+    "id": "r26-stale-reads-fine",
+    "why": "a site whose lookups stopped answering drops off the cockpit",
+    "edits": [
+      {
+        "file": "src/alerts/production-signals.ts",
+        "find": "!fresh(s) && (s.registrationCheckedAt !== null || anyFresh)",
+        "replace": "!fresh(s) && s.registrationCheckedAt === null && anyFresh"
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts"
+  },
+  {
+    "id": "r26-maintained-only",
+    "why": "hosted-only sites are not watched",
+    "edits": [
+      {
+        "file": "src/audits/registration.ts",
+        "find": "  \"hosted-only\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/cli/registration-expiry-command.test.ts"
+  },
+  {
+    "id": "r26-digest-unwired",
+    "why": "the digest never collects the alert",
+    "edits": [
+      {
+        "file": "src/reports/digest.ts",
+        "find": "    ...runCollector(\"registration\", () => collectRegistrationAlerts(websites, deps.baseUrl, now)),\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts"
+  },
+  {
+    "id": "r26-cockpit-unwired",
+    "why": "the cockpit never collects the alert",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "    ...collectRegistrationAlerts(sites, baseUrl, now),\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts"
+  },
+  {
+    "id": "r26-writes-without-flag",
+    "why": "a dry run writes to Turso",
+    "edits": [
+      {
+        "file": "src/cli/commands/registration-expiry.ts",
+        "find": "const mirror = opts.writeBack\n",
+        "replace": "const mirror = true\n"
+      }
+    ],
+    "test": "tests/cli/registration-expiry-command.test.ts"
+  }
+]
