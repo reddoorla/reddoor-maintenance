@@ -72,11 +72,12 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   can see; (iv) a reversible pin or override of a dev-only dependency that
   changes no rendered output; (v) a free, read-only re-check; (vi) a condition
   he already answered, applied when it is met; (vii) an infrastructure-only
-  change on `staging`, which rides the next promotion. The worker records each in a decision file with
-  `status: answered` and "defaulted" on its first line. Anything else asks. A
+  change on `staging`, which rides the next promotion. The worker records
+  each in a decision file with `status: answered` and "defaulted" on its first line. Anything else asks. A
   fork that departs from the brief always asks. None of the seven overrides
   `AUTONOMY.md`'s six stop conditions. Why: about 15 of 60 sampled asks could
-  have gone without taking a decision from him (O03-03 in the workspace's
+  have gone without taking a decision from him, some of them by the budget
+  answer below (O03-03 in the workspace's
   `audits/2026-12-22-reddoor-wide-review/O03/findings.md`).
 - **Five dirty review rounds, then stop; a minors-only round is clean**
   (the operator, 2026-10-12, Operator decisions 107(a)). Label every finding
