@@ -69,6 +69,14 @@ export type WebsiteRow = {
   /** Last manually-recorded maintenance day (used as fallback when no Reports row exists). */
   maintenanceDay: string | null;
   testingDay: string | null;
+  /** What the client is on, filled by the operator in Site details; null = nobody has
+   *  said. No amount is stored (roadmap R6). */
+  planName: string | null;
+  planAddons: string[];
+  /** How often the plan is billed (a FREQ_OPTIONS value). */
+  planPeriod: string | null;
+  /** A BILLING_STATE_OPTIONS value (src/dashboard/site-details.ts). */
+  billingState: string | null;
   ga4PropertyId: string | null;
   /** Operator-supplied query for the Google search-presence check (e.g. the business name).
    *  Null = no query set → the check is skipped for this site. */
