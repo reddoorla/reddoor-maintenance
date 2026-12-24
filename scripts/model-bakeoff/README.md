@@ -631,9 +631,13 @@ A cost that counts a request with no `stop_reason` on its last line prints as
 `≥$x (n of m unfinished)`, with a note under the table: that request's transcript kept only its
 stream-start usage (#1435, recipe step 8).
 
-Prices come from `PRICES` in `lib/ledger.mjs`, read on 2026-11-03 from the pricing page
-(`platform.claude.com/docs/en/about-claude/pricing`). Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1
-are listed. Any other model is reported as unpriced, never estimated.
+Prices come from `PRICES` in `lib/ledger.mjs`, read on 2026-12-24 from the pricing page
+(`platform.claude.com/docs/en/about-claude/pricing`). Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, Haiku
+5.5, and Fable 5.1 and 5.2 are listed. Any other model is reported as unpriced, never estimated,
+and `usage-ledger.mjs report` names it on its first line. Fable 5.2's card also reproduces the
+server's own cost to the cent on all 54 `modelUsage` rows held on 2026-12-24; Opus 5.6 and Sonnet
+5.6 had no server rows yet, so theirs rest on the page alone. After adding a card, any harvest
+re-prices the stored transcript rows, which are rebuilt from `messages.jsonl`.
 
 **Sonnet 5.5 cache reads are $0.10/M, not $0.20/M.** Opus 5.5 and Sonnet 5.5 bill cache reads at
 0.05x input and Fable 5.1 at 0.025x, against the usual 0.1x (Haiku 5.5's). All four cards were
