@@ -17,6 +17,7 @@ const LOADER = `addEventListener("pagehide", () => {
   navigator.sendBeacon("https://www.google-analytics.com/g/collect?v=2&hide", "x");
   fetch("https://www.google-analytics.com/g/collect?v=2&hide", { method: "POST", mode: "no-cors", keepalive: true, body: "x" }).catch(() => {});
   new Image().src = "https://www.google-analytics.com/g/collect?v=2&hide";
+  navigator.sendBeacon("//www.google-analytics.com/g/collect?v=2&hide", "x");
 });`;
 
 export const TAG_ID = "G-FIXTURE001";

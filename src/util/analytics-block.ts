@@ -86,17 +86,24 @@ export async function refuseRequests(
  * Drops a running tag's hits in the page itself. A request sent from `pagehide`
  * is out of `context.route`'s reach (a probe of all three engines, 2026-12-24),
  * and gtag.js sends one there. Only a loader that ran can, so only `allowLoader`
- * needs this. Beacon, fetch and image pixel are the three ways gtag.js sends.
+ * needs this. Beacon, fetch and an image's `src` are the three ways gtag.js
+ * sends; a hit sent there by `setAttribute`, `srcset` or markup is not dropped.
  */
 const DROP_HITS = `(() => {
-  const hit = ${ANALYTICS_REQUEST};
+  const isHit = (url) => {
+    try {
+      return ${ANALYTICS_REQUEST}.test(new URL(url, document.baseURI).href);
+    } catch {
+      return false;
+    }
+  };
   const beacon = Navigator.prototype.sendBeacon;
   Navigator.prototype.sendBeacon = function (url, data) {
-    return hit.test(String(url)) || beacon.call(this, url, data);
+    return isHit(url) || beacon.call(this, url, data);
   };
   const send = window.fetch;
   window.fetch = function (input) {
-    return hit.test(String(input?.url ?? input))
+    return isHit(input?.url ?? input)
       ? Promise.resolve(new Response(null, { status: 204 }))
       : send.apply(this, arguments);
   };
@@ -104,7 +111,9 @@ const DROP_HITS = `(() => {
   Object.defineProperty(HTMLImageElement.prototype, "src", {
     ...src,
     set(url) {
-      src.set.call(this, hit.test(String(url)) ? "data:image/gif;base64,R0lGODlhAQABAAAAACw=" : url);
+      if (!isHit(url)) src.set.call(this, url);
+      // What the refused request would have given it.
+      else setTimeout(() => this.dispatchEvent(new Event("error")));
     },
   });
 })()`;
