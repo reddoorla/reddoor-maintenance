@@ -105,24 +105,6 @@ describe("launchBrowser", () => {
     await visit(await launchBrowser(chromium, undefined, { allowLoader: true }));
     expect(net.leaked).toEqual(["www.googletagmanager.com/gtag/js"]);
   });
-
-  it("allowLoader fails an image hit as a refused request does, and logs nothing", async () => {
-    const browser = await launchBrowser(chromium, undefined, { allowLoader: true });
-    const errors: string[] = [];
-    try {
-      const page = await browser.newPage();
-      page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-      await page.goto("about:blank");
-      await page.setContent(`<meta http-equiv="Content-Security-Policy" content="img-src https://www.google-analytics.com">
-<script>const i = new Image(); i.onerror = () => (document.title = "failed");
-i.src = "https://www.google-analytics.com/g/collect?v=2";</script>`);
-      await page.waitForFunction(() => document.title === "failed");
-    } finally {
-      await browser.close();
-    }
-    expect(errors).toEqual([]);
-    expect(net.leaked).toEqual([]);
-  });
 });
 
 describe("no audit or browser check reaches Google's analytics hosts", () => {

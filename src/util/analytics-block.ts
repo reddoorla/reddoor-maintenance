@@ -86,36 +86,22 @@ export async function refuseRequests(
  * Drops a running tag's hits in the page itself. A request sent from `pagehide`
  * is out of `context.route`'s reach (a probe of all three engines, 2026-12-24),
  * and gtag.js sends one there. Only a loader that ran can, so only `allowLoader`
- * needs this. Beacon, fetch and an image's `src` are the three ways gtag.js
- * sends; a hit sent there by `setAttribute`, `srcset` or markup is not dropped.
+ * needs this. gtag.js sends there by beacon or keepalive fetch; it falls back to
+ * an image only when `sendBeacon` returns false, so an image hit another script
+ * sends from `pagehide` is not dropped.
  */
 const DROP_HITS = `(() => {
-  const isHit = (url) => {
-    try {
-      return ${ANALYTICS_REQUEST}.test(new URL(url, document.baseURI).href);
-    } catch {
-      return false;
-    }
-  };
+  const hit = ${ANALYTICS_REQUEST};
   const beacon = Navigator.prototype.sendBeacon;
   Navigator.prototype.sendBeacon = function (url, data) {
-    return isHit(url) || beacon.call(this, url, data);
+    return hit.test(String(url)) || beacon.call(this, url, data);
   };
   const send = window.fetch;
   window.fetch = function (input) {
-    return isHit(input?.url ?? input)
+    return hit.test(String(input?.url ?? input))
       ? Promise.resolve(new Response(null, { status: 204 }))
       : send.apply(this, arguments);
   };
-  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
-  Object.defineProperty(HTMLImageElement.prototype, "src", {
-    ...src,
-    set(url) {
-      if (!isHit(url)) src.set.call(this, url);
-      // What the refused request would have given it.
-      else setTimeout(() => this.dispatchEvent(new Event("error")));
-    },
-  });
 })()`;
 
 /** On a guarded browser, its options; on a guarded type, `true`. */
@@ -158,9 +144,9 @@ export async function launchBrowser(
  * A Playwright config has no option that intercepts requests, and the specs that
  * use it are the sites' own, with Playwright's own fixtures. The config module is
  * evaluated in every worker before its browser launches, so this is where one
- * package bump reaches every spec. A spec that opens a persistent context of its
- * own is not covered. Idempotent: a worker can load it twice. The
- * CLI loads that module too, through the a11y audit.
+ * package bump reaches every spec, except one that opens a persistent context of
+ * its own. Idempotent: a worker can load it twice, and the CLI loads that module
+ * too, through the a11y audit.
  */
 export function guardLaunches(types: readonly BrowserType[]): void {
   for (const type of types as readonly (BrowserType & { [GUARDED]?: true })[]) {
