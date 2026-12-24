@@ -764,14 +764,6 @@ describe("launchCheck", () => {
       expect(stateOf(await launchCheck(row(), withHead(head)), "canonical")).toBe("missing");
     });
 
-    it("does not blame a missing rebuild for an address no rebuild changes", async () => {
-      const lines = await launchCheck(
-        row(),
-        withHead(`<link rel="canonical" href="https://example.com/">`),
-      );
-      expect(detailOf(lines, "canonical")).not.toContain("production deploy");
-    });
-
     it.each([
       ["absolute", `<link rel="canonical" href="${URL_}">`],
       ["unquoted, no trailing slash", `<link href=https://www.example.com rel=canonical>`],

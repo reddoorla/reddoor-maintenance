@@ -222,13 +222,10 @@ function checkCanonical(row: WebsiteRow, home: FetchedPage | Error | null): Laun
     }
   });
   if (wrong.length > 0) {
-    const remedy = wrong.some(([, value]) => isNetlifyAppUrl(value))
-      ? "Pages take that address from Netlify when they are built, so trigger a production deploy now that the domain is added. If a new build still names it, the address is in the site's code"
-      : "The row's url, Netlify's primary domain and any address in the site's code must agree";
     return line(
       "canonical",
       "missing",
-      `the home page's ${wrong.map(([what, value]) => `${what} is ${JSON.stringify(value)}`).join(" and its ")}, not on ${origin}. ${remedy}.`,
+      `the home page's ${wrong.map(([what, value]) => `${what} is ${JSON.stringify(value)}`).join(" and its ")}, not on ${origin}. Pages take that address from Netlify when they are built: once the domain's certificate is issued, trigger a production deploy. If a new build still names it, Netlify's primary domain, the row's url or the site's code holds the wrong one.`,
     );
   }
   return line(

@@ -186,11 +186,14 @@ describe("defaultLaunchCheckDeps", () => {
   });
 
   it.each([
-    ["nginx", false],
-    ["Netlify", true],
-  ])("a page served by %s reads netlify=%s", async (server, netlify) => {
-    vi.stubGlobal("fetch", async () => new Response("<p>hi</p>", { headers: { server } }));
+    ["nginx", 503, false],
+    ["Netlify", 200, true],
+  ])("a page served by %s with a %i reads netlify=%s", async (server, status, netlify) => {
+    vi.stubGlobal("fetch", async () => {
+      const res = new Response("<p>hi</p>", { status, headers: { server } });
+      return Object.defineProperty(res, "url", { value: "https://landed.example/" });
+    });
     const page = await (await defaultLaunchCheckDeps()).fetchPage("https://www.example.com/");
-    expect(page).toMatchObject({ status: 200, body: "<p>hi</p>", netlify });
+    expect(page).toEqual({ status, url: "https://landed.example/", body: "<p>hi</p>", netlify });
   });
 });

@@ -187,8 +187,8 @@
     "edits": [
       {
         "file": "src/recipes/launch-check.ts",
-        "find": "      return property === \"og:url\" ?",
-        "replace": "      return property === \"og:nope\" ?"
+        "find": "key.trim().toLowerCase() === \"og:url\"",
+        "replace": "key.trim().toLowerCase() === \"og:nothing\""
       }
     ],
     "test": "tests/recipes/launch-check.test.ts",
@@ -226,8 +226,8 @@
     "edits": [
       {
         "file": "src/recipes/launch-check-io.ts",
-        "find": "  return headers.has(\"x-nf-request-id\") || headers.get(\"server\")?.toLowerCase() === \"netlify\";\n",
-        "replace": "  return true;\n"
+        "find": "return headers.has(\"x-nf-request-id\") ||",
+        "replace": "return true || headers.has(\"x-nf-request-id\") ||"
       }
     ],
     "test": "tests/recipes/launch-check-io.test.ts",
