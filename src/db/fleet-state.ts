@@ -33,6 +33,7 @@ import {
   type RawRecord,
 } from "./field-map.js";
 import type { CellValue } from "../fleet/site-fields.js";
+import { parseWorkDone } from "../reports/work-done.js";
 import {
   toReportType,
   parseAutoEvidence,
@@ -641,6 +642,7 @@ function reportRowFromDb(
     gaUsersPrevious: r.ga_users_previous,
     leadsCurrent: r.leads_current,
     leadsPrevious: r.leads_previous,
+    workDone: parseWorkDone(r.work_done),
     searchFoundPage1: bool(r.search_found_page1),
     searchPosition: r.search_position,
     lastTestedDate: r.last_tested_date,
@@ -696,6 +698,7 @@ export const REPORT_LIST_COLUMNS = [
   "ga_users_previous",
   "leads_current",
   "leads_previous",
+  "work_done",
   "search_found_page1",
   "search_position",
   "last_tested_date",

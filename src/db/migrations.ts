@@ -886,4 +886,11 @@ export const MIGRATIONS: Migration[] = [
     id: "0068_reports_preview_header",
     sql: `ALTER TABLE reports ADD COLUMN preview_header BLOB;`,
   },
+  {
+    // R22: the work done in the report's own period (WorkDone JSON,
+    // reports/work-done.ts), counted once at draft, so the send renders what the
+    // draft showed. NULL renders no block. Add-only.
+    id: "0069_reports_work_done",
+    sql: `ALTER TABLE reports ADD COLUMN work_done TEXT;`,
+  },
 ];

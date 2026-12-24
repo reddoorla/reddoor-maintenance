@@ -24,6 +24,7 @@ import { readGaConfig } from "./ga/config.js";
 import { searchEnrolled } from "./search-enrolled.js";
 import { fetchReportVisits, measuredHostnames, REPORT_WINDOW_DAYS } from "./ga/client.js";
 import { leadPeriods } from "./lead-periods.js";
+import type { WorkDone } from "./work-done.js";
 import { fetchSearchPresence } from "./search/client.js";
 import type { SearchPresence } from "./search/client.js";
 import { generateHeaderImage } from "./header-image/index.js";
@@ -272,6 +273,13 @@ export async function draftReportForSite(
     (reportType === "Maintenance" || reportType === "Testing")
       ? await measureLeads(siteRow, () => store.leadsForSite!(siteRow), today)
       : null;
+  // R22: counted once here, over this report's own period, and stored on the row.
+  const workDone =
+    reportType === "Maintenance" && !options.completeRowId && store?.workDoneForSite
+      ? await softWorkDone(siteRow, () =>
+          store.workDoneForSite!(siteRow.id, periodStart, periodEnd),
+        )
+      : (options.existingRow?.workDone ?? null);
   const softFailures: SoftFailure[] = [
     ...(gaResult.softFailed ? (["ga"] as const) : []),
     ...(searchResult.softFailed ? (["search"] as const) : []),
@@ -320,7 +328,11 @@ export async function draftReportForSite(
     commentary: null,
     // The stored body (the cockpit preview) shows today's nightly results; the send re-reads them.
     ...(reportType === "Maintenance"
-      ? { automatedTestsPassed: passedAutomatedTests(siteRow, completedOn) }
+      ? {
+          automatedTestsPassed: passedAutomatedTests(siteRow, completedOn),
+          workDone,
+          frequency: siteRow.maintenanceFreq,
+        }
       : {}),
     // Completing a half-made row re-stores ITS body, so render with the evidence that row holds:
     // the send re-renders from the row, and the preview must drop the rows the send will.
@@ -411,6 +423,7 @@ export async function draftReportForSite(
       lastTestedDate,
       ...(gaUsers ? { gaUsersCurrent: gaUsers.current, gaUsersPrevious: gaUsers.previous } : {}),
       ...(leads ? { leadsCurrent: leads.current, leadsPrevious: leads.previous } : {}),
+      ...(workDone ? { workDone } : {}),
       ...searchEnrichment(search),
       checklistTicks,
       autoEvidence,
@@ -435,6 +448,19 @@ export async function draftReportForSite(
     queued: outcome.queued,
     supersededIds: outcome.supersededIds,
   };
+}
+
+/** R22: a failed read drafts the report without the block. */
+async function softWorkDone(
+  site: WebsiteRow,
+  read: () => Promise<WorkDone>,
+): Promise<WorkDone | null> {
+  try {
+    return await read();
+  } catch (e) {
+    console.warn(`⚠ work-done count failed for ${site.name}: ${(e as Error).message}`);
+    return null;
+  }
 }
 
 /** Approved, queued and waiting to send: what freezes the site's header plate.

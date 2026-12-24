@@ -578,6 +578,12 @@ function scenarios(state: { createdId: string; reservedId: string }): Scenario[]
       run: (db) => fleetEvents.listFleetEvents(db, { sinceIso: SINCE_ISO, limit: 50 }),
     },
     {
+      // R22: one site's work over a report's period, on the ts index.
+      name: "workDoneForSite (the report's work-done block)",
+      covers: ["workDoneForSite"],
+      run: (db) => fleetEvents.workDoneForSite(db, "recA", "2026-10-08", "2026-12-31"),
+    },
+    {
       name: "pruneFleetEvents",
       covers: ["pruneFleetEvents"],
       run: (db) => fleetEvents.pruneFleetEvents(db, "2026-01-01T00:00:00.000Z"),

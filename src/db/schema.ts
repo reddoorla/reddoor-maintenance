@@ -236,6 +236,8 @@ export interface ReportsTable {
   ga_users_previous: number | null;
   leads_current: number | null;
   leads_previous: number | null;
+  /** R22 (migration 0069). `WorkDone` JSON (reports/work-done.ts). */
+  work_done: string | null;
   search_found_page1: number | null;
   search_position: number | null;
   last_tested_date: string | null;

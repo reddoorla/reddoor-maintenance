@@ -3595,6 +3595,7 @@ exports[`/s/:slug : a failed read degrades as the sequential loader did > countN
       "unapprovedBy": null,
       "withdrawnAt": null,
       "withdrawnBy": null,
+      "workDone": null,
     },
   ],
   "site": {
@@ -4002,6 +4003,7 @@ exports[`/s/:slug : a failed read degrades as the sequential loader did > countU
       "unapprovedBy": null,
       "withdrawnAt": null,
       "withdrawnBy": null,
+      "workDone": null,
     },
   ],
   "site": {
@@ -4384,6 +4386,7 @@ exports[`/s/:slug : a failed read degrades as the sequential loader did > listLe
       "unapprovedBy": null,
       "withdrawnAt": null,
       "withdrawnBy": null,
+      "workDone": null,
     },
   ],
   "site": {
@@ -4804,6 +4807,7 @@ exports[`/s/:slug : a failed read degrades as the sequential loader did > listSu
       "unapprovedBy": null,
       "withdrawnAt": null,
       "withdrawnBy": null,
+      "workDone": null,
     },
   ],
   "site": {
@@ -5101,6 +5105,7 @@ exports[`/s/:slug : a failed read degrades as the sequential loader did > oldest
       "unapprovedBy": null,
       "withdrawnAt": null,
       "withdrawnBy": null,
+      "workDone": null,
     },
   ],
   "site": {
@@ -5520,6 +5525,7 @@ exports[`/s/:slug : a failed read degrades as the sequential loader did > readDi
       "unapprovedBy": null,
       "withdrawnAt": null,
       "withdrawnBy": null,
+      "workDone": null,
     },
   ],
   "site": {
@@ -5929,6 +5935,7 @@ exports[`/s/:slug : a failed read degrades as the sequential loader did > readLa
       "unapprovedBy": null,
       "withdrawnAt": null,
       "withdrawnBy": null,
+      "workDone": null,
     },
   ],
   "site": {
@@ -6349,6 +6356,7 @@ exports[`/s/:slug : a failed read degrades as the sequential loader did > screen
       "unapprovedBy": null,
       "withdrawnAt": null,
       "withdrawnBy": null,
+      "workDone": null,
     },
   ],
   "site": {
@@ -6765,6 +6773,7 @@ exports[`/s/:slug : a failed read degrades as the sequential loader did > screen
       "unapprovedBy": null,
       "withdrawnAt": null,
       "withdrawnBy": null,
+      "workDone": null,
     },
   ],
   "site": {
@@ -7181,6 +7190,7 @@ exports[`/s/:slug : a failed read degrades as the sequential loader did > the wh
       "unapprovedBy": null,
       "withdrawnAt": null,
       "withdrawnBy": null,
+      "workDone": null,
     },
   ],
   "site": {

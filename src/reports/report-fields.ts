@@ -1,4 +1,5 @@
 import type { LighthouseScores } from "./types.js";
+import { parseWorkDone } from "./work-done.js";
 import type { SearchPresence } from "./search/client.js";
 import { ALL_CHECKLIST_FIELDS } from "./checklist.js";
 import {
@@ -39,6 +40,7 @@ export function mapRow(rec: { id: string; fields: Record<string, unknown> }): Re
     gaUsersPrevious: (f["GA users (prev period)"] as number | undefined) ?? null,
     leadsCurrent: (f["Leads (period)"] as number | undefined) ?? null,
     leadsPrevious: (f["Leads (prev period)"] as number | undefined) ?? null,
+    workDone: parseWorkDone((f["Work done"] as string | undefined) ?? null),
     searchFoundPage1:
       typeof f["Search found page 1"] === "boolean" ? (f["Search found page 1"] as boolean) : null,
     searchPosition: (f["Search position"] as number | undefined) ?? null,

@@ -1,3 +1,4 @@
+import type { WorkDone } from "./work-done.js";
 /**
  * The report-row model and its pure, vendor-neutral coercers.
  *
@@ -41,6 +42,8 @@ export type ReportRow = {
   /** P1-127: leads in the last 30 complete Pacific days, and the 30 before. */
   leadsCurrent: number | null;
   leadsPrevious: number | null;
+  /** R22: work done in the period, counted at draft. Absent or null renders no block. */
+  workDone?: WorkDone | null;
   searchFoundPage1: boolean | null;
   searchPosition: number | null;
   lastTestedDate: string | null;

@@ -383,6 +383,7 @@ export function mapReportRecord(
     ga_users_previous: n(f["GA users (prev period)"]),
     leads_current: n(f["Leads (period)"]),
     leads_previous: n(f["Leads (prev period)"]),
+    work_done: s(f["Work done"]),
     search_found_page1: b01n(f["Search found page 1"]),
     search_position: n(f["Search position"]),
     last_tested_date: s(f["Last tested date"]),

@@ -29,6 +29,9 @@ import {
 } from "../db/fleet-state.js";
 import type { ReportRow } from "./report-row.js";
 import { listLeadTimestampsForSite } from "../db/submissions.js";
+import { workDoneForSite } from "../db/fleet-events.js";
+import type { WorkDone } from "./work-done.js";
+import { ymd } from "../util/date.js";
 import { loadHeaderImage } from "../db/header-images.js";
 
 /** The drafting path's whole report surface. Injected as ONE object rather than
@@ -64,6 +67,8 @@ export type ReportMirror = {
   /** P1-127: when each of one site's leads arrived, for the report's LEADS block.
    *  Optional so a fake mirror need not answer it; absent, no block is drafted. */
   leadsForSite?: (site: { id: string; url: string }) => Promise<string[]>;
+  /** R22: the work done on one site between two dates. Optional like `leadsForSite`. */
+  workDoneForSite?: (siteId: string, start: Date, end: Date) => Promise<WorkDone>;
 };
 
 /** Build the drafting-path mirror. Never returns null. `open` is injectable
@@ -138,5 +143,6 @@ export async function makeReportMirror(
     patch: (reportId, patch) =>
       run(reportId, "patch", (d) => mirrorReportPatch(d, reportId, patch)),
     leadsForSite: (site) => listLeadTimestampsForSite(db, site),
+    workDoneForSite: (siteId, start, end) => workDoneForSite(db, siteId, ymd(start), ymd(end)),
   };
 }

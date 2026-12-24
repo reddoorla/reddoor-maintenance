@@ -9,6 +9,7 @@ import {
   GREY,
 } from "../email-sections.js";
 import { MAINTENANCE_CHECKLIST, TESTING_CHECKLIST, type ChecklistItem } from "../checklist.js";
+import { workDoneHeading, workDoneRows } from "../work-done.js";
 import { escapeHtml } from "../../util/html.js";
 import { isHttpUrl } from "../../util/url.js";
 
@@ -92,6 +93,24 @@ function maintenanceHeadingBlock(copy: ResolvedCopy): string {
 
 function maintenanceChecksSection(rows: string[]): string {
   return checklistRowsSection(rows, { background: "white", lastPaddingBottom: "36px" });
+}
+
+/** R22: what was done on the site in the report's period, ruled like the checks above it.
+ *  Nothing to list renders nothing, heading included. PURE. */
+export function workDoneSection(data: ReportData): string {
+  const { workDone } = data;
+  const rows = workDone ? workDoneRows(workDone) : [];
+  if (!workDone || rows.length === 0) return "";
+  const dates = `${fmtDate(new Date(workDone.from))} to ${fmtDate(new Date(workDone.to))}`;
+  return (
+    `
+    <mj-section background-color="white">
+      <mj-column>
+        <mj-text color="${RED}" font-size="20px" font-weight="700" padding-top="39px">${workDoneHeading(data.frequency)}</mj-text>
+        <mj-text color="${GREY}" font-family="helvetica, sans-serif" font-size="16px" font-weight="300" line-height="24px">What we did on your site from ${dates}.</mj-text>
+      </mj-column>
+    </mj-section>` + checklistRowsSection(rows, { background: "white", lastPaddingBottom: "36px" })
+  );
 }
 
 function testingSections(data: ReportData, copy: ResolvedCopy): string {
@@ -225,6 +244,7 @@ export function buildMjml(data: ReportData): string {
       </mj-column>
     </mj-section>
     ${maintenanceChecksSection(maintenanceRows)}
+    ${workDoneSection(data)}
     ${lighthouseScoresSection(data.lighthouse)}
     ${analyticsSection({
       current: data.gaUsersCurrent,
