@@ -6,10 +6,12 @@ import {
   countNotifyBouncedForSite,
   createSubmission,
   getSubmissionById,
+  listSubmissionsForSite,
   stampNotified,
 } from "../../src/db/submissions.js";
 import { readCockpitRollup, writeCockpitRollup } from "../../src/db/digest-state.js";
 import { collectNotifyBounceAlerts } from "../../src/alerts/digest-collectors.js";
+import { diffAttention } from "../../src/alerts/digest-state.js";
 import { levelOf } from "../../src/alerts/ladder.js";
 import { acknowledgeNotifyBounce } from "../../src/dashboard/submission-status.js";
 import { readSiteAlarmInputs } from "../../src/dashboard/site-alarm.js";
@@ -57,8 +59,9 @@ describe("a lead whose notification failed to send", () => {
     const [item, ...rest] = await alerts();
     expect(rest).toEqual([]);
     expect(item).toMatchObject({
-      key: "notify-failed:recRed",
+      key: "notify-failed:recRed:2026-11-10T21:47:38.358Z",
       siteName: "Reddoor",
+      url: "https://cockpit.test/s/reddoor",
       severity: "critical",
       metric: 2,
     });
@@ -95,10 +98,10 @@ describe("a lead whose notification failed to send", () => {
     expect((await countNotifyBouncedBySite(db, SINCE)).get(SITE.id)).toEqual({
       total: 2,
       permanent: 0,
-      failed: 1,
+      failed: { n: 1, latest: NOV_10 },
     });
     expect((await alerts()).map((i) => [i.key, i.metric])).toEqual([
-      ["notify-failed:recRed", 1],
+      [`notify-failed:recRed:${NOV_10}`, 1],
       ["notify-bounce:recRed", 2],
     ]);
   });
@@ -117,9 +120,33 @@ describe("a lead whose notification failed to send", () => {
     expect((await acknowledgeNotifyBounce(deps, id)).status).toBe("noop");
   });
 
+  it("is news again when the next one fails, though the count is the same", async () => {
+    const first = await lead("failed");
+    const { next } = diffAttention(await alerts(), {}, "2026-12-23");
+    await ackNotifyBounce(db, first, NOW);
+    await lead("failed", { at: "2026-12-23T18:00:00.000Z" });
+    const later = diffAttention(await alerts(), next, "2026-12-24");
+    expect(later.tagged).toMatchObject([{ metric: 1, status: "new" }]);
+    expect(Object.values(later.next)).toMatchObject([{ firstFlaggedAt: "2026-12-24" }]);
+  });
+
+  it("stays on the site's list past its cap until acknowledged", async () => {
+    const old = await lead("failed");
+    const oldSpam = await lead("failed", { status: "spam" });
+    await lead("failed", { siteId: "recOther" });
+    await lead("sent", { at: "2026-12-20T00:00:00.000Z" });
+    const newFailed = await lead("failed", { at: "2026-12-21T00:00:00.000Z" });
+    const ids = async () => (await listSubmissionsForSite(db, SITE, 2)).map((r) => r.id);
+    expect(await ids()).toEqual([newFailed, expect.any(String), old]);
+    expect(await ids()).not.toContain(oldSpam);
+    await ackNotifyBounce(db, old, NOW);
+    expect(await ids()).toHaveLength(2);
+  });
+
   it("does not let a healthy row be acknowledged", async () => {
-    const id = await lead("sent");
-    expect(await ackNotifyBounce(db, id, NOW)).toBe(false);
+    for (const s of ["sent", "skipped"] as const) {
+      expect(await ackNotifyBounce(db, await lead(s), NOW)).toBe(false);
+    }
   });
 
   it("reaches the site page: the per-site read agrees with the fleet's", async () => {
@@ -129,7 +156,7 @@ describe("a lead whose notification failed to send", () => {
     expect(one).toEqual((await countNotifyBouncedBySite(db, SINCE)).get(SITE.id));
     const inputs = await readSiteAlarmInputs(db, SITE, "reddoor", NOW);
     expect(collectNotifyBounceAlerts([SITE], inputs.notifyBounces, BASE)[0]!.key).toBe(
-      "notify-failed:recRed",
+      `notify-failed:recRed:${NOV_10}`,
     );
   });
 

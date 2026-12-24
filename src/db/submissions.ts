@@ -154,7 +154,13 @@ export async function listLeadTimestampsForSite(
   );
 }
 
-/** Takes `{ id, name }` but filters by id alone. */
+/** `isUnsentLead` (dashboard/submission-rules.ts) in SQL. */
+const unsentLead = sql<boolean>`(notify_status = 'failed' and bounce_ack_at is null
+  and status not in ('spam', 'spam_auto'))`;
+
+/** The newest `max`, plus any older lead the failed-send alarm still counts, or that
+ *  alarm would point at a page without its lead. Takes `{ id, name }` but filters by
+ *  id alone. */
 export async function listSubmissionsForSite(
   db: Db,
   site: { id: string; name: string },
@@ -167,6 +173,17 @@ export async function listSubmissionsForSite(
     .orderBy("submitted_at", "desc")
     .limit(max)
     .execute();
+  if (rows.length === max) {
+    const listed = new Set(rows.map((r) => r.id));
+    const unsent = await db
+      .selectFrom("submissions")
+      .selectAll()
+      .where("site_id", "=", site.id)
+      .where(unsentLead)
+      .orderBy("submitted_at", "desc")
+      .execute();
+    rows.push(...unsent.filter((r) => !listed.has(r.id)));
+  }
   return rows.map(rowFromDb);
 }
 
@@ -710,17 +727,17 @@ export type NotifyBounceCounts = {
    *  address on exactly the rows that caused the false alarm. */
   permanent: number;
   /** Unacknowledged leads, of any age, whose notification never sent (`failed`),
-   *  spam left out. Not in `total`. Absent when there are none. */
-  failed?: number;
+   *  spam left out, and when the newest came in. Not in `total`. Absent when there
+   *  are none. */
+  failed?: { n: number; latest: string };
 };
 
 /** The unacknowledged rows both counts read. Bounces are windowed on
  *  `submitted_at`; a failed send is not, because it reached nobody and stays that
  *  way until somebody looks (two leads of 2026-11-10 sat unseen for six weeks). */
 const undelivered = (sinceDate: string) =>
-  sql<boolean>`bounce_ack_at is null and (
-    (notify_status = ${"bounced"} and submitted_at >= ${sinceDate})
-    or (notify_status = 'failed' and status not in ('spam', 'spam_auto')))`;
+  sql<boolean>`((bounce_ack_at is null and notify_status = ${"bounced"} and submitted_at >= ${sinceDate})
+    or ${unsentLead})`;
 
 const undeliveredCounts = [
   sql<number>`sum(case when notify_status = 'bounced' then 1 else 0 end)`.as("n"),
@@ -731,16 +748,18 @@ const undeliveredCounts = [
     "permanent_n",
   ),
   sql<number>`sum(case when notify_status = 'failed' then 1 else 0 end)`.as("failed_n"),
+  sql<string | null>`max(case when notify_status = 'failed' then submitted_at end)`.as(
+    "failed_latest",
+  ),
 ] as const;
 
 function toBounceCounts(
-  r: { n: number; permanent_n: number; failed_n: number } | undefined,
+  r: { n: number; permanent_n: number; failed_n: number; failed_latest: string | null } | undefined,
 ): NotifyBounceCounts {
-  const failed = Number(r?.failed_n) || 0;
   return {
     total: Number(r?.n) || 0,
     permanent: Number(r?.permanent_n) || 0,
-    ...(failed > 0 ? { failed } : {}),
+    ...(r?.failed_latest ? { failed: { n: Number(r.failed_n), latest: r.failed_latest } } : {}),
   };
 }
 

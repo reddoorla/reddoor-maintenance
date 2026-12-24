@@ -87,7 +87,7 @@ export function buildSubmissionRowView(
   const bounceLabel = s.bounceSubType ?? s.bounceType ?? null;
   const neverSent = s.notifyStatus === "failed";
   const bounceTitle = neverSent
-    ? "The email about this lead never sent, so nobody was told about it"
+    ? "The email about this lead failed, so nobody may know it came in"
     : bouncePermanent
       ? "The lead notification email bounced — the point-of-contact address may be dead"
       : bounceLabel !== null

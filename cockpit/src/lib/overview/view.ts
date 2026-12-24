@@ -215,7 +215,9 @@ const BROKEN_IN_PLAIN_WORDS: Partial<Record<AttentionItem["kind"], string>> = {
  *  collector has no freshness gate of its own (review round 5, R5-1, R5-4). */
 function plainWords(it: AttentionItem, site: WebsiteRow | undefined, now: Date): string {
   if (it.key.startsWith("notify-failed:"))
-    return "a lead came in but the email about it never sent, so nobody was told";
+    return (it.metric ?? 1) > 1
+      ? `${it.metric} leads came in but the emails about them failed, so nobody may know`
+      : "a lead came in but the email about it failed, so nobody may know";
   if (it.kind === "cert" && site?.domainCheckedAt) {
     const d = certDaysNow(site.certDaysRemaining, site.domainCheckedAt, now);
     if (d !== null && d < 0) return "its security certificate has expired";

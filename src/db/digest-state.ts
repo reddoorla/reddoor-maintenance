@@ -140,6 +140,7 @@ function coerceBounces(raw: unknown): Record<string, NotifyBounceCounts> {
     }
     if (typeof v !== "object" || v === null || Array.isArray(v)) continue;
     const o = v as Record<string, unknown>;
+    const failed = o.failed as { n?: unknown; latest?: unknown } | null | undefined;
     if (
       typeof o.total === "number" &&
       Number.isFinite(o.total) &&
@@ -150,7 +151,9 @@ function coerceBounces(raw: unknown): Record<string, NotifyBounceCounts> {
         total: o.total,
         permanent: o.permanent,
         // Absent from a payload written before failed sends were counted.
-        ...(typeof o.failed === "number" && Number.isFinite(o.failed) ? { failed: o.failed } : {}),
+        ...(typeof failed?.n === "number" && typeof failed.latest === "string"
+          ? { failed: { n: failed.n, latest: failed.latest } }
+          : {}),
       };
     }
   }

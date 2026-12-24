@@ -542,7 +542,7 @@ export const NOTIFY_BOUNCE_WINDOW_DAYS = 14;
  * site id not in `sites` (orphan → never render a broken link).
  *
  * A notification that never sent at all (`failed`) is a second item of the same kind,
- * `notify-failed:<siteId>`, from one lead up, until it is acknowledged.
+ * `notify-failed:<siteId>:<newest lead's time>`, from one lead up, until it is acknowledged.
  */
 export function collectNotifyBounceAlerts(
   sites: WebsiteRow[],
@@ -554,17 +554,20 @@ export function collectNotifyBounceAlerts(
     const counts = bouncedBySite.get(s.id);
     // Before the threshold below: one failed send is a lead nobody was told about,
     // not a blip, so it alarms at one and at any age.
-    const failed = counts?.failed ?? 0;
-    if (failed > 0) {
-      const [leads, them] = failed === 1 ? ["1 lead", "it"] : [`${failed} leads`, "them"];
+    const failed = counts?.failed;
+    if (failed) {
+      const [leads, them] = failed.n === 1 ? ["1 lead", "it"] : [`${failed.n} leads`, "them"];
       items.push({
-        key: `notify-failed:${s.id}`,
+        // The newest lead's time is in the key so the next failure is a new item:
+        // on the count alone, one acknowledged and another failing before the next
+        // digest reads as unchanged, and the digest is not sent.
+        key: `notify-failed:${s.id}:${failed.latest}`,
         kind: "notify-bounce",
         siteName: s.name,
-        title: `${leads} came in but the email about ${them} never sent, so nobody was told — read ${them} on the site page, then acknowledge ${them}`,
+        title: `${leads} came in but the email about ${them} failed, so nobody may know — read ${them} on the site page, then acknowledge ${them}`,
         url: dashboardUrl(baseUrl, s.name),
         severity: "critical",
-        metric: failed,
+        metric: failed.n,
       });
     }
     const n = counts?.total ?? 0;

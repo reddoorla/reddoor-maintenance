@@ -230,13 +230,15 @@ describe("renderSubmissionRow — bounce classification (#783)", () => {
   it("marks a notification that never sent, and offers to acknowledge it", () => {
     const html = renderSubmissionRow(row({ notifyStatus: "failed" }));
     expect(html).toContain("notify failed");
-    expect(html).toContain("never sent, so nobody was told");
+    expect(html).toContain("failed, so nobody may know");
+    expect(html).toContain("Seen — acknowledge");
     expect(html).not.toMatch(/bounced|address may be dead/);
     expect(html).toContain('data-ack="notify-bounce"');
     const acked = renderSubmissionRow(
       row({ notifyStatus: "failed", bounceAckAt: "2026-12-24T10:00:00.000Z" }),
     );
     expect(acked).toContain("notify failed · acknowledged");
+    expect(acked).toContain("Failed send acknowledged");
     expect(acked).not.toContain("data-ack=");
   });
 

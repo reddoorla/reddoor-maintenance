@@ -24,6 +24,7 @@ import type { LatestDeps } from "../alerts/production-signals.js";
 import type { OverviewNight } from "../fleet-daily/read.js";
 import type { SiteDashboardData, SubmissionsPageLoad } from "./page-data.js";
 import { isCountedLead, leadPeriods } from "../reports/lead-periods.js";
+import { isUnsentLead } from "./submission-rules.js";
 
 /**
  * Every cockpit page's data, derived from the one snapshot (`snapshot.ts`) instead
@@ -290,8 +291,13 @@ export function siteDashboardFromSnapshot(
   if (s.reports === null) throw new SnapshotGap("reports");
   const reports = s.reports.filter((r) => r.siteId === site.id);
   const subs = s.submissions;
+  // listSubmissionsForSite: the newest, plus any older lead the alarm still counts.
   const submissions =
-    subs === null ? [] : subs.filter((r) => r.siteId === site.id).slice(0, SITE_SUBMISSIONS_MAX);
+    subs === null
+      ? []
+      : subs
+          .filter((r) => r.siteId === site.id)
+          .filter((r, i) => i < SITE_SUBMISSIONS_MAX || isUnsentLead(r));
 
   // screenOutTotalsForSite: both halves or nothing.
   let spamTotals: ScreenOutTotals | null = null;
@@ -316,9 +322,13 @@ export function siteDashboardFromSnapshot(
     bounces = { total: 0, permanent: 0 };
     for (const r of subs) {
       if (r.siteId !== site.id) continue;
+      // Newest first, so the first one met is the latest.
+      if (isUnsentLead(r))
+        bounces.failed = {
+          n: (bounces.failed?.n ?? 0) + 1,
+          latest: bounces.failed?.latest ?? r.submittedAt ?? "",
+        };
       if (r.bounceAckAt !== null && r.bounceAckAt !== undefined) continue;
-      if (r.notifyStatus === "failed" && !["spam", "spam_auto"].includes(storedStatus(s, r)))
-        bounces.failed = (bounces.failed ?? 0) + 1;
       if (r.notifyStatus !== "bounced" || !submittedSince(r, since)) continue;
       bounces.total++;
       if (asciiLower(r.bounceType ?? "") === "permanent") bounces.permanent++;

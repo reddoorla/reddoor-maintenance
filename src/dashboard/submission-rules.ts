@@ -13,6 +13,15 @@ export function isVisibleInStrip(s: SubmissionRow): boolean {
   return s.status !== "spam_auto";
 }
 
+/** A lead whose notification failed to send and nobody has acknowledged: what the
+ *  `notify-failed:` alarm counts, so every list that alarm points at must show the
+ *  row however old it is. `undelivered` in db/submissions.ts is the SQL twin. PURE. */
+export function isUnsentLead(s: SubmissionRow): boolean {
+  return (
+    s.notifyStatus === "failed" && !s.bounceAckAt && s.status !== "spam" && s.status !== "spam_auto"
+  );
+}
+
 /** The fan-out tokens that did NOT succeed (see ingest.ts for the grammar: one
  *  `<destination>:<outcome>` token per attempt, `ok` being the only good outcome).
  *  A failure here means the signup never reached that destination — the row itself
