@@ -6,9 +6,10 @@ import {
   REGISTRATION_ALERT_DAYS,
   REGISTRATION_URGENT_DAYS,
   registrationDays,
+  registrationExpiry,
   watchedDomain,
 } from "../../audits/registration.js";
-import { expiryFrom, fetchRdap } from "../../prospect/dns.js";
+import { fetchRdap } from "../../prospect/dns.js";
 
 /** Injectable wiring; every default is the real path. */
 export type RegistrationExpiryDeps = {
@@ -30,7 +31,7 @@ export const REGISTRATION_CONTROL_DOMAIN = "reddoorla.com";
  * email down at once.
  *
  * A lookup that gives no date is `unknown`, printed as a warning and never written: the
- * stored stamp then ages, and `collectRegistrationAlerts` reports the site as unknown.
+ * stored stamp then ages, and `collectRegistrationAlerts` counts the domain as unknown.
  * Without `--write-back` it only prints.
  */
 export async function runRegistrationExpiryCommand(
@@ -42,16 +43,16 @@ export async function runRegistrationExpiryCommand(
   }
   const rdap = deps.rdap ?? fetchRdap;
   const now = deps.now?.() ?? new Date();
-  const lookup = async (domain: string): Promise<string | undefined> => {
+  const lookup = async (domain: string): Promise<string | null> => {
     // One retry: a registry that drops a single request is not an unknown domain.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const expiresAt = expiryFrom(await rdap(domain).catch(() => null));
-      if (expiresAt !== undefined) return expiresAt;
+      const expiresAt = registrationExpiry(await rdap(domain).catch(() => null), now);
+      if (expiresAt !== null) return expiresAt;
     }
-    return undefined;
+    return null;
   };
 
-  if ((await lookup(REGISTRATION_CONTROL_DOMAIN)) === undefined) {
+  if ((await lookup(REGISTRATION_CONTROL_DOMAIN)) === null) {
     return {
       output: `::error::registration-expiry: the control ${REGISTRATION_CONTROL_DOMAIN} gave no expiry date, so RDAP is not answering here — nothing written`,
       code: 1,
@@ -87,8 +88,8 @@ export async function runRegistrationExpiryCommand(
   for (const [domain, rows] of byDomain) {
     const sites = rows.map((r) => siteSlug(r.name)).join(", ");
     const expiresAt = await lookup(domain);
-    const days = registrationDays(expiresAt ?? null, now);
-    if (expiresAt === undefined || days === null) {
+    const days = registrationDays(expiresAt, now);
+    if (expiresAt === null || days === null) {
       unknown.push(
         `::warning::registration-expiry: ${domain} (${sites}) unknown, the registry gave no expiry date`,
       );
@@ -102,7 +103,12 @@ export async function runRegistrationExpiryCommand(
     if (!mirror) continue;
     for (const row of rows) {
       try {
-        if (await mirror(row.id, registrationFields({ expiresAt, checkedAt: now.toISOString() }))) {
+        if (
+          await mirror(
+            row.id,
+            registrationFields({ domain, expiresAt, checkedAt: now.toISOString() }),
+          )
+        ) {
           mirrored++;
         } else {
           mirrorFailed++;

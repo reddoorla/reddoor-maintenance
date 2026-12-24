@@ -175,6 +175,7 @@ export function mapRow(rec: { id: string; fields: Record<string, unknown> }): We
     searchConsoleOutcome: toSearchConsoleOutcome(f["Search Console Outcome"]),
     searchConsoleResolved: (f["Search Console Resolved"] as string | undefined) ?? null,
     searchConsoleCheckedAt: (f["Search Console Checked At"] as string | undefined) ?? null,
+    registrationDomain: (f["Registration Domain"] as string | undefined) ?? null,
     registrationExpiresAt: (f["Registration Expires At"] as string | undefined) ?? null,
     registrationCheckedAt: (f["Registration Checked At"] as string | undefined) ?? null,
     nextMaintenanceAt: (f["Next maintenance at"] as string | undefined) ?? null,
@@ -598,8 +599,16 @@ export function searchConsoleLookupFields(lookup: SearchConsoleLookupWriteback):
   };
 }
 
-export function registrationFields(r: { expiresAt: string; checkedAt: string }): FieldSet {
-  return { "Registration Expires At": r.expiresAt, "Registration Checked At": r.checkedAt };
+export function registrationFields(r: {
+  domain: string;
+  expiresAt: string;
+  checkedAt: string;
+}): FieldSet {
+  return {
+    "Registration Domain": r.domain,
+    "Registration Expires At": r.expiresAt,
+    "Registration Checked At": r.checkedAt,
+  };
 }
 
 /** One site's Prismic model verdict, as the sweep hands it to the record.

@@ -105,6 +105,7 @@ describe("openDb", () => {
       "0068_reports_preview_header",
       "0069_site_health_registration_expires_at",
       "0070_site_health_registration_checked_at",
+      "0071_site_health_registration_domain",
     ]);
     await db.destroy();
   });

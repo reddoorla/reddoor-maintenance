@@ -22,8 +22,6 @@
 
 import { registrableDomain } from "../util/registrable-domain.js";
 
-export { registrableDomain };
-
 export type DnsFindings = {
   /** False when the domain itself could not be determined — nothing below is
    *  then attributable to the prospect. */
@@ -87,7 +85,10 @@ async function rdapBootstrap(): Promise<Map<string, string> | null> {
       return null;
     }
   })();
-  return bootstrapPromise;
+  const map = await bootstrapPromise;
+  // One dropped request is not an answer: let the next lookup ask again.
+  if (map === null) bootstrapPromise = null;
+  return map;
 }
 
 async function rdapBaseFor(domain: string): Promise<string | null> {

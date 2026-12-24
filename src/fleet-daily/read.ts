@@ -421,6 +421,7 @@ export const COVERAGE_STAMPS = [
   "deploy_checked_at",
   "function_health_checked_at",
   "url_checked_at",
+  "registration_checked_at",
   "last_smoke_at",
   "form_e2e_checked_at",
   "prismic_models_checked_at",

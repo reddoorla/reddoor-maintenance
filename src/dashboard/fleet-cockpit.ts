@@ -38,6 +38,7 @@ import {
   collectDepsAlerts,
   collectDomainAlerts,
   collectRegistrationAlerts,
+  REGISTRATION_UNKNOWN_KEY,
   collectFunctionHealthAlerts,
   collectLinkAlerts,
   collectRenderAlerts,
@@ -807,7 +808,11 @@ function collectFleetAttentionItems(
     // fixed (workspace decisions/2026-10-27-0131-p1-78c-form-and-smoke-wiring.md).
     ...collectUptimeAlerts(sites, baseUrl, now),
     ...collectDomainAlerts(sites, baseUrl, now),
-    ...collectRegistrationAlerts(sites, baseUrl, now),
+    // R26. As the url probe above: unknowns over the whole roster, a lapse on its card.
+    ...collectRegistrationAlerts(deadLetterSites, baseUrl, now).filter(
+      (it) =>
+        it.key === REGISTRATION_UNKNOWN_KEY || sitesById.has(it.key.slice("registration:".length)),
+    ),
     ...collectFunctionHealthAlerts(sites, baseUrl, now),
     ...collectRenderAlerts(sites, baseUrl, now),
     ...collectLinkAlerts(sites, baseUrl, now),
@@ -866,8 +871,8 @@ export function buildSiteAlarmContext(
 ): SiteAlarmContext {
   const sites = [site];
   const sitesById = new Map([[site.id, site]]);
-  // The fleet-wide `url-probe-stale` is about the probe, not this site: it belongs to
-  // no site's page, as it belongs to no card on the cockpit.
+  // The fleet-wide `url-probe-stale` and `registration-unknown` are about the lookup, not
+  // this site: they belong to no site's page, as they belong to no card on the cockpit.
   const raw = collectFleetAttentionItems(
     sites,
     sitesById,
@@ -879,7 +884,7 @@ export function buildSiteAlarmContext(
     deadLetterOldest,
     sites,
     deps,
-  ).filter((it) => it.key !== "url-probe-stale");
+  ).filter((it) => it.key !== "url-probe-stale" && it.key !== REGISTRATION_UNKNOWN_KEY);
   const { next } = diffAttention(raw, priorSnapshot, now.toISOString().slice(0, 10));
   const items = withLevels(
     markWaiting(raw, next, now, Object.keys(priorSnapshot).length > 0),

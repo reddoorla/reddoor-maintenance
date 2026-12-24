@@ -364,7 +364,9 @@ export type WebsiteRow = {
   /** When that lookup ran, stamped on every outcome. */
   searchConsoleCheckedAt: string | null;
   /** When the domain's registration lapses, from RDAP, and the last lookup that
-   *  answered. See `src/audits/registration.ts`. */
+   *  answered, both about `registrationDomain`: a row whose url moved to another domain
+   *  is unknown until the next lookup. See `src/audits/registration.ts`. */
+  registrationDomain: string | null;
   registrationExpiresAt: string | null;
   registrationCheckedAt: string | null;
   notifyRouting: NotifyRouting | null;

@@ -51,7 +51,10 @@ function world(rows: WebsiteRow[], answers: Record<string, Answer>) {
 const run = (w: ReturnType<typeof world>, writeBack = true) =>
   runRegistrationExpiryCommand({ fleet: true, writeBack }, w.deps);
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("registration-expiry", () => {
   it("refuses anything but --fleet with exit 2", async () => {
@@ -93,6 +96,35 @@ describe("registration-expiry", () => {
     expect(output).toContain("::warning::registration-expiry: acme.com (acme) unknown");
     expect(output).toContain("known=0 unknown=1");
     expect(w.writes).toEqual([]);
+  });
+
+  it.each(["client hold", "server hold", "redemption period", "Pending Delete"])(
+    "reads a domain on `%s` as lapsed, though the registry moved its date a year on",
+    async (status) => {
+      const w = world([row("acme")], {
+        "acme.com": { ...record(364), status: ["auto renew period", status] },
+      });
+      expect((await run(w)).output).toContain("acme.com (acme) 0 days");
+    },
+  );
+
+  it("does not alarm on `auto renew period` alone, which a paid name carries too", async () => {
+    const w = world([row("acme")], {
+      "acme.com": { ...record(364), status: ["auto renew period"] },
+    });
+    expect((await run(w)).output).toContain("acme.com (acme) 364 days");
+  });
+
+  it("takes the earliest of several expiry dates", async () => {
+    const w = world([row("acme")], {
+      "acme.com": {
+        events: [
+          { eventAction: "registrar expiration", eventDate: inDays(400) },
+          { eventAction: "expiration", eventDate: inDays(35) },
+        ],
+      },
+    });
+    expect((await run(w)).output).toContain("acme.com (acme) 35 days");
   });
 
   it("retries a dropped request once before calling it unknown", async () => {
@@ -147,6 +179,55 @@ describe("registration-expiry", () => {
     expect(w.asked).toEqual([REGISTRATION_CONTROL_DOMAIN, "hosted.com"]);
   });
 
+  it("carries on past a failed write, and exits 1 only when most fail", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const rows = ["throws", "nomatch", "good", "fine"].map((id) => row(id));
+    const w = world(rows, Object.fromEntries(rows.map((r) => [`${r.id}.com`, record(90)])));
+    const mirror = async (id: string) => {
+      if (id === "throws") throw new Error("SQLITE_BUSY");
+      return id !== "nomatch";
+    };
+    const go = (makeMirror: () => Promise<typeof mirror>) =>
+      runRegistrationExpiryCommand({ fleet: true, writeBack: true }, { ...w.deps, makeMirror });
+    const some = await go(async () => mirror);
+    expect(some.output).toContain("mirrored=2 mirror_failed=2");
+    expect(some.code).toBe(0);
+    const none = await go(async () => async () => false);
+    expect(none.output).toContain("mirrored=0 mirror_failed=4");
+    expect(none.code).toBe(1);
+  });
+
+  // The real lookup, with only `fetch` replaced: IANA's server list, then the registry.
+  it("reads the registry's own answers, and no failure of them as a date", async () => {
+    const ok = (body: unknown) => new Response(JSON.stringify(body));
+    const asked: string[] = [];
+    let bootstrapDropped = false;
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      asked.push(String(url));
+      if (String(url).startsWith("https://data.iana.org/")) {
+        if (!bootstrapDropped) {
+          bootstrapDropped = true;
+          throw new Error("ECONNRESET");
+        }
+        return ok({ services: [[["com"], ["https://rdap.test/v1/"]]] });
+      }
+      const domain = String(url).split("/").at(-1)!;
+      if (domain === "gone.com") return new Response(JSON.stringify(record(90)), { status: 404 });
+      if (domain === "busy.com") return new Response(JSON.stringify(record(90)), { status: 429 });
+      if (domain === "down.com") throw new Error("ETIMEDOUT");
+      return ok(record(90));
+    });
+    const { output } = await runRegistrationExpiryCommand(
+      { fleet: true },
+      { roster: async () => ["good", "gone", "busy", "down"].map((id) => row(id)), now: () => NOW },
+    );
+    expect(asked).toContain("https://rdap.test/v1/domain/good.com");
+    expect(output).toContain("good.com (good) 90 days");
+    for (const id of ["gone", "busy", "down"])
+      expect(output).toContain(`${id}.com (${id}) unknown`);
+    expect(output).toContain("known=1 unknown=3");
+  });
+
   it("round-trips through site_health into the alert the operator reads", async () => {
     const db = await openDb({ url: ":memory:" });
     await mirrorSiteInsert(
@@ -162,8 +243,15 @@ describe("registration-expiry", () => {
       { fleet: true, writeBack: true },
       { ...w.deps, makeMirror: () => makeHealthMirror(async () => db) },
     );
-    const [it_] = collectRegistrationAlerts(await listSites(db), "https://c.test", NOW);
-    expect(it_!.title).toBe("the registration of 1836dig.com expires in 56 days (2027-02-18)");
+    const [stored] = await listSites(db);
+    expect(stored).toMatchObject({
+      registrationDomain: "1836dig.com",
+      registrationCheckedAt: NOW.toISOString(),
+    });
+    const [it_] = collectRegistrationAlerts([stored!], "https://c.test", NOW);
+    expect(it_!.title).toBe(
+      "the registration of 1836dig.com expires in 56 days (2027-02-18) — confirm auto-renew with whoever holds the domain, or renew it",
+    );
     await db.destroy();
   });
 });

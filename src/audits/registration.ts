@@ -27,6 +27,25 @@ export function watchedDomain(row: Pick<WebsiteRow, "status" | "url">): string |
   }
 }
 
+/** RDAP statuses that take a domain out of DNS, or are about to (RFC 8056 names them).
+ *  `.com`'s registry moves the date a year on by itself when a name lapses, so on an
+ *  unpaid name the status is what says so, not the date. `auto renew period` is not
+ *  here: a name that was paid for carries it too. */
+const LAPSED = new Set(["client hold", "server hold", "redemption period", "pending delete"]);
+
+/** The earliest expiry date in an RDAP record, or `now` for a domain already on hold;
+ *  null when the record gives neither. */
+export function registrationExpiry(record: unknown, now: Date): string | null {
+  const { status, events } = (record ?? {}) as { status?: unknown; events?: unknown };
+  if (Array.isArray(status) && status.some((s) => LAPSED.has(String(s).toLowerCase())))
+    return now.toISOString();
+  const dates = (Array.isArray(events) ? events : [])
+    .filter((e) => /expir/i.test(String(e?.eventAction ?? "")))
+    .map((e) => Date.parse(String(e.eventDate)))
+    .filter(Number.isFinite);
+  return dates.length > 0 ? new Date(Math.min(...dates)).toISOString() : null;
+}
+
 /** Whole days until a registration lapses, negative once it has; null for no usable date. */
 export function registrationDays(expiresAt: string | null, now: Date): number | null {
   const at = Date.parse(expiresAt ?? "");

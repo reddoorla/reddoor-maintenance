@@ -90,8 +90,9 @@ export type AttentionItem = {
     | "deps"
     | "smoke"
     | "search-console"
-    /** R26. The domain's registration (not its certificate): `registration:` lapses
-     *  within 60 days, Attention; `registration-unknown:` no lookup answers, Watch. */
+    /** R26. The domain's registration (not its certificate): `registration:<id>` lapses
+     *  within 60 days, and one fleet-wide `registration-unknown` counts the domains no
+     *  lookup answers for. Both Attention. */
     | "registration";
   /** Grouping key in the (component-3) render. */
   siteName: string;

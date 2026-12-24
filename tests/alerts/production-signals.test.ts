@@ -891,13 +891,22 @@ describe("fleet-lighthouse stays checkout-free", () => {
 });
 
 describe("domain registration lapsing (R26, Attention at 60 days and again at 30)", () => {
-  const DIG = { url: "https://1836dig.com/", registrationCheckedAt: FRESH };
+  const DIG = {
+    url: "https://1836dig.com/",
+    registrationDomain: "1836dig.com",
+    registrationCheckedAt: FRESH,
+  };
   const expiring = (days: number, over: Partial<WebsiteRow> = {}) =>
     collectRegistrationAlerts(
       [site({ ...DIG, registrationExpiresAt: ago(-days), ...over })],
       BASE,
       NOW,
     );
+
+  it("counts whole days, so a time of day never moves a threshold", () => {
+    expect(expiring(60 + 23 / 24)).toHaveLength(1);
+    expect(expiring(30 + 23 / 24)[0]).toMatchObject({ metric: 2 });
+  });
 
   it("is quiet at 61 days", () => {
     expect(expiring(61)).toEqual([]);
@@ -909,41 +918,68 @@ describe("domain registration lapsing (R26, Attention at 60 days and again at 30
     [31, "warning", 1],
     [30, "critical", 2],
     [29, "critical", 2],
-    [0, "critical", 2],
+    [1, "critical", 2],
   ])("alerts at %i days: %s, metric %i", (days, severity, metric) => {
     const [it] = expiring(days);
     expect(it).toMatchObject({ key: "registration:recS", severity, metric });
-    expect(it!.title).toContain(`1836dig.com expires in ${days} days`);
+    expect(it!.title).toContain(`1836dig.com expires in ${days} day`);
     expect(level(it!)).toBe("attention");
   });
 
-  it("says a lapsed registration has expired", () => {
-    expect(expiring(-2)[0]!.title).toContain("has expired");
+  it.each([0, -2])("says a registration at %i days has lapsed", (days) => {
+    expect(expiring(days)[0]).toMatchObject({ severity: "critical", metric: 2 });
+    expect(expiring(days)[0]!.title).toContain("has lapsed");
   });
 
   it("keeps alerting on a known date when later lookups fail", () => {
     expect(keys(expiring(40, { registrationCheckedAt: STALE }))).toEqual(["registration:recS"]);
   });
 
-  it("says unknown, not fine, when no lookup has answered in 3 days", () => {
-    const [it] = expiring(300, { registrationCheckedAt: STALE });
-    expect(it!.key).toBe("registration-unknown:recS");
-    expect(it!.title).toContain("unknown");
-    expect(level(it!)).toBe("watch");
+  it.each<[string, Partial<WebsiteRow>]>([
+    ["no lookup has answered in 3 days", { registrationCheckedAt: STALE }],
+    [
+      "no lookup ever answered",
+      { registrationDomain: null, registrationExpiresAt: null, registrationCheckedAt: null },
+    ],
+    ["the date is another domain's (the url changed)", { registrationDomain: "old.com" }],
+    ["the stored date is unreadable", { registrationExpiresAt: "soon" }],
+  ])("says unknown, not fine, when %s", (_why, over) => {
+    const items = expiring(300, over);
+    expect(items).toEqual([
+      expect.objectContaining({ key: "registration-unknown", siteName: "(fleet)", metric: 1 }),
+    ]);
+    expect(items[0]!.title).toContain("unknown for 1 of 1 domains (1836dig.com)");
+    expect(level(items[0]!)).toBe("attention");
   });
 
-  it("says unknown for a site never answered for while the lookup works elsewhere", () => {
-    const never = site({ id: "recN", url: "https://never.com/" });
-    const works = site({ ...DIG, registrationExpiresAt: ago(-300) });
-    expect(keys(collectRegistrationAlerts([never, works], BASE, NOW))).toEqual([
-      "registration-unknown:recN",
-    ]);
-    // Before the first nightly nothing has been asked, which is no finding.
-    expect(collectRegistrationAlerts([never], BASE, NOW)).toEqual([]);
+  it("does not report the old domain's lapse as the new one's when the url changed", () => {
+    expect(keys(expiring(17, { registrationDomain: "old.com" }))).toEqual(["registration-unknown"]);
   });
+
+  it.each(["maintained", "hosted-only", "launching", "building"] as const)(
+    "an unknown on a %s site reaches the digest and the cockpit's fleet-wide items",
+    async (status) => {
+      const s = site({ status, registrationDomain: null, registrationCheckedAt: null });
+      const m = buildCockpitModel([s], [], {}, BASE, NOW);
+      expect(keys(m.cardless ?? [])).toContain("registration-unknown");
+      expect(keys(buildSiteAlarmContext(s, [], BASE, NOW).items)).not.toContain(
+        "registration-unknown",
+      );
+      const digest = await collectAttention({
+        baseUrl: BASE,
+        websites: [s],
+        reports: [],
+        now: NOW,
+        notifyBounces: new Map(),
+        deadLetters: new Map(),
+      });
+      expect(keys(digest)).toContain("registration-unknown");
+    },
+  );
 
   it("covers a hosted-only site and leaves archived, external and netlify.app rows alone", () => {
     expect(expiring(40, { status: "hosted-only" })).toHaveLength(1);
+    expect(expiring(40, { status: "building" })).toHaveLength(1);
     expect(expiring(40, { status: "archived" })).toEqual([]);
     expect(expiring(40, { status: "external" })).toEqual([]);
     expect(expiring(40, { url: "https://x.netlify.app/" })).toEqual([]);

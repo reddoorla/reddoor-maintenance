@@ -44,7 +44,7 @@
     "edits": [
       {
         "file": "src/cli/commands/registration-expiry.ts",
-        "find": "    return undefined;\n  };",
+        "find": "    return null;\n  };",
         "replace": "    return new Date(now.getTime() + 365 * 86_400_000).toISOString();\n  };"
       }
     ],
@@ -52,7 +52,7 @@
     "expect": "red"
   },
   {
-    "id": "r26-unknown-counted-known",
+    "id": "r26-unknown-unsaid",
     "why": "a failed lookup is dropped from the output instead of warned about",
     "edits": [
       {
@@ -70,8 +70,8 @@
     "edits": [
       {
         "file": "src/cli/commands/registration-expiry.ts",
-        "find": "(await lookup(REGISTRATION_CONTROL_DOMAIN)) === undefined",
-        "replace": "(await lookup(REGISTRATION_CONTROL_DOMAIN)) === null"
+        "find": "(await lookup(REGISTRATION_CONTROL_DOMAIN)) === null",
+        "replace": "(await lookup(REGISTRATION_CONTROL_DOMAIN)) === \"\""
       }
     ],
     "test": "tests/cli/registration-expiry-command.test.ts",
@@ -83,8 +83,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "!fresh(s) && (s.registrationCheckedAt !== null || anyFresh)",
-        "replace": "!fresh(s) && s.registrationCheckedAt === null && anyFresh"
+        "find": "      !freshWithin(s.registrationCheckedAt, PRODUCTION_STALE_DAYS, now)\n",
+        "replace": "      false\n"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
@@ -122,8 +122,8 @@
     "edits": [
       {
         "file": "src/dashboard/fleet-cockpit.ts",
-        "find": "    ...collectRegistrationAlerts(sites, baseUrl, now),\n",
-        "replace": ""
+        "find": "...collectRegistrationAlerts(deadLetterSites, baseUrl, now)",
+        "replace": "...collectRegistrationAlerts([], baseUrl, now)"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
@@ -140,6 +140,84 @@
       }
     ],
     "test": "tests/cli/registration-expiry-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r26-never-answered-quiet",
+    "why": "a domain never answered for reads as fine",
+    "edits": [
+      {
+        "file": "src/alerts/production-signals.ts",
+        "find": "      days === null ||\n",
+        "replace": "      false ||\n"
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r26-other-domains-date",
+    "why": "a changed url keeps the old domain's date",
+    "edits": [
+      {
+        "file": "src/alerts/production-signals.ts",
+        "find": "s.registrationDomain === domain ? s.registrationExpiresAt : null",
+        "replace": "s.registrationExpiresAt"
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r26-hold-reads-fine",
+    "why": "a lapsed .com on hold reads a year away",
+    "edits": [
+      {
+        "file": "src/audits/registration.ts",
+        "find": "status.some((s) => LAPSED.has(String(s).toLowerCase()))",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/cli/registration-expiry-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r26-cockpit-visible-only",
+    "why": "an unknown on a site with no card is not shown",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "...collectRegistrationAlerts(deadLetterSites, baseUrl, now)",
+        "replace": "...collectRegistrationAlerts(sites, baseUrl, now)"
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r26-rdap-status-ignored",
+    "why": "a registry's 404 or 429 body is read as its answer",
+    "edits": [
+      {
+        "file": "src/prospect/dns.ts",
+        "find": "    if (!res.ok) return null;\n    return await res.json();",
+        "replace": "    return await res.json();"
+      }
+    ],
+    "test": "tests/cli/registration-expiry-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "r26-flag-dropped",
+    "why": "the nightly prints and stores nothing",
+    "edits": [
+      {
+        "file": "src/cli/bin.ts",
+        "find": "runRegistrationExpiryCommand({\n          fleet: opts.fleet,\n          writeBack: opts.writeBack,\n",
+        "replace": "runRegistrationExpiryCommand({\n          fleet: opts.fleet,\n"
+      }
+    ],
+    "test": "tests/build/registration-expiry-step.test.ts",
     "expect": "red"
   }
 ]

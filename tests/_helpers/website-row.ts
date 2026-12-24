@@ -1,3 +1,4 @@
+import { watchedDomain } from "../../src/audits/registration.js";
 import type { WebsiteRow } from "../../src/fleet/site-row.js";
 
 /**
@@ -112,11 +113,16 @@ export function makeWebsiteRow(over: Partial<WebsiteRow> = {}): WebsiteRow {
     // clock reads as fresh (no verdict), so that alarm stays out of every fixture that
     // is not about it; a test of the probe sets its own stamp.
     urlCheckedAt: "2100-01-01T00:00:00.000Z",
+    // R26: the same, for the fleet-wide `registration-unknown`.
+    registrationDomain: watchedDomain({
+      status: "maintained",
+      url: over.url ?? "https://acme.example.com",
+    }),
+    registrationExpiresAt: "2100-01-01T00:00:00.000Z",
+    registrationCheckedAt: "2100-01-01T00:00:00.000Z",
     searchConsoleOutcome: null,
     searchConsoleResolved: null,
     searchConsoleCheckedAt: null,
-    registrationExpiresAt: null,
-    registrationCheckedAt: null,
     lighthouseFailingAudits: null,
     nextMaintenanceAt: null,
     nextTestingAt: null,

@@ -205,6 +205,7 @@ export interface SiteHealthTable {
   search_console_outcome: string | null;
   search_console_resolved: string | null;
   search_console_checked_at: string | null;
+  registration_domain: string | null;
   registration_expires_at: string | null;
   registration_checked_at: string | null;
 }

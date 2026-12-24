@@ -895,8 +895,14 @@ export const MIGRATIONS: Migration[] = [
   },
   {
     // R26: the last lookup that ANSWERED. A failed one writes nothing, so this
-    // stamp ages and the site reads unknown.
+    // stamp ages and the domain reads unknown.
     id: "0070_site_health_registration_checked_at",
     sql: `ALTER TABLE site_health ADD COLUMN registration_checked_at TEXT;`,
+  },
+  {
+    // R26: the domain those two are about, so a row whose url changes does not keep
+    // the old domain's date.
+    id: "0071_site_health_registration_domain",
+    sql: `ALTER TABLE site_health ADD COLUMN registration_domain TEXT;`,
   },
 ];
