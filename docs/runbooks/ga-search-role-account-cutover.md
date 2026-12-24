@@ -13,7 +13,7 @@
 - **`GA_SUBJECT`** — a **comma-separated failover list** of impersonated Workspace users, tried in order (e.g. `reports@reddoorla.com,person@reddoorla.com`; a single address is still valid). Read by [`readGaConfig()`](../../src/reports/ga/config.ts) and used by **both** the GA Data API client ([`src/reports/ga/client.ts`](../../src/reports/ga/client.ts)) **and** the Search Console client ([`src/reports/search/client.ts`](../../src/reports/search/client.ts)). When a subject fails auth, the clients fall through to the next one and log a greppable `subject failover` warning ([`src/reports/ga/failover.ts`](../../src/reports/ga/failover.ts)) — a dying primary is visible **before** it becomes a total outage. The list only helps if the backup subject actually has property access, so this cutover is still required.
 - **`GA_SA_KEY_PATH`** — path to the service-account JSON key (defaults to `ga-service-account.json` beside `~/.config/reddoor-maint/credentials.env`).
 
-If that subject is a personal account and the person is offboarded (or loses GA/Search access), **every** site's GA + Search enrichment fails at once. The failure is _soft_: drafting never throws — reports still send, but **with blank analytics** ([`fetchGaVisits`/`fetchSearch`](../../src/reports/draft.ts) return `softFailed: true` and the numbers go blank). So the outage is **silent** unless you're watching the cron log line `⚠ N site(s) had GA/Search enrichment fail — drafted with blank analytics` (and, now, the fleet-wide alert email + the per-site cockpit/digest signal this feature adds).
+If that subject is a personal account and the person is offboarded (or loses GA/Search access), **every** site's GA + Search enrichment fails at once. The failure is _soft_: drafting never throws, so reports still draft, but **with blank analytics**, and a new Maintenance report **cannot be sent**, because its Google Indexed check reads unknown ([`fetchGaVisits`/`fetchSearch`](../../src/reports/draft.ts) return `softFailed: true` and the numbers go blank). Restoring access does not clear a draft already blocked: press "refresh preview" on it. Until the first Maintenance draft, the outage is **silent** unless you're watching the cron log line `⚠ N site(s) had GA/Search enrichment fail — drafted with blank analytics` (and, now, the fleet-wide alert email + the per-site cockpit/digest signal this feature adds).
 
 Moving the subject to `reports@reddoorla.com` (a role account nobody's offboarding tears down) removes the personal SPOF.
 
@@ -45,10 +45,10 @@ For each property: **GA Admin → Property → Property Access Management → `+
 
 ### 3. Grant it access to every Search Console property
 
-Enumerate from the same **`sites`** table. A site gets search enrichment when it has a `ga4_property_id` or a `search_query`; its property is **`search_console_property`** when set, otherwise the one matching the site's `url`:
+Enumerate from the same **`sites`** table. A site gets search enrichment when it has a `ga4_property_id`, a `search_query` or a `search_console_property`; its property is **`search_console_property`** when set, otherwise the one matching the site's `url`:
 
 ```bash
-turso db shell <db> "SELECT name, url, search_console_property, search_query FROM sites WHERE trim(coalesce(ga4_property_id, '')) <> '' OR trim(coalesce(search_query, '')) <> '' ORDER BY name"
+turso db shell <db> "SELECT name, url, search_console_property, search_query FROM sites WHERE trim(coalesce(ga4_property_id, '')) <> '' OR trim(coalesce(search_query, '')) <> '' OR trim(coalesce(search_console_property, '')) <> '' ORDER BY name"
 ```
 
 For each: **Search Console → Settings → Users and permissions → Add user → `reports@reddoorla.com`**, permission **`Full`** (or at least `Restricted` — read is enough).
