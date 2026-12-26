@@ -98,9 +98,9 @@ function report({ rows, sessions }) {
     const [source, model] = k.split("\u0000");
     console.log(`| ${source} | ${model} | ${usd(v)} |`);
   }
-  // modelUsage plus its residual is the server's total; transcript rows are a split of it.
+  // modelUsage plus its residual is the server's total; transcript and event rows are splits of it.
   console.log(
-    "\nTotals by source. modelUsage plus get_session-residual is the cloud total; transcript rows are inside it, so never add them to it.",
+    "\nTotals by source. modelUsage plus get_session-residual is the cloud total; transcript rows are inside it, and so are assistant-events rows where there are any, so never add them to it.",
   );
   const bySource = {};
   for (const r of rows) bySource[r.source] = (bySource[r.source] ?? 0) + Number(r.cost_usd);

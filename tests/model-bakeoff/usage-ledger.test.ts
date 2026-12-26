@@ -1373,6 +1373,7 @@ describe("eventRecords", () => {
       "agent_type",
       "message_id",
       "model",
+      "parent_tool_use_id",
       "session_id",
       "thinking",
       "timestamp",
@@ -1381,34 +1382,81 @@ describe("eventRecords", () => {
     ]);
   });
 
-  it("names each agent as the ledger does: agent- before a bare id, main as main, a parent_tool_use_id joins its agent", () => {
+  it("keeps each event's agent_id, parent_tool_use_id and type as the server gave them, unresolved", () => {
     const recs = eventRecords([
       eventsCall(S.id, [
-        serverEvent("m1", OPUS, 1, {
+        serverEvent("m1", OPUS, 8, {
           agent_id: "ac41",
           subagent_type: "Explore",
           parent_tool_use_id: "toolu_1",
         }),
         serverEvent("m2", OPUS, 1, { parent_tool_use_id: "toolu_1" }),
         serverEvent("m3", OPUS, 1, {}),
-        serverEvent("m4", OPUS, 1, { parent_tool_use_id: "toolu_9" }),
       ]),
     ]);
-    const by = Object.fromEntries(recs.map((r) => [r.message_id, [r.agent_id, r.agent_type]]));
-    expect(by).toEqual({
-      m1: ["agent-ac41", "Explore"],
-      m2: ["agent-ac41", "Explore"],
-      m3: ["main", "main"],
-      m4: ["toolu_9", "(unknown)"],
+    expect(
+      Object.fromEntries(
+        recs.map((r) => [r.message_id, [r.agent_id, r.parent_tool_use_id, r.agent_type]]),
+      ),
+    ).toEqual({
+      m1: ["ac41", "toolu_1", "Explore"],
+      m2: ["", "toolu_1", ""],
+      m3: ["", "", ""],
+    });
+  });
+
+  it("reads no event from a call whose payload did not parse, or is missing", () => {
+    const call = (payload: object | null) => ({
+      tool: "list_events",
+      input: { session_id: S.id },
+      payload,
+      file: "f",
+      at: "",
+    });
+    expect(eventRecords([call({ error: "unparsed" }), call(null)] as never)).toEqual([]);
+  });
+});
+
+describe("assistantEventRows: agents named when rows are built", () => {
+  it("names each agent: a bare id gets agent-, main stays main, a parent_tool_use_id joins its agent", () => {
+    const rows = assistantEventRows(S, [
+      serverEvent("m1", OPUS, 1, {
+        agent_id: "ac41",
+        subagent_type: "Explore",
+        parent_tool_use_id: "toolu_1",
+      }),
+      serverEvent("m2", OPUS, 1, { parent_tool_use_id: "toolu_1" }),
+      serverEvent("m3", OPUS, 1, {}),
+      serverEvent("m4", OPUS, 1, { parent_tool_use_id: "toolu_9" }),
+    ]);
+    expect(Object.fromEntries(rows.map((r) => [r.agent_id, [r.agent_type, r.requests]]))).toEqual({
+      "agent-ac41": ["Explore", 2],
+      main: ["main", 1],
+      toolu_9: ["(unknown)", 1],
+    });
+  });
+
+  it("gives each event row its session's created_at and environment", () => {
+    const rows = assistantEventRows(S, [
+      serverEvent("m1", OPUS, 1, { agent_id: "ac41", subagent_type: "Explore" }),
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      session_id: S.id,
+      session_created_at: S.created_at,
+      environment: S.environment,
     });
   });
 });
+
+type EventRecords = ReturnType<typeof mergeEvents>;
 
 describe("mergeEvents", () => {
   const rec = (id: string, out: number, agent = "agent-a") => ({
     message_id: id,
     session_id: S.id,
     agent_id: agent,
+    parent_tool_use_id: "",
     agent_type: "Explore",
     model: OPUS,
     timestamp: T(1),
@@ -1416,19 +1464,53 @@ describe("mergeEvents", () => {
     thinking: 0,
     webSearch: 0,
   });
+  // Every order of a list, so a merge is checked against each order of the readings.
+  const permutations = <X>(xs: X[]): X[][] =>
+    xs.length <= 1
+      ? [xs]
+      : xs.flatMap((x, i) =>
+          permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]),
+        );
 
   it("keeps the larger output of a message, whichever harvest read it first", () => {
     expect(mergeEvents([rec("m1", 4)], [rec("m1", 50)])).toEqual([rec("m1", 50)]);
     expect(mergeEvents([rec("m1", 50)], [rec("m1", 4)])).toEqual([rec("m1", 50)]);
   });
 
-  it("keeps the stored reading on a tie", () => {
-    expect(mergeEvents([rec("m1", 7, "agent-x")], [rec("m1", 7, "agent-y")])[0]!.agent_id).toBe(
-      "agent-x",
+  it("keeps the non-empty agent_id, parent_tool_use_id and agent_type, in either order", () => {
+    const bare = { ...rec("m1", 7, ""), parent_tool_use_id: "toolu_1", agent_type: "" };
+    const named = { ...rec("m1", 7, "ac41"), parent_tool_use_id: "", agent_type: "Plan" };
+    const want = { ...rec("m1", 7, "ac41"), parent_tool_use_id: "toolu_1", agent_type: "Plan" };
+    expect(mergeEvents([bare], [named])).toEqual([want]);
+    expect(mergeEvents([named], [bare])).toEqual([want]);
+  });
+
+  it("keeps the later timestamp, in either order, when two readings differ only in time", () => {
+    const early = { ...rec("m1", 5), timestamp: T(2) };
+    const late = { ...rec("m1", 5), timestamp: T(3) };
+    expect(mergeEvents([early], [late])).toEqual([late]);
+    expect(mergeEvents([late], [early])).toEqual([late]);
+  });
+
+  it("gives one record for every order of several readings of one message", () => {
+    const readings = [
+      { ...rec("m1", 4, ""), parent_tool_use_id: "toolu_1", agent_type: "" },
+      { ...rec("m1", 50, "ac41"), timestamp: T(3) },
+      { ...rec("m1", 50, "ac42"), timestamp: T(2), agent_type: "Plan" },
+      { ...rec("m1", 9, ""), agent_type: "", timestamp: T(5) },
+    ];
+    const outs = permutations(readings).map((p) =>
+      JSON.stringify(p.reduce<EventRecords>((acc, r) => mergeEvents(acc, [r]), [])),
     );
-    expect(mergeEvents([rec("m1", 7, "agent-y")], [rec("m1", 7, "agent-x")])[0]!.agent_id).toBe(
-      "agent-y",
-    );
+    expect(new Set(outs).size).toBe(1);
+    expect(JSON.parse(outs[0]!)).toEqual([
+      {
+        ...rec("m1", 50, "ac42"),
+        parent_tool_use_id: "toolu_1",
+        agent_type: "Plan",
+        timestamp: T(5),
+      },
+    ]);
   });
 });
 
@@ -1537,4 +1619,137 @@ describe("ingest: assistant events", () => {
         .map((r) => [r.requests, r.output_tokens]),
     ).toEqual([[2, 52]]);
   });
+});
+
+// The agent rows of a store, as [agent, type, model, requests], sorted.
+const agentRows = (st: Store) =>
+  st.rows
+    .filter((r) => r.source === "assistant-events")
+    .map((r) => [r.agent_id, r.agent_type, r.model, r.requests])
+    .sort((a, b) => (String(a) < String(b) ? -1 : 1));
+const permutationsOf = <X>(xs: X[]): X[][] =>
+  xs.length <= 1
+    ? [xs]
+    : xs.flatMap((x, i) =>
+        permutationsOf([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]),
+      );
+
+describe("ingest: a parent_tool_use_id is named by whichever harvest holds its agent", () => {
+  const m1 = serverEvent("m1", OPUS, 4, { parent_tool_use_id: "toolu_1" }, [], T(1));
+  const m2 = serverEvent(
+    "m2",
+    OPUS,
+    6,
+    { agent_id: "a1", subagent_type: "Explore", parent_tool_use_id: "toolu_1" },
+    [],
+    T(2),
+  );
+
+  it("gives agent-a1 with 2 requests in either order of harvests", () => {
+    const ab = harvest([eventsCall(S.id, [m1, m2])], harvest([eventsCall(S.id, [m1])]));
+    const ba = harvest([eventsCall(S.id, [m1])], harvest([eventsCall(S.id, [m1, m2])]));
+    expect(agentRows(ab)).toEqual([["agent-a1", "Explore", OPUS, 2]]);
+    expect(agentRows(ba)).toEqual([["agent-a1", "Explore", OPUS, 2]]);
+    expect(ab.events).toEqual(ba.events);
+  });
+
+  it("heals a parent-only message that is never read again, when a later harvest names its agent", () => {
+    const st = harvest([eventsCall(S.id, [m2])], harvest([eventsCall(S.id, [m1])]));
+    expect(agentRows(st)).toEqual([["agent-a1", "Explore", OPUS, 2]]);
+  });
+});
+
+describe("ingest: an agent's type", () => {
+  it("is its first known type within one harvest; only an agent with no typed event is (unknown)", () => {
+    const st = harvest([
+      eventsCall(S.id, [
+        serverEvent("m1", OPUS, 1, { agent_id: "a1", subagent_type: "Explore" }, [], T(1)),
+        serverEvent("m2", OPUS, 1, { agent_id: "a1" }, [], T(2)),
+        serverEvent("m3", OPUS, 1, { agent_id: "a2" }, [], T(3)),
+      ]),
+    ]);
+    expect(agentRows(st)).toEqual([
+      ["agent-a1", "Explore", OPUS, 2],
+      ["agent-a2", "(unknown)", OPUS, 1],
+    ]);
+  });
+
+  it("is not erased by a later harvest's event for the agent that has no type, in either order", () => {
+    // The untyped event is the earlier one, so a row named by its first event would say (unknown).
+    const bare = serverEvent("m1", OPUS, 1, { agent_id: "a1" }, [], T(1));
+    const typed = serverEvent(
+      "m2",
+      OPUS,
+      1,
+      { agent_id: "a1", subagent_type: "Explore" },
+      [],
+      T(2),
+    );
+    const want = [["agent-a1", "Explore", OPUS, 2]];
+    expect(
+      agentRows(harvest([eventsCall(S.id, [bare])], harvest([eventsCall(S.id, [typed])]))),
+    ).toEqual(want);
+    expect(
+      agentRows(harvest([eventsCall(S.id, [typed])], harvest([eventsCall(S.id, [bare])]))),
+    ).toEqual(want);
+  });
+});
+
+describe("ingest: harvest order", () => {
+  const sets: { name: string; pages: object[][] }[] = [
+    {
+      name: "a parent-only message, then its agent",
+      pages: [
+        [serverEvent("m1", OPUS, 4, { parent_tool_use_id: "toolu_1" }, [], T(1))],
+        [
+          serverEvent("m1", OPUS, 4, { parent_tool_use_id: "toolu_1" }, [], T(1)),
+          serverEvent(
+            "m2",
+            OPUS,
+            6,
+            { agent_id: "a1", subagent_type: "Explore", parent_tool_use_id: "toolu_1" },
+            [],
+            T(2),
+          ),
+        ],
+      ],
+    },
+    {
+      name: "types, repeats with larger output, and a main-thread message",
+      pages: [
+        [
+          serverEvent("m5", OPUS, 3, { agent_id: "a2", subagent_type: "Plan" }, [], T(3)),
+          serverEvent("m6", HAIKU, 2, {}, [], T(4)),
+        ],
+        [
+          serverEvent("m5", OPUS, 30, { agent_id: "a2" }, [], T(3)),
+          serverEvent("m7", OPUS, 1, { parent_tool_use_id: "toolu_2" }, [], T(4)),
+        ],
+        [
+          serverEvent("m8", OPUS, 4, { parent_tool_use_id: "toolu_2" }, [], T(5)),
+          serverEvent("m5", OPUS, 30, { agent_id: "a2", subagent_type: "Plan" }, [], T(3)),
+        ],
+      ],
+    },
+    {
+      name: "equal output at two times, and a time that is the same instant as text",
+      pages: [
+        [serverEvent("m9", OPUS, 5, { agent_id: "b1", subagent_type: "Explore" }, [], T(1))],
+        [serverEvent("m9", OPUS, 5, { agent_id: "b1", subagent_type: "Explore" }, [], T(6))],
+        [
+          serverEvent("m9", OPUS, 2, {}, [], T(2)),
+          serverEvent("m10", OPUS, 1, { agent_id: "b2" }, [], T(2)),
+        ],
+      ],
+    },
+  ];
+  for (const { name, pages } of sets)
+    it(`gives byte-identical events and ledger rows in every order of pages: ${name}`, () => {
+      const outs = permutationsOf(pages.map((p) => eventsCall(S.id, p))).map((calls) => {
+        const st = calls.reduce<Store>((stored, call) => harvest([call], stored), empty);
+        return JSON.stringify(st.events) + toCsv(st.rows as never, COLUMNS);
+      });
+      expect(new Set(outs).size).toBe(1);
+      expect(outs[0]).toContain("agent-");
+    });
 });

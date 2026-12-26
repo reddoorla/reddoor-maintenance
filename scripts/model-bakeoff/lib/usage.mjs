@@ -375,78 +375,98 @@ export function transcriptRows(session, t, as_of = "", seen = new Set()) {
 const agentId = (id) => (id === "main" || id.startsWith("agent-") ? id : `agent-${id}`);
 
 /**
- * One record per assistant message in a session's server `assistant` events: its agent, type,
- * model, time, usage and thinking and search counts, with no message text. Since at least
- * 2026-10-27 every subagent request arrives as one of these, carrying `agent_id`, `subagent_type`,
- * `task_description` and `parent_tool_use_id` beside its message (P1-83e, which overturned probe
- * (a)). A message with `agent_id` belongs to that agent. One with only `parent_tool_use_id`
- * belongs to the agent that another event with the same `parent_tool_use_id` names, else to the
- * tool call's own ID, which no transcript can match. Any other is the main thread. Every event
- * holds the stream-start usage, so its output is a floor (`eventRows`).
+ * One record per assistant message in a session's server `assistant` events, with the server's
+ * own agent fields and no message text: `agent_id`, `parent_tool_use_id` and `subagent_type` as
+ * the server gave them, `""` where it gave none. Since at least 2026-10-27 every subagent request
+ * arrives as one of these (P1-83e, which overturned probe (a)). Which agent owns a message is
+ * decided later, over the whole store (`resolveEvents`), so no order of harvests changes it. Every
+ * event holds the stream-start usage, so its output is a floor (`eventRows`).
  */
 export function eventMessages(events) {
-  const parsed = [];
+  const out = [];
   for (const ev of events ?? []) {
     const body = ev?.assistant?.internal_anthropic_catchall ?? ev?.assistant;
     if (!body?.message?.id || !body.message.usage) continue;
     const [r] = records(JSON.stringify({ message: body.message }));
     if (!r || r.model === "<synthetic>") continue;
-    parsed.push({ ev, body, r });
-  }
-  const agentOfTool = new Map();
-  const typeOf = new Map();
-  for (const { body } of parsed) {
-    if (body.agent_id) typeOf.set(agentId(body.agent_id), body.subagent_type ?? "(unknown)");
-    if (body.agent_id && body.parent_tool_use_id)
-      agentOfTool.set(body.parent_tool_use_id, agentId(body.agent_id));
-  }
-  return parsed.map(({ ev, body, r }) => {
-    const agent_id = body.agent_id
-      ? agentId(body.agent_id)
-      : body.parent_tool_use_id
-        ? (agentOfTool.get(body.parent_tool_use_id) ?? body.parent_tool_use_id)
-        : "main";
-    return {
+    out.push({
       message_id: r.id,
-      agent_id,
-      agent_type: agent_id === "main" ? "main" : (typeOf.get(agent_id) ?? "(unknown)"),
+      agent_id: body.agent_id || "",
+      parent_tool_use_id: body.parent_tool_use_id || "",
+      agent_type: body.subagent_type || "",
       model: r.model,
       timestamp: ev.created_at ?? "",
       usage: r.usage,
       thinking: r.thinking,
       webSearch: r.webSearch,
-    };
-  });
+    });
+  }
+  return out;
 }
 
-/**
- * One session's event records, one per assistant message: the pages of its list_events calls,
- * read together so a tool call's agent is named by whichever page holds it.
- */
+/** One harvest's list_events pages as event records, one per message, sessions kept apart. */
 export function eventRecords(calls) {
-  const bySession = new Map();
-  for (const c of calls) {
-    if (c.tool !== "list_events" || !c.input.session_id || !c.payload || c.payload.error) continue;
-    if (!bySession.has(c.input.session_id)) bySession.set(c.input.session_id, []);
-    const events = bySession.get(c.input.session_id);
-    for (const ev of c.payload.data ?? []) events.push(ev);
-  }
   const out = [];
-  for (const [session_id, events] of bySession)
-    for (const m of eventMessages(events)) out.push({ session_id, ...m });
+  for (const c of calls) {
+    if (c.tool !== "list_events" || !c.input.session_id || !c.payload) continue;
+    for (const m of eventMessages(c.payload.data ?? []))
+      out.push({ session_id: c.input.session_id, ...m });
+  }
   return mergeEvents([], out);
 }
 
+/** Which of two strings a merge keeps: the non-empty one, or the larger when both are set. */
+const pickText = (a, b) => (a && b ? (a > b ? a : b) : a || b);
+
+/** The later of two timestamps; an equal instant written two ways is settled by its text. */
+function pickLater(a, b) {
+  const c = cmpTime(a, b);
+  return c > 0 || (c === 0 && a > b) ? a : b;
+}
+
 /**
- * The union of stored and incoming event records, one per `message.id`. A stream-start output
- * only grows as the request streams, so the reading with the larger output wins, in any order of
- * harvests; a tie keeps the stored reading.
+ * Orders two readings of one message: the larger output first, then the other usage fields in
+ * sorted order, then thinking and search counts. A stream-start count only grows, so the reading
+ * that streamed further is the truer one.
+ */
+function cmpReading(a, b) {
+  const keys = [...new Set([...Object.keys(a.usage), ...Object.keys(b.usage)])]
+    .filter((k) => k !== "out")
+    .sort();
+  for (const k of ["out", ...keys]) {
+    const d = Number(a.usage[k] ?? 0) - Number(b.usage[k] ?? 0);
+    if (d) return d;
+  }
+  return a.thinking - b.thinking || a.webSearch - b.webSearch;
+}
+
+/**
+ * The union of stored and incoming event records, one per `message.id`, merged field by field so
+ * that the result is the same whichever reading is seen first. Usage, thinking and search counts
+ * come from the larger reading (`cmpReading`); the non-empty agent_id, parent_tool_use_id and
+ * agent_type are kept, and the later timestamp.
  */
 export function mergeEvents(stored, incoming) {
   const by = new Map();
   for (const m of [...stored, ...incoming]) {
     const old = by.get(m.message_id);
-    if (!old || m.usage.out > old.usage.out) by.set(m.message_id, m);
+    if (!old) {
+      by.set(m.message_id, m);
+      continue;
+    }
+    const won = cmpReading(m, old) > 0 ? m : old;
+    by.set(m.message_id, {
+      message_id: old.message_id,
+      session_id: pickText(old.session_id ?? "", m.session_id ?? ""),
+      agent_id: pickText(old.agent_id, m.agent_id),
+      parent_tool_use_id: pickText(old.parent_tool_use_id, m.parent_tool_use_id),
+      agent_type: pickText(old.agent_type, m.agent_type),
+      model: pickText(old.model, m.model),
+      timestamp: pickLater(old.timestamp, m.timestamp),
+      usage: won.usage,
+      thinking: won.thinking,
+      webSearch: won.webSearch,
+    });
   }
   return [...by.values()].sort(
     (a, b) => cmpTime(a.timestamp, b.timestamp) || (a.message_id < b.message_id ? -1 : 1),
@@ -454,14 +474,55 @@ export function mergeEvents(stored, incoming) {
 }
 
 /**
- * Rows per session, agent and model from event records. Every request counts as unfinished,
- * since the server holds only the stream-start usage, so output is a floor and the cost a lower
- * bound. Input and cache tokens are exact.
+ * Each event's owning agent and type, over the whole store, per session. An event's agent is its
+ * `agent_id` (`agent-` before a bare one); else the agent another event with the same
+ * `parent_tool_use_id` names; else that tool call's ID, which no transcript can match; else main.
+ * An agent's type is the first known type among its events, in time order; an untyped event never
+ * erases it, and only an agent with no typed event is `(unknown)`.
  */
-export function eventRows(events, sessions) {
+function resolveEvents(events) {
+  const sorted = mergeEvents([], events);
+  const bySession = groupBy(sorted, (e) => e.session_id ?? "");
+  const out = [];
+  for (const mine of bySession.values()) {
+    const agentOfTool = new Map();
+    for (const e of mine)
+      if (e.agent_id && e.parent_tool_use_id)
+        agentOfTool.set(e.parent_tool_use_id, agentId(e.agent_id));
+    const owner = (e) =>
+      e.agent_id
+        ? agentId(e.agent_id)
+        : e.parent_tool_use_id
+          ? (agentOfTool.get(e.parent_tool_use_id) ?? e.parent_tool_use_id)
+          : "main";
+    const typeOf = new Map();
+    for (const e of mine) {
+      const agent = owner(e);
+      if (agent !== "main" && e.agent_type && !typeOf.has(agent)) typeOf.set(agent, e.agent_type);
+    }
+    for (const e of mine) {
+      const agent_id = owner(e);
+      out.push({
+        ...e,
+        agent_id,
+        agent_type: agent_id === "main" ? "main" : (typeOf.get(agent_id) ?? "(unknown)"),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Rows per session, agent and model from event records, resolved over every stored event
+ * (`resolveEvents`), then left out for any message a transcript holds (`transcribed`). Every
+ * request counts as unfinished, since the server holds only the stream-start usage, so output is a
+ * floor and the cost a lower bound. Input and cache tokens are exact.
+ */
+export function eventRows(events, sessions, transcribed = new Set()) {
   const meta = new Map(sessions.map((s) => [s.session_id, s]));
   const rows = new Map();
-  for (const e of events) {
+  for (const e of resolveEvents(events)) {
+    if (transcribed.has(e.message_id)) continue;
     const m = meta.get(e.session_id) ?? {};
     const session = { id: e.session_id, created_at: m.created_at, environment: m.environment };
     groupInto(
@@ -983,10 +1044,7 @@ export function ingest(store, { calls = [], messages = [], local = [] } = {}) {
   const rows = [
     ...serverRows(results, sessions),
     ...messageRows(stored),
-    ...eventRows(
-      events.filter((e) => !transcribed.has(e.message_id)),
-      sessions,
-    ),
+    ...eventRows(events, sessions, transcribed),
     // Event rows are rebuilt from the stored events each time, so a stored one is not kept too.
     ...mergeRows(
       (store.rows ?? []).filter((r) => r.source !== "assistant-events"),
@@ -1080,9 +1138,10 @@ const byCost = (a, b) => b.cost_usd - a.cost_usd || (a.model < b.model ? -1 : 1)
 /**
  * The weekly usage summary (P1-83c) over the rows whose `as_of` falls in [since, until); since
  * defaults to seven days before until, and until to now. The cloud figures are the `modelUsage`
- * and `get_session-residual` rows, which make each session's total; `transcript` rows are a split
- * of that total by agent, so they feed only the main-thread and subagent figures. A run's row
- * counts whole in the week of its `as_of`, even when the run began earlier.
+ * and `get_session-residual` rows, which make each session's total. `transcript` and
+ * `assistant-events` rows are a split of that total by agent, so they feed only the main-thread
+ * and subagent figures; the event share is also reported apart as a floor. A run's row counts
+ * whole in the week of its `as_of`, even when the run began earlier.
  */
 export function weeklyReport({ rows, sessions }, opts = {}) {
   const until = opts.until ?? iso(Date.now());
@@ -1263,9 +1322,12 @@ export function formatReport(r) {
   const gap = unpricedRows
     ? ` ${count(unpricedRows, "row")} UNPRICED at $0 (${r.unpriced.map((m) => m.model).join(", ")}), so the main and subagent figures are short.`
     : "";
+  const floorNote = r.agents.floor.requests
+    ? ` Main and subagent split is a lower bound (${count(r.agents.floor.requests, "event request")} from server events).`
+    : "";
   const t = r.opusTokens;
   return [
-    summary + gap,
+    summary + gap + floorNote,
     "",
     "Cloud list-price spend by model (modelUsage plus get_session-residual; transcript rows are inside it):",
     "",

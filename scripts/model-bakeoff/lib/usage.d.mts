@@ -43,11 +43,16 @@ export interface TranscriptMessage {
   thinking: number;
   webSearch: number;
 }
-/** One assistant message from the server's events: no text, and the stream-start usage. */
+/**
+ * One assistant message from the server's events: no text, and the stream-start usage. `agent_id`,
+ * `parent_tool_use_id` and `agent_type` are the server's own, or "" where it gave none; the owning
+ * agent is resolved when rows are built (`eventRows`).
+ */
 export interface EventRecord {
   message_id: string;
   session_id?: string;
   agent_id: string;
+  parent_tool_use_id: string;
   agent_type: string;
   model: string;
   timestamp: string;
@@ -91,6 +96,7 @@ export function mergeEvents(stored: EventRecord[], incoming: EventRecord[]): Eve
 export function eventRows(
   events: EventRecord[],
   sessions: { session_id: string; created_at?: string; environment?: string }[],
+  transcribed?: Set<string>,
 ): LedgerRow[];
 export function assistantEventRows(session: SessionRef, events: unknown[]): LedgerRow[];
 export function readSessionTranscripts(dir: string, cliSessionId: string): Transcripts;

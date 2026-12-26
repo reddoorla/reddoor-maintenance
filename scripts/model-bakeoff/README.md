@@ -709,11 +709,16 @@ source's total on its own.
   lower bound. A row is keyed by agent, with the agent's type from `subagent_type`. The server's
   `agent_id` is bare (`ac417f72a17e384bf`), where a `transcript` row's agent is its file's name
   (`agent-ac417f72a17e384bf`), so the ledger writes the server's ID as `agent-<id>`, the same name
-  a transcript row carries. A message with only `parent_tool_use_id` takes the agent that another
-  event with that ID names, else keeps the tool call's ID, which no transcript can match. A
-  message with no agent is `main`. The rows come from `usage/events.jsonl`, below. A message a
-  transcript holds is counted by its `transcript` row, whose output is the true count, so the
-  event row is dropped for it; a session partly covered by a transcript has rows of both sources.
+  a transcript row carries. The file keeps each event's `agent_id`, `parent_tool_use_id` and
+  `subagent_type` as the server gave them, and the owner is worked out when the rows are rebuilt
+  from the whole store, per session, so no order of harvests changes it. A message with an
+  `agent_id` belongs to that agent. One with only `parent_tool_use_id` belongs to the agent that
+  another event with that ID names, else keeps the tool call's ID, which no transcript can match.
+  A message with no agent is `main`. An agent's type is the first known `subagent_type` among its
+  events, so an event with none never erases it; an agent with no typed event is `(unknown)`. The
+  rows come from `usage/events.jsonl`, below. A message a transcript holds is counted by its
+  `transcript` row, whose output is the true count, so the event row is dropped for it; a session
+  partly covered by a transcript has rows of both sources.
 
 **Harvesting events.** Ask `list_events` for `kinds: ["assistant","result"]` with `limit: 100`, and
 page backwards with `before_id` (the previous page's `first_id`) until `has_more` is false. A page
@@ -754,11 +759,13 @@ Around that:
   `get_session`, and `get_session` figures from the newer `get_session` reading. An empty field
   never blanks a stored one. A session's `history` is `complete` while no stored result is newer than its newest complete read (`complete_through`), and the fullest `coverage` sticks. A reading that lacks a group of fields (no title, or no `get_session` cost) leaves that group, and its clock, as stored, so readings give the same table in any order.
 - `usage/events.jsonl` does the same for the `assistant-events` rows: one record per assistant
-  message (`message_id`, session, agent, type, model, time, usage, thinking and search counts; no
-  text). A harvest adds to it as a union by `message_id`, and where two readings of a message
-  differ the one with the larger output wins, since a stream-start count only grows. A tie keeps
-  the stored reading. Both rules hold in any order of harvests. The file is written only when it
-  has rows, so a store without it works.
+  message (`message_id`, session, the server's `agent_id`, `parent_tool_use_id` and `subagent_type`,
+  model, time, usage, thinking and search counts; no text). A harvest adds to it as a union by
+  `message_id`, merged field by field: the usage, thinking and search counts come from the reading
+  with the larger output, since a stream-start count only grows (on a tie, the other usage fields
+  decide, in sorted order); the non-empty `agent_id`, `parent_tool_use_id` and `subagent_type` are
+  kept, and the later timestamp. The merge gives the same record whichever reading is seen first.
+  The file is written only when it has rows, so a store without it works.
 - `usage/messages.jsonl` does for transcripts what `results.jsonl` does for the server: it holds
   every transcript message read (`message.id`, its session, agent, model, effort and usage), and a
   harvest adds to it as a union by `message.id`. A stored message keeps its session and agent, so

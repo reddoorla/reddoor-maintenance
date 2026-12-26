@@ -432,6 +432,15 @@ describe("weeklyReport: assistant-event floor", () => {
     expect(text).toContain("from transcript rows and assistant-event rows");
     expect(formatReport(plain)).not.toMatch(/floor|lower bound/);
   });
+
+  it("puts the lower-bound clause on the first line, the one the Monday pass copies", () => {
+    const [first] = formatReport(withEvents).split("\n");
+    expect(first).toMatch(/^Usage, .*: \$50\.00 cloud list price, Opus 94%; .*\.$/m);
+    expect(first).toContain(
+      "Main and subagent split is a lower bound (2 event requests from server events).",
+    );
+    expect(formatReport(plain).split("\n")[0]).not.toMatch(/lower bound/);
+  });
 });
 
 describe("usage-ledger.mjs mcp over assistant-event pages with no transcript", () => {
@@ -540,5 +549,8 @@ describe("usage-ledger.mjs mcp over assistant-event pages with no transcript", (
       "2026-01-03T00:00:00Z",
     ).stdout;
     expect(text).toContain("Assistant-event floor:");
+    expect(cli("check", "--out", x).stdout).toContain(
+      "transcript rows are inside it, and so are assistant-events rows where there are any",
+    );
   });
 });
