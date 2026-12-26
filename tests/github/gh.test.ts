@@ -861,22 +861,6 @@ describe("makeGitHub repo file reads (the pnpm-pin sweep's inputs)", () => {
       makeGitHub({ token: "T", spawn: err.spawn }).repoTextFile("o/r", "package.json"),
     ).rejects.toThrow(/repoTextFile/);
   });
-
-  it("listWorkflowPaths returns yml/yaml files, and [] for a repo with no workflows dir", async () => {
-    const listed = fakeSpawn({
-      stdout:
-        ".github/workflows/ci.yml\n.github/workflows/renovate.yaml\n.github/workflows/README.md\n",
-    });
-    expect(await makeGitHub({ token: "T", spawn: listed.spawn }).listWorkflowPaths("o/r")).toEqual([
-      ".github/workflows/ci.yml",
-      ".github/workflows/renovate.yaml",
-    ]);
-
-    const none = fakeSpawn({ code: 1, stderr: "gh: Not Found (HTTP 404)" });
-    expect(await makeGitHub({ token: "T", spawn: none.spawn }).listWorkflowPaths("o/r")).toEqual(
-      [],
-    );
-  });
 });
 
 describe("makeGitHub.branchRequiredChecks (#892: what requires CI on a Renovate base branch)", () => {
@@ -1407,12 +1391,70 @@ describe("makeGitHub — P1-140's startup reads", () => {
     ).rejects.toThrow(/listWorkflowFiles/);
   });
 
+  it("workflowState is one read: the registered state, 404 absent, anything else throws (#2351)", async () => {
+    const active = fakeSpawn({ stdout: "active\n" });
+    expect(
+      await makeGitHub({ token: "T", spawn: active.spawn }).workflowState("o/r", "ci.yml"),
+    ).toEqual({ present: true, state: "active" });
+    expect(active.calls).toHaveLength(1);
+    const absent = fakeSpawn({ code: 1, stderr: "gh: Not Found (HTTP 404)" });
+    expect(
+      await makeGitHub({ token: "T", spawn: absent.spawn }).workflowState("o/r", "ci.yml"),
+    ).toEqual({ present: false });
+    const refused = fakeSpawn({ code: 1, stderr: "HTTP 500" });
+    await expect(
+      makeGitHub({ token: "T", spawn: refused.spawn }).workflowState("o/r", "ci.yml"),
+    ).rejects.toThrow(/workflowState/);
+  });
+
+  it("reads files on a named branch, and refuses a branch that is not a safe path (#2341)", async () => {
+    const { spawn, calls } = fakeSpawn({ stdout: "" });
+    const gh = makeGitHub({ token: "T", spawn });
+    await gh.listWorkflowFiles("o/r", "staging");
+    await gh.repoTextFile("o/r", ".github/workflows/ci.yml", "staging");
+    expect(calls.map((c) => c.args[1])).toEqual([
+      "repos/o/r/contents/.github/workflows?ref=staging",
+      "repos/o/r/contents/.github/workflows/ci.yml?ref=staging",
+    ]);
+    await expect(gh.listWorkflowFiles("o/r", "a&b?c")).rejects.toThrow(/unsafe branch/);
+    await expect(gh.repoTextFile("o/r", "x", "a?c")).rejects.toThrow(/unsafe branch/);
+  });
+
+  it("openPullsInto and checkRunNames read every page, and throw on a failure (#2342)", async () => {
+    const pulls = fakeSpawn({ stdout: "7\tabc\n8\tdef\n" });
+    expect(
+      await makeGitHub({ token: "T", spawn: pulls.spawn }).openPullsInto("o/r", "main"),
+    ).toEqual([
+      { number: 7, headSha: "abc" },
+      { number: 8, headSha: "def" },
+    ]);
+    expect(pulls.calls[0]!.args.slice(0, 3)).toEqual([
+      "api",
+      "--paginate",
+      "repos/o/r/pulls?state=open&base=main&per_page=100",
+    ]);
+    const names = fakeSpawn({ stdout: "ci / ci\nmain-gate\n" });
+    expect(
+      await makeGitHub({ token: "T", spawn: names.spawn }).checkRunNames("o/r", "abc"),
+    ).toEqual(["ci / ci", "main-gate"]);
+    expect(names.calls[0]!.args.slice(0, 3)).toEqual([
+      "api",
+      "--paginate",
+      "repos/o/r/commits/abc/check-runs?per_page=100",
+    ]);
+    const refused = fakeSpawn({ code: 1, stderr: "HTTP 403" });
+    const gh = makeGitHub({ token: "T", spawn: refused.spawn });
+    await expect(gh.openPullsInto("o/r", "main")).rejects.toThrow(/403/);
+    await expect(gh.checkRunNames("o/r", "abc")).rejects.toThrow(/403/);
+  });
+
   it("workflowRuns reads one event's completed runs, and throws on any failure", async () => {
     const run = {
       conclusion: "startup_failure",
       createdAt: "2026-12-05T19:00:58Z",
       url: "u",
       headBranch: "renovate/main-all-minor-patch",
+      headRepo: "o/r",
     };
     const { spawn, calls } = fakeSpawn({ stdout: JSON.stringify([run]) });
     expect(
@@ -1425,6 +1467,7 @@ describe("makeGitHub — P1-140's startup reads", () => {
     expect(calls[0]!.args.join(" ")).toContain(
       "actions/workflows/main-gate.yml/runs?status=completed&event=pull_request_target&per_page=30",
     );
+    expect(calls[0]!.args.at(-1)).toContain("headRepo: .head_repository.full_name");
     for (const stderr of ["gh: Not Found (HTTP 404)", "gh: Forbidden (HTTP 403)"]) {
       const refused = fakeSpawn({ code: 1, stderr });
       await expect(

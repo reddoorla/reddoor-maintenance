@@ -83,6 +83,9 @@ export const MAIN_GATE_FILE = "main-gate.yml";
 export const MAIN_GATE_TEMPLATE_PATH = "docs/runbooks/staging-flow/main-gate.yml";
 export const MAIN_GATE_TEMPLATE_BLOB = "a0ac6ebf7643433653cdc1e623d9ad03f1fa169a";
 
+/** Where `claude/` and Renovate PRs land in a staging-flow repo. */
+export const STAGING_BRANCH = "staging";
+
 /** Conclusions that say whether a workflow can start. The same set as
  *  release-health.yml's guard 2. */
 const DECISIVE = new Set(["success", "failure", "timed_out", "startup_failure"]);
@@ -101,7 +104,10 @@ export type WorkflowRun = {
   createdAt: string;
   url: string;
   headBranch: string | null;
+  /** `owner/repo` of the head: a fork's for a fork PR, null once it is deleted. */
+  headRepo?: string | null;
 };
+export type OpenPull = { number: number; headSha: string };
 export type WorkflowState = { present: false } | { present: true; state: string };
 
 export type ActionsGateDeps = {
@@ -112,13 +118,16 @@ export type ActionsGateDeps = {
   requiredStatusChecks: (repo: string, branch: string) => Promise<RequiredCheck[]>;
   /** Files directly in `.github/workflows` with their blob sha; `[]` when the
    *  directory is absent. */
-  listWorkflowFiles: (repo: string) => Promise<WorkflowFile[]>;
-  repoTextFile: (repo: string, path: string) => Promise<string | null>;
-  /** Whether Actions has the workflow registered, and its state. The
-   *  renovate liveness read, reused. */
-  workflowHealth: (repo: string, file: string) => Promise<WorkflowState>;
+  listWorkflowFiles: (repo: string, ref?: string) => Promise<WorkflowFile[]>;
+  repoTextFile: (repo: string, path: string, ref?: string) => Promise<string | null>;
+  /** Whether Actions has the workflow registered, and its state. */
+  workflowState: (repo: string, file: string) => Promise<WorkflowState>;
   /** One workflow's newest COMPLETED runs of one event, newest first. */
   workflowRuns: (repo: string, file: string, event: PosterEvent) => Promise<WorkflowRun[]>;
+  /** Open PRs into one branch, drafts included. */
+  openPullsInto: (repo: string, base: string) => Promise<OpenPull[]>;
+  /** The names of every check run on one commit, whatever its state. */
+  checkRunNames: (repo: string, sha: string) => Promise<string[]>;
 };
 
 export type StartVerdict =
@@ -131,11 +140,28 @@ export type StartVerdict =
    *  ruled out. */
   | { state: "one_branch"; run: WorkflowRun; since: string }
   | { state: "no_verdict"; completed: number; run: WorkflowRun }
+  /** Runs on `heads` different branches, all newer than the newest decisive
+   *  run, wait for someone to approve them, so none has posted its check. */
+  | { state: "awaiting_approval"; run: WorkflowRun; heads: number }
   | { state: "no_runs" };
 
 const newestFirst = (runs: WorkflowRun[]) =>
   [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 const isDecisive = (r: WorkflowRun) => r.conclusion !== null && DECISIVE.has(r.conclusion);
+/** One PR branch's identity. Two forks may both use a branch called `main`. */
+const headKey = (r: WorkflowRun) => `${r.headRepo ?? ""}:${r.headBranch ?? ""}`;
+
+/** The runs waiting for approval that are newer than every decisive run, when
+ *  they come from two or more branches: one branch is that PR's own hold (a
+ *  first-time contributor's, or a bot's), two are the repo's approval setting. */
+function approvalHold(sorted: WorkflowRun[]): StartVerdict | undefined {
+  const decided = sorted.findIndex(isDecisive);
+  const held = (decided === -1 ? sorted : sorted.slice(0, decided)).filter(
+    (r) => r.conclusion === "action_required",
+  );
+  const heads = new Set(held.map(headKey)).size;
+  return heads >= 2 ? { state: "awaiting_approval", run: held[0]!, heads } : undefined;
+}
 
 /** The newest decisive run decides. Sorted here rather than trusting the
  *  page's order; ISO-8601 UTC strings sort lexicographically. */
@@ -143,6 +169,10 @@ export function startVerdict(runs: WorkflowRun[]): StartVerdict {
   if (runs.length === 0) return { state: "no_runs" };
   const sorted = newestFirst(runs);
   const decisive = sorted.find(isDecisive);
+  if (decisive?.conclusion !== "startup_failure") {
+    const held = approvalHold(sorted);
+    if (held) return held;
+  }
   if (!decisive) return { state: "no_verdict", completed: runs.length, run: sorted[0]! };
   return decisive.conclusion === "startup_failure"
     ? { state: "startup_failure", run: decisive }
@@ -166,11 +196,15 @@ export function startVerdictPerBranch(runs: WorkflowRun[]): StartVerdict {
   const byBranch = new Map<string, WorkflowRun[]>(); // decisive runs, newest first; insertion order = recency
   for (const r of sorted) {
     if (!isDecisive(r)) continue;
-    const branch = r.headBranch ?? "";
-    byBranch.set(branch, [...(byBranch.get(branch) ?? []), r]);
+    const head = headKey(r);
+    byBranch.set(head, [...(byBranch.get(head) ?? []), r]);
   }
   const [firstRuns, secondRuns] = [...byBranch.values()];
   const first = firstRuns?.[0];
+  if (first?.conclusion !== "startup_failure") {
+    const held = approvalHold(sorted);
+    if (held) return held;
+  }
   if (!first) return { state: "no_verdict", completed: runs.length, run: sorted[0]! };
   if (first.conclusion !== "startup_failure") return { state: "starts", run: first };
   const second = secondRuns?.[0];
@@ -199,10 +233,13 @@ export type TriggerFilter = {
   /** `push` only: its `tags` patterns, the tags whose pushes it runs on. */
   tagPatterns?: string[] | undefined;
 };
+/** A job as its check names show it: `calls` when it runs a reusable workflow
+ *  (`uses:`), `matrix` when it has a `strategy.matrix`. */
+export type CheckJob = { name: string; calls: boolean; matrix: boolean };
 type ParsedWorkflow = {
   /** Keyed by event; the keys are the events it runs on. */
   triggers: Record<string, TriggerFilter>;
-  checkNames: string[];
+  jobs: CheckJob[];
   /** A job whose name is built from an expression, which may post any
    *  context. */
   expressionNames: boolean;
@@ -247,18 +284,24 @@ export function parseWorkflow(text: string): ParsedWorkflow | null {
     for (const event of stringList(on) ?? []) triggers[event] = { paths: false };
   }
   const jobs = map.jobs;
-  const checkNames: string[] = [];
+  const checkJobs: CheckJob[] = [];
   let expressionNames = false;
   if (jobs !== null && typeof jobs === "object" && !Array.isArray(jobs)) {
     for (const [id, job] of Object.entries(jobs as Record<string, unknown>)) {
-      const raw =
-        job !== null && typeof job === "object" ? (job as { name?: unknown }).name : undefined;
+      const j = (job !== null && typeof job === "object" ? job : {}) as Record<string, unknown>;
+      const raw = j.name;
+      const strategy = j.strategy;
       const name = typeof raw === "string" || typeof raw === "number" ? String(raw) : id;
       if (name.includes("${{")) expressionNames = true;
-      else checkNames.push(name);
+      else
+        checkJobs.push({
+          name,
+          calls: "uses" in j,
+          matrix: strategy !== null && typeof strategy === "object" && "matrix" in strategy,
+        });
     }
   }
-  return { triggers, checkNames, expressionNames };
+  return { triggers, jobs: checkJobs, expressionNames };
 }
 
 /** Filter syntax this does not evaluate. */
@@ -354,16 +397,16 @@ export function pushReach(filter: TriggerFilter | undefined, base: string): Push
 }
 
 /** Does a required context come from this job? A reusable-workflow job posts
- *  `<caller> / <called>` (`ci / ci`) and a matrix job `<name> (<values>)`. */
-export function contextFromJob(context: string, checkName: string): boolean {
+ *  `<caller> / <called>` (`ci / ci`) and a matrix job `<name> (<values>)`. No
+ *  other job posts either shape: a plain `ci` in lint.yml does not post `ci / ci`. */
+export function contextFromJob(context: string, job: CheckJob): boolean {
   return (
-    context === checkName ||
-    context.startsWith(`${checkName} / `) ||
-    context.startsWith(`${checkName} (`)
+    context === job.name ||
+    (job.calls && context.startsWith(`${job.name} / `)) ||
+    (job.matrix && context.startsWith(`${job.name} (`))
   );
 }
 
-const branchName = (r: WorkflowRun) => r.headBranch ?? "(no branch)";
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -389,8 +432,16 @@ const onHeadBranch = (filter: TriggerFilter, base: string) => (r: WorkflowRun) =
     triggerTakesBase(filter, r.headBranch) === false
   );
 
-/** A required-context list as a gap or note names it. */
-type Line = (named: string) => string;
+/** A gap or note, given the required contexts it is about and any other ways to
+ *  fix it that only the whole group of files shows. */
+type Line = (named: string, otherFixes?: string[]) => string;
+
+/** One fix, or a numbered choice, so an "and" inside a fix cannot be read as
+ *  part of the "or" between fixes. */
+const fixText = (fixes: string[]) =>
+  fixes.length === 1
+    ? `Fix: ${fixes[0]}.`
+    : `Fix, any one of: ${fixes.map((f, i) => `(${i + 1}) ${f}`).join("; ")}.`;
 /** One workflow's judgement as a poster of required checks: whether it can
  *  post them on a PR into the default branch, and the lines that say why.
  *  `pathsOnly`: it fails only because of a paths filter. `untried`: it has no
@@ -421,6 +472,34 @@ const prTakesBase = (wf: ParsedWorkflow, base: string) =>
     );
   });
 
+/** What to change so a file's PR trigger posts on PRs into `base`: a branch
+ *  filter that leaves `base` out, types that post nothing on an open PR, or
+ *  both. Read from `pull_request` (else, in main-gate.yml alone,
+ *  `pull_request_target`; any other file's is forbidden, and its own line says
+ *  to move it). `undefined` when there is no such trigger to change. */
+function prTriggerFix(
+  wf: ParsedWorkflow,
+  file: string,
+  base: string,
+  whose: string,
+): string | undefined {
+  const event =
+    wf.triggers.pull_request !== undefined
+      ? "pull_request"
+      : file === MAIN_GATE_FILE && wf.triggers.pull_request_target !== undefined
+        ? "pull_request_target"
+        : undefined;
+  if (event === undefined) return undefined;
+  const filter = wf.triggers[event]!;
+  const reasons = [
+    ...(triggerTakesBase(filter, base) === false
+      ? [`let ${whose} \`${event}\` trigger take PRs into ${base}`]
+      : []),
+    ...(postsOnOpenPr(filter) ? [] : [`add opened and synchronize to ${whose} \`${event}\` types`]),
+  ];
+  return reasons.length === 0 ? undefined : reasons.join(", and ");
+}
+
 /** Whether a workflow can post a check on a PR into `base`'s head commit: on
  *  a PR event, or on a push to a head branch. */
 const postsOnPrHeads = (wf: ParsedWorkflow, base: string) =>
@@ -433,6 +512,9 @@ const postsOnPrHeads = (wf: ParsedWorkflow, base: string) =>
 export async function actionsGateVerdict(
   repo: string,
   deps: ActionsGateDeps,
+  /** Branches besides the default that PRs target. A branch the repo lacks
+   *  lists no files, so it costs one read and says nothing. */
+  otherBases: string[] = [STAGING_BRANCH],
 ): Promise<{ gaps: string[]; notes: string[] }> {
   const gaps: string[] = [];
   const notes: string[] = [];
@@ -487,6 +569,40 @@ export async function actionsGateVerdict(
 
   const branch = await attempt("default branch", () => deps.defaultBranch(repo));
   if (branch === undefined) return { gaps, notes };
+
+  // pull_request_target runs the copy on the PR's base branch, so a file that is
+  // only on another base, or differs there, gets the base token on PRs into it.
+  const onDefault = new Map(files.map((f) => [f.path, f.sha]));
+  for (const base of new Set(otherBases)) {
+    if (base === branch) continue;
+    const there = await attempt(`workflow files on ${base}`, () =>
+      deps.listWorkflowFiles(repo, base),
+    );
+    for (const file of there ?? []) {
+      if (onDefault.get(file.path) === file.sha) continue; // the same copy, read above
+      if (file.sha === MAIN_GATE_TEMPLATE_BLOB && basename(file.path) === MAIN_GATE_FILE) continue;
+      const text = await attempt(`${file.path} on ${base}`, () =>
+        deps.repoTextFile(repo, file.path, base),
+      );
+      if (text === null || text === undefined) continue;
+      const wf = parseWorkflow(text);
+      if (wf === null) {
+        gaps.push(
+          `${file.path} on ${base} could not be parsed, so whether it runs on ` +
+            `pull_request_target was not read (unverified, not clean)`,
+        );
+        continue;
+      }
+      const filter = wf.triggers.pull_request_target;
+      if (filter === undefined || triggerTakesBase(filter, base) === false) continue;
+      gaps.push(
+        `${file.path} on ${base} runs on pull_request_target for PRs into ${base}, which only ` +
+          `the template ${MAIN_GATE_FILE} may use: it runs with the base repo's token on a PR's ` +
+          `input. Fix: move it to pull_request on ${base}.`,
+      );
+    }
+  }
+
   const required = await attempt(`required checks on ${branch}`, () =>
     deps.requiredStatusChecks(repo, branch),
   );
@@ -513,10 +629,12 @@ export async function actionsGateVerdict(
     if (!contexts.has(check.context)) contexts.set(check.context, check);
   }
   // Contexts with the same posting workflows are judged, and named, together.
-  const groups = new Map<string, { producers: string[]; contexts: string[] }>();
+  const groups = new Map<
+    string,
+    { producers: string[]; contexts: string[]; otherFixes: string[] }
+  >();
   for (const check of contexts.values()) {
-    const posts = (wf: ParsedWorkflow) =>
-      wf.checkNames.some((n) => contextFromJob(check.context, n));
+    const posts = (wf: ParsedWorkflow) => wf.jobs.some((j) => contextFromJob(check.context, j));
     const candidates = [...parsed].filter(([, wf]) => postsOnPrHeads(wf, branch) && posts(wf));
     // A push that reaches only some heads, or whose reach cannot be evaluated,
     // may not post for every PR. So beside a poster that reaches every head
@@ -563,13 +681,19 @@ export async function actionsGateVerdict(
       );
       continue;
     }
-    const key = producers.join("\n");
-    const group = groups.get(key) ?? { producers, contexts: [] };
+    // A file dropped because it reaches `branch` by neither route still posts the
+    // check, and opening its PR trigger may be the smaller fix.
+    const otherFixes = candidates
+      .filter(([path, wf]) => !producers.includes(path) && !reaches(wf))
+      .map(([path, wf]) => prTriggerFix(wf, basename(path), branch, `\`${basename(path)}\`'s`))
+      .filter((fix) => fix !== undefined);
+    const key = [producers.join("\n"), ...otherFixes].join("\0");
+    const group = groups.get(key) ?? { producers, contexts: [], otherFixes };
     group.contexts.push(check.context);
     groups.set(key, group);
   }
 
-  for (const { producers, contexts } of groups.values()) {
+  for (const { producers, contexts, otherFixes } of groups.values()) {
     const named = contexts.map((c) => `"${c}"`).join(", ");
     const judged = await Promise.all(producers.map((p) => judge(p).then((o) => ({ p, o }))));
     const passing =
@@ -590,9 +714,9 @@ export async function actionsGateVerdict(
         gaps.push(
           ...o.lines.map((line) =>
             o.untried
-              ? `${line(named)}, so it does not clear the check beside another poster ` +
+              ? `${line(named, otherFixes)}, so it does not clear the check beside another poster ` +
                 `(unverified, not clean)`
-              : line(named),
+              : line(named, otherFixes),
           ),
         );
       continue;
@@ -605,7 +729,40 @@ export async function actionsGateVerdict(
       );
     }
   }
-  return { gaps, notes };
+  const waiting = await waitingPulls(
+    repo,
+    branch,
+    [...groups.values()].flatMap((g) => g.contexts),
+    deps,
+  );
+  return { gaps, notes: waiting === undefined ? notes : [...notes, waiting] };
+}
+
+/** Open PRs whose head commit has no check run for a required context. One good
+ *  run after a fix reads as "starts" while PRs from before it still wait for
+ *  something to run them again (31 of them on 2026-12-06). A note, not a gap: a
+ *  PR pushed a minute ago reads the same. */
+async function waitingPulls(
+  repo: string,
+  branch: string,
+  contexts: string[],
+  deps: ActionsGateDeps,
+): Promise<string | undefined> {
+  if (contexts.length === 0) return undefined;
+  try {
+    const waiting: number[] = [];
+    for (const pull of await deps.openPullsInto(repo, branch)) {
+      const names = new Set(await deps.checkRunNames(repo, pull.headSha));
+      if (contexts.some((c) => !names.has(c))) waiting.push(pull.number);
+    }
+    if (waiting.length === 0) return undefined;
+    return (
+      `${waiting.length} open PR(s) into ${branch} have no run of a required check on their ` +
+      `newest commit and wait until one runs (${waiting.map((n) => `#${n}`).join(", ")})`
+    );
+  } catch (e) {
+    return `open PRs still waiting on a required check were not counted — ${message(e)}`;
+  }
 }
 
 /** Can one workflow post its checks on a PR into `branch`? Its state, its
@@ -620,10 +777,12 @@ async function judgeWorkflow(
   deps: ActionsGateDeps,
 ): Promise<Outcome> {
   const file = basename(path);
+  const branchName = (r: WorkflowRun) =>
+    (r.headRepo && r.headRepo !== repo ? `${r.headRepo}:` : "") + (r.headBranch ?? "(no branch)");
   const fail = (...lines: Line[]): Outcome => ({ starts: false, lines });
   let health: WorkflowState;
   try {
-    health = await deps.workflowHealth(repo, file);
+    health = await deps.workflowState(repo, file);
   } catch (e) {
     return fail(() => `state of ${path} unreadable — ${message(e)} (unverified, not clean)`);
   }
@@ -640,31 +799,9 @@ async function judgeWorkflow(
         `reports and PRs into ${branch} wait. Fix: \`gh workflow enable ${file} -R ${repo}\`.`,
     );
 
-  // Why the PR triggers took no PR into `branch`, when push is read, read from
-  // `pull_request` (else, in main-gate.yml alone, `pull_request_target`; any
-  // other file's is forbidden, and its own line says to move it): a branch
-  // filter that leaves `branch` out, types that post nothing on an open PR, or
-  // both. With no trigger to read, the Fix is to post it from a pull_request
-  // trigger.
-  const prEvent =
-    wf.triggers.pull_request !== undefined
-      ? "pull_request"
-      : file === MAIN_GATE_FILE && wf.triggers.pull_request_target !== undefined
-        ? "pull_request_target"
-        : undefined;
-  const prReasons =
-    prEvent === undefined
-      ? []
-      : [
-          ...(triggerTakesBase(wf.triggers[prEvent]!, branch) === false
-            ? [`let its \`${prEvent}\` trigger take PRs into ${branch}`]
-            : []),
-          ...(postsOnOpenPr(wf.triggers[prEvent]!)
-            ? []
-            : [`add opened and synchronize to its \`${prEvent}\` types`]),
-        ];
-  const prFix =
-    prReasons.length === 0 ? "post it from a pull_request trigger" : prReasons.join(", and ");
+  // How to get the check from a PR event, for when push is read.
+  const prTriggerProblem = prTriggerFix(wf, file, branch, "its");
+  const prFix = prTriggerProblem ?? "post it from a pull_request trigger";
   // A push route that starts, or has no run on a head branch yet: push runs
   // post only on PRs from this repo's own branches, never on a fork's, and
   // five review rounds found a silent green in every rule that let them clear.
@@ -675,7 +812,7 @@ async function judgeWorkflow(
       `required check ${n} comes from ${path}, which posts it on a PR's head only through ` +
       `push runs on head branches (${start}), and push runs post it only on PRs from this ` +
       `repo's own branches, never a fork's, so whether every PR into ${branch} gets it ` +
-      `was not judged (unverified, not clean). Fix: ${prFix}.`;
+      `was not judged (unverified, not clean). ${fixText([prFix])}`;
 
   // One route's events: the PR events, or push. `taken`: events that reach PRs
   // into `branch`; `untried`: those with no completed run yet.
@@ -704,10 +841,11 @@ async function judgeWorkflow(
         }
         if (reach.kind === "some")
           bad.push(
-            (n) =>
+            (n, others = []) =>
               `required check ${n} comes from ${path}, which posts it on a PR's head only ` +
               `through push to ${reach.heads}, so a PR into ${branch} from any other branch has ` +
-              `no check on its head and waits with no red. Fix: ${prFix}, or let its push take every branch.`,
+              `no check on its head and waits with no red. ` +
+              fixText([prFix, "let its push take every branch", ...others]),
           );
       } else {
         const takes = triggerTakesBase(filter, branch);
@@ -738,7 +876,6 @@ async function judgeWorkflow(
               ` has no check on its head and waits with no red. Fix: add ` +
               `${missing.join(" and ")} to its types.`,
           );
-          continue;
         }
       }
       if (filter.paths) {
@@ -817,6 +954,15 @@ async function judgeWorkflow(
             `Fix: open the run page; if the cause is that branch's own edit to ${file}, fix it ` +
             `there, otherwise fix ${file} on ${branch} or the org's Actions policy.`,
         );
+      } else if (v.state === "awaiting_approval") {
+        bad.push(
+          (n) =>
+            `required check ${n}: the newest ${event} runs of ${path}, on ${v.heads} branches, ` +
+            `wait for approval (action_required, newest ${day}, ${v.run.url}), and no run has ` +
+            `reached a verdict since, so they post no check and PRs into ${branch} wait with no ` +
+            `red. Fix: approve the runs, and check the repo's Actions setting "Approval for ` +
+            `running fork pull request workflows".`,
+        );
       } else if (v.state === "no_verdict") {
         bad.push(
           (n) =>
@@ -862,5 +1008,18 @@ async function judgeWorkflow(
         `into ${branch}, so it never reports there and those PRs wait. Fix: ${prFix}.`,
     );
   const pushOutcome = settle(push);
-  return pushOutcome.starts ? fail(...pushOutcome.lines) : pushOutcome;
+  if (pushOutcome.starts) return fail(...pushOutcome.lines);
+  // A PR trigger that leaves `branch` out is a second problem, which repairing
+  // the push would only bring to light. The some-reach line already names it.
+  if (prTriggerProblem === undefined || pushReach(wf.triggers.push, branch).kind === "some")
+    return pushOutcome;
+  const last = pushOutcome.lines.at(-1)!;
+  return {
+    ...pushOutcome,
+    lines: [
+      ...pushOutcome.lines.slice(0, -1),
+      (n) =>
+        `${last(n)} Its pull request triggers also take no PR into ${branch}: ${prTriggerProblem}.`,
+    ],
+  };
 }

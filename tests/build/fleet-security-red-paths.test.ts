@@ -159,13 +159,15 @@ describe("fleet-security: protection-audit refuses an empty org listing (#1612)"
     openSecretAlerts: async () => 0,
     renovateMergeWindow: async () => ({ merges: [], truncated: false }),
     repoTextFile: async () => null,
-    listWorkflowPaths: async () => [],
     defaultBranch: async () => "main",
     branchRequiredChecks: async () => null,
     // P1-140's startup reads: no required check, no workflow file.
     requiredStatusChecks: async () => [],
     listWorkflowFiles: async () => [],
     workflowRuns: async () => [],
+    workflowState: async () => ({ present: true, state: "active" }),
+    openPullsInto: async () => [],
+    checkRunNames: async () => [],
   });
 
   it("the step fails on the real command's output for a 200 [] listing", async () => {

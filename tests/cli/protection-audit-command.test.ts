@@ -74,13 +74,15 @@ describe("runProtectionAuditCommand", () => {
       openSecretAlerts: async () => 0,
       renovateMergeWindow: async () => ({ merges: [], truncated: false }),
       repoTextFile: async () => null,
-      listWorkflowPaths: async () => [],
       defaultBranch: async () => "main",
       branchRequiredChecks: async () => null,
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
       workflowRuns: async () => [],
+      workflowState: async () => ({ present: true, state: "active" }),
+      openPullsInto: async () => [],
+      checkRunNames: async () => [],
     };
     const r = await runProtectionAuditCommand({ org: "reddoorla" }, deps);
     expect(r.code).toBe(1);
@@ -109,13 +111,15 @@ describe("runProtectionAuditCommand", () => {
       openSecretAlerts: async () => 0,
       renovateMergeWindow: async () => ({ merges: [], truncated: false }),
       repoTextFile: async () => null,
-      listWorkflowPaths: async () => [],
       defaultBranch: async () => "main",
       branchRequiredChecks: async () => null,
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
       workflowRuns: async () => [],
+      workflowState: async () => ({ present: true, state: "active" }),
+      openPullsInto: async () => [],
+      checkRunNames: async () => [],
     };
     const r = await runProtectionAuditCommand({ org: "reddoorla" }, deps);
     expect(r.code).toBe(0);
@@ -144,13 +148,15 @@ describe("runProtectionAuditCommand", () => {
         openSecretAlerts: async () => 0,
         renovateMergeWindow: async () => ({ merges: [], truncated: false }),
         repoTextFile: async () => null,
-        listWorkflowPaths: async () => [],
         defaultBranch: async () => "main",
         branchRequiredChecks: async () => null,
         // P1-140's startup reads: no required check, no workflow file.
         requiredStatusChecks: async () => [],
         listWorkflowFiles: async () => [],
         workflowRuns: async () => [],
+        workflowState: async () => ({ present: true, state: "active" }),
+        openPullsInto: async () => [],
+        checkRunNames: async () => [],
       }) satisfies ProtectionAuditDeps;
 
     it("an empty org listing exits 1 as unmeasured, and prints no gaps=0 line", async () => {
@@ -220,13 +226,15 @@ describe("runProtectionAuditCommand", () => {
       // what lets the third read as drift rather than as a fleet-wide split.
       repoTextFile: async (repo) =>
         repo === "reddoorla/drifted" ? pkg("pnpm@11.9.0") : pkg("pnpm@11.11.0"),
-      listWorkflowPaths: async () => [],
       defaultBranch: async () => "main",
       branchRequiredChecks: async () => null,
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
       workflowRuns: async () => [],
+      workflowState: async () => ({ present: true, state: "active" }),
+      openPullsInto: async () => [],
+      checkRunNames: async () => [],
     };
     const r = await runProtectionAuditCommand({ org: "reddoorla" }, deps);
     expect(r.code).toBe(1);
@@ -258,13 +266,15 @@ describe("runProtectionAuditCommand", () => {
       openSecretAlerts: async () => 0,
       renovateMergeWindow: async () => ({ merges: [], truncated: false }),
       repoTextFile: async () => null,
-      listWorkflowPaths: async () => [],
       defaultBranch: async () => "main",
       branchRequiredChecks: async () => null,
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
       workflowRuns: async () => [],
+      workflowState: async () => ({ present: true, state: "active" }),
+      openPullsInto: async () => [],
+      checkRunNames: async () => [],
     };
     const r = await runProtectionAuditCommand({ org: "reddoorla" }, deps);
     expect(r.code).toBe(0);
@@ -300,13 +310,15 @@ describe("runProtectionAuditCommand", () => {
         repo === "reddoorla/reddoor-website" && path === "renovate.json"
           ? JSON.stringify({ baseBranchPatterns: ["staging"] })
           : null,
-      listWorkflowPaths: async () => [],
       defaultBranch: async () => "main",
       branchRequiredChecks: async () => ({ rules: [{ type: "deletion" }], classicContexts: [] }),
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
       workflowRuns: async () => [],
+      workflowState: async () => ({ present: true, state: "active" }),
+      openPullsInto: async () => [],
+      checkRunNames: async () => [],
     };
     const r = await runProtectionAuditCommand({ org: "reddoorla" }, deps);
     expect(r.code).toBe(1);
@@ -351,13 +363,15 @@ describe("runProtectionAuditCommand", () => {
       openSecretAlerts: async () => 0,
       renovateMergeWindow: async () => ({ merges: [], truncated: false }),
       repoTextFile: async () => null,
-      listWorkflowPaths: async () => [],
       defaultBranch: async () => "main",
       branchRequiredChecks: async () => null,
       // P1-140's startup reads: no required check, no workflow file.
       requiredStatusChecks: async () => [],
       listWorkflowFiles: async () => [],
       workflowRuns: async () => [],
+      workflowState: async () => ({ present: true, state: "active" }),
+      openPullsInto: async () => [],
+      checkRunNames: async () => [],
     });
     const present = await runProtectionAuditCommand({ org: "reddoorla" }, deps(true));
     const missing = await runProtectionAuditCommand({ org: "reddoorla" }, deps(false));
