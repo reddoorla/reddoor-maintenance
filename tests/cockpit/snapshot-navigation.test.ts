@@ -672,6 +672,8 @@ describe("cockpit navigation, in a browser, against the built app", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${origin}/`);
     await expect.poll(() => page.locator(".ov-cycle-seg").count()).toBe(9);
+    // The countdown shows once the page has read its clock.
+    await page.locator(".ov-cycle-until").waitFor();
     const snapshot = await page.locator(".ov-cycle-track").ariaSnapshot();
     // The snapshot quotes a name that has a colon in it.
     const names = [...snapshot.matchAll(/listitem: (.+)$/gm)].map((m) =>
@@ -682,7 +684,7 @@ describe("cockpit navigation, in a browser, against the built app", () => {
       /^Backup: (ran to the end|did not run|not recorded|running now|not started yet|finished at \d{1,2}:\d{2}[ap]m PT)/,
     );
     expect(names[8], snapshot).toMatch(
-      /^Next run, \d{1,2}:\d{2}[ap]m PT( in \d+ (hours?|minutes?)| starting now)?$/,
+      /^Next run, \d{1,2}:\d{2}[ap]m PT( in \d+ (hours?|minutes?)| starting now)$/,
     );
     for (const name of names) {
       expect(name, snapshot).not.toMatch(/\s[:,]/);

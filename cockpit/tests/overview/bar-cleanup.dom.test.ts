@@ -61,6 +61,25 @@ describe("the page's clock reads the layout's offset, live (#2091)", () => {
       6,
     );
   });
+
+  it("the wait's spoken phrase carries the countdown the bar shows (#2094)", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-10-27T12:00:00.000Z") });
+    const view = overviewFromSnapshot(
+      snapshot({ nights: [night("2026-10-26")], sites: [] }),
+      new Date("2026-10-27T12:00:00.000Z"),
+    );
+    props.data = { view, clockOffsetMs: 0 };
+    const { default: Page } = await import("../../src/routes/+page.svelte");
+    app = mount(Page, { target, props: props as never });
+    flushSync();
+    const wait = target.querySelector(".ov-cycle-seg.wait")!;
+    // The visible countdown is hidden from a screen reader, so the phrase is its only source.
+    const shown = wait.querySelector(".ov-cycle-until")!.textContent!.trim();
+    expect(shown).toBe("in 18 hours");
+    expect(wait.querySelector(".visually-hidden")!.textContent).toBe(
+      `Next run, ${view.cycle.next.startsAt} ${shown}`,
+    );
+  });
 });
 
 describe("the newer-data notice inside the bar's refresh window (#2086)", () => {

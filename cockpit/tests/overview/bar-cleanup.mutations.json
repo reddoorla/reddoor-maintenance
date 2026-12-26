@@ -349,5 +349,18 @@
     ],
     "test": ["cockpit/tests/shell/triage-route.ssr.test.ts"],
     "expect": "red"
+  },
+  {
+    "id": "2094-c-countdown-dropped",
+    "why": "#2094: the wait's phrase loses the countdown, which a screen reader can hear nowhere else",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "${clock === null ? \"\" : ` ${untilWords(v.cycle.next.startIso, nowMs)}`}`,",
+        "replace": "`,"
+      }
+    ],
+    "test": ["cockpit/tests/overview/bar-cleanup.dom.test.ts"],
+    "expect": "red"
   }
 ]
