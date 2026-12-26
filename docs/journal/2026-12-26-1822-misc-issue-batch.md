@@ -10,10 +10,10 @@ Each issue was checked against the code before it was touched. #1733's line had 
 
 The first version built per-character arrays and ran per pattern. On random bytes it took 6 s for 5 MB and 1.2 GB for a single run, so the review's objection was right. Measured for random bodies, one process at a time, time and peak RSS for the redaction call alone (main is the raw pass that main has; the branch adds the entity pass):
 
-| size | main | branch |
-|---|---|---|
-| 5 MB | 36 ms, 65 MB | 62 ms, 76 MB |
-| 20 MB | 102 ms, 96 MB | 272 ms, 136 MB |
+| size  | main           | branch         |
+| ----- | -------------- | -------------- |
+| 5 MB  | 36 ms, 65 MB   | 62 ms, 76 MB   |
+| 20 MB | 102 ms, 96 MB  | 272 ms, 136 MB |
 | 60 MB | 215 ms, 177 MB | 644 ms, 297 MB |
 
 The `&#` form also accepts no semicolon, as HTML does, so `&#45` followed by a character that cannot extend the number is decoded too. Not handled, and left so: named entities (`&lowbar;`, `&hyphen;`) and double-encoded forms (`&amp;#45;`). No real page is known to write a key that way, and gitleaks would not catch them either.
