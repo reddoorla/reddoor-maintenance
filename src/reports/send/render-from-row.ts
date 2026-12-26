@@ -80,7 +80,7 @@ export async function renderReportFromRow(
 
   const cidName = headerCidFor(site.name);
   // Every report's GA numbers cover the same fixed window since P1-73, whatever the
-  // report's period: the last 30 complete days in the property's timezone.
+  // report's period: the report's 30 days in the property's timezone.
   const gaPeriodDays = REPORT_WINDOW_DAYS;
   const reportData: ReportData = {
     siteName: site.name,

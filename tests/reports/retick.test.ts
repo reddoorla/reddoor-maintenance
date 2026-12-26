@@ -228,7 +228,7 @@ describe("retickEvidence — a refresh that re-measured Google Indexed", () => {
     expect(out.autoEvidence[GOOGLE]).toEqual({
       result: "unknown",
       checkedAt: NOW.toISOString(),
-      note: "Search Console unavailable this run",
+      note: expect.stringMatching(/^Search Console unavailable this run: /),
     });
     expect(out.checklist[GOOGLE]).toBe(false);
     expect(out.search).toBeNull();
@@ -243,6 +243,27 @@ describe("retickEvidence — a refresh that re-measured Google Indexed", () => {
     if (out.status !== "reticked") throw new Error("expected a re-tick");
     expect(out.autoEvidence[GOOGLE]!.result).toBe("n/a");
     expect(out.search).toBeNull();
+  });
+
+  it("a stored n/a does not outlive the opt-out it stands for (#2456)", () => {
+    const optedOut = testing({
+      autoEvidence: {
+        ...frozen().autoEvidence,
+        [GOOGLE]: { result: "n/a", checkedAt: CHECKED, note: "stored" },
+      },
+    });
+    const google = (over: Partial<typeof SITE>) => {
+      const out = retickEvidence(makeWebsiteRow({ ...SITE, ...over }), optedOut, NOW);
+      if (out.status !== "reticked") throw new Error("expected a re-tick");
+      return out.autoEvidence[GOOGLE]!;
+    };
+    const enrolled = google({ searchConsoleProperty: "sc-domain:acme.com" });
+    expect(enrolled.result).toBe("unknown");
+    expect(enrolled.note).toContain("press “refresh preview”");
+    const bare = google({ searchConsoleProperty: null, searchQuery: null, ga4PropertyId: null });
+    expect(bare.result).toBe("unknown");
+    expect(bare.note).toContain("no search settings");
+    expect(google({ acceptedWatchConditions: ["no search console"] }).result).toBe("n/a");
   });
 
   it("a pass becomes a fail once Google leaves the page out, and an opt-out clears a fail", () => {

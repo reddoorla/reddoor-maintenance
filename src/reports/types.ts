@@ -41,13 +41,13 @@ export type ReportData = {
   reportType: ReportType;
   completedOn: Date;
   lighthouse: LighthouseScores;
-  /** GA "Engaged visits" (`engagedSessions`, P1-73) for the last 30 complete days / the 30
+  /** GA "Engaged visits" (`engagedSessions`, P1-73) for the report's 30 days / the 30
    *  before; the `gaUsers*` names are the stored columns'. `undefined` = GA unavailable (not
    *  configured, no property ID, or fetch failed) — rendered as "—", distinct from a real 0.
    *  `| undefined` is explicit so callers can pass `undefined` under exactOptionalPropertyTypes. */
   gaUsersCurrent?: number | undefined;
   gaUsersPrevious?: number | undefined;
-  /** P1-127: leads in the last 30 complete Pacific days and the 30 before. `undefined`
+  /** P1-127: leads in the report's 30 Pacific days and the 30 before. `undefined`
    *  = not read, and the LEADS block is left out; a real 0 renders. */
   leadsCurrent?: number | undefined;
   leadsPrevious?: number | undefined;

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
-import { withSubjectFailover } from "../ga/failover.js";
+import { isAuthShapedError, maskAddresses, withSubjectFailover } from "../ga/failover.js";
+import { propertyCovers } from "./property.js";
 import { ymd } from "../../util/date.js";
 
 const WEBMASTERS_READONLY = "https://www.googleapis.com/auth/webmasters.readonly";
@@ -147,17 +148,6 @@ type InspectionResponse = {
   };
 };
 
-/** Whether `property` answers for `url`: a Domain property for its host and every subdomain,
- *  a URL-prefix one only for addresses under its prefix, so the `www` one does not cover the
- *  apex. PURE. */
-export function propertyCovers(property: string, url: string): boolean {
-  const p = property.trim();
-  if (!/^sc-domain:/i.test(p)) return url.startsWith(p);
-  const host = new URL(url).hostname;
-  const domain = p.slice("sc-domain:".length).toLowerCase();
-  return host === domain || host.endsWith(`.${domain}`);
-}
-
 /** Read an inspection as in the index, not in it, or unknown. PURE. */
 export function readIndexing(res: InspectionResponse, inspected: string): PageIndexing {
   const r = res.inspectionResult?.indexStatusResult;
@@ -175,15 +165,22 @@ export function readIndexing(res: InspectionResponse, inspected: string): PageIn
 
 /** Asks about `siteUrl` and no other address: another page's answer is not the home page's.
  *  Never throws: the property already answered for this subject, so a failure here is this
- *  one page's, and must not cost the report its search position. */
-async function inspectPage(jwt: JWT, siteUrl: string, candidates: string[]): Promise<PageIndexing> {
+ *  one page's, and must not cost the report its search position. `refused` is the error
+ *  when this account may not ask, which another account may (#2456). */
+async function inspectPage(
+  jwt: JWT,
+  siteUrl: string,
+  candidates: string[],
+): Promise<{ indexing: PageIndexing; refused?: unknown }> {
   try {
     const inspectionUrl = new URL(siteUrl).href;
     const property = candidates.find((p) => propertyCovers(p, inspectionUrl));
     if (property === undefined) {
       return {
-        state: "unknown",
-        detail: `the Search Console property ${candidates.join(", ")} does not cover ${inspectionUrl}, so Google cannot be asked about it`,
+        indexing: {
+          state: "unknown",
+          detail: `the Search Console property ${candidates.join(", ")} does not cover ${inspectionUrl}, so Google cannot be asked about it: set the site's Search Console property to one that does`,
+        },
       };
     }
     const res = await jwt.request<InspectionResponse>({
@@ -192,9 +189,12 @@ async function inspectPage(jwt: JWT, siteUrl: string, candidates: string[]): Pro
       data: { inspectionUrl, siteUrl: property },
       timeout: READ_TIMEOUT_MS,
     });
-    return readIndexing(res.data, inspectionUrl);
+    return { indexing: readIndexing(res.data, inspectionUrl) };
   } catch (e) {
-    return { state: "unknown", detail: `URL Inspection failed: ${(e as Error).message}` };
+    const detail = `URL Inspection failed: ${maskAddresses(String((e as Error).message))}`;
+    if (!isAuthShapedError(e)) return { indexing: { state: "unknown", detail } };
+    const fix = "give the reports account access to the property as a user";
+    return { indexing: { state: "unknown", detail: `${detail}: ${fix}` }, refused: e };
   }
 }
 
@@ -223,6 +223,8 @@ export class NoPropertyForSubjectError extends Error {
  * has failed auth — the caller (draftReportForSite) soft-fails.
  *
  * With `inspectUrl`, a property that covers that page is also asked whether it is in the index.
+ * An account refused that question gives way to the next one; when every account is, the first
+ * account's position stands beside the refusal (#2456).
  */
 export async function fetchSearchPresence(
   q: SearchPresenceQuery,
@@ -234,6 +236,7 @@ export async function fetchSearchPresence(
     private_key: string;
   };
 
+  let refusedInspection: SearchPresence | undefined;
   try {
     return await withSubjectFailover(q.subjects, "Search Console", async (subject) => {
       const jwt = new JWT({
@@ -255,8 +258,13 @@ export async function fetchSearchPresence(
         candidates = resolvePropertyCandidates(list.data.siteEntry ?? [], q.host);
         if (candidates.length === 0) throw new NoPropertyForSubjectError(subject, q.host);
       }
-      const indexing = async (): Promise<Pick<SearchPresence, "indexing">> =>
-        q.inspectUrl ? { indexing: await inspectPage(jwt, q.inspectUrl, candidates) } : {};
+      const withIndexing = async (found: SearchPresence): Promise<SearchPresence> => {
+        if (!q.inspectUrl) return found;
+        const { indexing, refused } = await inspectPage(jwt, q.inspectUrl, candidates);
+        if (refused === undefined) return { ...found, indexing };
+        refusedInspection ??= { ...found, indexing };
+        throw refused;
+      };
 
       for (const property of candidates) {
         const res = await jwt.request<{
@@ -282,25 +290,24 @@ export async function fetchSearchPresence(
         if (typeof pos === "number") {
           // Search Console can average below 1; floor to 1 so the template never
           // renders a nonsensical "#0" (positions are 1-indexed).
-          return {
+          return await withIndexing({
             foundOnPage1: pos <= PAGE_1_MAX_POSITION,
             position: Math.max(1, Math.round(pos)),
             propertyFound: true,
             property,
-            ...(await indexing()),
-          };
+          });
         }
       }
       // A property WAS resolved (or operator-pinned); the query just found no rows.
-      return {
+      return await withIndexing({
         foundOnPage1: false,
         position: null,
         propertyFound: true,
         property: candidates[0]!,
-        ...(await indexing()),
-      };
+      });
     });
   } catch (e) {
+    if (refusedInspection) return refusedInspection;
     // Every subject resolved zero matching properties — same legitimate "no property"
     // outcome as before failover existed, NOT an analytics soft-failure. Marked
     // propertyFound:false so the draft layer can flag the ACTUAL problem (missing
@@ -325,17 +332,21 @@ export type SearchDailyQuery = Omit<SearchPresenceQuery, "query" | "inspectUrl">
  * candidate that returns rows gives the map; when every candidate answers with none, the map
  * is empty (a true 0). Throws when no property resolves for any subject,
  * or when every candidate fails. It never returns an empty map for a failed read.
+ * Once `signal` fires, no further subject or candidate is tried.
  */
 export async function fetchSearchDaily(
   q: SearchDailyQuery,
   range: { startDate: string; endDate: string },
+  signal?: AbortSignal,
 ): Promise<Map<string, { clicks: number; impressions: number }>> {
   const key = JSON.parse(readFileSync(q.keyPath, "utf8")) as {
     client_email: string;
     private_key: string;
   };
 
-  return withSubjectFailover(q.subjects, "Search Console", async (subject) => {
+  const read = async (
+    subject: string,
+  ): Promise<Map<string, { clicks: number; impressions: number }>> => {
     const jwt = new JWT({
       email: key.client_email,
       key: key.private_key,
@@ -361,6 +372,7 @@ export async function fetchSearchDaily(
     // empty Domain property is not a true 0 while a URL-prefix property holds the data.
     // A request that fails propagates, so a 5xx is not read as "no rows" (P1-87, PR 6).
     for (const property of candidates) {
+      signal?.throwIfAborted();
       const res = await jwt.request<{
         rows?: Array<{ keys?: string[]; clicks?: number; impressions?: number }>;
       }>({
@@ -386,5 +398,6 @@ export async function fetchSearchDaily(
     }
     // Every candidate answered, and none had rows: each day is a true 0.
     return new Map<string, { clicks: number; impressions: number }>();
-  });
+  };
+  return withSubjectFailover(q.subjects, "Search Console", read, signal);
 }

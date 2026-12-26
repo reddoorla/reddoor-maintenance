@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
 import { BetaAnalyticsDataClient } from "@google-analytics/data";
+import { fetchPropertyTimeZone } from "./admin.js";
 import { withSubjectFailover } from "./failover.js";
 import { hostnameOf, isHttpUrl } from "../../util/url.js";
 import { siteHostnames } from "../../client/site-host.js";
@@ -10,7 +11,6 @@ import { nightlyDateHours, reportWindows, type GaDateRange } from "./window.js";
 export { nightlyDateHours, REPORT_WINDOW_DAYS, reportWindows, type GaDateRange } from "./window.js";
 
 const ANALYTICS_READONLY = "https://www.googleapis.com/auth/analytics.readonly";
-const ADMIN_BASE = "https://analyticsadmin.googleapis.com/v1beta";
 const MS_PER_DAY = 86_400_000;
 /** The traffic read's per-call budget: a stalled GA call must not hold the job open (P1-87, PR 6). */
 const READ_TIMEOUT_MS = 30_000;
@@ -75,7 +75,7 @@ const allOf = (expressions: GaFilter[]): GaFilter => ({ andGroup: { expressions 
  *
  * Until every site carries the release that stops audits sending hits
  * (reddoorla/reddoor-maintenance#2432). Remove it once a report's comparison
- * window, 60 days back, starts after that.
+ * window, 61 days back, starts after that.
  */
 function exceptMonitors(range: GaDateRange, timeZone: string): GaFilter {
   return {
@@ -126,8 +126,8 @@ function readKey(keyPath: string): { client_email: string; private_key: string }
 
 /**
  * A report's analytics line (P1-73): GA4 `engagedSessions` on the site's own
- * hosts over {@link reportWindows} — the last 30 complete days in the
- * property's timezone — and the 30 days before. The email labels it
+ * hosts over {@link reportWindows} — the 30 days that ended the day before yesterday in
+ * the property's timezone — and the 30 days before. The email labels it
  * "Engaged visits".
  *
  * Why engaged sessions, not `activeUsers`: from July 2026 a data-centre bot
@@ -157,11 +157,7 @@ export async function fetchReportVisits(
       scopes: [ANALYTICS_READONLY],
       subject,
     });
-    const meta = await authClient.request<{ timeZone?: string }>({
-      url: `${ADMIN_BASE}/properties/${encodeURIComponent(propertyId)}`,
-      method: "GET",
-    });
-    const timeZone = meta.data.timeZone ?? "";
+    const timeZone = await fetchPropertyTimeZone(authClient, propertyId);
     const windows = reportWindows(now, timeZone);
     const client = new BetaAnalyticsDataClient({ authClient });
     const run = async (range: GaDateRange): Promise<number> => {
@@ -242,16 +238,18 @@ export async function fetchPeriodUsers(
  * Days GA omits are absent from the map, not 0: the caller reads a missing day as 0,
  * because GA leaves out empty days. Takes the range as given, so it does not read the
  * property's timezone from the Admin API. Throws on any error, or once every subject
- * has failed auth, and never returns an empty map for a failed read.
+ * has failed auth, and never returns an empty map for a failed read. Once `signal` fires,
+ * no further subject is tried.
  */
 export async function fetchDailyEngaged(
   query: GaQuery,
   range: GaDateRange,
+  signal?: AbortSignal,
 ): Promise<Map<string, number>> {
   const key = readKey(query.keyPath);
   const property = `properties/${query.propertyId.trim()}`;
 
-  return withSubjectFailover(query.subjects, "GA", async (subject) => {
+  const read = async (subject: string): Promise<Map<string, number>> => {
     const authClient = new JWT({
       email: key.client_email,
       key: key.private_key,
@@ -277,5 +275,6 @@ export async function fetchDailyEngaged(
       days.set(`${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`, Number(metric));
     }
     return days;
-  });
+  };
+  return withSubjectFailover(query.subjects, "GA", read, signal);
 }
