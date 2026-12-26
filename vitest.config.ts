@@ -4,14 +4,17 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { coverageConfigDefaults, defineConfig } from "vitest/config";
 
 /**
- * Every core on a CI runner, vitest's default elsewhere. In run mode vitest
+ * More workers than cores on a CI runner, vitest's default elsewhere. In run mode vitest
  * starts `availableParallelism() - 1` workers, which is 3 on the 4-core
  * ubuntu-latest runner, and the suite is throughput-bound: on 2026-10-19 the
  * coverage run on 4 cores took 205–229 s with 3 workers and 167–170 s with 4
- * (#1507). A laptop keeps the default, because other sessions share its cores.
+ * (#1507). Since then the longest files drive real browsers and mostly wait on
+ * them (the form-e2e live tests: 39 s of CPU in 272 s), so CI starts half again
+ * as many workers as cores. A laptop keeps the default, because other sessions
+ * share its cores.
  */
 export function maxWorkersFor(env: NodeJS.ProcessEnv): number | undefined {
-  return env.CI ? availableParallelism() : undefined;
+  return env.CI ? Math.ceil(availableParallelism() * 1.5) : undefined;
 }
 
 const workers = maxWorkersFor(process.env);
