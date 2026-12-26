@@ -9,6 +9,7 @@ import {
   PREVIEW_PROBE_ROUTE,
   classifyRouteResponse,
   describeFrameNodesDropped,
+  describeHydration,
   describeReveals,
   describeSkipped,
   describeThirdPartyErrors,
@@ -3865,5 +3866,36 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     )() as typeof screenEqualNode;
     expect(await revivedScreen(fakePage([text, text, text]).page, ["#a"], deps)).toBe("invisible");
     expect(await revivedScreen(fakePage([text, text, plain]).page, ["#a"], deps)).toBe("drawn");
+  });
+});
+
+describe("describeHydration (#1932)", () => {
+  it("says nothing on a site that shows no marker, or that hydrated in time everywhere", () => {
+    expect(describeHydration([])).toBe("");
+    expect(
+      describeHydration([
+        { route: "/", wait: "settled", ms: 5000 },
+        { route: "/a", wait: "not-waited", ms: 0 },
+      ]),
+    ).toBe("");
+    expect(describeHydration([{ route: "/", wait: "marker", ms: 12 }])).toBe("");
+  });
+
+  it("names every route a marker site may have had scanned early", () => {
+    expect(
+      describeHydration([
+        { route: "/", wait: "settled", ms: 5003 },
+        { route: "/a", wait: "not-waited", ms: 0, late: true },
+        { route: "/b", wait: "marker", ms: 40 },
+      ]),
+    ).toBe(
+      "2 routes may have been scanned before hydrating: / (not hydrated after 5003 ms), /a (not waited for)",
+    );
+  });
+
+  it("names a refused wait whatever the site writes", () => {
+    expect(describeHydration([{ route: "/", wait: "refused", ms: 35, error: "EvalError" }])).toBe(
+      "1 route may have been scanned before hydrating: / (wait refused: EvalError)",
+    );
   });
 });

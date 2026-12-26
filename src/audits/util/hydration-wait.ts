@@ -17,24 +17,42 @@
 
 export const HYDRATED_SELECTOR = "html[data-hydrated]";
 
-/** The marker check as an expression string, for emitting into a generated spec
- *  (a11y wraps it in a function there). Never pass it to `waitForFunction` as a
- *  string: Playwright `eval`s a string predicate in the page, and a CSP without
- *  'unsafe-eval' (the starter's, `csp.mode: "auto"`) refuses it as soon as the check
- *  has to poll, so the wait settles at once (#1923). Use `isHydrated`. */
-export const HYDRATED_EXPR = `document.documentElement.hasAttribute("data-hydrated")`;
-
-/** The marker check as a function. Playwright `eval`s a function's source once,
- *  inside the protocol call where the CSP does not apply, and polls the cached
- *  function; a string is re-`eval`ed on every poll, which the CSP refuses
- *  (playwright-core 1.64.1, `waitForFunctionExpression`). The CSP test in
- *  hydration-wait.test.ts guards that behaviour across upgrades. Keep it in step
- *  with `HYDRATED_EXPR`. */
+/** The marker check, always passed to Playwright as a function; a11y's generated spec
+ *  carries this function's own source, so there is one copy (#1947). Never pass a string:
+ *  Playwright `eval`s a function's source once, inside the protocol call where the CSP does
+ *  not apply, and polls the cached function; a string is re-`eval`ed on every poll, and a
+ *  CSP without 'unsafe-eval' (the starter's, `csp.mode: "auto"`) refuses it, so the wait
+ *  settles at once (#1923; playwright-core 1.64.1, `waitForFunctionExpression`). The CSP
+ *  test in hydration-wait.test.ts guards that behaviour across upgrades. */
 export const isHydrated = (): boolean => document.documentElement.hasAttribute("data-hydrated");
 
 /** Long enough for a cold SvelteKit bundle on a CI runner to start after `load`;
  *  short enough that a site without the marker pays it once per run. */
 export const HYDRATION_TIMEOUT_MS = 5000;
+
+/** How a wait for the marker ended: `"marker"`, the site wrote it; `"settled"`, the cap ran
+ *  out; `"refused"`, the page could not answer (a predicate its CSP refused, a page that
+ *  closed), which says nothing about whether the site writes it (#1932). */
+export type MarkerWait = { wait: "marker" | "settled" | "refused"; ms: number; error?: string };
+
+/** Wait up to `timeoutMs` for `check` to hold. Never throws. Self-contained: a11y emits its
+ *  source into the generated spec. */
+export async function waitForMarker(
+  page: Pick<HydrationWaitPage, "waitForFunction">,
+  check: () => boolean,
+  timeoutMs: number,
+): Promise<MarkerWait> {
+  const start = Date.now();
+  try {
+    await page.waitForFunction(check, null, { timeout: timeoutMs });
+    return { wait: "marker", ms: Date.now() - start };
+  } catch (e) {
+    const ms = Date.now() - start;
+    if (e instanceof Error && e.name === "TimeoutError") return { wait: "settled", ms };
+    const error = String(e instanceof Error ? e.message : e).split("\n")[0] ?? "";
+    return { wait: "refused", ms, error };
+  }
+}
 
 export type HydrationWaitPage = {
   waitForLoadState: (state: "load", opts: { timeout: number }) => Promise<unknown>;
