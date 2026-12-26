@@ -87,3 +87,14 @@ describe("fleet-daily workflow: the traffic block's GA key", () => {
     expect(workflow).toMatch(/timeout-minutes: 15/);
   });
 });
+
+// #1769 item 6: a third queued run must not cancel a pending one, so the queue holds up to
+// 100 pending runs, and a running write is never cancelled.
+describe("fleet-daily workflow: the concurrency queue", () => {
+  it("queues pending runs (queue: max) and never cancels a running one", () => {
+    const block = /^concurrency:\n((?:[ \t]+.*\n?)*)/m.exec(workflow)?.[1] ?? "";
+    expect(block).toMatch(/^\s+group: fleet-daily\s*$/m);
+    expect(block).toMatch(/^\s+cancel-in-progress: false\s*$/m);
+    expect(block).toMatch(/^\s+queue: max\s*$/m);
+  });
+});

@@ -18,6 +18,8 @@ on:
 concurrency:
   group: fleet-daily
   cancel-in-progress: false
+  # Keeps up to 100 pending runs, so a third run does not cancel one still waiting.
+  queue: max
 
 permissions:
   contents: read # first-parent merges on main
