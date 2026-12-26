@@ -47,7 +47,7 @@ beforeEach(async () => {
   const db = await openDb({ url });
   for (const [id, name, git_repo] of [
     // Renamed since it was added, so its slug is no longer its name's.
-    ["acme", "Acme Dental", "reddoorla/acme"],
+    ["acme", "Acme Dental", " reddoorla/acme "],
     ["beta", "Beta", null],
   ] as const) {
     await db
@@ -176,6 +176,12 @@ describe("GET /api/merges", () => {
       kind: "unavailable",
       reason: "The list of sites could not be read from the store.",
     });
+  });
+
+  it("is unavailable, never an empty board, when anything else goes wrong", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(fetch).mockRejectedValue(new TypeError("fetch failed"));
+    expect(await read()).toEqual({ kind: "unavailable", reason: "Reading GitHub failed." });
   });
 
   it("says the App is not configured, and asks GitHub nothing", async () => {

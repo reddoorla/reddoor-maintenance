@@ -26,7 +26,7 @@ import {
 /**
  * Reads the Merges board from GitHub's REST API. REST, not GraphQL: a cloud
  * session can run these reads against real repos and cannot run GraphQL ones.
- * About 60 requests for 29 repos, two more for each repo with no `staging`, six for
+ * About 60 requests for 29 repos, one more for each repo with no `staging`, six for
  * each PR that waits, and one for each recent decision file (some 200) that this
  * function has not read before; 24 at a time.
  *

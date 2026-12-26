@@ -74,6 +74,8 @@ describe("ciOf", () => {
     expect(ciOf(runs, [], [], true).state).toBe("green");
     expect(ciOf(runs, [], [], false).state).toBe("red");
     expect(ciOf([...runs].reverse(), [], [], true).state).toBe("green");
+    const skipped = [runs[0]!, run("main-gate", "skipped", { startedAt: "2026-12-26T15:40:00Z" })];
+    expect(ciOf([...skipped, run("lint", "success")], [], [], true).state).toBe("red");
     const older = [run("main-gate", "failure", { startedAt: "2026-12-26T15:50:00Z" }), runs[1]!];
     expect(ciOf(older, [], [], true).state).toBe("red");
   });
@@ -140,6 +142,29 @@ describe("classify", () => {
     expect(classify("reddoorla/a", pr({ headRef: "main", baseRef: "staging" }), none)).toBeNull();
   });
 
+  it("keeps a promotion or release off Ready while something comes first", () => {
+    // reddoor-website#424: a promotion with an open question, held because it put a shop live.
+    const maint = "reddoorla/reddoor-maintenance";
+    const named = new Map([
+      ["reddoorla/a#7", "ask.md"],
+      [`${maint}#7`, "ask.md"],
+    ]);
+    const ask = { by: "decision", file: "ask.md" };
+    const release = pr({ headRef: "changeset-release/main", byBot: true });
+    expect(classify("reddoorla/a", pr({ headRef: "staging" }), named)).toEqual({
+      kind: "promotion",
+      held: ask,
+    });
+    expect(classify(maint, release, named)).toEqual({ kind: "release", held: ask });
+    const body = "Do not merge until the client approves the shop.";
+    expect(classify("reddoorla/a", pr({ headRef: "staging", body }), none)).toEqual({
+      kind: "promotion",
+      held: { by: "body", line: body, yours: false },
+    });
+    const his = pr({ headRef: "staging", body: "For the operator to merge." });
+    expect(classify("reddoorla/a", his, none)).toEqual({ kind: "promotion", held: null });
+  });
+
   it("takes maintenance's release PR, and that branch name nowhere else", () => {
     const release = pr({ headRef: "changeset-release/main", byBot: true });
     expect(classify("reddoorla/reddoor-maintenance", release, none)?.kind).toBe("release");
@@ -165,13 +190,19 @@ describe("classify", () => {
 
   it.each([
     ["> **Hold: do not land until model sync is proven.** more", "Hold: do not land until"],
-    ["**Hold: do not merge.** Per the operator's answer (a)", "do not merge. Per"],
+    ["**Hold: do not merge.** Per the operator's answer (a)", "Hold: do not merge. Per"],
     ["P1-122 · 🟡 **Do not merge yet: merging is the switch.** x", "Do not merge yet"],
     ["x\n\nIt waits for the operator.", "It waits for the operator."],
     ["**Round 5: dirty**, the fifth. **Held for the operator**: the file", "Held for the operator"],
     ["The number is a judgment, so this PR waits for the operator's word", "The number is a"],
     ["For the operator to merge.\nDo not merge until 5pm.", "Do not merge until 5pm."],
     ["The merge is the operator's.\nHold: lands after #9.", "Hold: lands after #9."],
+    ["For the operator to merge, but do not merge before #12 lands.", "For the operator to merge"],
+    ["The merge is the operator's (do not merge before the DNS move).", "The merge is"],
+    ["For the operator to merge.\nPlease do not merge this yet.", "Please do not merge"],
+    ["The merge is the operator's. Not to be merged until it is answered.", "Not to be merged"],
+    ["Hold: until DNS moves, then the merge is the operator's.", "Hold: until DNS moves"],
+    ["For the operator to merge.\n```pnpm test``` ok\nDo not merge until #12.", "Do not merge"],
   ])("takes %j as held, with something before the merge", (body, starts) => {
     const c = classify("reddoorla/a", pr({ body }), none);
     expect(c).toMatchObject({ kind: "held", held: { by: "body", yours: false } });
@@ -186,6 +217,10 @@ describe("classify", () => {
     "This is the operator's answer 3(a).",
     "The release that ships it (`chore(release): version packages`) is the operator's to merge.",
     "```\nDo not merge\n```",
+    "````\n```\nDo not merge\n```\nDo not merge\n````",
+    '- **Something comes first**, never Ready: "do not merge", "held for the operator"',
+    "| 14 | `x` | **Held for the operator**: the file | red |",
+    "Rename the check. `Do not merge` was its old name.",
   ])("leaves out %j", (body) => {
     expect(classify("reddoorla/a", pr({ body }), none)).toBeNull();
   });
@@ -204,6 +239,12 @@ describe("classify", () => {
       kind: "held",
       held: { by: "decision", file: "2026-12-24-x.md" },
     });
+  });
+
+  it("answers at once for a pasted blob on one line", () => {
+    const start = performance.now();
+    expect(holdLine("**".repeat(32_000))).toBeNull();
+    expect(performance.now() - start).toBeLessThan(1_000);
   });
 
   it("cuts a long line and drops links' addresses", () => {

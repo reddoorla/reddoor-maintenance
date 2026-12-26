@@ -70,36 +70,119 @@ describe("/merges", () => {
 });
 
 describe("a tab left open", () => {
-  beforeEach(() => void vi.useFakeTimers({ now: NOW }));
-  afterEach(() => void vi.useRealTimers());
-  const flush = async () => {
-    await vi.advanceTimersByTimeAsync(0);
+  let hidden = false;
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+    hidden = false;
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() =>
+      hidden ? "hidden" : "visible",
+    );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const pass = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
     flushSync();
   };
-  it("ages its answer, and reads again when he comes back to it", async () => {
-    answer({ status: 200, json: board({ readAt: NOW.toISOString() }) });
+  const back = async (event: "focus" | "visibilitychange" = "focus") => {
+    (event === "focus" ? window : document).dispatchEvent(new Event(event));
+    await pass(0);
+  };
+  const good = () => answer({ status: 200, json: board({ readAt: new Date().toISOString() }) });
+  const open = async () => {
     app = mount(Page, { target, props: { data: { source: "/api/merges" } } });
-    await flush();
-    window.dispatchEvent(new Event("focus"));
-    await flush();
-    expect(fetchMock).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(2 * 3_600_000);
-    flushSync();
-    expect(text(".meta")).toContain("Read from GitHub 2 hours ago.");
-    expect(fetchMock).toHaveBeenCalledOnce();
+    await pass(0);
+  };
+  const asked = () => fetchMock.mock.calls.length;
 
-    answer({ status: 200, json: board({ rows: [], ahead: [], readAt: new Date().toISOString() }) });
-    document.dispatchEvent(new Event("visibilitychange"));
-    window.dispatchEvent(new Event("focus"));
-    await flush();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(target.querySelectorAll(".merges-row")).toHaveLength(0);
+  it.each(["focus", "visibilitychange"] as const)(
+    "ages its answer, and reads again on %s once it is three minutes old",
+    async (event) => {
+      good();
+      await open();
+      await pass(3 * 60_000 - 1);
+      await back(event);
+      expect(asked()).toBe(1);
+      expect(text(".meta")).toContain("Read from GitHub 2 minutes ago.");
+      await pass(1);
+      hidden = true;
+      await back(event);
+      expect(asked()).toBe(1);
+      hidden = false;
+      good();
+      await back(event);
+      expect(asked()).toBe(2);
+      expect(text(".meta")).toContain("Read from GitHub just now.");
+    },
+  );
 
-    unmount(app);
+  it("counts the three minutes from when GitHub was read, not from its own request", async () => {
+    const readAt = new Date(NOW.getTime() - 175_000).toISOString();
+    answer({ status: 200, json: board({ readAt }) });
+    await open();
+    await pass(5_000);
+    await back();
+    expect(asked()).toBe(2);
+  });
+
+  it.each([
+    ["a failed read", { status: 502 }],
+    [
+      "a partial one",
+      { status: 200, json: board({ problems: [{ about: "any site", text: "x" }] }) },
+    ],
+  ])("comes back from %s after seconds, not minutes", async (_name, r) => {
+    answer(r);
+    await open();
+    await pass(19_000);
+    await back();
+    expect(asked()).toBe(1);
+    await pass(1_000);
+    good();
+    await back();
+    expect(asked()).toBe(2);
+    expect(target.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("gives up on a request that never answers, and asks only once meanwhile", async () => {
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_, reject) =>
+          init.signal!.addEventListener("abort", () => reject(new Error("timed out"))),
+        ),
+    );
+    // happy-dom's own timeout signal keeps real time.
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(), ms);
+      return c.signal;
+    });
+    await open();
+    await back();
+    expect(asked()).toBe(1);
+    await pass(40_000);
+    expect(text('[role="alert"]')).toContain("The read failed");
+    good();
+    await pass(20_000);
+    await back();
+    expect(asked()).toBe(2);
+    expect(target.querySelectorAll(".merges-row").length).toBeGreaterThan(0);
+  });
+
+  it("stops everything when the page is left", async () => {
+    good();
+    await open();
+    const signal = (fetchMock.mock.calls[0]![1] as RequestInit).signal!;
+    unmount(app!);
     app = null;
-    await vi.advanceTimersByTimeAsync(3_600_000);
-    window.dispatchEvent(new Event("focus"));
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    await pass(3_600_000);
+    await back();
+    await back("visibilitychange");
+    expect(asked()).toBe(1);
   });
 });
 

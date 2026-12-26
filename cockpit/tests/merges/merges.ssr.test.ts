@@ -56,6 +56,25 @@ describe("the Merges board", () => {
     expect(row(ref).querySelectorAll(".merges-facts > span").map(text)).toContain(fact);
   });
 
+  it("announces the count and not the age, which changes by the minute", () => {
+    expect(text(doc.querySelector('[role="status"]'))).toBe("14 pull requests waiting on you.");
+    expect(text(doc.querySelector(".meta"))).toContain("Read from GitHub 2 minutes ago.");
+    expect(row("acme-dental#140").querySelector("[aria-label]")?.getAttribute("aria-label")).toBe(
+      "Deploy preview for acme-dental#140",
+    );
+  });
+
+  it("puts a conflict or a stale base before CI that is still running", () => {
+    const running = {
+      ci: { state: "running" as const, waiting: ["x"] },
+      group: "blocked" as const,
+    };
+    const pill = (over: object) =>
+      text(render(board({ rows: [{ ...ROWS[0]!, ...running, ...over }] })).querySelector(".pill"));
+    expect(pill({ conflicts: true })).toBe("Conflicts");
+    expect(pill({ behindBy: 2 })).toBe("Behind");
+  });
+
   it("says why a held PR is held", () => {
     expect(text(row("gamma#37").querySelector(".merges-held"))).toBe(
       "The PR says: Merging deploys gamma.example, so the merge is the operator's.",
@@ -117,7 +136,7 @@ describe("the Merges board", () => {
   it("the page server-renders its frame while the read is in flight", () => {
     const doc = parse(renderPage(Page, { data: { source: "/api/merges" } }));
     expect(text(doc.querySelector("h1"))).toBe("Merges");
-    expect(text(doc.querySelector('.meta[role="status"]'))).toBe("Reading GitHub…");
+    expect(text(doc.querySelector('.meta [role="status"]'))).toBe("Reading GitHub…");
   });
 });
 
@@ -142,6 +161,10 @@ describe("a site page's badge", () => {
   it("names a staging that is ahead", () => {
     expect(siteBadge(board({ ahead: AHEAD }), "iota")?.text).toBe(
       "Staging is 2 commits ahead, no promotion open",
+    );
+    const b = board({ problems: [{ about: { slug: "iota" }, text: "x" }] });
+    expect(siteBadge(b, "iota")?.text).toBe(
+      "Staging is 2 commits ahead, no promotion open. Not everything could be read",
     );
   });
   it("is absent only when the site's answer is known to be nothing", () => {

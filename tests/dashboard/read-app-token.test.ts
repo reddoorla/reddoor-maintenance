@@ -75,6 +75,7 @@ describe("mintReadToken", () => {
     ["line breaks turned to spaces", (k: string) => k.trim().replace(/\n/g, " ")],
     ["line breaks lost", (k: string) => k.replace(/\n/g, "")],
     ["quotes around it", (k: string) => `"${k.trim()}"`],
+    ["quotes and a stray space", (k: string) => `"${k.trim().replace(/\n/g, " ")} "`],
   ])("reads a key pasted with %s", async (_shape, paste) => {
     for (const type of ["pkcs1", "pkcs8"] as const) {
       const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({

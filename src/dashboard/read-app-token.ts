@@ -25,10 +25,13 @@ export class ReadAppError extends Error {}
 
 /** The key as pasted, with the quotes or lost line breaks a paste into one field can leave put right. */
 function pem(raw: string): string {
-  const key = raw.trim().replace(/^(["'])([\s\S]*)\1$/, "$2");
-  const flat = /^(-----BEGIN [A-Z ]+-----)([A-Za-z0-9+/= ]+)(-----END [A-Z ]+-----)$/.exec(key);
+  const key = raw
+    .trim()
+    .replace(/^(["'])([\s\S]*)\1$/, "$2")
+    .trim();
+  const flat = /^(-----BEGIN [A-Z ]+-----)([A-Za-z0-9+/= \t]+)(-----END [A-Z ]+-----)$/.exec(key);
   if (flat === null) return key;
-  const body = flat[2]!.replace(/ /g, "").replace(/(.{64})(?=.)/g, "$1\n");
+  const body = flat[2]!.replace(/[ \t]/g, "").replace(/(.{64})(?=.)/g, "$1\n");
   return `${flat[1]}\n${body}\n${flat[3]}\n`;
 }
 

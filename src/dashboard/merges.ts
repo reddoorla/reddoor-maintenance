@@ -34,7 +34,10 @@ export type MergeRow = {
   url: string;
   title: string;
   kind: MergeKind;
-  /** Why a held PR is held: the body's own words, or the open decision file's name. */
+  /**
+   * The body's own words, or the open decision file's name. A promotion or release PR is
+   * the operator's anyway, so it has one only when something comes before the merge.
+   */
   held: Held | null;
   draft: boolean;
   headSha: string;
@@ -101,53 +104,81 @@ export const isPromotion = (pr: ListedPr): boolean =>
  * "the secret is the operator's to set" are not holds.
  */
 const YOURS = [
-  /^(?:[^.;:]|[.;:](?!\s))*?\b(?:the|this) merge is the operator['’]s\b/i,
-  /^merge is the operator['’]s\b/i,
+  /^(?:the |this )?merge is the operator['’]s\b/i,
   /^for the operator to (?:read and |review and )?(?:merge|land)\b/i,
   /^the operator (?:merges|lands) this\b/i,
   /^no agent (?:merges|lands) this\b/i,
 ];
+/** "Merging deploys the site, so the merge is the operator's." */
+const SO_YOURS = /\bso (?:the|this) merge is the operator['’]s\b/i;
 /** Something comes before the merge: an answer of his, or a person or event the body names. */
 const NOT_YET = [
-  /^(?:do not|don['’]t) merge\b/i,
+  /^(?:please )?(?:do not|don['’]t) merge\b/i,
+  /^(?:this (?:pr|pull request) |it )?(?:is )?(?:not to be|must not be|should not be) merged\b/i,
   /^(?:this (?:pr|pull request) |it )?(?:is )?(?:waits|waiting|held|holds) (?:for|on) the operator\b/i,
   /^(?:[^.;:]|[.;:](?!\s))*?\bthis (?:pr|pull request) (?:waits|is waiting|is held) (?:for|on) the operator\b/i,
 ];
-const HOLD_LABEL = /^hold:/i;
+/** The same mid-sentence. It counts only against a "yours": "for the operator to merge, but do not merge before #12". */
+const BUT_NOT_YET =
+  /\b(?:do not|don['’]t|not to be|must not be|should not be) merged?\b.*\b(?:until|before|yet|unless)\b/i;
+const HOLD_LABEL = /^hold:\s*/i;
 const HELD_LINE_MAX = 160;
+/** A pasted blob on one line is not a hold, and would take seconds to search. */
+const LINE_READ_MAX = 2_000;
 
-/** Each clause of a line, from its first word to the line's end. */
-function clauses(line: string): string[] {
-  const starts = [0, ...[...line.matchAll(/\*\*|[.;:·]\s+/g)].map((m) => m.index + m[0].length)];
-  return starts.map((at) =>
-    line
-      .slice(at)
-      .replace(/[*`]/g, "")
-      .replace(/^[^\p{L}\p{N}]+/u, "")
-      .trim(),
-  );
+const plain = (text: string): string =>
+  text
+    .replace(/[*`]/g, "")
+    .replace(/^[^\p{L}\p{N}]+/u, "")
+    .trim();
+
+/** Each clause of a line to the line's end: as written, and with quoted text and code blanked for matching. */
+function clauses(line: string): Array<{ shown: string; read: string }> {
+  const read = line.replace(/`[^`]*`|"[^"]*"|“[^”]*”/g, (m) => "x".repeat(m.length));
+  const starts = [0, ...[...read.matchAll(/\*\*|[.;:·]\s+/g)].map((m) => m.index + m[0].length)];
+  return starts.map((at) => ({ shown: plain(line.slice(at)), read: plain(read.slice(at)) }));
+}
+
+/** A body's lines of prose: no fenced code, and no table rows. */
+function* prose(body: string): Generator<string> {
+  let fence: string | null = null;
+  for (const raw of body.split("\n")) {
+    const mark = /^\s*(`{3,}|~{3,})([^`]*)$/.exec(raw);
+    if (fence !== null) {
+      if (mark?.[1]!.startsWith(fence) && mark[2]!.trim() === "") fence = null;
+    } else if (mark) fence = mark[1]!;
+    else if (!/^\s*\|/.test(raw)) {
+      yield raw.slice(0, LINE_READ_MAX).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+    }
+  }
 }
 
 /**
  * Why a body holds its PR, from the words that say so, or null. `yours` is a
- * merge handed to the operator; without it something else comes first. A "do not
- * merge" anywhere beats a "yours", and so does a `Hold:` line that is not one.
+ * merge handed to the operator; without it something else comes first. A "not
+ * yet" anywhere beats a "yours", and so does a `Hold:` whose next words are not
+ * a "yours".
  */
 export function holdLine(body: string): { line: string; yours: boolean } | null {
   let yours: string | null = null;
-  let fenced = false;
-  for (const raw of body.split("\n")) {
-    if (/^\s*```/.test(raw)) fenced = !fenced;
-    if (fenced) continue;
-    const parts = clauses(raw.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"));
-    const mine = parts.find((p) => YOURS.some((re) => re.test(p)));
-    const notYet =
-      parts.find((p) => NOT_YET.some((re) => re.test(p))) ??
-      (mine === undefined ? parts.find((p) => HOLD_LABEL.test(p)) : undefined);
-    if (notYet !== undefined) return { line: shorten(notYet), yours: false };
-    yours ??= mine ?? null;
+  let butNotYet: string | null = null;
+  for (const line of prose(body)) {
+    const parts = clauses(line);
+    const isYours = (text: string): boolean => YOURS.some((re) => re.test(text));
+    const notYet = parts.find(
+      ({ read }) =>
+        NOT_YET.some((re) => re.test(read)) ||
+        (HOLD_LABEL.test(read) && !isYours(read.replace(HOLD_LABEL, ""))),
+    );
+    if (notYet !== undefined) return { line: shorten(notYet.shown), yours: false };
+    yours ??= parts.find(({ read }) => isYours(read))?.shown ?? null;
+    if (SO_YOURS.test(parts[0]!.read)) yours ??= parts[0]!.shown;
+    if (BUT_NOT_YET.test(parts[0]!.read)) butNotYet ??= parts[0]!.shown;
   }
-  return yours === null ? null : { line: shorten(yours), yours: true };
+  if (yours === null) return null;
+  return butNotYet === null
+    ? { line: shorten(yours), yours: true }
+    : { line: shorten(butNotYet), yours: false };
 }
 
 const shorten = (line: string): string =>
@@ -177,15 +208,18 @@ export function classify(
 ): Pick<MergeRow, "kind" | "held"> | null {
   // A fork's body is anyone's text, and these repos are public.
   if (!pr.sameRepo) return null;
-  if (isPromotion(pr)) return { kind: "promotion", held: null };
-  if (repo.toLowerCase() === MAINTENANCE_REPO && pr.headRef === RELEASE_BRANCH) {
-    return { kind: "release", held: null };
-  }
   const file = decisions.get(prKey(repo, pr.number));
-  if (file !== undefined) return { kind: "held", held: { by: "decision", file } };
   // A bot's body quotes other projects' release notes.
   const said = pr.byBot ? null : holdLine(pr.body);
-  return said === null ? null : { kind: "held", held: { by: "body", ...said } };
+  const held: Held | null =
+    file !== undefined ? { by: "decision", file } : said && { by: "body", ...said };
+  const his: MergeKind | null = isPromotion(pr)
+    ? "promotion"
+    : repo.toLowerCase() === MAINTENANCE_REPO && pr.headRef === RELEASE_BRANCH
+      ? "release"
+      : null;
+  if (his !== null) return { kind: his, held: onHold(held) ? held : null };
+  return held && { kind: "held", held };
 }
 
 export type CheckRun = {
@@ -225,8 +259,7 @@ export function ciOf(
         !PASSED.has(r.conclusion ?? "") &&
         runs.some(
           (o) =>
-            (SUPERSEDABLE.has(r.conclusion ?? "") ||
-              (githubClean && PASSED.has(o.conclusion ?? ""))) &&
+            (SUPERSEDABLE.has(r.conclusion ?? "") || (githubClean && o.conclusion === "success")) &&
             o !== r &&
             o.name === r.name &&
             o.appId === r.appId &&

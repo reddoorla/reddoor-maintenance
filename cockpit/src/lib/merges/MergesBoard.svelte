@@ -6,7 +6,10 @@
 </script>
 
 <!-- Always in the page, so a screen reader hears the answer arrive. -->
-<div class="meta" role="status">{view === null ? "Reading GitHub…" : view.meta}</div>
+<div class="meta">
+  <span role="status">{view === null ? "Reading GitHub…" : view.meta}</span>
+  {#if view !== null && view.age !== null}<span>{view.age}</span>{/if}
+</div>
 {#if view === null}
   <!-- Nothing to draw yet. -->
 {:else if view.kind === "unavailable"}

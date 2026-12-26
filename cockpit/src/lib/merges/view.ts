@@ -36,10 +36,12 @@ export type AheadRowView = {
 };
 
 export type MergesView =
-  | { kind: "unavailable"; meta: string; reason: string }
+  | { kind: "unavailable"; meta: string; age: null; reason: string }
   | {
       kind: "ok";
       meta: string;
+      /** When GitHub was read. Apart from `meta`, which is announced and so must not change by the minute. */
+      age: string;
       /** Sites that are never read, or null when there are none. */
       noRepo: string | null;
       problems: string[];
@@ -157,12 +159,13 @@ function aheadView(a: AheadRow, now: Date): AheadRowView {
 }
 
 export function buildMergesView(board: MergesBoard, now: Date): MergesView {
-  if (board.kind === "unavailable") return { ...board, meta: "GitHub was not read." };
+  if (board.kind === "unavailable") return { ...board, meta: "GitHub was not read.", age: null };
   const clean = board.problems.length === 0;
   const ago = agoInWords(board.readAt, now) ?? "at an unknown time";
   return {
     kind: "ok",
-    meta: `${plural(board.rows.length, "pull request")} ${clean ? "waiting on you" : "found, but not everything could be read"}. Read from GitHub ${ago}.`,
+    meta: `${plural(board.rows.length, "pull request")} ${clean ? "waiting on you" : "found, but not everything could be read"}.`,
+    age: `Read from GitHub ${ago}.`,
     noRepo:
       board.noRepo.length === 0 ? null : `Not read, no repo recorded: ${names(board.noRepo)}.`,
     problems: board.problems.map((p) => p.text),
@@ -195,9 +198,9 @@ export function siteBadge(
   const open = board.problems.some(
     (p) => p.about === "any site" || (p.about !== "maintenance" && p.about.slug === slug),
   );
+  const more = open ? ". Not everything could be read" : "";
   if (rows.length > 0) {
     const state = ready === rows.length ? "ready" : ready === 0 ? "none ready" : `${ready} ready`;
-    const more = open ? ". Not everything could be read" : "";
     return {
       text: `${plural(rows.length, "merge")} waiting on you, ${state}${more}`,
       quiet: false,
@@ -205,7 +208,7 @@ export function siteBadge(
   }
   if (ahead !== undefined) {
     return {
-      text: `Staging is ${plural(ahead.commits, "commit")} ahead, no promotion open`,
+      text: `Staging is ${plural(ahead.commits, "commit")} ahead, no promotion open${more}`,
       quiet: false,
     };
   }
