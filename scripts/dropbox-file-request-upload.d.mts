@@ -48,12 +48,19 @@ export function exitCode(results: Verdict[]): number;
 export function unchangedPaths(rows: Row[]): string[];
 export function commitFinal(status: number): boolean;
 export function missingAfterDrop(body: string, names: string[]): string[];
+export function recordCommit(
+  committed: Map<string, { status: number; text: string }>,
+  reading: Map<string, number>,
+  res: { url(): string; status(): number; text(): Promise<string> },
+): Promise<void>;
+
 export function waitForCommits(
   committed: Map<string, { status: number; text: string }>,
   names: string[],
   until: number,
   sleep: (ms: number) => Promise<unknown>,
   now?: () => number,
+  reading?: Map<string, number>,
 ): Promise<void>;
 
 /** The part of a Playwright `Browser` that `uploadBatch` uses. */
