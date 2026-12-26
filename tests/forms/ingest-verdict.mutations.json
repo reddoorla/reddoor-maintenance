@@ -1,0 +1,158 @@
+[
+  {
+    "id": "2027-spam-false",
+    "why": "the verdict never says spam",
+    "edits": [
+      {
+        "file": "src/forms/ingest.ts",
+        "find": "verdict: { spam: isSpam,",
+        "replace": "verdict: { spam: false,"
+      }
+    ],
+    "test": "tests/forms/ingest-verdict.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2027-any-pass",
+    "why": "a foreign-host pass counts as a pass",
+    "edits": [
+      {
+        "file": "src/forms/ingest.ts",
+        "find": "turnstile: passedOnSiteHost }",
+        "replace": "turnstile: turnstile === \"pass\" }"
+      }
+    ],
+    "test": "tests/forms/ingest-verdict.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2027-not-sent",
+    "why": "the handler drops the verdict",
+    "edits": [
+      {
+        "file": "netlify/functions/form-ingest.mts",
+        "find": ", ...result.verdict }",
+        "replace": " }"
+      }
+    ],
+    "test": "tests/forms/form-ingest-handler.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2027-client-spam",
+    "why": "the client drops spam",
+    "edits": [
+      {
+        "file": "src/forms/client.ts",
+        "find": "...(typeof obj.spam === \"boolean\" ? { spam: obj.spam } : {}),",
+        "replace": ""
+      }
+    ],
+    "test": "tests/forms/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2027-client-untyped",
+    "why": "the client passes a non-boolean verdict",
+    "edits": [
+      {
+        "file": "src/forms/client.ts",
+        "find": "...(typeof obj.turnstile === \"boolean\" ? { turnstile: obj.turnstile } : {}),",
+        "replace": "...(obj.turnstile !== undefined ? { turnstile: obj.turnstile as boolean } : {}),"
+      }
+    ],
+    "test": "tests/forms/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1930-any-gated",
+    "why": "the flag is honoured on every gated site",
+    "edits": [
+      {
+        "file": "src/forms/ingest.ts",
+        "find": "composedFlag && site.requireTurnstile && COMPOSED_MESSAGE_SITES.has(slug)",
+        "replace": "composedFlag && site.requireTurnstile"
+      }
+    ],
+    "test": "tests/forms/ingest-composed-message.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1930-list-empty",
+    "why": "reddoor is not on the list",
+    "edits": [
+      {
+        "file": "src/forms/ingest.ts",
+        "find": "new Set([\"reddoor\"])",
+        "replace": "new Set([])"
+      }
+    ],
+    "test": "tests/forms/ingest-composed-message.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "906-action-generic",
+    "why": "the action gives a 429 the generic answer",
+    "edits": [
+      {
+        "file": "src/forms/action.ts",
+        "find": "result.status === 429",
+        "replace": "result.status === 0"
+      }
+    ],
+    "test": "tests/forms/action.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "906-endpoint-generic",
+    "why": "the endpoint gives a 429 the generic answer",
+    "edits": [
+      {
+        "file": "src/forms/endpoint.ts",
+        "find": "result.status === 429",
+        "replace": "result.status === 0"
+      }
+    ],
+    "test": "tests/forms/endpoint.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "906-log-silent",
+    "why": "the log does not say the lead was lost",
+    "edits": [
+      {
+        "file": "src/forms/client.ts",
+        "find": "r.status === 429 ?",
+        "replace": "r.status === 0 ?"
+      }
+    ],
+    "test": "tests/forms/action.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1982-no-check",
+    "why": "any non-empty suffix becomes the host",
+    "edits": [
+      {
+        "file": "src/forms/mailchimp.ts",
+        "find": "!/^[a-z]+\\d+$/.test(dc)",
+        "replace": "!dc"
+      }
+    ],
+    "test": "tests/forms/mailchimp.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1982-unanchored",
+    "why": "the end is not anchored",
+    "edits": [
+      {
+        "file": "src/forms/mailchimp.ts",
+        "find": "/^[a-z]+\\d+$/",
+        "replace": "/^[a-z]+\\d+/"
+      }
+    ],
+    "test": "tests/forms/mailchimp.test.ts",
+    "expect": "red"
+  }
+]

@@ -49,7 +49,7 @@ function splitName(name: string | null | undefined): { FNAME?: string; LNAME?: s
  * Upsert a subscriber into a Mailchimp audience (PUT /members/{md5(lowercased
  * email)} — idempotent, so a repeat signup is a no-op rather than an error). Uses
  * `status_if_new` only, so an already-unsubscribed member is NOT force-resubscribed
- * (compliance-safe). NEVER throws — a missing datacenter, non-2xx, or network error
+ * (compliance-safe). NEVER throws — a missing or malformed datacenter, non-2xx, or network error
  * returns `{ok:false}` so the caller treats it as a swallowed side-effect.
  */
 export async function addMailchimpMember(input: AddMailchimpMemberInput): Promise<MailchimpResult> {
@@ -57,8 +57,10 @@ export async function addMailchimpMember(input: AddMailchimpMemberInput): Promis
   const dash = input.apiKey.lastIndexOf("-");
   const dc = dash >= 0 ? input.apiKey.slice(dash + 1) : "";
   const email = input.email.trim();
-  if (!dc || !input.audienceId || !email) {
-    console.error("[mailchimp] missing datacenter/audience/email — skipping");
+  // The datacenter becomes the request's host, so nothing but one (`us21`) may be
+  // there: "abc-169.254.169.254/" would send the key to that address (#1982).
+  if (!/^[a-z]+\d+$/.test(dc) || !input.audienceId || !email) {
+    console.error("[mailchimp] missing or malformed datacenter/audience/email — skipping");
     return { ok: false, status: 0 };
   }
   const hash = createHash("md5").update(email.toLowerCase()).digest("hex");
