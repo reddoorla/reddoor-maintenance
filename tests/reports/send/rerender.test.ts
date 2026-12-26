@@ -80,7 +80,7 @@ function deps(over: Partial<RerenderDeps> = {}): RerenderDeps {
     getSite: async () => SITE,
     loadHeaderPlate: async () => new Uint8Array([9, 9, 9]),
     render: async () => ({ html: "<html>rendered</html>" }),
-    store: async () => {},
+    store: async () => true,
     storeEvidence: async () => true,
     storeScores: async () => true,
     now: () => NOW,
@@ -92,7 +92,7 @@ describe("rerenderReport", () => {
   it("renders from the current row and stores the result", async () => {
     const stored: Array<{ id: string; html: string }> = [];
     const r = await rerenderReport(
-      deps({ store: async (id, html) => void stored.push({ id, html }) }),
+      deps({ store: async (id, html) => stored.push({ id, html }) > 0 }),
       "recREP",
     );
     expect(r.status).toBe("rendered");
@@ -124,7 +124,7 @@ describe("rerenderReport", () => {
           rendered = true;
           return { html: "x" };
         },
-        store: async () => void (stored = true),
+        store: async () => (stored = true),
       }),
       "recREP",
     );
@@ -142,7 +142,7 @@ describe("rerenderReport", () => {
     const r = await rerenderReport(
       deps({
         getReport: async () => report({ sentAt: "2026-08-20T09:00:00.000Z" }),
-        store: async () => void (stored = true),
+        store: async () => (stored = true),
       }),
       "recREP",
     );
@@ -242,6 +242,7 @@ describe("rerenderReport — health evidence (#890)", () => {
         lookup: "not-run",
         ga: "skipped",
         gaChange: null,
+        leadsChange: null,
       }),
     ).toBe(
       "REPORT_RERENDER report=recREP status=rendered bytes=10 header=turso evidence=reticked search=skipped scores=unchanged lookup=not-run ga=skipped",
@@ -402,6 +403,7 @@ describe("rerenderReport — Google Indexed re-measure", () => {
         lookup: "not-run",
         ga: "skipped",
         gaChange: null,
+        leadsChange: null,
       }),
     ).toBe(
       "REPORT_RERENDER report=recREP status=no-header evidence=unchanged search=unavailable scores=site-missing lookup=not-run ga=skipped",
@@ -422,6 +424,7 @@ describe("rerenderReport — Google Indexed re-measure", () => {
         lookup: "not-run",
         ga: "skipped",
         gaChange: null,
+        leadsChange: null,
       }),
     ).toBe(
       "REPORT_RERENDER report=recREP status=rendered bytes=10 header=turso evidence=reticked search=measured scores=unchanged lookup=not-run ga=skipped",
@@ -481,6 +484,7 @@ describe("rerenderReport — Lighthouse scores (P1-34)", () => {
         lookup: "not-run",
         ga: "skipped",
         gaChange: null,
+        leadsChange: null,
       }),
     ).toBe(
       "REPORT_RERENDER report=recREP status=rendered bytes=10 header=turso evidence=unchanged search=skipped scores=refreshed scores_change=bp:78→100 lookup=not-run ga=skipped",
@@ -868,6 +872,7 @@ describe("rerenderReport — Search Console lookup write-back (P1-36)", () => {
         lookup: "resolved",
         ga: "skipped",
         gaChange: null,
+        leadsChange: null,
       }),
     ).toBe(
       "REPORT_RERENDER report=recREP status=rendered bytes=10 header=turso evidence=locked search=skipped scores=locked lookup=resolved ga=skipped",
@@ -1071,7 +1076,7 @@ describe("redatedRerenderDeps (#2157)", () => {
   it("renders the row with the new due date and stores body and date through the conditional write", async () => {
     const rendered: Array<string | null> = [];
     const plainStores: string[] = [];
-    const writes: Array<{ id: string; dueOn: string; html: string }> = [];
+    const writes: Array<{ id: string; html: string }> = [];
     const bound = redatedRerenderDeps(
       deps({
         getReport: async () => report({ dueOn: "2026-06-01" }),
@@ -1079,11 +1084,11 @@ describe("redatedRerenderDeps (#2157)", () => {
           rendered.push(r.dueOn);
           return { html: `<p>${r.dueOn}</p>` };
         },
-        store: async (id) => void plainStores.push(id),
+        store: async (id) => plainStores.push(id) > 0,
       }),
       "2026-06-02",
-      async (id, dueOn, html) => {
-        writes.push({ id, dueOn, html });
+      async (id, html) => {
+        writes.push({ id, html });
         return true;
       },
     );
@@ -1092,7 +1097,7 @@ describe("redatedRerenderDeps (#2157)", () => {
     expect(r.status).toBe("rendered");
     expect(rendered).toEqual(["2026-06-02"]);
     expect(plainStores).toEqual([]);
-    expect(writes).toEqual([{ id: "recREP", dueOn: "2026-06-02", html: "<p>2026-06-02</p>" }]);
+    expect(writes).toEqual([{ id: "recREP", html: "<p>2026-06-02</p>" }]);
     expect(bound.stored()).toBe(true);
   });
 
@@ -1102,7 +1107,7 @@ describe("redatedRerenderDeps (#2157)", () => {
     const bound = redatedRerenderDeps(
       deps({ render: async () => ({ html: "<p>x</p>", previewHeader: HEADER }) }),
       "2026-06-02",
-      async (_id, _dueOn, _html, header) => {
+      async (_id, _html, header) => {
         headers.push(header);
         return true;
       },
@@ -1116,7 +1121,7 @@ describe("redatedRerenderDeps (#2157)", () => {
     const bound = redatedRerenderDeps(
       deps({ render: async () => ({ html: "<p>x</p>" }) }),
       "2026-06-02",
-      async (_id, _dueOn, _html, header) => {
+      async (_id, _html, header) => {
         headers.push(header);
         return true;
       },
@@ -1171,6 +1176,30 @@ describe("rerenderReport — leads (P1-127)", () => {
     expect(measuredAt).toEqual([NOW]);
     expect(written).toEqual([{ id: "recREP", leads: LEADS }]);
     expect(rendered[0]).toMatchObject({ leadsCurrent: 7, leadsPrevious: 4 });
+  });
+
+  it("names the leads change on the machine-greppable line, and only when the counts moved", async () => {
+    const moved = await rerenderReport(
+      deps({
+        getReport: async () => OLD,
+        measureLeads: async () => LEADS,
+        storeLeads: async () => true,
+      }),
+      "recREP",
+    );
+    expect(moved).toMatchObject({ status: "rendered", leadsChange: "3/1→7/4" });
+    expect(formatRerenderResult(moved)).toMatch(/ ga=skipped leads_change=3\/1→7\/4$/);
+
+    const same = await rerenderReport(
+      deps({
+        getReport: async () => OLD,
+        measureLeads: async () => ({ current: 3, previous: 1 }),
+        storeLeads: async () => true,
+      }),
+      "recREP",
+    );
+    expect(same).toMatchObject({ status: "rendered", leadsChange: null });
+    expect(formatRerenderResult(same)).not.toContain("leads_change");
   });
 
   it("never re-measures an approved report, and keeps what is stored when the read fails", async () => {

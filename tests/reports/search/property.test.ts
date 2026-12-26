@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { normalizeSearchConsoleProperty } from "../../../src/reports/search/property.js";
+import {
+  normalizeSearchConsoleProperty,
+  propertyCovers,
+} from "../../../src/reports/search/property.js";
 
 describe("normalizeSearchConsoleProperty", () => {
   it.each([
@@ -28,5 +31,29 @@ describe("normalizeSearchConsoleProperty", () => {
     "https://localhost/",
   ])("refuses %j", (raw) => {
     expect(normalizeSearchConsoleProperty(raw)).toBeNull();
+  });
+});
+
+describe("propertyCovers", () => {
+  it.each<[string, boolean]>([
+    ["sc-domain:acme.com", true],
+    ["SC-DOMAIN:ACME.COM", true],
+    ["https://acme.com/", true],
+    ["https://www.acme.com/", false],
+    ["http://acme.com/", false],
+    ["https://acme.com/blog/", false],
+    ["https://old-acme.com/", false],
+    ["sc-domain:me.com", false],
+  ])("%s covers https://acme.com/: %s", (property, covers) => {
+    expect(propertyCovers(property, "https://acme.com/")).toBe(covers);
+  });
+
+  it("a Domain property covers its subdomains", () => {
+    expect(propertyCovers("sc-domain:acme.com", "https://shop.acme.com/")).toBe(true);
+  });
+
+  it("is false for an address or a property that does not parse", () => {
+    expect(propertyCovers("sc-domain:acme.com", "acme")).toBe(false);
+    expect(propertyCovers("acme.com", "https://acme.com/")).toBe(false);
   });
 });

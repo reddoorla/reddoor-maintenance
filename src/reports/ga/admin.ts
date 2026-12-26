@@ -5,6 +5,16 @@ import { withSubjectFailover } from "./failover.js";
 const ANALYTICS_READONLY = "https://www.googleapis.com/auth/analytics.readonly";
 const ADMIN_BASE = "https://analyticsadmin.googleapis.com/v1beta";
 
+/** A property's reporting timezone, or "" when it has none. Takes the caller's client, so
+ *  one subject's attempt signs in once for this and its Data API calls. */
+export async function fetchPropertyTimeZone(authClient: JWT, propertyId: string): Promise<string> {
+  const res = await authClient.request<{ timeZone?: string }>({
+    url: `${ADMIN_BASE}/properties/${encodeURIComponent(propertyId.trim())}`,
+    method: "GET",
+  });
+  return res.data.timeZone ?? "";
+}
+
 type DataStream = { type?: string; webStreamData?: { measurementId?: string } };
 
 /**

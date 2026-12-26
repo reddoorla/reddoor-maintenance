@@ -149,8 +149,32 @@ export function cycleBase(site: WebsiteRow, reports: ReportRow[], type: ReportTy
         ? lastSent
         : withdrawnDraft
       : (lastSent ?? withdrawnDraft);
-  const fallback = type === "Maintenance" ? site.maintenanceDay : site.testingDay;
-  return latest ?? fallback ?? null;
+  return latest ?? anchorDay(site, type);
+}
+
+/** The site's report day for this type. A blank one is no day, as `nextDueDate` reads it. */
+function anchorDay(site: WebsiteRow, type: ReportType): string | null {
+  return (type === "Maintenance" ? site.maintenanceDay : site.testingDay) || null;
+}
+
+/**
+ * #2221: whether `next` (from {@link nextDueDate}) is the site's report day plus one
+ * cycle and nothing else: no send or withdrawn draft to count from, and no Testing
+ * report pushing it. Only then does a due date in another month mean the report day
+ * or the frequency was edited, which is the move a waiting draft follows there.
+ */
+export function dueFromReportDay(
+  site: WebsiteRow,
+  reports: ReportRow[],
+  type: ReportType,
+  next: Date,
+): boolean {
+  const day = anchorDay(site, type);
+  const freq = type === "Maintenance" ? site.maintenanceFreq : site.testingFreq;
+  if (day === null || freq === "None") return false;
+  if (lastSentForType(reports, site.id, type) !== null) return false;
+  if (lastWithdrawnDraftForType(reports, site.id, type) !== null) return false;
+  return addMonths(new Date(day), MONTHS[freq]).getTime() === next.getTime();
 }
 
 /** An approved Testing report not yet sent counts as "sent" for this long after
