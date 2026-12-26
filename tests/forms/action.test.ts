@@ -141,6 +141,27 @@ describe("createIngestAction", () => {
     expect((result as { status?: number }).status).toBe(502);
   });
 
+  it.each([
+    [undefined, /wait a minute/i],
+    ["Try again shortly.", /^Try again shortly\.$/],
+  ])("tells a rate-limited visitor to wait, distinctly (#906): %s", async (custom, copy) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const action = createIngestAction({
+      formType: "contact",
+      getConfig: okConfig,
+      buildPayload: (form) => ({ email: form.get("email")?.toString() }),
+      errorMessage: "Something else broke.",
+      ...(custom === undefined ? {} : { rateLimitedMessage: custom }),
+      now,
+    });
+    const limited = vi.fn().mockResolvedValue(new Response("Too Many Requests", { status: 429 }));
+    const result = await action(fakeEvent({ email: "a@b.co", ts: goodTs }, limited));
+    expect((result as { status?: number }).status).toBe(429);
+    expect((result as { data?: { error: string } }).data?.error).toMatch(copy);
+    expect(log.mock.calls.flat().join(" ")).toMatch(/429.*not stored/);
+    log.mockRestore();
+  });
+
   it("does not treat a missing ts as too-fast (honeypot remains primary)", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { ok: true, id: "recY" }));
     const action = createIngestAction({
