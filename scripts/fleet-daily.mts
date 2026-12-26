@@ -160,11 +160,9 @@ async function main(): Promise<void> {
         headBranch: need("RUN_HEAD_BRANCH"),
       },
       planned: NIGHTLIES.map((n) => n.file),
-      cockpit: async () => {
-        // P1-78c: the same assembly pm-cockpit uses, so the dependency readings (the
-        // newest stored night's; tonight's row is still being written) are not dropped.
-        return nightCockpit(db, now);
-      },
+      // P1-78c: the same assembly pm-cockpit uses, so the dependency readings are not
+      // dropped. Tonight's own readings are passed in: its row is not stored yet.
+      cockpit: (deps) => nightCockpit(db, now, deps),
       // P1-87 PR 6: the same night the writer keys the row by.
       traffic: async () =>
         readTraffic(

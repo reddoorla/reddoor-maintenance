@@ -11,6 +11,7 @@
  */
 import type { Db } from "../db/client.js";
 import type { CockpitModel } from "../dashboard/fleet-cockpit.js";
+import type { LatestDeps } from "../alerts/production-signals.js";
 import {
   addCounts,
   ageDeps,
@@ -32,6 +33,7 @@ import {
   type StoredRow,
 } from "./core.js";
 import {
+  latestDepsFrom,
   measure,
   readCoverage,
   readDepsReadings,
@@ -60,8 +62,9 @@ export type WriteInputs = {
   run: ConductorRun & { headBranch: string };
   /** The conductor's NIGHTLIES, in order. */
   planned: readonly string[];
-  /** The cockpit model as of now; a throw is recorded as a null block. */
-  cockpit: () => Promise<CockpitModel>;
+  /** The cockpit model as of now, given tonight's dependency readings (undefined when
+   *  tonight has none, so the cockpit reads the stored ones); a throw is a null block. */
+  cockpit: (deps?: LatestDeps) => Promise<CockpitModel>;
   /** The nightly GA4 and Search Console reads (P1-87, PR 6); a throw is a null block. */
   traffic?: () => Promise<TrafficCounts>;
   now: Date;
@@ -238,7 +241,24 @@ export async function writeFleetDaily(i: WriteInputs): Promise<WriteOutcome> {
     }
   }
 
-  const model = await measure("cockpit", i.cockpit);
+  // Tonight's dependency reading, measured before the cockpit so the cockpit counts the
+  // night's own readings: what tomorrow's `readLatestDeps` will read back from this row.
+  const depsBlock = await measure("deps", async () =>
+    explainUnread(
+      ageDeps(
+        await readDepsReadings(i.db),
+        runningTotal(rows, night, (c) => c.deps).base?.sites ?? null,
+        night,
+        i.run.startedAt,
+      ),
+      log.steps["fleet-security.yml"],
+    ),
+  );
+  const tonightDeps =
+    depsBlock.value === null
+      ? undefined
+      : (latestDepsFrom([{ night, counts: { deps: depsBlock } }, ...rows]) ?? undefined);
+  const model = await measure("cockpit", () => i.cockpit(tonightDeps));
   const fromModel = model.value === null ? null : cockpitCounts(model.value);
   const nullBlock = { value: null, reason: model.reason ?? "" } as const;
 
@@ -276,17 +296,7 @@ export async function writeFleetDaily(i: WriteInputs): Promise<WriteOutcome> {
     coverage: await measure("coverage", async () =>
       explainCoverage(await readCoverage(i.db, i.run.startedAt), fullNightSteps(log, i.planned)),
     ),
-    deps: await measure("deps", async () =>
-      explainUnread(
-        ageDeps(
-          await readDepsReadings(i.db),
-          runningTotal(rows, night, (c) => c.deps).base?.sites ?? null,
-          night,
-          i.run.startedAt,
-        ),
-        log.steps["fleet-security.yml"],
-      ),
-    ),
+    deps: depsBlock,
     leads: await measure("leads", () => readLeads(i.db)),
     screenouts: await measure("screenouts", () => readScreenouts(i.db)),
     reportsSent: await measure("reports", () => readReportsSent(i.db)),

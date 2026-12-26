@@ -120,7 +120,13 @@ export type CockpitInputs = {
   deps?: LatestDeps | null;
 };
 
-export async function loadCockpitInputs(db: Db, now: Date): Promise<CockpitInputs> {
+/** `deps`, when given, is the dependency readings to count instead of the stored ones
+ *  (the fleet_daily writer passes tonight's, before its row is stored). */
+export async function loadCockpitInputs(
+  db: Db,
+  now: Date,
+  deps?: LatestDeps | null,
+): Promise<CockpitInputs> {
   const websites = await listSites(db);
   const reports = await listAllReports(db);
   const prior = await readDigestState(db);
@@ -135,7 +141,6 @@ export async function loadCockpitInputs(db: Db, now: Date): Promise<CockpitInput
   );
   const deadLetters = await countUnreplayedDeadLettersBySlug(db);
   const deadLetterOldest = await oldestUnreplayedDeadLetterBySlug(db);
-  const deps = await readLatestDeps(db);
   return {
     websites,
     reports,
@@ -146,7 +151,7 @@ export async function loadCockpitInputs(db: Db, now: Date): Promise<CockpitInput
     notifyBounces,
     deadLetters,
     deadLetterOldest,
-    deps,
+    deps: deps === undefined ? await readLatestDeps(db) : deps,
   };
 }
 
@@ -258,8 +263,12 @@ export function cockpitFromInputs(inputs: CockpitInputs, now: Date): CockpitMode
 
 /** The cockpit model the fleet_daily writer counts, from the store: every input read and
  *  threaded, dependency readings included (review round 5 pinned it). */
-export async function nightCockpit(db: Db, now: Date): Promise<CockpitModel> {
-  return cockpitFromInputs(await loadCockpitInputs(db, now), now);
+export async function nightCockpit(
+  db: Db,
+  now: Date,
+  deps?: LatestDeps | null,
+): Promise<CockpitModel> {
+  return cockpitFromInputs(await loadCockpitInputs(db, now, deps), now);
 }
 
 export function buildPmCockpit(inputs: CockpitInputs, now: Date, since?: string): PmCockpit {

@@ -1,0 +1,41 @@
+[
+  {
+    "id": "n1807-1-cockpit-reads-last-night",
+    "why": "#1807: the cockpit ignores tonight's readings and reads the stored ones (last night's row), so a package crossing 90 days counts a night late",
+    "edits": [
+      {
+        "file": "src/fleet-daily/write.ts",
+        "find": "const model = await measure(\"cockpit\", () => i.cockpit(tonightDeps));",
+        "replace": "const model = await measure(\"cockpit\", () => i.cockpit());"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1807-1-tonight-from-stored-rows",
+    "why": "#1807: tonight's deps are shaped from the stored rows only, not from tonight's own reading",
+    "edits": [
+      {
+        "file": "src/fleet-daily/write.ts",
+        "find": "latestDepsFrom([{ night, counts: { deps: depsBlock } }, ...rows])",
+        "replace": "latestDepsFrom(rows)"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1807-1-loader-ignores-override",
+    "why": "#1807: loadCockpitInputs drops the passed readings and always reads the stored ones",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "deps: deps === undefined ? await readLatestDeps(db) : deps,",
+        "replace": "deps: await readLatestDeps(db),"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  }
+]

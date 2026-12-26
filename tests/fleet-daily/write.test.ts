@@ -25,6 +25,7 @@ import { readFileSync, mkdtempSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLOCK_UTC, nightStart } from "../../scripts/nightly-conductor.mjs";
+import { nightCockpit } from "../../scripts/pm-cockpit.mjs";
 
 const PLANNED = [
   "fleet-db-backup.yml",
@@ -1008,6 +1009,37 @@ describe("the next night", () => {
 });
 
 describe("the dependency lists", () => {
+  it("counts a package that crosses 90 days tonight as deps-far in tonight's row", async () => {
+    // Beta is never read, so it cannot cross 90 days; Alpha's kit@2 and vite@5 are first read
+    // on 2026-07-01, and tonight is 116 nights later.
+    await exec(
+      "UPDATE site_health SET deps_behind_packages = NULL, deps_behind_packages_at = NULL WHERE site_id = 'recB'",
+    );
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 8001,
+        createdAt: "2026-07-01T06:07:05Z",
+        startedAt: "2026-07-01T06:07:10Z",
+      },
+      FULL_LOG,
+      {},
+      new Date("2026-07-02T08:20:00Z"),
+    );
+    const now = new Date("2026-10-26T08:20:00Z");
+    await writeFleetDaily({
+      db,
+      github: github({}, { [NIGHT_RUN.id]: FULL_LOG }),
+      run: NIGHT_RUN,
+      planned: PLANNED,
+      // The real cockpit, given the night's own readings as the writer passes them.
+      cockpit: (deps) => nightCockpit(db, now, deps),
+      now,
+    });
+    const tonight = (await rows()).find((r) => r.night === "2026-10-25")!.counts;
+    expect(tonight.signals.value!["deps-far"]).toBe(1);
+  });
+
   it("stores tonight's list, and null for a site whose stamp did not advance", async () => {
     await write(NIGHT_RUN, FULL_LOG);
     const deps = (await only()).deps.value!;
