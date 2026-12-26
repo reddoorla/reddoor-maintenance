@@ -278,8 +278,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "s.a11yRoutesScanned < s.a11yRoutesTotal\n    )",
-        "replace": "false\n    )"
+        "find": "s.a11yRoutesScanned < s.a11yRoutesTotal ||\n      a11yRun",
+        "replace": "false ||\n      a11yRun"
       }
     ],
     "test": ["cockpit/tests/overview/view.ssr.test.ts", "cockpit/tests/overview/page.ssr.test.ts"],

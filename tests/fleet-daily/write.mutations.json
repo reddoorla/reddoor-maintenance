@@ -96,8 +96,8 @@
     "edits": [
       {
         "file": "src/audits/deps-outdated.ts",
-        "find": ".map(([name, e]) => `${name}@${majorOf(e.current!)}`)",
-        "replace": ".map(([name, e]) => `${name}@${majorOf(e.current!)}`)\n      .filter(() => false)"
+        "find": "(why === null ? behind : held).push(key);",
+        "replace": "if (why !== null) held.push(key);"
       }
     ],
     "test": ["tests/audits/deps-outdated.test.ts", "tests/audits/deps.test.ts"],

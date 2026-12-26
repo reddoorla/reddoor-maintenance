@@ -293,8 +293,8 @@
     "edits": [
       {
         "file": "src/dashboard/fleet-cockpit.ts",
-        "find": "  ).map(undated);",
-        "replace": "  );"
+        "find": "    .map((it) => risenToday(it, now))\n    .map(undated);",
+        "replace": "    .map((it) => risenToday(it, now));"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
@@ -306,7 +306,7 @@
     "edits": [
       {
         "file": "scripts/pm-cockpit.mts",
-        "find": "  if (isCockpitOnly(it)) return { text: it.title, day: null, how: null };\n",
+        "find": "  if (isCockpitOnly(it)) return { text: it.title, day: null, how: null, cockpitOnly: true };\n",
         "replace": ""
       }
     ],
@@ -865,8 +865,8 @@
     "edits": [
       {
         "file": "src/audits/a11y.ts",
-        "find": "skippedRoutes.filter((r) => DECLARED_SKIP_REASONS.has(r.reason)).length",
-        "replace": "skippedRoutes.length"
+        "find": "(r) => DECLARED_SKIP_REASONS.has(r.reason) && !undeclaredSkip(r),",
+        "replace": "() => true,"
       }
     ],
     "test": "tests/audits/a11y.test.ts",
