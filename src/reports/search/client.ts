@@ -332,17 +332,21 @@ export type SearchDailyQuery = Omit<SearchPresenceQuery, "query" | "inspectUrl">
  * candidate that returns rows gives the map; when every candidate answers with none, the map
  * is empty (a true 0). Throws when no property resolves for any subject,
  * or when every candidate fails. It never returns an empty map for a failed read.
+ * Once `signal` fires, no further subject or candidate is tried.
  */
 export async function fetchSearchDaily(
   q: SearchDailyQuery,
   range: { startDate: string; endDate: string },
+  signal?: AbortSignal,
 ): Promise<Map<string, { clicks: number; impressions: number }>> {
   const key = JSON.parse(readFileSync(q.keyPath, "utf8")) as {
     client_email: string;
     private_key: string;
   };
 
-  return withSubjectFailover(q.subjects, "Search Console", async (subject) => {
+  const read = async (
+    subject: string,
+  ): Promise<Map<string, { clicks: number; impressions: number }>> => {
     const jwt = new JWT({
       email: key.client_email,
       key: key.private_key,
@@ -368,6 +372,7 @@ export async function fetchSearchDaily(
     // empty Domain property is not a true 0 while a URL-prefix property holds the data.
     // A request that fails propagates, so a 5xx is not read as "no rows" (P1-87, PR 6).
     for (const property of candidates) {
+      signal?.throwIfAborted();
       const res = await jwt.request<{
         rows?: Array<{ keys?: string[]; clicks?: number; impressions?: number }>;
       }>({
@@ -393,5 +398,6 @@ export async function fetchSearchDaily(
     }
     // Every candidate answered, and none had rows: each day is a true 0.
     return new Map<string, { clicks: number; impressions: number }>();
-  });
+  };
+  return withSubjectFailover(q.subjects, "Search Console", read, signal);
 }

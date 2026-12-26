@@ -1279,7 +1279,7 @@ export async function storeLeadCounts(
   return res.numUpdatedRows > 0n;
 }
 
-/** P1-73: a re-measured analytics pair (engaged visits, last 30 complete days)
+/** P1-73: a re-measured analytics pair (engaged visits, the report's 30 days)
  *  into an unsent, unapproved, unwithdrawn report, guarded like `storeLighthouseScores`.
  *  The columns keep their `ga_users_*` names. Returns whether a row matched. */
 export async function storeGaVisits(

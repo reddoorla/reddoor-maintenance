@@ -22,14 +22,20 @@ export type TrafficSiteInput = {
   searchConsoleProperty: string | null;
 };
 
-/** The two reads. Each rejects on failure; it never resolves to 0 for a failed read. */
+/** The two reads. Each rejects on failure; it never resolves to 0 for a failed read. Each
+ *  starts no further request once `signal` fires: its slot is another site's by then. */
 export type TrafficReaders = {
   /** GA4 engaged sessions per date, over `range` (the 60-day range). */
-  visits: (site: TrafficSiteInput, range: TrafficWindow) => Promise<Map<string, number>>;
+  visits: (
+    site: TrafficSiteInput,
+    range: TrafficWindow,
+    signal: AbortSignal,
+  ) => Promise<Map<string, number>>;
   /** Search Console clicks and impressions per date, over `range` (the 28-day range). */
   search: (
     site: TrafficSiteInput,
     range: TrafficWindow,
+    signal: AbortSignal,
   ) => Promise<Map<string, { clicks: number; impressions: number }>>;
 };
 
@@ -89,10 +95,16 @@ function reasonOf(e: unknown): string {
   return (maskAddresses(msg.trim()) || "read failed").slice(0, REASON_MAX);
 }
 
-/** Reject if `p` has not settled within `ms`. */
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+/** Reject if `read` has not settled within `ms`, and fire its signal. */
+function withTimeout<T>(read: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`read timed out after ${ms / 1000} s`)), ms);
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      const late = new Error(`read timed out after ${ms / 1000} s`);
+      reject(late);
+      abort.abort(late);
+    }, ms);
+    const p = Promise.resolve().then(() => read(abort.signal));
     p.then(
       (v) => {
         clearTimeout(timer);
@@ -185,7 +197,7 @@ export async function readTraffic(
       tasks.push(async () => {
         try {
           const map = await withTimeout(
-            Promise.resolve().then(() => readers.visits(s, visitRange)),
+            (signal) => readers.visits(s, visitRange, signal),
             opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
           );
           visitsRead.set(s.id, { value: map });
@@ -200,7 +212,7 @@ export async function readTraffic(
       tasks.push(async () => {
         try {
           const map = await withTimeout(
-            Promise.resolve().then(() => readers.search(s, windows.search)),
+            (signal) => readers.search(s, windows.search, signal),
             opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
           );
           searchRead.set(s.id, { value: map });

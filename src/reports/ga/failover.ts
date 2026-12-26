@@ -114,11 +114,14 @@ export function maskAddresses(text: string): string {
  * When an earlier subject failed but a later one succeeded, emit ONE console.warn so a
  * dying primary is visible in the cron log before it becomes a total outage. It names each
  * subject by its position in `GA_SUBJECT`, never by address.
+ *
+ * `signal` is the caller giving up: no subject is tried once it has fired (#2097).
  */
 export async function withSubjectFailover<T>(
   subjects: readonly string[],
   label: string,
   attempt: (subject: string) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   if (subjects.length === 0) throw new Error(`${label}: no impersonation subjects configured`);
   const failed: string[] = [];
@@ -133,6 +136,7 @@ export async function withSubjectFailover<T>(
   // grant or a sentinel flips it, escalating the warning from "transient" to the runbook.
   let allQuota = true;
   for (const [i, subject] of subjects.entries()) {
+    signal?.throwIfAborted();
     const name = `subject ${i + 1} of ${subjects.length}`;
     try {
       const result = await attempt(subject);
