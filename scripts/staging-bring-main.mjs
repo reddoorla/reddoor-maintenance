@@ -308,14 +308,6 @@ const overrideTarget = (key) => {
   return at > 0 ? [key.slice(0, at), key.slice(at + 1)] : [key, undefined];
 };
 
-/** `npm:@preact/compat@^17` under `react` → true; `npm:cookie@^0.7.0` under `cookie` → false. */
-const aliasOfAnother = (name, specifier) => {
-  if (!specifier.startsWith("npm:")) return false;
-  const rest = specifier.slice(4);
-  const at = rest.indexOf("@", 1);
-  return (at > 0 ? rest.slice(0, at) : rest) !== name;
-};
-
 const stripPeers = (v) => String(v).split("(")[0];
 
 /**
@@ -456,8 +448,7 @@ function byLine(pkgs) {
  * the name to now must be at least the side's version. A dependent the merged lockfile no
  * longer has says nothing (nothing depends on that copy now: `cssesc` once
  * `postcss-selector-parser` 7.2.0 dropped it). Not a regression either: a version the merged
- * importer's own range rejects (P1-106 moved `@types/node` from 25 to 24 on purpose; an `npm:`
- * alias of another package does not count), or one an override (not scoped under a parent) whose selector
+ * importer's own range rejects (P1-106 moved `@types/node` from 25 to 24 on purpose), or one an override (not scoped under a parent) whose selector
  * covers it pins lower. Peer edges are skipped: a peer follows the site's own choice, which its
  * importer edge checks. A version with no dependent on record (a lockfile with no snapshots, or
  * a version reached only as a peer) falls back to its line, a major or `0.minor`: the newest
@@ -496,14 +487,8 @@ export function lockfileRegressions(merged, sides) {
                 .filter(
                   (e) =>
                     parseVersion(e.version) &&
-                    // a range that rejects the side's version is a downgrade on purpose. An `npm:`
-                    // alias of another package ranges over that package, so it excuses nothing
-                    // here; pnpm writes one as `pkg@version`, so this guards hand-written input
-                    !(
-                      e.specifier !== undefined &&
-                      !aliasOfAnother(name, e.specifier) &&
-                      satisfies(had, e.specifier) === false
-                    ),
+                    // a range that rejects the side's version is a downgrade on purpose
+                    !(e.specifier !== undefined && satisfies(had, e.specifier) === false),
                 )
                 .map((e) => e.version);
               if (!tos.length) continue;

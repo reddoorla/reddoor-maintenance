@@ -514,13 +514,19 @@ describe("lockfile regressions", () => {
     const staging = doc({ cookie: ["^1.0.0", "1.1.1"] }, ["cookie@1.1.1"]);
     const back = doc({ cookie: ["npm:cookie@^0.7.0", "0.7.2"] }, ["cookie@0.7.2"]);
     expect(lockfileRegressions(back, { staging })).toEqual([]);
-    // an alias of another package (`react: npm:@preact/compat@^17`) says nothing of react itself
+    // an alias of another package (`react: npm:@preact/compat@^17`) is written as pnpm writes it,
+    // `version: @preact/compat@17.1.2` (pnpm 10.28, checked 2026-12-26): the edge is @preact/compat's
     const spec = "npm:@preact/compat@^17.0.0";
-    const reactSide = doc({ react: [spec, "18.3.1"] }, ["react@18.3.1"]);
-    const reactMerged = doc({ react: [spec, "18.3.0"] }, ["react@18.3.0"]);
-    expect(lockfileRegressions(reactMerged, { staging: reactSide })).toEqual([
-      { name: "react", side: "staging", had: "18.3.1", merged: "18.3.0" },
+    const compatSide = doc({ react: [spec, "'@preact/compat@17.1.2'"] }, ["@preact/compat@17.1.2"]);
+    const compatMerged = doc({ react: [spec, "'@preact/compat@17.0.0'"] }, ["@preact/compat@17.0.0"]);
+    expect(lockfileRegressions(compatMerged, { staging: compatSide })).toEqual([
+      { name: "@preact/compat", side: "staging", had: "17.1.2", merged: "17.0.0" },
     ]);
+    // a rollback that the alias's own range rejects is a downgrade on purpose
+    const rolled = doc({ react: ["npm:@preact/compat@^16.0.0", "'@preact/compat@16.2.0'"] }, [
+      "@preact/compat@16.2.0",
+    ]);
+    expect(lockfileRegressions(rolled, { staging: compatSide })).toEqual([]);
   });
 
   it("an npm: alias of another package is checked as that package, under its alias key (review round 7)", () => {
