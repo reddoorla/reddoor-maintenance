@@ -1008,7 +1008,7 @@ describe("the store-dir plumbing (#1784)", () => {
       const proj = join(dir, "proj");
       const store = join(dir, "store");
       // A dependency to install and no node_modules yet, as in a fresh clone: with nothing to do,
-      // pnpm under CI=true stops at "Already up to date" and makes no store.
+      // pnpm 11 under CI=true stops at "Already up to date" and makes no store.
       mkdirSync(join(proj, "d"), { recursive: true });
       writeFileSync(
         join(proj, "package.json"),

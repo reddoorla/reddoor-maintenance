@@ -65,7 +65,9 @@ describe("the nightly bar's page clock (P1-87 PR 5a)", () => {
   async function mountPage(view: ReturnType<typeof overviewFromSnapshot>) {
     refuseMethodCalls();
     const { default: Page } = await import("../../src/routes/+page.svelte");
-    app = mount(Page, { target, props: { data: { view } as never } });
+    // The layout's offset for this snapshot: the server's clock against this one (#2091).
+    const clockOffsetMs = Date.parse(view.cycle.nowIso) - Date.now();
+    app = mount(Page, { target, props: { data: { view, clockOffsetMs } as never } });
     flushSync();
     return app;
   }

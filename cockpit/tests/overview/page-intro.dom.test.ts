@@ -55,7 +55,8 @@ describe("the overview's intro in a page first shown late (#2164)", () => {
   const load = async () => {
     const { mount, unmount, flushSync } = await import("svelte");
     const { page: props } = await import("./page-props.svelte.js");
-    props.data = { view: view() };
+    // The view is made at NOW, the fake clock's own time, so the layout's offset is 0.
+    props.data = { view: view(), clockOffsetMs: 0 };
     const { default: Page } = await import("../../src/routes/+page.svelte");
     const app = mount(Page, { target, props: props as never });
     flushSync();
@@ -128,5 +129,132 @@ describe("the overview's intro in a page first shown late (#2164)", () => {
     vi.advanceTimersByTime(1);
     flush();
     expect(intro()).toBe(false);
+  });
+
+  const hide = (flush: () => void) => {
+    state = "hidden";
+    document.dispatchEvent(new Event("visibilitychange"));
+    flush();
+  };
+
+  it("hidden again mid-intro, the intro stops and resumes on the next show with the time it had left (#2217)", async () => {
+    const flush = await load();
+    show(flush);
+    vi.advanceTimersByTime(500);
+    hide(flush);
+    vi.advanceTimersByTime(3_000);
+    flush();
+    expect(intro(), "still on while hidden: the intro waits").toBe(true);
+    show(flush);
+    vi.advanceTimersByTime(INTRO_MS - 500 - 1);
+    flush();
+    expect(intro(), "the rest of the intro, 1 ms short").toBe(true);
+    vi.advanceTimersByTime(1);
+    flush();
+    expect(intro(), "off when the rest of the intro has run").toBe(false);
+  });
+
+  it("a re-read held by a hidden-again intro runs at the end of the intro, on a visible tab only (#2217)", async () => {
+    const flush = await load();
+    vi.advanceTimersByTime(5 * 60_000);
+    show(flush);
+    expect(nav.invalidate, "the show's re-read is held by the intro").not.toHaveBeenCalled();
+    vi.advanceTimersByTime(500);
+    hide(flush);
+    vi.advanceTimersByTime(INTRO_MS);
+    flush();
+    expect(intro(), "the intro does not end while hidden").toBe(true);
+    expect(nav.invalidate, "the held read does not run while hidden").not.toHaveBeenCalled();
+    show(flush);
+    vi.advanceTimersByTime(INTRO_MS - 500 - 1);
+    flush();
+    expect(nav.invalidate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    flush();
+    expect(intro()).toBe(false);
+    expect(
+      nav.invalidate,
+      "the held read runs once, at the end, on the visible tab",
+    ).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * The document's visibilitychange listeners, counted as they are added and removed, so a
+   * removal that goes missing is seen (#2218).
+   */
+  it("the intro's visibilitychange listener is removed when the intro ends, and on unmount (#2218)", async () => {
+    const live = new Set<unknown>();
+    const add = EventTarget.prototype.addEventListener;
+    const remove = EventTarget.prototype.removeEventListener;
+    const spyAdd = vi.spyOn(document, "addEventListener").mockImplementation(function (
+      this: Document,
+      type: string,
+      fn: never,
+      opts?: never,
+    ) {
+      if (type === "visibilitychange") live.add(fn);
+      return add.call(this, type, fn, opts);
+    } as never);
+    const spyRemove = vi.spyOn(document, "removeEventListener").mockImplementation(function (
+      this: Document,
+      type: string,
+      fn: never,
+      opts?: never,
+    ) {
+      if (type === "visibilitychange") live.delete(fn);
+      return remove.call(this, type, fn, opts);
+    } as never);
+    try {
+      const flush = await load();
+      // Mounted hidden: the intro's listener and the clock's are both on.
+      const onMount = live.size;
+      expect(onMount, "the intro and the clock listen at mount").toBe(2);
+      show(flush);
+      expect(live.size, "still on during the intro").toBe(2);
+      vi.advanceTimersByTime(INTRO_MS);
+      flush();
+      expect(intro()).toBe(false);
+      expect(live.size, "the intro's listener is gone at its end; the clock's stays").toBe(1);
+      await unmountApp!();
+      unmountApp = null;
+      expect(live.size, "unmount removes the clock's listener too").toBe(0);
+    } finally {
+      spyAdd.mockRestore();
+      spyRemove.mockRestore();
+    }
+  });
+
+  it("unmounted before its first show, the intro's listener is removed too (#2218)", async () => {
+    const live = new Set<unknown>();
+    const add = EventTarget.prototype.addEventListener;
+    const remove = EventTarget.prototype.removeEventListener;
+    const spyAdd = vi.spyOn(document, "addEventListener").mockImplementation(function (
+      this: Document,
+      type: string,
+      fn: never,
+      opts?: never,
+    ) {
+      if (type === "visibilitychange") live.add(fn);
+      return add.call(this, type, fn, opts);
+    } as never);
+    const spyRemove = vi.spyOn(document, "removeEventListener").mockImplementation(function (
+      this: Document,
+      type: string,
+      fn: never,
+      opts?: never,
+    ) {
+      if (type === "visibilitychange") live.delete(fn);
+      return remove.call(this, type, fn, opts);
+    } as never);
+    try {
+      await load();
+      expect(live.size, "hidden at mount: both listen").toBe(2);
+      await unmountApp!();
+      unmountApp = null;
+      expect(live.size, "unmount before any show removes both").toBe(0);
+    } finally {
+      spyAdd.mockRestore();
+      spyRemove.mockRestore();
+    }
   });
 });

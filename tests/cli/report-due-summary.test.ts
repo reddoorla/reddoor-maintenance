@@ -43,6 +43,7 @@ vi.mock("../../src/db/fleet-state.js", () => ({
   // #2157: bound into the re-date deps; this suite has no ready row to re-date.
   unapproveReportIfUnsent: async () => false,
   storeRedatedBody: async () => false,
+  remarkRedatedReport: async () => false,
 }));
 vi.mock("../../src/fleet/site-fields.js", () => ({
   siteSlug: (n: string) => n,
