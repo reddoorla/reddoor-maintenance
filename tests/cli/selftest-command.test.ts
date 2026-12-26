@@ -50,7 +50,7 @@ describe("runSelftestCommand", () => {
     delete process.env.TURSO_DATABASE_URL;
     try {
       vi.mocked(selftestEmail).mockResolvedValue({ results: [] });
-      const res = await runSelftestCommand("email", undefined, { all: true });
+      const res = await runSelftestCommand("email", undefined, { all: true, type: "maintenance" });
       expect(res.code).toBe(0);
       const deps = vi.mocked(selftestEmail).mock.lastCall![0];
       expect(deps).not.toHaveProperty("leadsForSite");

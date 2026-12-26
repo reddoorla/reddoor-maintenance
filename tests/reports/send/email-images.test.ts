@@ -16,15 +16,15 @@ import signatures from "./email-images.signatures.json" with { type: "json" };
  *  - the HTML. It changes with every wording edit.
  * Instead the header is checked by its decoded format and size, and by a coarse
  * pixel signature: the header shrunk to a 48x24 grid, alpha dropped, compared
- * with the committed grid within ±6 per channel. 16x8 could not tell Maintenance
+ * with the committed grid within ±12 per channel, room for a sharp release that shrinks a JPEG differently. 16x8 could not tell Maintenance
  * from Testing (their grids differ by 9 at most), so the grid is 48x24, where
  * every pair differs by 32 or more. Each type stamps its own headline, so the
  * four signatures must be distinguishable; that is asserted below.
- * Regenerate the signatures only on a deliberate change to the header; the
- * fixture was written by a one-off script that is not committed.
+ * Regenerate the signatures only on a deliberate change to the header: they are
+ * `signature(r.previewHeader)` for each type.
  */
 
-const TOLERANCE = 6;
+const TOLERANCE = 12;
 const GRID = { width: 48, height: 24 };
 const CHECK_SHA256 = "36e1e20749e53bdfa7347f1e4f8ee2c4f401c079bca16851dec5352364e0cac7";
 const PLATE = new Uint8Array(

@@ -1022,9 +1022,9 @@ async function runSingleSiteDraft(
   if (!site) {
     throw Object.assign(new Error(`No site matched slug "${slug}"`), { exitCode: 2 });
   }
-  // Only the path that actually creates a row opens a store. `report --preview`
-  // does no store IO at all; with `--enrich` it adds one read of the lead
-  // timestamps, through its own reader, and writes nothing.
+  // Only the path that actually creates a row opens a store to write. `--preview`
+  // reads the roster above and nothing more; `--enrich` adds one read of the lead
+  // timestamps, through its own reader.
   const leads =
     opts.previewOnly && opts.enrich
       ? await (await import("../../db/submissions.js")).openLeadReader()

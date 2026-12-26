@@ -25,13 +25,12 @@ export function dataUri(contentType: string, bytes: Uint8Array): string {
   return `data:${contentType};base64,${Buffer.from(bytes).toString("base64")}`;
 }
 
-/** A `cid:` a browser loads: the `src` of an image (any case of the attribute
- *  name, quoted or not), or a CSS `url()`. Group 1 is the text before the scheme,
- *  kept as it is; group 2 is the id, matched whole up to the attribute's end, so
- *  `cid:a-header` never matches inside `cid:a-header2`. Anchoring to the load
- *  keeps commentary that only names a cid (`cid:rd-check-png`, or `src="cid:…"`
- *  as escaped text, `&quot;`) out of the rewrite and out of the attach gate. */
-const CID_REF = /(\b[sS][rR][cC]\s*=\s*["']?|\burl\(\s*["']?)cid:([^"'\s()<>]+)/g;
+/** A `cid:` an image loads: a quoted `src`, in any case of the attribute name, which is
+ *  how every template writes one. Group 1 is the text before the scheme, kept as it is;
+ *  group 2 is the id, matched whole up to the attribute's end, so `cid:a-header` never
+ *  matches inside `cid:a-header2`. The quote is required because escaped commentary
+ *  cannot hold one: text that names a cid, `src=cid:…` included, is not a load. */
+const CID_REF = /(\b[sS][rR][cC]\s*=\s*["'])cid:([^"'\s()<>]+)/g;
 
 /**
  * The header ids a stored body references: each `cid:` id ending in `-header`
@@ -61,7 +60,7 @@ export function resolvePreviewImages(html: string, sources: ReadonlyMap<string, 
 }
 
 /**
- * True when the HTML loads the cid `id` (an image `src` or a CSS `url()`). The
+ * True when the HTML loads the cid `id` in an image's `src`. The
  * send attaches an inline image only when this is true, so a bundled image is
  * never attached for text that merely names its cid.
  */

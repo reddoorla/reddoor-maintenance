@@ -18,7 +18,7 @@
     "edits": [
       {
         "file": "src/reports/preview-images.ts",
-        "find": "const CID_REF = /(\\b[sS][rR][cC]\\s*=\\s*[\"']?|\\burl\\(\\s*[\"']?)cid:([^\"'\\s()<>]+)/g;",
+        "find": "const CID_REF = /(\\b[sS][rR][cC]\\s*=\\s*[\"'])cid:([^\"'\\s()<>]+)/g;",
         "replace": "const CID_REF = /()cid:([^\"'\\s()<>]+)/g;"
       }
     ],
@@ -35,7 +35,7 @@
         "replace": "    if (html.includes(`cid:${img.cid}`)) {"
       }
     ],
-    "test": "tests/reports/send/render-email-commentary.test.ts",
+    "test": "tests/reports/preview-images.test.ts",
     "expect": "red"
   },
   {
@@ -114,6 +114,58 @@
       }
     ],
     "test": "tests/reports/send/email-images.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "cid-ref-quote-optional",
+    "why": "commentary with an unquoted src=cid:… attaches the check",
+    "edits": [
+      {
+        "file": "src/reports/preview-images.ts",
+        "find": "\\s*=\\s*[\"'])cid:",
+        "replace": "\\s*=\\s*[\"']?)cid:"
+      }
+    ],
+    "test": "tests/reports/preview-images.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "preview-drops-lead-reader",
+    "why": "report --preview --enrich shows no LEADS",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "      ...(leads ? { leadsForSite: leads.read } : {}),\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/cli/preview-leads.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "selftest-drops-lead-reader",
+    "why": "the selftest email shows no LEADS",
+    "edits": [
+      {
+        "file": "src/cli/commands/selftest.ts",
+        "find": "      ...(leads ? { leadsForSite: leads.read } : {}),\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/cli/preview-leads.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "selftest-recipe-drops-lead-reader",
+    "why": "the selftest render ignores the leads it is given",
+    "edits": [
+      {
+        "file": "src/recipes/selftest-email.ts",
+        "find": "        ...(deps.leadsForSite ? { leadsForSite: deps.leadsForSite } : {}),\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/recipes/selftest-email.test.ts",
     "expect": "red"
   }
 ]

@@ -8,6 +8,7 @@ import {
 } from "../../src/reports/preview-images.js";
 import { renderReportHtml } from "../../src/reports/render.js";
 import { renderReportEmail, type PreparedHeader } from "../../src/reports/send/render-email.js";
+import { ALL_CHECKLIST_FIELDS } from "../../src/reports/checklist.js";
 import type { ReportData, ReportType } from "../../src/reports/types.js";
 
 /**
@@ -45,12 +46,6 @@ describe("resolvePreviewImages", () => {
     const html = '<img src="cid:acme-header">';
     expect(resolvePreviewImages(html, new Map())).toBe(html);
   });
-
-  it("finds a cid inside a CSS url()", () => {
-    expect(resolvePreviewImages("background:url(cid:acme-header)", SOURCES)).toBe(
-      "background:url(data:image/jpeg;base64,AAA)",
-    );
-  });
 });
 
 const HEADER: PreparedHeader = {
@@ -64,7 +59,8 @@ const HEADER: PreparedHeader = {
 describe("commentary that names a cid (2026-12-26)", () => {
   const SOURCES = new Map([["rd-check-png", "data:image/png;base64,BBB"]]);
   // Commentary is HTML-escaped, so a typed src="…" arrives with &quot; and no quote.
-  const TEXT = "Check cid:rd-check-png here, or src=&quot;cid:rd-check-png&quot; as text.";
+  const TEXT =
+    "Check cid:rd-check-png here, or src=&quot;cid:rd-check-png&quot;, src=cid:rd-check-png or url(cid:rd-check-png) as text.";
 
   it("leaves a cid named in commentary text alone, and attaches nothing for it", () => {
     expect(resolvePreviewImages(`<p>${TEXT}</p>`, SOURCES)).toBe(`<p>${TEXT}</p>`);
@@ -78,14 +74,21 @@ describe("commentary that names a cid (2026-12-26)", () => {
     );
   });
 
-  // Launch shows no check and no commentary, so this pins the gate alone: a report
-  // with no check row attaches the header and nothing else.
-  it("attaches no check for a Launch report, which has no checklist rows", async () => {
-    const { attachments } = await renderReportEmail(reportFixture("Launch", { commentary: TEXT }), {
-      header: HEADER,
-      cidName: "acme-co-header",
-    });
+  // With every row `n/a` a Testing report draws no check, so the commentary is the
+  // only place its cid appears.
+  it("attaches no check when only the commentary names it", async () => {
+    const { attachments, html } = await renderReportEmail(
+      reportFixture("Testing", {
+        commentary: 'Check src="cid:rd-check-png", src=cid:rd-check-png and url(cid:rd-check-png).',
+        checklistEvidence: Object.fromEntries(
+          ALL_CHECKLIST_FIELDS.map((f) => [f, { result: "n/a", source: "test", at: "2026-12-01" }]),
+        ) as unknown as NonNullable<ReportData["checklistEvidence"]>,
+      }),
+      { header: HEADER, cidName: "acme-co-header" },
+    );
+    expect(html).toContain("src=cid:rd-check-png");
     expect(attachments.map((a) => a.inlineContentId)).toEqual(["acme-co-header"]);
+    expect(resolvePreviewImages(html, SOURCES)).toBe(html);
   });
 
   it("still attaches and resolves the real check on a Maintenance report with that commentary", async () => {
@@ -100,7 +103,7 @@ describe("commentary that names a cid (2026-12-26)", () => {
   });
 });
 
-/** Every `cid:` a report type renders sits in an image src (or a CSS url), so the
+/** Every `cid:` a report type renders sits in an quoted image src, so the
  *  anchored match finds each one. A new cid placed anywhere else fails here. */
 describe("every cid a report renders is an image src", () => {
   const TYPES: ReportType[] = ["Maintenance", "Testing", "Launch", "Announcement"];
@@ -108,7 +111,7 @@ describe("every cid a report renders is an image src", () => {
     it(`holds for ${type}`, async () => {
       const { html } = await renderReportHtml(reportFixture(type));
       const all = html.match(/cid:/gi)?.length ?? 0;
-      const loaded = html.match(/(?:\bsrc\s*=\s*["']?|\burl\(\s*["']?)cid:/gi)?.length ?? 0;
+      const loaded = html.match(/\bsrc\s*=\s*["']cid:/gi)?.length ?? 0;
       expect(loaded).toBe(all);
     });
   }
