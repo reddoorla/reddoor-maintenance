@@ -458,6 +458,49 @@ describe("review round 1", () => {
     expect(g.bars.map((b) => b.x)).not.toContain(gap);
   });
 
+  // #1865: the sent-on column reads notifiedEver when both nights hold it, so a lead later
+  // marked spam (which leaves `notified`) does not make a fall, and a new send still rises.
+  it("the Client notified chart takes the rise of notifiedEver when both nights hold it (#1865)", () => {
+    const nights = run("2026-10-26", 14, (_, i) => ({
+      leads: {
+        value: {
+          new: 0,
+          read: 0,
+          archived: 0,
+          spamAuto: 0,
+          spam: 0,
+          notified: i === 0 ? 9 : 10,
+          notifiedEver: i === 0 ? 13 : 12,
+        },
+      },
+    }));
+    const c = chart(trendsFromDaily(nights, NOW), /^Submissions/);
+    expect(c.series[0]!.points.at(-1)).toEqual({ value: 1, note: null, earlier: false });
+    expect(c.low).toBe(0);
+  });
+
+  it("notifiedEver is not mixed with notified: a night without it on one side reads notified (#1865)", () => {
+    const nights = run("2026-10-26", 14, (_, i) => ({
+      leads: {
+        value: {
+          new: 0,
+          read: 0,
+          archived: 0,
+          spamAuto: 0,
+          spam: 0,
+          notified: i === 0 ? 9 : 10,
+          ...(i === 0 ? {} : { notifiedEver: 12 }),
+        },
+      },
+    }));
+    const c = chart(trendsFromDaily(nights, NOW), /^Submissions/);
+    expect(c.series[0]!.points.at(-1)).toEqual({
+      value: null,
+      note: "fewer than the night before: at least one the client was emailed about bounced, or was marked spam on a night counted the older way, so not drawn",
+      earlier: false,
+    });
+  });
+
   it("a fall in a running total is a gap that says so, never a column below the axis (C1, O4)", () => {
     const nights = run("2026-10-26", 14, (_, i) => ({
       leads: {
@@ -467,7 +510,7 @@ describe("review round 1", () => {
     const c = chart(trendsFromDaily(nights, NOW), /^Submissions/);
     expect(c.series[0]!.points.at(-1)).toEqual({
       value: null,
-      note: "fewer than the night before: at least one the client was emailed about was later marked spam, or its email bounced, so not drawn",
+      note: "fewer than the night before: at least one the client was emailed about bounced, or was marked spam on a night counted the older way, so not drawn",
       earlier: false,
     });
     expect(c.low).toBe(0);
@@ -801,19 +844,53 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
       note: "no traffic reading since the night of Oct 24",
     });
     expect(vis.series[0]!.points[oct("Oct 26")]!.value).toBeNull();
-    expect(vis.series[0]!.points[oct("Oct 24")]).toMatchObject({ partial: true });
+    // #2141: the night is old, so its last day is not "still being counted".
+    expect(vis.series[0]!.points[oct("Oct 24")]).toMatchObject({ partial: false, note: null });
     expect(vis.series[0]!.points[oct("Oct 24")]!.value).not.toBeNull();
     expect(vis.note).toContain("1 of the tile's 30 days falls before it");
 
     const srch = TF(late, DAYS.searchTimes);
     const at = (d: string) => srch.nights.indexOf(d);
+    // #2141: no lag band on an old series; its days after the window say no reading since it.
     for (const d of ["Oct 22", "Oct 23", "Oct 24"]) {
-      expect(srch.series[0]!.points[at(d)]).toMatchObject({ value: null, lag: true });
+      expect(srch.series[0]!.points[at(d)]).toMatchObject({
+        value: null,
+        lag: false,
+        note: "no traffic reading since the night of Oct 24",
+      });
     }
     expect(srch.series[0]!.points[at("Oct 25")]!.note).toBe(
       "no traffic reading since the night of Oct 24",
     );
     expect(srch.note).toContain("2 of the tile's 28 days");
+  });
+
+  // #2141: a series a month older than the newest night (Oct 19 against Oct 26 expected) was
+  // taken before its last day ended, and its later days have no count. Nothing says "still being
+  // counted" or "Google has no data yet", since no day is in progress and no lag is drawn.
+  it("an old series is not still being counted, and its later days say when it was read (#2141)", () => {
+    const old = trendsFromDaily(
+      run(N, 32, (d) => (d === "2026-10-19" ? { traffic: traffic(trafficBlock(d)) } : {})),
+      NOW,
+    );
+    for (const i of [DAYS.visits, DAYS.searchTimes, DAYS.clicks]) {
+      const c = TF(old, i);
+      expect(c.series[0]!.points.some((p) => p.partial || p.lag)).toBe(false);
+      expect(JSON.stringify(c)).not.toContain("still being counted");
+      expect(JSON.stringify(c)).not.toContain("Google has no data yet");
+    }
+    expect(TF(old, DAYS.visits).note).toMatch(
+      / This reading is from the night of Oct 19, so the later days have no count\.$/,
+    );
+    expect(TF(old, DAYS.searchTimes).note).toMatch(
+      / This reading is from the night of Oct 19, so the later days have no count\.$/,
+    );
+    // The day after the reading's night is no reading, not a lag day.
+    expect(TF(old, DAYS.searchTimes).series[0]!.points.at(-1)).toMatchObject({
+      value: null,
+      lag: false,
+      note: "no traffic reading since the night of Oct 19",
+    });
   });
 
   it("a short axis: with 17 nights the visits note names the 13 window days before it", () => {
@@ -863,9 +940,9 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
       NOW,
     );
     expect(notes(late)).toEqual([
-      "Each column is that day's engaged visits across 16 sites. The chart starts on Sep 26, so 1 of the tile's 30 days falls before it, and the columns add up to less than the tile's 1,674. The night of Oct 24 is still being counted, so its column is drawn in outline.",
-      "Each column is that day's times shown in Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 12,521. Google's data lags about 3 days: the hatched days have none yet.",
-      "Each column is that day's clicks through from Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 623. Google's data lags about 3 days: the hatched days have none yet.",
+      "Each column is that day's engaged visits across 16 sites. The chart starts on Sep 26, so 1 of the tile's 30 days falls before it, and the columns add up to less than the tile's 1,674. This reading is from the night of Oct 24, so the later days have no count.",
+      "Each column is that day's times shown in Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 12,521. This reading is from the night of Oct 24, so the later days have no count.",
+      "Each column is that day's clicks through from Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 623. This reading is from the night of Oct 24, so the later days have no count.",
     ]);
     // (d) the only series is on Sep 20, older than the axis: every window day is before it.
     const older = trendsFromDaily(
@@ -875,9 +952,9 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
     // No lag day is on this axis (the series' night is older than it), so no hatch is drawn and
     // the search notes say nothing of one (PR 7b review round 2, correctness minor 2).
     expect(notes(older)).toEqual([
-      "Each column is that day's engaged visits across 16 sites. All 30 of the tile's days fall before this chart starts on Sep 26, so no column is drawn.",
-      "Each column is that day's times shown in Google across 16 sites. All 28 of the tile's days fall before this chart starts on Sep 26, so no column is drawn.",
-      "Each column is that day's clicks through from Google across 16 sites. All 28 of the tile's days fall before this chart starts on Sep 26, so no column is drawn.",
+      "Each column is that day's engaged visits across 16 sites. All 30 of the tile's days fall before this chart starts on Sep 26, so no column is drawn. This reading is from the night of Sep 20, so the later days have no count.",
+      "Each column is that day's times shown in Google across 16 sites. All 28 of the tile's days fall before this chart starts on Sep 26, so no column is drawn. This reading is from the night of Sep 20, so the later days have no count.",
+      "Each column is that day's clicks through from Google across 16 sites. All 28 of the tile's days fall before this chart starts on Sep 26, so no column is drawn. This reading is from the night of Sep 20, so the later days have no count.",
     ]);
   });
 
@@ -927,7 +1004,7 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
       NOW,
     );
     expect(TF(late, DAYS.visits).note).toBe(
-      "Each column is that day's engaged visits across 16 sites. The chart starts on Sep 26, so 1 of the tile's 30 days falls before it; that day counted none, so the columns still add up to the tile's 1,618. The night of Oct 24 is still being counted, so its column is drawn in outline.",
+      "Each column is that day's engaged visits across 16 sites. The chart starts on Sep 26, so 1 of the tile's 30 days falls before it; that day counted none, so the columns still add up to the tile's 1,618. This reading is from the night of Oct 24, so the later days have no count.",
     );
   });
 
@@ -947,10 +1024,10 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
       NOW,
     );
     expect(TF(late, DAYS.clicks).note).toBe(
-      "Each column is that day's clicks through from Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it; they counted none, so the columns still add up to the tile's 577. Google's data lags about 3 days: the hatched days have none yet.",
+      "Each column is that day's clicks through from Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it; they counted none, so the columns still add up to the tile's 577. This reading is from the night of Oct 24, so the later days have no count.",
     );
     expect(TF(late, DAYS.searchTimes).note).toBe(
-      "Each column is that day's times shown in Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 12,225. Google's data lags about 3 days: the hatched days have none yet.",
+      "Each column is that day's times shown in Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 12,225. This reading is from the night of Oct 24, so the later days have no count.",
     );
   });
 
@@ -1059,9 +1136,9 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
         ),
       ),
     ).toEqual([
-      "Engaged visits: from 55 to 56 over the 29 days drawn, 55 on Oct 24. 2 days have no point; the table gives why. Oct 24 is still being counted.",
-      "Times shown in Google: from 447 to 448 over the 26 days drawn, 447 on Oct 21. 5 days have no point; the table gives why. Google has no data yet for 3 days, Oct 22 to Oct 24.",
-      "Clicks through from Google: from 22 to 23 over the 26 days drawn, 22 on Oct 21. 5 days have no point; the table gives why. Google has no data yet for 3 days, Oct 22 to Oct 24.",
+      "Engaged visits: from 55 to 56 over the 29 days drawn, 55 on Oct 24. 2 days have no point; the table gives why.",
+      "Times shown in Google: from 447 to 448 over the 26 days drawn, 447 on Oct 21. 5 days have no point; the table gives why.",
+      "Clicks through from Google: from 22 to 23 over the 26 days drawn, 22 on Oct 21. 5 days have no point; the table gives why.",
     ]);
     // (d) the only series is on Sep 20, older than the axis.
     expect(
@@ -1087,9 +1164,9 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
         ),
       ),
     ).toEqual([
-      "Engaged visits: 55 on each of the 1 day drawn, 55 on Sep 26. 30 days have no point; the table gives why. Sep 26 is still being counted.",
-      "Times shown in Google: no day drawn. 31 days have no point; the table gives why. Google has no data yet for Sep 26.",
-      "Clicks through from Google: no day drawn. 31 days have no point; the table gives why. Google has no data yet for Sep 26.",
+      "Engaged visits: 55 on each of the 1 day drawn, 55 on Sep 26. 30 days have no point; the table gives why.",
+      "Times shown in Google: no day drawn. 31 days have no point; the table gives why.",
+      "Clicks through from Google: no day drawn. 31 days have no point; the table gives why.",
     ]);
   });
 

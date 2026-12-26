@@ -302,7 +302,7 @@ describe("a full night", () => {
   it("counts leads by status and the notified real ones", async () => {
     await write(NIGHT_RUN, FULL_LOG);
     expect((await only()).leads).toEqual({
-      value: { new: 2, read: 1, archived: 1, spamAuto: 1, spam: 1, notified: 2 },
+      value: { new: 2, read: 1, archived: 1, spamAuto: 1, spam: 1, notified: 2, notifiedEver: 3 },
     });
   });
 

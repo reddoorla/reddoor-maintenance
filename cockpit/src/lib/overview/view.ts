@@ -1654,22 +1654,34 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
   /** A running total's rise over the calendar night before. A fall is not a night's
    *  count of anything (a lead later marked spam leaves the sent-on total), so it is
    *  a gap that says so, never a column below the axis (review round 1). */
-  const rise = (read: (c: Counts) => unknown, fell: string) =>
+  const riseOf = (pick: (c: Counts, p: Counts) => [unknown, unknown], fell: string) =>
     days.map((d) => {
       const c = byNight.get(d);
       if (c === undefined) return noCount;
-      const v = finite(read(c));
-      if (v === null) return unread;
       const p = byNight.get(shiftNight(d, -1));
-      if (p === undefined) return point({ value: null, note: NO_BASE });
-      const base = finite(read(p));
+      if (p === undefined) {
+        return finite(pick(c, c)[0]) === null ? unread : point({ value: null, note: NO_BASE });
+      }
+      const [now, before] = pick(c, p);
+      const v = finite(now);
+      if (v === null) return unread;
+      const base = finite(before);
       if (base === null) return point({ value: null, note: UNREAD_BASE });
       return point(v < base ? { value: null, note: fell } : { value: v - base });
     });
+  const rise = (read: (c: Counts) => unknown, fell: string) =>
+    riseOf((c, p) => [read(c), read(p)], fell);
 
   const tier = (t: Tier) => (c: Counts) => keyOf(keyed(c.sites.value)?.["tiers"], t);
   const checks = checksRun;
   const sentOn = (c: Counts) => keyed(c.leads.value)?.["notified"];
+  /** The sent-on total on both nights when both hold `notifiedEver` (#1865), else `notified` on
+   *  both: the two are never mixed in one difference. */
+  const sentEver = (c: Counts) => keyed(c.leads.value)?.["notifiedEver"];
+  const sentPick = (c: Counts, p: Counts): [unknown, unknown] =>
+    finite(sentEver(c)) !== null && finite(sentEver(p)) !== null
+      ? [sentEver(c), sentEver(p)]
+      : [sentOn(c), sentOn(p)];
   const cleared = (c: Counts) => keyOf(c.events.value, "vuln_cleared");
   const vulnOpen = (c: Counts) => keyOf(c.signals.value, "vuln");
 
@@ -1740,9 +1752,15 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
     });
     const vr = readVisits(sorted);
     const sr = readSearch(sorted);
-    const vis = visitsSlots(vr, days, words("visits"));
-    const imp = searchSlots(sr, days, words("search"), "impressions");
-    const clk = searchSlots(sr, days, words("search"), "clicks");
+    const vis = visitsSlots(vr, days, words("visits"), expected);
+    const imp = searchSlots(sr, days, words("search"), "impressions", expected);
+    const clk = searchSlots(sr, days, words("search"), "clicks", expected);
+    // A reading from an older night than the one expected by now: its last day was not
+    // finished when it was taken, and the days after it have no count (#2141).
+    const stale = (night: string | undefined): string =>
+      night !== undefined && night < expected
+        ? ` This reading is from the night of ${nightLabel(night)}, so the later days have no count.`
+        : "";
     const asPoints = (slots: TrafficSlot[]): TrendPoint[] =>
       slots.map((x) => ({
         value: x.value,
@@ -1766,7 +1784,7 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
     const visitsNote =
       vr.value === null
         ? "Each column is that day's engaged visits. A day with no reading says why in the table."
-        : `Each column is that day's engaged visits across ${count(vr.value.sitesRead, "site", "sites")}${tally(vis.dropped, vis.droppedSum, 30, WHOLE.format(vr.value.current))}${vis.slots.some((s) => s.partial) ? ` The night of ${nightLabel(vr.value.night)} is still being counted, so its column is drawn in outline.` : ""}`;
+        : `Each column is that day's engaged visits across ${count(vr.value.sitesRead, "site", "sites")}${tally(vis.dropped, vis.droppedSum, 30, WHOLE.format(vr.value.current))}${vis.slots.some((s) => s.partial) ? ` The night of ${nightLabel(vr.value.night)} is still being counted, so its column is drawn in outline.` : ""}${stale(vr.value.night)}`;
     // The lag sentence names the hatch only when a hatch is drawn: some series sit on a row
     // older than the axis, so no lag day is on it (PR 7b review round 2, correctness minor 2).
     const searchNote = (
@@ -1776,7 +1794,7 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
     ) =>
       sr.value === null
         ? `Each column is that day's ${what}. A day with no reading says why in the table.`
-        : `Each column is that day's ${what} across ${count(sr.value.sitesRead, "site", "sites")}${tally(read.dropped, read.droppedSum, 28, WHOLE.format(total(sr.value)))}${read.slots.some((x) => x.lag) ? " Google's data lags about 3 days: the hatched days have none yet." : ""}`;
+        : `Each column is that day's ${what} across ${count(sr.value.sitesRead, "site", "sites")}${tally(read.dropped, read.droppedSum, 28, WHOLE.format(total(sr.value)))}${read.slots.some((x) => x.lag) ? " Google's data lags about 3 days: the hatched days have none yet." : ""}${stale(sr.value.night)}`;
     // The summary (the chart's description, for a screen reader) names the partial day and
     // the lag days too, so it says what the marks do not (PR 7b review round 1, E).
     const partialSaid = (slots: TrafficSlot[]) => {
@@ -1836,14 +1854,14 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
         [
           series(
             "Client notified",
-            rise(
-              sentOn,
-              "fewer than the night before: at least one the client was emailed about was later marked spam, or its email bounced, so not drawn",
+            riseOf(
+              sentPick,
+              "fewer than the night before: at least one the client was emailed about bounced, or was marked spam on a night counted the older way, so not drawn",
             ),
             true,
           ),
         ],
-        "Each column is the night's change in the all-time count of submissions (leads, signups and RSVPs together) the client was emailed about, the count Leads above calls Client notified. A submission later marked spam, or whose email bounced, takes one off the night that happened, and one restored from spam adds one back; a night that falls is left blank.",
+        "Each column is the night's change in the all-time count of submissions (leads, signups and RSVPs together) the client was emailed about, spam found later included. One whose email bounced takes one off the night that happened, and so does one later marked spam on nights counted the older way; a night that falls is left blank.",
       ),
       make(
         "Vulnerabilities: sites with an alert open, and sites cleared",

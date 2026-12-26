@@ -639,8 +639,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/traffic.ts",
-        "find": "    if (d > w.endDate) return blank(\"Google has no data yet\", true);",
-        "replace": "    if (d > w.endDate) return { value: 0, note: null, partial: false, lag: false };"
+        "find": "? blank(\"Google has no data yet\", true)",
+        "replace": "? { value: 0, note: null, partial: false, lag: false }"
       }
     ],
     "test": "cockpit/tests/overview/trends.ssr.test.ts",
@@ -704,8 +704,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/traffic.ts",
-        "find": "    const partial = d === w.endDate;",
-        "replace": "    const partial = false;"
+        "find": "const partial = s.night >= expected && d === w.endDate;",
+        "replace": "const partial = false;"
       }
     ],
     "test": "cockpit/tests/overview/trends.ssr.test.ts",

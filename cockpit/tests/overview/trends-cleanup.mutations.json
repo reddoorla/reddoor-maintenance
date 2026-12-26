@@ -1,0 +1,145 @@
+[
+  {
+    "id": "2105-null-block-reason-passes-through",
+    "why": "#2105: a null block stored with no string reason is passed through as stored, with no reason",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "return { value: null, reason: typeof reason === \"string\" ? reason : \"not readable\" };",
+        "replace": "return { value: null, reason: reason as string };"
+      }
+    ],
+    "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2113-free-text-reason-reaches-the-page",
+    "why": "#2113 (1): a stored reason outside the fixed set is passed through to the snapshot",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "typeof reason === \"string\" && TRAFFIC_REASONS.has(reason) ? reason : \"not readable\";",
+        "replace": "typeof reason === \"string\" ? reason : \"not readable\";"
+      }
+    ],
+    "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2106-fallback-text-changed",
+    "why": "#2106: a failed half whose stored reason is not a string reads a different fallback",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "TRAFFIC_REASONS.has(reason) ? reason : \"not readable\";",
+        "replace": "TRAFFIC_REASONS.has(reason) ? reason : \"unreadable\";"
+      }
+    ],
+    "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2106-negative-count-accepted",
+    "why": "#2106: a count below 0 is accepted as a reading (isCount's x >= 0 dropped)",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "Number.isFinite(x) && x >= 0;",
+        "replace": "Number.isFinite(x);"
+      }
+    ],
+    "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2107-site-entry-drops-search-half",
+    "why": "#2107: a site's entry keeps only its visits half, so the per-site shape the test pins is not the writer's",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "{ siteId: e.siteId, visits, search }",
+        "replace": "{ siteId: e.siteId, visits }"
+      }
+    ],
+    "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2113-prototype-word-reads-the-table",
+    "why": "#2113 (2): WORDS is looked up by plain index, so 'constructor' reads Object's function",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/traffic.ts",
+        "find": "Object.hasOwn(WORDS, reason) ? WORDS[reason]! : \"not readable\";",
+        "replace": "WORDS[reason] ?? \"not readable\";"
+      }
+    ],
+    "test": "cockpit/tests/overview/traffic.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1865-notified-ever-counts-the-status-filter",
+    "why": "#1865: notifiedEver takes the same status filter as notified, so a lead marked spam leaves both",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "notifiedEver: Number(everSent.n),",
+        "replace": "notifiedEver: Number(notified.n),"
+      }
+    ],
+    "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1865-rise-mixes-the-two-fields",
+    "why": "#1865: the sent-on rise takes notifiedEver when only one night holds it, mixing the two fields",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "finite(sentEver(c)) !== null && finite(sentEver(p)) !== null",
+        "replace": "finite(sentEver(c)) !== null || finite(sentEver(p)) !== null"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2141-old-series-still-being-counted",
+    "why": "#2141: a series on an older night marks its last day partial, as if it were still being counted",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/traffic.ts",
+        "find": "const partial = s.night >= expected && d === w.endDate;",
+        "replace": "const partial = d === w.endDate;"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2141-old-search-days-hatched",
+    "why": "#2141: an older search series still draws its days after the window as lag, saying Google has no data yet",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/traffic.ts",
+        "find": "return s.night >= expected\n        ? blank(\"Google has no data yet\", true)",
+        "replace": "return true\n        ? blank(\"Google has no data yet\", true)"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2141-old-reading-not-named",
+    "why": "#2141: an older reading does not say when it was taken, so the later days read as counted",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "night !== undefined && night < expected",
+        "replace": "night !== undefined && false"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  }
+]

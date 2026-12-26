@@ -89,6 +89,8 @@ export type FleetDailyCounts = {
     spamAuto: number;
     spam: number;
     notified: number;
+    /** Every lead whose notify_status is `sent`, whatever its status now (#1865): only rises. */
+    notifiedEver?: number;
   }>;
   /** `spam_screenouts`, all time: honeypot and too-fast only, never `marked_spam`. */
   screenouts: Measured<{ honeypot: number; tooFast: number }>;
