@@ -722,7 +722,7 @@ describe("launchCheck", () => {
         goodDeps({
           readNetlifyDomains: async (id) => {
             seen.push(id);
-            return ["old-example.netlify.app", "notexample.com"];
+            return ["old-example.netlify.app", "notexample.com", "shop.www.example.com"];
           },
         }),
       );
@@ -733,11 +733,17 @@ describe("launchCheck", () => {
     });
 
     it.each([
-      ["the apex of a www row", ["Example.com"]],
+      ["its domain, however it is written", [" WWW.Example.com. "]],
       ["an alias", ["other.example", "www.example.com"]],
     ])("is ok when the project answers for %s", async (_name, domains) => {
       const lines = await launchCheck(row(), goodDeps({ readNetlifyDomains: async () => domains }));
       expect(stateOf(lines, "url")).toBe("ok");
+    });
+
+    // A project redirects the twin of a domain it serves, so one that answers is not its.
+    it("is missing when the project has only the www twin of the row's host", async () => {
+      const deps = goodDeps({ readNetlifyDomains: async () => ["example.com"] });
+      expect(stateOf(await launchCheck(row(), deps), "url")).toBe("missing");
     });
 
     it.each([
@@ -833,6 +839,32 @@ describe("launchCheck", () => {
       expect(stateOf(await launchCheck(row(), withHead(head)), "canonical")).toBe("missing");
     });
 
+    const MIRROR_BASE = `<base href="https://example-co.netlify.app/">`;
+    it.each([
+      ["a comment", `<!-- ${MIRROR_BASE} -->`, "ok"],
+      ["a template", `<template>${MIRROR_BASE}</template>`, "ok"],
+      ["a custom element", MIRROR_BASE.replace("base", "base-nav"), "ok"],
+      ["a data: url, which browsers ignore", `<base href="data:text/html,x">`, "ok"],
+      ["the tag after a commented decoy", `<!-- <base href="/"> -->${MIRROR_BASE}`, "missing"],
+      ["an entity-encoded tag", MIRROR_BASE.replace("//", "&#47;&#47;"), "missing"],
+    ])("reads <base> from the parsed page: %s", async (_name, base, state) => {
+      const head = `${base}<link rel="canonical" href="/">`;
+      expect(stateOf(await launchCheck(row(), withHead(head)), "canonical")).toBe(state);
+    });
+
+    it.each(["index.php", "home.shtml", "page.xhtml", "default.aspx", "index.jsp"])(
+      "reads %s as a file, not a host",
+      async (file) => {
+        const head = `<link rel="canonical" href="${file}">`;
+        expect(stateOf(await launchCheck(row(), withHead(head)), "canonical")).toBe("ok");
+      },
+    );
+
+    it("reads a host with spaces round it as a host", async () => {
+      const head = `<link rel="canonical" href=" ex.netlify.app ">`;
+      expect(stateOf(await launchCheck(row(), withHead(head)), "canonical")).toBe("missing");
+    });
+
     it("is ok, and says so, when the page names no canonical at all", async () => {
       const lines = await launchCheck(row(), withHead(""));
       expect(stateOf(lines, "canonical")).toBe("ok");
@@ -872,6 +904,9 @@ describe("launchCheck", () => {
       ["TBD", "<p>Effective date: TBD</p>"],
       ["a placeholder that wraps", "<p>Contact [legal<br>name]</p>"],
       ["a linked placeholder", `<p>Write to <a href="mailto:">[email address]</a></p>`],
+      ["a linked placeholder in pieces", "<a href=mailto:><i>[</i>email address<i>]</i></a>"],
+      ["a placeholder after an unclosed anchor", "<a name=top><i>[</i>legal name<i>]</i>"],
+      ["a draft inside a page-wide form", "<form><p>Effective [effective date]</p></form>"],
       ["a placeholder after [sic]", "<p>Informations [sic] kept by [legal name]</p>"],
     ])("is missing on %s", async (_name, body) => {
       const lines = await launchCheck(row(), withPolicy(body));
@@ -890,8 +925,12 @@ describe("launchCheck", () => {
       ["[sic]", "<p>We keep informations [sic] for a year.</p>"],
       [
         "a form's prompts",
-        "<form><label>[your message]</label></form><textarea>[your message]</textarea>",
+        "<form><label>[your message]</label></form><textarea>[your message]</textarea>" +
+          "<select><option>[choose one]</option></select>",
       ],
+      ["a bracket-styled <button>", "<button><i>[</i>Contact Us<i>]</i></button>"],
+      ["[ sic ]", "<p>We keep informations [ sic ] for a year.</p>"],
+      ["letters inside a longer word", "<p>See hotbdeals and T<br>BD.</p>"],
       [
         "brackets drawn as blocks outside any link",
         "<div><div>[</div><div>Contact Us</div><div>]</div></div>",

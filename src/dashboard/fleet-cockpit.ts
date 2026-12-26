@@ -318,8 +318,8 @@ export function assignTier(
   // able to accept. The Netlify keys deliberately avoid the no-custom-domain
   // keys ("netlify", "on netlify", …), which would otherwise mute both at once.
   // The reasons say what cannot happen, not which code path runs: a blank repo
-  // skips at prepare ("no repoUrl or gitRepo"), a whitespace one throws there
-  // ("unsafe gitRepo") — both unmeasured. Both readers trim `netlify_id` to null,
+  // skips at prepare ("no repoUrl or gitRepo"). Both readers trim `git_repo` and
+  // `netlify_id` to null,
   // so the deploy audit skips; were a raw " " ever to reach it, the API read
   // would fail and write nothing, which "cannot read" still describes.
   if (site.status === "maintained" && !site.gitRepo?.trim()) {

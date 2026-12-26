@@ -201,8 +201,10 @@ async function checkUrl(
   } catch (e) {
     return line("url", "unverified", `${answered}: ${errorText(e)}`);
   }
-  const own = siteHostnames(hostOf(row.url));
-  if (!domains.some((d) => own.includes(d.trim().toLowerCase()))) {
+  // The row's exact host: a project redirects the www twin of a domain it serves, so a twin
+  // that answers here without redirecting is another project's.
+  const own = plainHost(hostOf(row.url));
+  if (!domains.some((d) => plainHost(d) === own)) {
     return line(
       "url",
       "missing",
@@ -212,13 +214,24 @@ async function checkUrl(
   return line("url", "ok", `${row.url} answers ${home.status} from this site's Netlify project`);
 }
 
-/** The url a page's relative links resolve against, as a browser resolves them: its
+/** A hostname as DNS compares it: lower case, punycode, no trailing dot. */
+function plainHost(host: string): string {
+  const name = host.trim().replace(/\.$/, "");
+  return hostOf(`https://${name}`) || name;
+}
+
+/** The url a page's relative links resolve against, as a browser resolves them: its first
  *  `<base href>`, itself against the url the page was served from. */
 function documentBase(html: string, servedFrom: string): string {
-  const baseTag = html.match(BASE);
+  // Quoted first: this parser takes the slash of an unquoted `<base href=/>` as the tag's end.
+  const quoted = html.replace(/(<base\s[^>]*?\bhref\s*=\s*)([^\s"'>]+)/gi, '$1"$2"');
+  const baseTag = parse(quoted)
+    .querySelectorAll("base[href]")
+    .find((el) => !el.closest("template"));
   if (!baseTag) return servedFrom;
   try {
-    return new URL(hrefValue(baseTag), servedFrom).href;
+    const base = new URL(baseTag.getAttribute("href") ?? "", servedFrom);
+    return /^https?:$/.test(base.protocol) ? base.href : servedFrom;
   } catch {
     return servedFrom; // An unparseable <base> is ignored, as a browser ignores it.
   }
@@ -229,7 +242,8 @@ function documentBase(html: string, servedFrom: string): string {
 function isSchemelessHost(value: string): boolean {
   const first = value.trim().split(/[/?#]/)[0] ?? "";
   return (
-    /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(first) && !/\.(html?|php|aspx?)$/i.test(first)
+    /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(first) &&
+    !/\.([sx]?html?|php|aspx?|jsp|cfm)$/i.test(first)
   );
 }
 
@@ -249,8 +263,8 @@ function checkCanonical(row: WebsiteRow, home: FetchedPage | Error | null): Laun
   ) {
     return line("canonical", "unverified", "the home page was not read, so neither was its head");
   }
-  const base = documentBase(home.body, home.url || row.url);
   const root = parse(home.body);
+  const base = documentBase(home.body, home.url || row.url);
   const named = [
     ...root.querySelectorAll("link").flatMap((el) => {
       const rel = (el.getAttribute("rel") ?? "").toLowerCase().split(/\s+/);
@@ -665,7 +679,6 @@ async function checkGaTag(
 
 /** An `href` attribute's value, quoted or not: a minifier strips the quotes. */
 const HREF = /(?<![\w-])href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
-const BASE = /<base\b[^>]*?(?<![\w-])href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
 
 const hrefValue = (m: RegExpMatchArray): string => m[1] ?? m[2] ?? m[3] ?? "";
 
@@ -696,20 +709,24 @@ function linksToOwnPrivacy(row: WebsiteRow, html: string, servedFrom: string): b
 const PLACEHOLDER = /\[[^[\]\n]*(?:[a-z]|__)[^[\]\n]*\]|\{\{[^{}\n]*\}\}|\bTBD\b/gi;
 /** Bracketed words that are not a blank: what Cloudflare prints in place of an address it
  *  hides from bots, and an editor's `[sic]`. */
-const NOT_A_PLACEHOLDER = /^\[(?:email\sprotected|sic\.?)\]$/i;
+const NOT_A_PLACEHOLDER = /^\[\s*(?:email\sprotected|sic\.?)\s*\]$/i;
 
 /** The first sign, in the text a visitor reads, that a policy is still a draft: the word
  *  itself, or a placeholder nobody filled in. Null when there is none. */
 function draftText(html: string): string | null {
   const root = parse(html);
-  // A form's own words are prompts to the visitor (`[your message]`), not the policy's text.
+  // A form control's words are prompts to the visitor (`[your message]`), not the policy's
+  // text. Only the controls go: ASP.NET wraps a whole page in one <form>.
   for (const el of root.querySelectorAll(
-    "script, style, template, noscript, form, textarea, select",
+    "script, style, template, noscript, label, legend, textarea, select",
   )) {
     el.remove();
   }
   // A button or link that draws its brackets as elements of their own is styled, not unfilled.
+  // One that leads nowhere (`mailto:`, no href) is a blank somebody linked.
   for (const el of root.querySelectorAll("a, button")) {
+    const href = (el.getAttribute("href") ?? "").trim();
+    if (el.rawTagName.toLowerCase() === "a" && /^(?:mailto:|tel:|$)/i.test(href)) continue;
     if (el.querySelectorAll("*").some((part) => part.text.trim() === "[")) el.remove();
   }
   // structuredText ends a line at <br>, but a placeholder that wraps there is still one.
