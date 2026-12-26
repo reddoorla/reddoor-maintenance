@@ -57,6 +57,17 @@ td {
   padding: 0.5rem;
   border-bottom: 1px solid var(--rule);
 }
+/* A wide table scrolls inside its own box, so the page does not overflow on a phone.
+   The box is a focusable region, and its scrollbar is styled rather than the browser's. */
+.reports-table-wrap {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-border) transparent;
+}
+.reports-table-wrap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
 .muted {
   color: var(--ink-muted);
 }
