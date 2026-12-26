@@ -104,18 +104,17 @@ export async function loadCockpitSnapshot(
       "feed events",
       async () => {
         const sinceIso = new Date(now.getTime() - RECENT_EVENTS_DAYS * 86_400_000).toISOString();
-        const recent = await listFleetEvents(db, {
-          sinceIso,
-          limit: RECENT_EVENTS_LIMIT,
-          excludeTypes: LATELY_EXCLUDED_TYPES,
-        });
         // #2205: the newest backup rehearsal is read on its own, so a busy week cannot push it
-        // past the cap and the feed's backup line (or its "no rehearsal" note) lies.
-        const rehearsal = await listFleetEvents(db, {
-          sinceIso,
-          limit: 1,
-          types: ["backup_verified"],
-        });
+        // past the cap and the feed's backup line (or its "no rehearsal" note) lies. Both reads
+        // start together, so they share one batch to the store.
+        const [recent, rehearsal] = await Promise.all([
+          listFleetEvents(db, {
+            sinceIso,
+            limit: RECENT_EVENTS_LIMIT,
+            excludeTypes: LATELY_EXCLUDED_TYPES,
+          }),
+          listFleetEvents(db, { sinceIso, limit: 1, types: ["backup_verified"] }),
+        ]);
         return [...recent, ...rehearsal.filter((e) => !recent.some((r) => r.id === e.id))];
       },
       [],
