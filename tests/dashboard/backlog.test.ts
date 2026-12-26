@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   BacklogParseError,
+  codeSpans,
   firstSentence,
   refsIn,
   splitRow,
@@ -361,6 +362,93 @@ describe("topBacklogItems", () => {
     });
   });
 
+  describe("the edge cases its reviews filed (#2243, #2250, #2258, #2261)", () => {
+    const one = (row: string) => topBacklogItems(backlog([row])).items[0]!;
+    const status = (text: string) => one(`| P1-970 | **T** | 🟢 | S | ${text} | d |`).status!;
+
+    it.each([
+      ["e.g.", "fixed e.g. #12. More.", "fixed e.g. #12."],
+      ["i.e. in brackets with no end", "done (i.e. now, #4. More.", "done (i.e. now, #4."],
+      ["a word that only ends like one", "moved to Dyncorp. More.", "moved to Dyncorp."],
+      ["a full stop inside closing quotes", 'he said "done." Then more.', 'he said "done."'],
+      ["curly quotes", "he said “done.” Then more.", "he said “done.”"],
+      ["an unclosed bracket", "done (see v1. Then more.", "done (see v1."],
+      ["an unclosed bracket before a closed one", "a [b (c. d) e. More.", "a [b (c. d) e."],
+    ])("ends a sentence after %s where a reader does", (_what, text, sentence) => {
+      expect(status(`Status 2026-11-22: ${text}`).sentence).toBe(sentence);
+    });
+
+    it.each([
+      ["a tag holding brackets", "[M, see [x]]: done."],
+      ["a colon, then a dash", ": — done."],
+      ["two tags", "[M] [N]: done."],
+      ["a tag after the colon", ": [M] done."],
+      ["a UTC time", " 14:05Z: done."],
+      ["a Pacific time", " 2:05pm PT [M]: done."],
+      ["a comma", ", done."],
+      ["a full stop", ". done."],
+    ])("drops %s between the date and the text", (_what, lead) => {
+      expect(status(`Status 2026-11-22${lead}`).sentence).toBe("done.");
+      const label = one(
+        `| P1-971 | **Status 2026-11-22${lead.replace("done.", "").trimEnd()}** done. **T** |`,
+      );
+      expect([label.title, label.status?.sentence]).toEqual(["T", "done."]);
+    });
+
+    it("keeps a link, and a tag that never closes, at the start of the text", () => {
+      expect(status("Status 2026-11-22: [[M] x](https://x.example) done.").sentence).toBe(
+        "[M] x done.",
+      );
+      expect(status("Status 2026-11-22: [M done. More.").sentence).toBe("[M done.");
+    });
+
+    it("lists the refs of its tag and its shown sentence, not of text not shown", () => {
+      const s = status("Status 2026-11-22 [see #12]: merged #13. Then #14.");
+      expect(s.refs.map((r) => r.label)).toEqual(["#12", "#13"]);
+    });
+
+    it("reads a row indented by up to three spaces, and stops at four", () => {
+      const ids = (rows: string[]) => topBacklogItems(backlog(rows)).items.map((i) => i.id);
+      expect(ids([ROWS.a, ` ${ROWS.c}`, `   ${ROWS.f}`])).toEqual(["P1-901", "P1-903", "P1-906"]);
+      expect(ids([ROWS.a, `    ${ROWS.c}`])).toEqual(["P1-901"]);
+    });
+
+    it("cuts the tier at a status written in its cell, and reads that status", () => {
+      const item = one("| P1-972 | **T** | P1 **Status 2026-11-22:** x. | S |");
+      expect([item.tier, item.status?.sentence]).toEqual(["P1", "x."]);
+      expect(one("| P1-972 | **T** | Status 2026-11-22: x. | S |").tier).toBeNull();
+    });
+
+    it("a label-only prefix with many bolds parses in linear time", () => {
+      const row = (k: number) =>
+        `| P1-973 | **Status 2026-11-22:** ${"a **b** c ".repeat(k)}end. **T** |`;
+      topBacklogItems(backlog([row(200)]));
+      const t0 = performance.now();
+      expect(one(row(6000)).title).toBe("T");
+      expect(performance.now() - t0).toBeLessThan(1500);
+    });
+
+    it("pairs unclosed runs of rising lengths in one pass", () => {
+      const text = Array.from({ length: 1500 }, (_, i) => "`".repeat(i + 1)).join(" ");
+      const t0 = performance.now();
+      const { spans, open } = codeSpans(text);
+      // 1.1 MB: each unclosed run used to scan to the end for its partner.
+      expect(performance.now() - t0).toBeLessThan(500);
+      expect([spans.length, open.length]).toEqual([0, 1500]);
+      expect(codeSpans("`a ``b` c`` \\`d` e`").spans).toEqual([
+        [0, 7],
+        [15, 19],
+      ]);
+    });
+
+    it("refuses a row too long to read quickly, by its line", () => {
+      const row = `| P1-974 | **T** ${"x".repeat(65_536)} |`;
+      expect(() => topBacklogItems(backlog([ROWS.a, row]))).toThrow(
+        /^line 16: the P1 table's row is longer than 65536 characters$/,
+      );
+    });
+  });
+
   describe("reads markdown code and emphasis the way GitHub shows them (round 7)", () => {
     const one = (row: string) => topBacklogItems(backlog([row])).items[0]!;
 
@@ -527,6 +615,26 @@ describe("topBacklogItems", () => {
         /^P1-908: .*Status/,
       ],
       [
+        "a status with a zero-width space inside it",
+        "| P1-908 | **Title** | 🟢 | S | Sta\u200btus 2026-11-01: shipped. | done |",
+        /^P1-908: column 5 .*Status YYYY-MM-DD/,
+      ],
+      [
+        "a status spelled with a Cyrillic letter",
+        "| P1-908 | **Title** | 🟢 | S | Ѕtatus 2026-11-01: shipped. | done |",
+        /^P1-908: column 5 .*Status YYYY-MM-DD/,
+      ],
+      [
+        "a title that begins with a look-alike status",
+        "| P1-908 | **Ѕtatus 2026-11-01: shipped.** more | 🟢 |",
+        /^P1-908: its title begins with the word Status/,
+      ],
+      [
+        "a status with a decimal after its date",
+        "| P1-908 | **Title** | 🟢 | S | Status 2026-11-01.5 shipped. | done |",
+        /^P1-908: column 5 /,
+      ],
+      [
         "a status with junk after its date",
         "| P1-908 | **Status 2026-11-11-x: shipped.** **Title** | 🟢 |",
         /^P1-908: .*Status/,
@@ -676,5 +784,23 @@ describe("refsIn", () => {
     expect(
       refsIn("#12 and #12, a/b#3, see file.md#section and a/b/c#4").map((r) => r.label),
     ).toEqual(["#12", "a/b#3"]);
+  });
+
+  it("reads our repos by their short names, a hyphenated site repo, and PR#12 (#2243, #2258)", () => {
+    expect(
+      refsIn(
+        "website#340, starter-blux#2, mantis-landscaping#7, PR#12, issue#13, maintenance#14, #14",
+      ),
+    ).toEqual(
+      [
+        ["website#340", "reddoor-website/issues/340"],
+        ["starter-blux#2", "reddoor-starter-blux/issues/2"],
+        ["mantis-landscaping#7", "mantis-landscaping/issues/7"],
+        ["#12", "reddoor-maintenance/issues/12"],
+        ["#13", "reddoor-maintenance/issues/13"],
+        ["#14", "reddoor-maintenance/issues/14"],
+      ].map(([label, path]) => ({ label, href: `https://github.com/reddoorla/${path}` })),
+    );
+    expect(refsIn("item#3, x.md#4, constructor#5")).toEqual([]);
   });
 });

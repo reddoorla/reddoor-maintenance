@@ -377,8 +377,8 @@
     "edits": [
       {
         "file": "src/dashboard/backlog.ts",
-        "find": "refs: refsIn(tidy(flat, s.end, stop))",
-        "replace": "refs: refsIn(tidy(flat, from, stop))"
+        "find": "refs: refsIn(tidy(flat, s.end, end))",
+        "replace": "refs: refsIn(tidy(flat, from, end))"
       }
     ],
     "test": "tests/dashboard/backlog.test.ts",
@@ -408,6 +408,188 @@
       }
     ],
     "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "32-abbreviation-ends",
+    "why": "#2243: `e.g.` ends the sentence.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "if (j < to && ABBREVIATION",
+        "replace": "if (false && ABBREVIATION"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "33-quote-left-out",
+    "why": "#2243: the closing quote is cut off the sentence.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "while (end < j && /[\"'’”]/.test(t[end]!)) end++;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "34-unclosed-bracket-holds",
+    "why": "#2243: an unclosed bracket makes the whole line one sentence.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "ignore.has(i) ? 0 : 1",
+        "replace": "1"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "35-nested-tag",
+    "why": "#2243: a bracket inside the tag ends it early.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "if (t[j] === \"[\") depth++;",
+        "replace": "if (t[j] === \"[\") depth = 1;"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "36-look-alike-ignored",
+    "why": "#2250: a look-alike status is passed over with no error.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "  if (words(asSeen(t)) !== words(t)) throw refuse();\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "37-look-alike-title",
+    "why": "#2250: a look-alike status shows as the title.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "STATUS_TITLE.test(asSeen(title)",
+        "replace": "STATUS_TITLE.test(title"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "38-tier-shows-status",
+    "why": "#2250: a status in the Tier cell shows as the tier.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "STATUS_SEARCH.exec(tierCell.text)?.index",
+        "replace": "undefined"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "39-indented-row-ends-table",
+    "why": "#2243: an indented row ends the table early.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "const TABLE_ROW = /^ {0,3}\\|/;",
+        "replace": "const TABLE_ROW = /^\\|/;"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "40-row-cap-gone",
+    "why": "#2261: a row built to be slow is parsed.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "if (lines[j]!.length > MAX_ROW) {",
+        "replace": "if (false) {"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "41-pending-reread",
+    "why": "#2258: the text before each bold is read again from the start.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "  scan.at = Math.max(from, to);\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "42-short-names-lost",
+    "why": "#2243: `website#340` gets no link.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "  const repo = SHORT_REPOS.get(name) ??",
+        "replace": "  const repo ="
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "43-no-cache",
+    "why": "#2244: every request reads GitHub.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog-source.ts",
+        "find": "last === null || now() - last.at >= ms",
+        "replace": "true"
+      }
+    ],
+    "test": ["tests/dashboard/backlog-source.test.ts", "cockpit/tests/triage/backlog.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "44-abort-dropped",
+    "why": "#2243: leaving the page leaves the request running.",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/backlog/BacklogSection.svelte",
+        "find": "      abort.abort();\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/triage/backlog.dom.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "45-year-hidden",
+    "why": "#2243: last year's status reads as this year's.",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/backlog/view.ts",
+        "find": "ymd.slice(0, 4) === thisYear",
+        "replace": "true"
+      }
+    ],
+    "test": "cockpit/tests/triage/backlog.ssr.test.ts",
     "expect": "red"
   }
 ]

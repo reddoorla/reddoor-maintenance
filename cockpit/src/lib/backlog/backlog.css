@@ -39,9 +39,15 @@
   color: var(--ink-muted);
   font-size: 0.85rem;
 }
+/* Three lines at most (the operator, 2026-12-26); the whole title is in BACKLOG.md. */
 .backlog-title {
   margin: 0.15rem 0 0;
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
 }
 .backlog-status {
   margin: 0.25rem 0 0;
