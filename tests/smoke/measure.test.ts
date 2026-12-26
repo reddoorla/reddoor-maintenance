@@ -762,11 +762,12 @@ describe("measure(): what #1892 left out (#1933)", () => {
 
   it("measures without a root that is gone by the time it is asked for, and ends the session", async () => {
     // Two closed roots: the first is gone, and the cut line in the second still counts.
-    await load(
-      section(
-        `<div></div><div></div><script>document.querySelectorAll("div > div").forEach((d, i) => { d.attachShadow({mode:"closed"}).innerHTML = i ? ${JSON.stringify(line(""))} : "Gone"; })</script>`,
-      ),
-    );
+    await load(section("<div></div><div></div>"));
+    await page.evaluate((cutLine) => {
+      document.querySelectorAll("div > div").forEach((d, i) => {
+        d.attachShadow({ mode: "closed" }).innerHTML = i ? cutLine : "Gone";
+      });
+    }, line(""));
     let asked = 0;
     let detached = 0;
     const real = page.context();
