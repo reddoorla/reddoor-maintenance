@@ -510,7 +510,7 @@ const STATED =
 /** Words that say the amount is a charge, not what something is sold for, or
  *  that point back at one ("cancellation fees, which start at $50"). */
 const CHARGE =
-  /\b(?:fees?|fine[sd]?|(?:sur)?charg\w*|debited|minimums?|billed|penalt\w*|cancel\w*|no[- ]?shows?|missed|late|resched\w*|overdue|returned|bounced|forfeit\w*|restocking|interest|deposits?|damages|restitution|assessments?|bill|pay|collect|rates?|prices?|amounts?|costs?|which|these|those|they|it)\b/i;
+  /\b(?:fees?|fine[sd]?|(?:sur)?charg\w*|debited|minimums?|billed|penalt\w*|cancel\w*|no[- ]?shows?|missed|late|resched\w*|overdue|returned|bounced|forfeit\w*|restocking|interest|deposits?|damages|restitution|bill|pay|collect|rates?|prices?|amounts?|costs?|which|these|those|they|it)\b/i;
 
 /** "Haircuts from $45": the words leading up to the amount state a price, and
  *  none of them is a charge. A penalty elsewhere in the sentence is then about
@@ -520,13 +520,17 @@ function statedPrice(lead: string): boolean {
 }
 
 /** A sentence about breaking a rule. Only after one of these words is "fines
- *  ranging from $5,000" or "no less than $1,000" a penalty (#2276): on its own
+ *  ranging from $5,000" a penalty (#2276): on its own
  *  "fines" is also herbs, a creek and crushed stone, each with a real price after
  *  it (#2273's review rounds 3 to 6). */
 const OFFENCE =
   /\b(?:violat(?:e|es|ed|ing|ions?|ors?)|penalt(?:y|ies)|misdemeanou?rs?|felon(?:y|ies)|unlawful|convict(?:ed|ions?)|statutes?)\b/i;
 const LEGAL_SUM =
-  /\b(?:fines?\s+(?:(?:of|ranging|range|starting|start|from|at|up|to|between|not|no|less|more|than|exceeding|over|as|high|can|may|be|reach|[$£€]\s?[\d,.]+)\s+)*|not?\s+(?:less|more)\s+than\s+)$/i;
+  /\b(?:fines?\s+(?:(?:of|ranging|range|starting|start|from|at|up|to|between|not|no|less|more|than|exceeding|over|as|high|can|may|be|reach|[$£€]\s?[\d,.]+)\s+)*)$/i;
+/** The floor a recited penalty names: "Penalties include civil suits for no less
+ *  than $1,000". Only after "penalty" itself: a law firm's fee is also "no less
+ *  than" something, beside the violation it defends. */
+const PENALTY_FLOOR = /\bpenalt(?:y|ies)\b.*\bnot?\s+less\s+than\s+$/is;
 
 type Span = { start: number; end: number };
 
@@ -560,6 +564,7 @@ function priceSignal(text: string): string | null {
         LEGAL_SUM.test(sentence.slice(Math.max(0, m.start - PRICE_WINDOW), m.start))
       )
         continue;
+      if (PENALTY_FLOOR.test(sentence.slice(Math.max(0, m.start - 300), m.start))) continue;
       const stated = statedPrice(lead);
 
       // Every price word with this amount in its window; one whose window holds
