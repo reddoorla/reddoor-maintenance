@@ -4,7 +4,9 @@ import type { AddressInfo } from "node:net";
 import { chromium } from "@playwright/test";
 import {
   declaredFormMissingDetail,
+  leftSiteDetail,
   offSiteRedirectDetail,
+  otherDeclaredFormMissingDetail,
   defaultFormRunner,
   formE2eAudit,
   FORM_E2E_TESTMODE_UNDECLARED_SUMMARY,
@@ -31,10 +33,16 @@ const contactPage = (opts: {
   autoSubmit: boolean;
   clientError: boolean;
   offHost: boolean;
+  statusVisible: boolean;
+  upload: boolean;
+  loadBeacon: boolean;
+  pixel: boolean;
+  copyTo: boolean;
 }) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Contact</title></head>
 <body>
-  <form id="contact" method="POST">
+  <form id="contact" method="POST"${opts.encoding === "file" && opts.native ? ' enctype="multipart/form-data"' : ""}>
+    ${opts.encoding === "file" ? '<input type="file" name="resume">' : ""}
     <input type="hidden" name="ts" value="1">
     <input type="text" name="bot-field" tabindex="-1" autocomplete="off" style="display:none">
     <input type="text" name="name" required>
@@ -55,8 +63,21 @@ const contactPage = (opts: {
     <textarea name="message" required></textarea>
     <button type="submit"${opts.disabledSubmit ? " disabled" : ""}>Send</button>
   </form>
-  <p role="status" id="ok" hidden>Thanks, we will be in touch.</p>
+  <p role="status" id="ok"${opts.statusVisible ? "" : " hidden"}>Thanks, we will be in touch.</p>
   <script>
+    if (${opts.loadBeacon ? "true" : "false"}) fetch("/beacon", { method: "POST", body: "ping" });
+    // A tracking pixel: a form of its own, sent to another host into a frame.
+    if (${opts.pixel ? "true" : "false"}) {
+      const p = document.createElement("form");
+      p.method = "POST";
+      p.action = location.origin.replace("127.0.0.1", "localhost") + "/beacon";
+      p.target = "pixel";
+      p.innerHTML = '<input type="hidden" name="uid" value="7">';
+      document.body.insertAdjacentHTML("beforeend", '<iframe name="pixel" hidden></iframe>');
+      document.body.append(p);
+      p.submit();
+      p.remove();
+    }
     const state = {};
     const f = document.getElementById("contact");
     const note = (e) => {
@@ -97,6 +118,11 @@ const contactPage = (opts: {
         s.hidden = false;
         // A same-site keepalive with no body, which is not the form's action.
         if (${opts.beacon ? "true" : "false"}) await fetch("/beacon", { method: "POST" });
+        if (${opts.upload ? "true" : "false"}) {
+          const d = new FormData();
+          d.append("shot", new File(["x".repeat(64)], "shot.png", { type: "image/png" }));
+          await fetch("/beacon", { method: "POST", body: d });
+        }
         return;
       }
       if (${opts.statusFirst ? "true" : "false"}) {
@@ -109,6 +135,13 @@ const contactPage = (opts: {
       const action = ${opts.offHost ? "true" : "false"}
         ? location.origin.replace("127.0.0.1", "localhost") + "/contact"
         : "/contact";
+      // A copy of the lead for a CRM on another host, beside the site's own POST.
+      if (${opts.copyTo ? "true" : "false"})
+        fetch(location.origin.replace("127.0.0.1", "localhost") + "/beacon", {
+          method: "POST",
+          mode: "no-cors",
+          body: new URLSearchParams(entries()),
+        });
       const r = await fetch(action, { method: "POST", body: encode() }).catch(() => ({ ok: false, clone: () => ({ json: async () => ({}) }) }));
       const failed = !r.ok || (await r.clone().json().catch(() => ({}))).type === "failure";
       if (!failed && ${opts.banner ? "true" : "false"}) {
@@ -159,7 +192,8 @@ const contactPage = (opts: {
       f.querySelector('[name="message"]').addEventListener("input", () => {
         if (sent) return;
         sent = true;
-        f.dispatchEvent(new Event("submit", { cancelable: true }));
+        if (${opts.native ? "true" : "false"}) f.submit();
+        else f.dispatchEvent(new Event("submit", { cancelable: true }));
       });
     }
   </script>
@@ -167,7 +201,7 @@ const contactPage = (opts: {
 </body></html>`;
 
 /** Which answers the cookie-consent gate offers (#1736). */
-type Consent = "both" | "acceptOnly" | "none" | "covered" | "lateButtons" | "accordion";
+type Consent = "both" | "acceptOnly" | "none" | "covered" | "lateButtons" | "accordion" | "form";
 
 /** gallerysonder's gate, reduced: a full-screen `role="dialog"` named "Cookie
  *  consent" that mounts on a timer (3 s there) over the whole page, so it
@@ -186,7 +220,10 @@ const consentGate = (offer: Consent) => `
         // An accordion toggle whose name mentions "necessary", before the real answer.
         (${JSON.stringify(offer)} === "accordion"
           ? '<button type="button">Strictly necessary cookies ▸</button><button type="button" data-answer="reject">Reject all</button>' : "") +
-        (["none", "accordion", "lateButtons"].includes(${JSON.stringify(offer)}) ? "" :
+        // "form": the answer is a form of its own, sent to the site (#1800).
+        (${JSON.stringify(offer)} === "form"
+          ? '<form><input type="hidden" name="cookies" value="no"><button type="submit" data-answer="reject">Reject</button></form>' : "") +
+        (["none", "accordion", "lateButtons", "form"].includes(${JSON.stringify(offer)}) ? "" :
           '<button type="button" data-answer="accept">Accept</button>' +
           (${JSON.stringify(offer)} === "both" || ${JSON.stringify(offer)} === "covered"
             ? '<button type="button" data-answer="reject">Reject</button>' : "") +
@@ -203,6 +240,10 @@ const consentGate = (offer: Consent) => `
         gate.style.opacity = "0.5";
         setTimeout(() => gate.remove(), 600);
       });
+      gate.addEventListener("submit", (e) => {
+        e.preventDefault();
+        fetch("/consent", { method: "POST", body: new URLSearchParams(new FormData(e.target)) });
+      });
       document.body.appendChild(gate);
       // The shell first, its buttons 300 ms later, as some consent managers mount.
       if (${JSON.stringify(offer)} === "lateButtons") setTimeout(() => {
@@ -216,7 +257,15 @@ const consentGate = (offer: Consent) => `
  *  waiting on the button, as gallerysonder's does. With `reload`, answering it
  *  reloads the page (once per tab), as some consent managers do, so the click
  *  that follows meets a fresh form with no fills and no marker (#1736 review). */
-const lateGatePage = (gateAfterMs: number, reload: boolean) => `<!doctype html>
+const lateGatePage = (
+  gateAfterMs: number,
+  reload: boolean,
+  forgets: boolean,
+  slow: boolean,
+  onTyped: boolean,
+  hydratesAfterMs: number,
+  leavesAfterMs: number | undefined,
+) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Contact</title></head>
 <body>
   <form id="contact" method="POST">
@@ -229,13 +278,18 @@ const lateGatePage = (gateAfterMs: number, reload: boolean) => `<!doctype html>
     // Enabled 500 ms after the gate mounts, so the probe's click is already
     // waiting on it when the gate lands, as gallerysonder's 3 s gate meets it.
     setTimeout(() => (f.querySelector("button").disabled = false), ${gateAfterMs} + 500);
-    f.addEventListener("submit", async (e) => {
+    const hydrate = () => f.addEventListener("submit", async (e) => {
       e.preventDefault();
       const body = Object.fromEntries(new FormData(f));
       const r = await fetch("/contact", { method: "POST", body: JSON.stringify(body) });
       if (r.ok) document.getElementById("ok").hidden = false;
     });
-    if (!sessionStorage.getItem("answered")) setTimeout(() => {
+    if (${hydratesAfterMs} === 0) hydrate();
+    else setTimeout(() => {
+      hydrate();
+      document.documentElement.dataset.hydrated = "";
+    }, ${hydratesAfterMs});
+    const mountGate = () => setTimeout(() => {
       const gate = document.createElement("div");
       gate.setAttribute("role", "dialog");
       gate.setAttribute("aria-label", "Cookie consent");
@@ -243,13 +297,20 @@ const lateGatePage = (gateAfterMs: number, reload: boolean) => `<!doctype html>
       gate.innerHTML = '<p>We use cookies.</p><button type="button">Accept</button><button type="button">Reject</button>';
       gate.addEventListener("click", (e) => {
         if (e.target.tagName !== "BUTTON") return;
-        sessionStorage.setItem("answered", "1");
+        if (!${forgets}) sessionStorage.setItem("answered", "1");
         if (${reload ? "true" : "false"}) location.reload();
         else gate.remove();
       });
       document.body.appendChild(gate);
     }, ${gateAfterMs});
+    if (${leavesAfterMs !== undefined} && sessionStorage.getItem("answered"))
+      setTimeout(() => (location = location.href.replace("127.0.0.1", "localhost")), ${leavesAfterMs ?? 0});
+    if (!sessionStorage.getItem("answered")) {
+      if (${onTyped}) f.querySelector("textarea").addEventListener("input", mountGate, { once: true });
+      else mountGate();
+    }
   </script>
+  ${slow ? '<script src="/slow.js"></script>' : ""}
 </body></html>`;
 
 type Hydration = {
@@ -355,7 +416,28 @@ type Fixture = {
   /** A cookie-consent gate mounts over the page 300 ms after load (#1736). */
   consent?: Consent;
   /** Serve lateGatePage instead: its gate mounts after this many ms. */
-  lateGate?: { afterMs: number; reload: boolean };
+  lateGate?: {
+    afterMs: number;
+    reload: boolean;
+    forgets?: boolean;
+    slowScriptMs?: number;
+    onTyped?: boolean;
+    hydratesAfterMs?: number;
+    /** After the reload, the page moves to localhost this long after it loads. */
+    leavesAfterMs?: number;
+  };
+  /** The action answers 308 to /act on this host, which gives the real answer (#1817). */
+  redirectPost?: "same" | "other";
+  /** The role="status" region is visible from the start (#1818). */
+  statusVisible?: boolean;
+  /** With clientError: the page uploads a file to /beacon after it (#1820). */
+  upload?: boolean;
+  /** The page posts a beacon as it loads (#1803). */
+  loadBeacon?: boolean;
+  /** The page submits a form of its own to another host as it loads. */
+  pixel?: boolean;
+  /** The page also posts a copy of the lead to another host. */
+  copyTo?: boolean;
   /** The form is removed 200 ms after load: on the first load of /contact
    *  only, or on every load (#1737). */
   vanish?: "once" | "always";
@@ -377,6 +459,17 @@ type Fixture = {
   pagesDown?: boolean;
   /** `/` answers this status with a page carrying no form (200: a formless home page). */
   rootPlain?: number;
+  /** Formless pages by path: the status each answers, or "hang" for no answer. */
+  plain?: Record<string, number | "hang">;
+  /** movedTo answers 503 this many times before it serves the form (#1999). */
+  movedFails?: number;
+  /** This path serves the contact form too, beside /contact (#2002). */
+  alsoFormAt?: string;
+  /** /contact's page moves itself to the same path on localhost, another host,
+   *  this many ms after load (#2001). */
+  leaveAfterMs?: number;
+  /** /contact serves this body instead. */
+  body?: string;
 };
 
 let server: Server;
@@ -385,9 +478,30 @@ let fixture: Fixture;
 let posts: Posted[];
 let healthReads = 0;
 let contactLoads = 0;
+let movedLoads = 0;
+/** When the last page's blocking script was served, and when the last POST came. */
+let parsedAt = 0;
+let postedAt = 0;
+/** What was typed on localhost, a host the probe must not touch (#2001). */
+let typedElsewhere: string[] = [];
 
 beforeAll(async () => {
   server = createServer((req, res) => {
+    const plain = req.method === "GET" ? fixture.plain?.[req.url ?? ""] : undefined;
+    if (plain === "hang") return;
+    if (plain !== undefined) {
+      res.writeHead(plain, { "content-type": "text/html; charset=utf-8" });
+      res.end("<!doctype html><p>About us.</p>");
+      return;
+    }
+    if (req.method === "GET" && fixture.movedTo && req.url === fixture.movedTo) {
+      movedLoads++;
+      if (movedLoads <= (fixture.movedFails ?? 0)) {
+        res.writeHead(503);
+        res.end();
+        return;
+      }
+    }
     if (req.method === "GET" && req.url === "/sitemap.xml" && fixture.sitemap) {
       res.writeHead(200, { "content-type": "application/xml" });
       res.end(
@@ -414,7 +528,7 @@ beforeAll(async () => {
       res.end('<!doctype html><p>Call us.</p><a href="mailto:info@example.com">Email</a>');
       return;
     }
-    if (req.method === "GET" && fixture.movedTo && req.url === fixture.movedTo)
+    if (req.method === "GET" && req.url && [fixture.movedTo, fixture.alsoFormAt].includes(req.url))
       req.url = "/contact";
     if (req.method === "GET" && req.url === "/health") {
       healthReads++;
@@ -450,12 +564,34 @@ beforeAll(async () => {
         return;
       }
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      if (fixture.body) {
+        res.end(fixture.body);
+        return;
+      }
+      if (fixture.leaveAfterMs !== undefined && req.headers.host?.startsWith("127.0.0.1"))
+        res.write(
+          `<script>setTimeout(() => (location = location.href.replace("127.0.0.1", "localhost")), ${fixture.leaveAfterMs})</script>`,
+        );
+      if (fixture.leaveAfterMs !== undefined && !req.headers.host?.startsWith("127.0.0.1"))
+        res.write(
+          '<script>addEventListener("input", () => fetch("/typed", { method: "POST" }), true)</script>',
+        );
       if (fixture.hydration) {
         res.end(hydratingPage(fixture.hydration, fixture.banner));
         return;
       }
       if (fixture.lateGate) {
-        res.end(lateGatePage(fixture.lateGate.afterMs, fixture.lateGate.reload));
+        res.end(
+          lateGatePage(
+            fixture.lateGate.afterMs,
+            fixture.lateGate.reload,
+            fixture.lateGate.forgets ?? false,
+            fixture.lateGate.slowScriptMs !== undefined,
+            fixture.lateGate.onTyped ?? false,
+            fixture.lateGate.hydratesAfterMs ?? 0,
+            fixture.lateGate.leavesAfterMs,
+          ),
+        );
         return;
       }
       res.end(
@@ -476,13 +612,32 @@ beforeAll(async () => {
           autoSubmit: fixture.autoSubmit ?? false,
           clientError: fixture.clientError ?? false,
           offHost: fixture.offHost ?? false,
+          statusVisible: fixture.statusVisible ?? false,
+          upload: fixture.upload ?? false,
+          loadBeacon: fixture.loadBeacon ?? false,
+          pixel: fixture.pixel ?? false,
+          copyTo: fixture.copyTo ?? false,
         }),
       );
+      return;
+    }
+    if (req.method === "GET" && req.url === "/slow.js") {
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "text/javascript" });
+        res.end("");
+        parsedAt = Date.now();
+      }, fixture.lateGate?.slowScriptMs ?? 0);
       return;
     }
     if (req.method === "GET" && req.url === "/thanks") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end('<!doctype html><p role="status">Thanks, we will be in touch.</p>');
+      return;
+    }
+    if (req.method === "POST" && req.url === "/typed") {
+      typedElsewhere.push("typed");
+      res.writeHead(204);
+      res.end();
       return;
     }
     if (req.method === "POST" && req.url === "/beacon") {
@@ -493,9 +648,25 @@ beforeAll(async () => {
       });
       return;
     }
-    if (req.method === "POST" && req.url === "/contact") {
+    if (req.method === "POST" && req.url === "/consent") {
+      req.resume();
+      setTimeout(() => {
+        res.writeHead(204);
+        res.end();
+      }, 600);
+      return;
+    }
+    if (req.method === "POST" && req.url === "/contact" && fixture.redirectPost) {
+      req.resume();
+      const to = fixture.redirectPost === "same" ? base : base.replace("127.0.0.1", "localhost");
+      res.writeHead(308, { location: `${to}act` });
+      res.end();
+      return;
+    }
+    if (req.method === "POST" && (req.url === "/contact" || req.url === "/act")) {
       let raw = "";
       req.on("data", (c) => (raw += c));
+      postedAt = Date.now();
       req.on("end", () => {
         try {
           posts.push(JSON.parse(raw) as Posted);
@@ -561,6 +732,8 @@ async function submit(f: Fixture, opts: RunnerOpts = FAST) {
   fixture = f;
   posts = [];
   contactLoads = 0;
+  movedLoads = 0;
+  typedElsewhere = [];
   runner = await defaultFormRunner(opts);
   return runner.submit({ baseUrl: base, testMode: true, testSitekey: "1x00000000000000000000AA" });
 }
@@ -828,6 +1001,72 @@ describe("form-e2e live runner — a pass needs the marker POST to have answered
     );
   }, 20_000);
 
+  it("judges the answer a 308 leads to, not the 308 (#1817)", async () => {
+    const good = await submit({ health: DECLARED, banner: true, redirectPost: "same" });
+    expect(good).toMatchObject({ success: true });
+    const bad = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        statusOnError: true,
+        redirectPost: "same",
+        postStatus: 500,
+      },
+      FAST_FAIL,
+    );
+    expect(bad).toMatchObject({ success: false });
+    expect((bad as { detail?: string }).detail).toContain("POST 500");
+  }, 90_000);
+
+  // A native form: for a fetch, Chromium drops the refused hop from its events in about
+  // four runs of ten, so the host is not always known.
+  it("names the host a 308 sent the POST to (#1817)", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, native: true, redirectPost: "other" },
+      FAST_FAIL,
+    );
+    expect((out as { detail?: string }).detail).toMatch(/the marked POST went to localhost:/);
+  }, 90_000);
+
+  it("does not say the answer came late when the status region was always showing (#1818)", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, statusVisible: true, postStatus: 500, postDelayMs: 600 },
+      FAST_FAIL,
+    );
+    expect((out as { detail?: string }).detail).toContain("POST 500");
+    expect((out as { detail?: string }).detail).not.toContain("answered after the status showed");
+  }, 90_000);
+
+  it("a native multipart form with a file field passes (#1819)", async () => {
+    const out = await submit({ health: DECLARED, banner: true, native: true, encoding: "file" });
+    expect(out).toMatchObject({ formPresent: true, success: true });
+    expect(posts).toHaveLength(1);
+  }, 90_000);
+
+  it("no banner and a POST that never answers: says it was sent (#1819)", async () => {
+    const out = await submit({ health: DECLARED, banner: false, postDelayMs: 10_000 }, FAST_FAIL);
+    expect((out as { detail?: string }).detail).toContain(
+      "no success banner after submit — the POST was sent but got no answer",
+    );
+  }, 90_000);
+
+  it("a file upload beside a form with no file field is not the action (#1820)", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, clientError: true, upload: true },
+      FAST_FAIL,
+    );
+    expect(out).toMatchObject({ success: false });
+    expect((out as { detail?: string }).detail).toContain("no POST was sent");
+  }, 90_000);
+
+  it("an unanswered POST is not blamed on a copy the page sent to another host", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: false, postDelayMs: 10_000, copyTo: true },
+      FAST_FAIL,
+    );
+    expect((out as { detail?: string }).detail).toContain("the POST was sent but got no answer");
+  }, 90_000);
+
   it("a marked POST to another host fails, and the detail names that host", async () => {
     const out = await submit(
       { health: DECLARED, banner: true, statusFirst: true, offHost: true },
@@ -943,6 +1182,25 @@ describe("form-e2e live runner — a site that declares no form (forms.none)", (
     const out = await submit({ health: NONE, banner: true, contactAbsent: true, rootForm: true });
     expect(out).toEqual({ testModeUndeclared: true, declaredNone: { formAt: base } });
     expect(posts).toHaveLength(0);
+  }, 90_000);
+
+  it("a /contact answering 410 is gone, like a 404: the look goes on and earns n/a (#1991)", async () => {
+    const out = await submit({ health: NONE, banner: true, plain: { "/contact": 410, "/": 200 } });
+    expect(out).toMatchObject({ formPresent: false, discoveredLooked: 0 });
+  }, 90_000);
+
+  it("a sitemap none of whose routes load is unverified, not n/a (#1997)", async () => {
+    const out = await submit({
+      health: NONE,
+      banner: true,
+      contactAbsent: true,
+      sitemap: ["/", "/join"],
+      plain: { "/": 200, "/join": 503 },
+    });
+    expect(out).toEqual({
+      testModeUndeclared: true,
+      declaredNone: { unverified: "/join did not load" },
+    });
   }, 90_000);
 
   it("/contact gone and / answering 503 is unverified, not n/a", async () => {
@@ -1211,13 +1469,82 @@ describe("form-e2e live runner — a cookie-consent gate over the form (#1736)",
   }, 90_000);
 
   it("a late gate that reloads the page on its answer never lets an unmarked form through", async () => {
-    await submit(
+    const out = await submit(
       { health: DECLARED, banner: true, lateGate: { afterMs: 1500, reload: true } },
       { ...FAST, submitTimeoutMs: 8000 },
     );
+    // The reload emptied the form; it was filled again before the click (#1800).
+    expect(out).toMatchObject({ success: true, consentAnswered: "Reject" });
+    expect(out).not.toHaveProperty("refilled");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ email: "monitor+e2e@reddoorla.com" });
     // Whatever the click sent after the reload, it carried the marker.
     for (const p of posts) expect(p.testMode).toBe("true");
     expect(posts.length).toBeGreaterThan(0);
+  }, 90_000);
+
+  // The gate mounts once the message is typed, so on a slow runner too it is the dry
+  // run that meets it, not a fill.
+  it("a reload that is still parsing is waited for, then hydration and the settle again (#1800)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        lateGate: { afterMs: 100, onTyped: true, reload: true, slowScriptMs: 1200 },
+      },
+      { hydrationTimeoutMs: 700, settleMs: 900, submitTimeoutMs: 8000 },
+    );
+    expect(out).toMatchObject({ success: true, consentAnswered: "Reject" });
+    // 700 + 900 after the parse; the fixture writes no hydration marker.
+    expect(postedAt - parsedAt).toBeGreaterThan(1550);
+  }, 90_000);
+
+  it("a gate already up when the fills start may reload the page: hydration is waited for again (#1800)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        lateGate: { afterMs: 50, reload: true, hydratesAfterMs: 1500 },
+      },
+      { hydrationTimeoutMs: 8000, settleMs: FAST_SETTLE_MS, submitTimeoutMs: 8000 },
+    );
+    expect(out).toMatchObject({ success: true, consentAnswered: "Reject" });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ email: "monitor+e2e@reddoorla.com", testMode: "true" });
+  }, 90_000);
+
+  it("a gate that reloads and forgets its answer is named, not reported as answered (#1800)", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, lateGate: { afterMs: 300, reload: true, forgets: true } },
+      FAST_FAIL,
+    );
+    expect(out).toMatchObject({ success: false, consentUnanswered: true });
+    expect((out as { detail?: string }).detail).toContain("came back after it was answered");
+    expect(posts).toHaveLength(0);
+  }, 90_000);
+
+  it("does not take the consent form's own POST for the action's (#1800)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        statusFirst: true,
+        consent: "form",
+        postStatus: 500,
+        postDelayMs: 1500,
+      },
+      FAST_FAIL,
+    );
+    expect(out).toMatchObject({ success: false, consentAnswered: "Reject" });
+    expect((out as { detail?: string }).detail).toContain("POST 500");
+  }, 90_000);
+
+  it("marks a form the site submits with form.submit(), which fires no event (#1800)", async () => {
+    await submit(
+      { health: DECLARED, banner: true, autoSubmit: true, native: true },
+      { ...FAST_FAIL, fillTimeoutMs: 300 },
+    );
+    expect(String(posts[0]?.unparsed)).toContain("testMode=true");
   }, 90_000);
 
   it("a gate whose buttons arrive after its shell is still answered", async () => {
@@ -1294,8 +1621,27 @@ describe("form-e2e live runner — a refusal to click is retried once on a fresh
     expect(posts).toHaveLength(1);
     expect(contactLoads).toBe(1);
     expect((out as { detail?: string }).detail).toContain(
-      "the page made a same-site POST, so no retry",
+      "the page may already have sent the form, so no retry",
     );
+  }, 90_000);
+
+  it("still retries when the page's only POST was an analytics beacon (#1803)", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, vanish: "once", loadBeacon: true },
+      NO_FIELD,
+    );
+    expect(out).toMatchObject({ formPresent: true, success: true });
+    expect(out).toHaveProperty("retried");
+    expect(posts).toHaveLength(1);
+  }, 90_000);
+
+  it("still retries when the page sent a tracking pixel's form to another host", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, vanish: "once", pixel: true },
+      NO_FIELD,
+    );
+    expect(out).toMatchObject({ formPresent: true, success: true });
+    expect(posts).toHaveLength(1);
   }, 90_000);
 
   it("names the checks that threw, which a refusal used to swallow", async () => {
@@ -1381,6 +1727,7 @@ describe("form-e2e live runner — a form off /contact: submitted when declared,
       banner: true,
       movedTo: "/join-the-team",
       sitemap: ["/", "/contact", "/about"],
+      plain: { "/about": 200 },
     });
     expect(out).toEqual({
       formPresent: false,
@@ -1388,6 +1735,177 @@ describe("form-e2e live runner — a form off /contact: submitted when declared,
       discoveredLooked: 1,
     });
     expect(posts).toHaveLength(0);
+  }, 90_000);
+
+  it("counts only the discovered routes that loaded, and says how many there were (#1997)", async () => {
+    const out = await submit({
+      health: DECLARED,
+      banner: true,
+      movedTo: "/elsewhere",
+      sitemap: ["/about", "/gone", "/slow"],
+      plain: { "/about": 200, "/": 200, "/slow": 503 },
+    });
+    expect(out).toMatchObject({ formPresent: false, discoveredLooked: 1, discoveredTotal: 3 });
+  }, 90_000);
+
+  it("a sitemap of only stale entries (404) is still n/a", async () => {
+    const out = await submit({
+      health: DECLARED,
+      banner: true,
+      movedTo: "/elsewhere",
+      sitemap: ["/gone"],
+      plain: { "/": 200 },
+    });
+    expect(out).toMatchObject({ formPresent: false, discoveredLooked: 0, discoveredTotal: 1 });
+  }, 90_000);
+
+  it("a contact route or a whole sitemap that did not load is no n/a: it names them (#1997)", async () => {
+    const plain = { "/": 200 } as const;
+    expect(
+      await submit({ health: DECLARED, banner: true, plain: { ...plain, "/contact": 503 } }),
+    ).toEqual({ routesUnread: ["/contact"] });
+    expect(
+      await submit({
+        health: DECLARED,
+        banner: true,
+        contactAbsent: true,
+        sitemap: ["/join"],
+        plain: { ...plain, "/join": 500 },
+      }),
+    ).toEqual({ routesUnread: ["/join"] });
+  }, 90_000);
+
+  it("stops discovery at its time budget, and calls what it did not reach unread (#2005)", async () => {
+    const started = Date.now();
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        contactAbsent: true,
+        sitemap: ["/a", "/b", "/c"],
+        plain: { "/": 200, "/a": "hang", "/b": "hang", "/c": "hang" },
+      },
+      { ...FAST, discoveryBudgetMs: 1500 },
+    );
+    expect(out).toEqual({ routesUnread: ["/a", "/b", "/c"] });
+    expect(Date.now() - started).toBeLessThan(20_000);
+  }, 90_000);
+
+  it("one route that loaded does not make up for the routes the budget cut off", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        contactAbsent: true,
+        sitemap: ["/about", "/b", "/c"],
+        plain: { "/": 200, "/about": 200, "/b": "hang", "/c": "hang" },
+      },
+      { ...FAST, discoveryBudgetMs: 3000 },
+    );
+    expect(out).toEqual({ routesUnread: ["/b", "/c"] });
+  }, 90_000);
+
+  it("looks at a declared route once more before it calls the form lost (#1999)", async () => {
+    const out = await submit({ health: PATHS, banner: true, ...MOVED, movedFails: 1 });
+    expect(out).toMatchObject({ formPresent: true, success: true, formAt: "/join-the-team" });
+    expect(posts).toHaveLength(1);
+  }, 90_000);
+
+  it("submits a form whose email field is spelled Email with no type (#2000)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        body: `<!doctype html><form><input name="Email" required><button type="submit">Send</button></form>
+        <p role="status" hidden>Thanks</p><script>
+        document.forms[0].addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await fetch("/contact", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+          document.querySelector("[role=status]").hidden = false;
+        });</script>`,
+      },
+      { ...FAST, fillTimeoutMs: 300 },
+    );
+    expect(out).toMatchObject({ formPresent: true, success: true });
+    expect(posts[0]).toMatchObject({ Email: "monitor+e2e@reddoorla.com", testMode: "true" });
+  }, 90_000);
+
+  it("fills the field spelled email, not an EMAIL newsletter box above it (#2000)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        body: `<!doctype html><form><input name="EMAIL"><input name="email"><button type="submit">Send</button></form>
+        <p role="status" hidden>Thanks</p><script>
+        document.forms[0].addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await fetch("/contact", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+          document.querySelector("[role=status]").hidden = false;
+        });</script>`,
+      },
+      { ...FAST, fillTimeoutMs: 300 },
+    );
+    expect(out).toMatchObject({ success: true });
+    expect(posts[0]).toMatchObject({ EMAIL: "", email: "monitor+e2e@reddoorla.com" });
+  }, 90_000);
+
+  it("says a declared route's form has no email field, not that there is no form (#2000)", async () => {
+    const out = await submit({
+      health: { ok: true, forms: { ...PATHS.forms, paths: ["/contact"] } },
+      banner: true,
+      body: "<!doctype html><form><input name=q></form>",
+    });
+    expect(out).toMatchObject({ success: false });
+    expect("detail" in out && out.detail).toBe(
+      declaredFormMissingDetail(["/contact"], ["/contact"]),
+    );
+    expect("detail" in out && out.detail).toMatch(/no email field/);
+  }, 90_000);
+
+  // localhost serves the known-good form too, so a probe that stayed on the page
+  // would fill and post it there.
+  it.each([
+    ["before the fills", 150, { ...FAST, hydrationTimeoutMs: 2500 }],
+    ["during the settle", 1500, { ...FAST, settleMs: 2500 }],
+  ])(
+    "does not type or click on a page that moved to another host %s (#2001)",
+    async (_l, ms, opts) => {
+      const out = await submit({ health: DECLARED, banner: true, leaveAfterMs: ms }, opts);
+      expect(out).toMatchObject({ formPresent: true, success: false });
+      expect("detail" in out && out.detail).toBe(leftSiteDetail(`localhost:${new URL(base).port}`));
+      expect(posts).toHaveLength(0);
+      expect(typedElsewhere).toEqual([]);
+    },
+    90_000,
+  );
+
+  it("does not click on a page that left during the settle after a reload (#2001)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        lateGate: { afterMs: 100, onTyped: true, reload: true, leavesAfterMs: 1500 },
+      },
+      { ...FAST, settleMs: 2500 },
+    );
+    expect(out).toMatchObject({ formPresent: true, success: false });
+    expect("detail" in out && out.detail).toBe(leftSiteDetail(`localhost:${new URL(base).port}`));
+    expect(posts).toHaveLength(0);
+  }, 90_000);
+
+  it("loads the other declared routes when /contact has a form, and submits only /contact (#2002)", async () => {
+    const out = await submit({ health: PATHS, banner: true, alsoFormAt: "/join-the-team" });
+    expect(out).toMatchObject({ success: true, declaredSeen: ["/join-the-team"] });
+    expect(posts).toHaveLength(1);
+  }, 90_000);
+
+  it("fails when /contact works and another declared route lost its form (#2002)", async () => {
+    const out = await submit({ health: PATHS, banner: true });
+    expect(out).toMatchObject({ formPresent: true, success: false });
+    expect("detail" in out && out.detail).toBe(
+      otherDeclaredFormMissingDetail("/contact", ["/join-the-team"]),
+    );
+    expect(posts).toHaveLength(1);
   }, 90_000);
 
   it("fails, sending nothing, when the declared route has no form (here a 404)", async () => {

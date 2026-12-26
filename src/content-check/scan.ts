@@ -1052,6 +1052,13 @@ export function scanParsed(parsed: Parsed, opts: ScanOptions = {}): FileScan {
           exported: chain[i - 3]?.node.type === "ExportNamedDeclaration",
         };
       }
+      // An enum is read as an object is: `doc.title || Defaults.title`.
+      if (parent.type === "TSEnumDeclaration") {
+        return {
+          name: (parent.id as Node).name as string,
+          exported: chain[i - 2]?.node.type === "ExportNamedDeclaration",
+        };
+      }
     }
     return undefined;
   }
@@ -1431,8 +1438,11 @@ export function scanParsed(parsed: Parsed, opts: ScanOptions = {}): FileScan {
       ) {
         continue;
       }
-      if (parent.type === "Property" && key === "value") {
-        const k = parent.key as Node;
+      if (
+        (parent.type === "Property" && key === "value") ||
+        (parent.type === "TSEnumMember" && key === "initializer")
+      ) {
+        const k = (parent.type === "TSEnumMember" ? parent.id : parent.key) as Node;
         const name = k.type === "Identifier" ? (k.name as string) : literalText(k);
         return { name };
       }
@@ -1626,6 +1636,8 @@ export function scanParsed(parsed: Parsed, opts: ScanOptions = {}): FileScan {
     for (let i = chain.length - 1; i > 0; i--) {
       const parent = chain[i - 1]!.node;
       const key = chain[i]!.key;
+      // An enum member's value is a string the code uses, not a type (#2233).
+      if (parent.type === "TSEnumMember" && key === "initializer") break;
       if (parent.type.startsWith("TS") && !TRANSPARENT.has(parent.type)) return;
       if (
         parent.type === "ImportDeclaration" ||
@@ -1982,6 +1994,10 @@ export function scanParsed(parsed: Parsed, opts: ScanOptions = {}): FileScan {
         break;
       case "AssignmentExpression":
         onAssignment(node, chain);
+        break;
+      case "TSModuleDeclaration": // `declare global`, `declare module "x"`
+      case "TSEnumDeclaration":
+        if (node.declare) return; // a type: it names values made elsewhere
         break;
       case "Identifier":
         onIdentifier(node, chain);

@@ -135,7 +135,7 @@
     "edits": [
       {
         "file": "src/recipes/launch-check.ts",
-        "find": "  return (text.match(PLACEHOLDER) ?? []).find((p) => !HIDDEN_EMAIL.test(p)) ?? null;\n",
+        "find": "  return (text.match(PLACEHOLDER) ?? []).find((p) => !NOT_A_PLACEHOLDER.test(p)) ?? null;\n",
         "replace": "  return null;\n"
       }
     ],
@@ -148,8 +148,8 @@
     "edits": [
       {
         "file": "src/recipes/launch-check.ts",
-        "find": "const PLACEHOLDER = /\\[[^[\\]\\n]*[a-z][^[\\]\\n]*\\]/gi;\n",
-        "replace": "const PLACEHOLDER = /\\[[^[\\]]*[a-z][^[\\]]*\\]/gi;\n"
+        "find": "/\\[[^[\\]\\n]*(?:[a-z]|__)[^[\\]\\n]*\\]|",
+        "replace": "/\\[[^[\\]]*(?:[a-z]|__)[^[\\]]*\\]|"
       }
     ],
     "test": "tests/recipes/launch-check.test.ts",
@@ -161,7 +161,7 @@
     "edits": [
       {
         "file": "src/recipes/launch-check.ts",
-        "find": "  for (const el of root.querySelectorAll(\"script, style, template, noscript\")) el.remove();\n",
+        "find": "  for (const el of root.querySelectorAll(\n    \"script, style, template, noscript, label, legend, textarea, select\",\n  )) {\n    el.remove();\n  }\n",
         "replace": ""
       }
     ],
@@ -267,6 +267,461 @@
         "file": "src/recipes/launch-check.ts",
         "find": "    if (value.trim() === \"\") return true; // resolves to the page itself, but names nothing\n",
         "replace": ""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-other-project-passes",
+    "why": "A domain on another Netlify project passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "if (!domains.some((d) => plainHost(d) === own)) {",
+        "replace": "if (domains.length === 0) {"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-no-token-ok",
+    "why": "A run with no Netlify token never looks and says ok",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "return line(\"url\", \"unverified\", `${answered}: no Netlify token here`);",
+        "replace": "return line(\"url\", \"ok\", `${answered}: no Netlify token here`);"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-no-id-ok",
+    "why": "A row with no netlify_id passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "if (netlifyId === \"\") return line(\"url\", \"unverified\"",
+        "replace": "if (netlifyId === \"\") return line(\"url\", \"ok\""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-api-down-ok",
+    "why": "A failed Netlify read passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "    return line(\"url\", \"unverified\", `${answered}: ${errorText(e)}`);",
+        "replace": "    return line(\"url\", \"ok\", `${answered}: ${errorText(e)}`);"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-base-ignored",
+    "why": "A canonical is resolved against the page, not <base href>",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "const base = documentBase(home.body, home.url || row.url);",
+        "replace": "const base = home.url || row.url;"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-schemeless",
+    "why": "A canonical with no scheme reads as a path on the site",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "    if (isSchemelessHost(value)) return true;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-schemeless-file",
+    "why": "index.html reads as a host",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": " &&\n    !/\\.([sx]?html?|php|aspx?|jsp|cfm)$/i.test(first)",
+        "replace": ""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-rel-exact",
+    "why": "rel must be canonical alone",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": ".split(/\\s+/);\n      return rel.includes(\"canonical\")",
+        "replace": ";\n      return rel === \"canonical\""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-curly",
+    "why": "{{company}} passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "|\\{\\{[^{}\\n]*\\}\\}",
+        "replace": ""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-blank",
+    "why": "[____] passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "(?:[a-z]|__)",
+        "replace": "[a-z]"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-tbd",
+    "why": "TBD passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "|\\bTBD\\b",
+        "replace": ""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-br",
+    "why": "A placeholder that wraps passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "  for (const br of root.querySelectorAll(\"br\")) br.replaceWith(\" \");\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-sic",
+    "why": "[sic] is a placeholder",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "|sic\\.?",
+        "replace": ""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-form-prompts",
+    "why": "A form prompt is a placeholder",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "noscript, label, legend, textarea, select",
+        "replace": "noscript"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-inline-button",
+    "why": "An inline bracket button is a placeholder",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": ".some((part) => part.text.trim() === \"[\")) el.remove();",
+        "replace": ".some(() => false)) el.remove();"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-every-link-dropped",
+    "why": "A placeholder inside a link passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "if (el.querySelectorAll(\"*\").some((part) => part.text.trim() === \"[\")) el.remove();",
+        "replace": "el.remove();"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-template-noscript",
+    "why": "template and noscript text is page text",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "\"script, style, template, noscript, label",
+        "replace": "\"script, style, label"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-ga-failover",
+    "why": "The GA read brings a second subject",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check-io.ts",
+        "find": "subjects: [subject], keyPath",
+        "replace": "subjects: [subject, \"reports@reddoorla.com\"], keyPath"
+      }
+    ],
+    "test": "tests/recipes/launch-check-io.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-search-failover",
+    "why": "The Search Console read brings a second subject",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check-io.ts",
+        "find": "            subjects: [subject],\n",
+        "replace": "            subjects: [subject, \"reports@reddoorla.com\"],\n"
+      }
+    ],
+    "test": "tests/recipes/launch-check-io.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-token-unwired",
+    "why": "The real run never reads Netlify",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check-io.ts",
+        "find": "netlifyDomainsRead(process.env.NETLIFY_PAT, fetch)",
+        "replace": "netlifyDomainsRead(undefined, fetch)"
+      }
+    ],
+    "test": "tests/recipes/launch-check-io.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-refusal-is-empty",
+    "why": "A Netlify refusal is not an error",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check-io.ts",
+        "find": "if (!res.ok) throw new Error(`Netlify",
+        "replace": "if (res.status >= 500) throw new Error(`Netlify"
+      }
+    ],
+    "test": "tests/recipes/launch-check-io.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2364-turso-untrimmed",
+    "why": "The sweeps get a padded Git repo",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "gitRepo: trimToNull(r.git_repo)",
+        "replace": "gitRepo: str(r.git_repo)"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-suffix-host",
+    "why": "A project owning only a subdomain of the host passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "plainHost(d) === own)",
+        "replace": "plainHost(d).endsWith(own))"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-www-twin",
+    "why": "A project owning only the www twin passes",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "plainHost(d) === own)",
+        "replace": "siteHostnames(own).includes(plainHost(d)))"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-host-raw",
+    "why": "Case, spaces and a trailing dot make a domain another one",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "plainHost(d) === own)",
+        "replace": "d === own)"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-form-whole",
+    "why": "A page-wide form hides the draft",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "noscript, label, legend",
+        "replace": "noscript, form, label, legend"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-select-kept",
+    "why": "A select's prompt reads as a placeholder",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "legend, textarea, select\"",
+        "replace": "legend, textarea\""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-links-only",
+    "why": "A bracket-styled button reads as a placeholder",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "querySelectorAll(\"a, button\")",
+        "replace": "querySelectorAll(\"a\")"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-dead-link",
+    "why": "A blank somebody linked is taken for a styled button",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "    if (el.rawTagName.toLowerCase() === \"a\" && /^(?:mailto:|tel:|$)/i.test(href)) continue;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-tbd-in-word",
+    "why": "TBD inside a word is a placeholder",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "|\\bTBD\\b",
+        "replace": "|TBD"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-file-html-only",
+    "why": "Only html names are files",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "\\.([sx]?html?|php|aspx?|jsp|cfm)$",
+        "replace": "\\.(html)$"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-host-untrimmed",
+    "why": "A host with spaces round it is a path",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "const first = value.trim().split",
+        "replace": "const first = value.split"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-base-template",
+    "why": "A base in a template counts",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": ".find((el) => !el.closest(\"template\"))",
+        "replace": ".find(() => true)"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-base-data",
+    "why": "A data: base counts",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "/^https?:$/.test(base.protocol) ? base.href : servedFrom",
+        "replace": "base.href"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2455-base-unquoted",
+    "why": "An unquoted <base href=/> loses its slash",
+    "edits": [
+      {
+        "file": "src/recipes/launch-check.ts",
+        "find": "'$1\"$2\"'",
+        "replace": "'$1$2'"
       }
     ],
     "test": "tests/recipes/launch-check.test.ts",

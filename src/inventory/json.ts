@@ -26,7 +26,7 @@ function validate(raw: unknown): Site[] {
     if (typeof e.repoUrl === "string") site.repoUrl = e.repoUrl;
     // Carry gitRepo/deployedUrl like the Turso provider does, so a JSON
     // inventory can drive checkout (clone-from-gitRepo) and deployed-URL audits.
-    if (typeof e.gitRepo === "string") site.gitRepo = e.gitRepo;
+    if (typeof e.gitRepo === "string") site.gitRepo = e.gitRepo.trim();
     // Scheme-allowlist deployedUrl before it can reach Chrome/lhci (same SSRF /
     // local-file gate as the Turso provider). A non-http(s) value is dropped
     // with a warning rather than trusted into the deployed audit.

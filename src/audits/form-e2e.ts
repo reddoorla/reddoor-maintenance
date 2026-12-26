@@ -35,6 +35,15 @@ export const CONTACT_PATHS: readonly string[] = ["/contact", "/"];
  *  with no form at its contact or declared routes pays these navigations. */
 export const FORM_DISCOVERY_ROUTE_CAP = 15;
 
+/** The most time one site's discovery may take, its sitemap fetch included
+ *  (#2005). Fourteen routes at 30 s each would be seven minutes on one hanging
+ *  site, in a sweep that runs one site at a time inside a 30-minute step, and a
+ *  step killed at its limit loses the whole night's write-back. */
+export const FORM_DISCOVERY_BUDGET_MS = 90_000;
+
+/** The pause before a declared route with no form is looked at once more. */
+const SECOND_LOOK_MS = 2_000;
+
 /** Persisted form-e2e verdict. `ok` is the single-select value: "pass"/"fail" when a
  *  form was found + submitted; null when NO contact form exists (n/a — paired with a
  *  fresh checkedAt so the writer stores "checked, no form" distinctly from "never ran"). */
@@ -63,9 +72,17 @@ export type FormSubmitOutcome =
   | {
       formPresent: false;
       formsHealth?: FormsHealth;
-      /** How many discovered routes past `CONTACT_PATHS` were also looked at,
-       *  without submitting, and had no form. Absent = the runner did not look. */
+      /** How many discovered routes past `CONTACT_PATHS` loaded and had no form;
+       *  nothing was submitted. Absent = the runner did not look. */
       discoveredLooked?: number;
+      /** How many routes were discovered, set only when some of them did not load
+       *  (#1997). */
+      discoveredTotal?: number;
+    }
+  | {
+      /** No form was found, but these routes did not load, so the look cannot say
+       *  the site has none (#1997). Nothing was filled or sent. */
+      routesUnread: string[];
     }
   | {
       /** A form the probe may not submit: route discovery found it at this path,
@@ -80,6 +97,9 @@ export type FormSubmitOutcome =
        *  site's `forms.paths` declaration (no form at `CONTACT_PATHS`):
        *  Williamson Construction's only form is on /join-the-team. */
       formAt?: string;
+      /** The other routes in `forms.paths`, each loaded and seen to have its form,
+       *  but not submitted (#2002). Absent = the site declares no other route. */
+      declaredSeen?: string[];
       detail?: string;
       /** Click → success banner VISIBLE. A user-experience number: it includes the
        *  browser's own render of the banner, which no server budget governs. */
@@ -181,11 +201,45 @@ export function offSiteRedirectDetail(host: string): string {
 
 /** The failure detail when /health declares form routes and none of them, nor a
  *  contact route, rendered a form with an email field. Nothing was sent. */
-export function declaredFormMissingDetail(paths: readonly string[]): string {
+export function declaredFormMissingDetail(
+  paths: readonly string[],
+  /** Declared routes that rendered a `<form>` with no email field (#2000). */
+  emailless: readonly string[] = [],
+): string {
+  if (emailless.length > 0)
+    return (
+      `/health declares a form at ${paths.join(", ")} (forms.paths), and ${emailless.join(", ")} has a <form> ` +
+      `but no email field the probe knows (type="email" or name="email"); nothing was sent`
+    );
   return (
     `/health declares a form at ${paths.join(", ")} (forms.paths), and no form rendered there ` +
     `or at ${CONTACT_PATHS.join(" or ")} (not found, an error, or a redirect off the site); nothing was sent`
   );
+}
+
+/** The failure detail when the submitted form worked but another route the site
+ *  declares in `forms.paths` has lost its form (#2002). */
+export function otherDeclaredFormMissingDetail(submitted: string, missing: readonly string[]) {
+  return (
+    `the form at ${submitted} submitted, but /health also declares a form at ${missing.join(", ")} ` +
+    `(forms.paths), and none rendered there on two looks`
+  );
+}
+
+/** The failure detail when the page moved to another host after it loaded (#2001). */
+export function leftSiteDetail(host: string): string {
+  return `the page left the site for ${host} before the submit, so the probe did not click and sent nothing`;
+}
+
+/**
+ * The summary when the probe found no form but could not load every route that
+ * would settle it: a contact route that errored, or a sitemap none of whose
+ * routes loaded. Not n/a, which would clear the site's last verdict on a bad
+ * night. `fleet-form-e2e.yml` counts these by the "no form found, but" phrase
+ * and lists them as UNCOVERED.
+ */
+export function formE2eRoutesUnreadSummary(paths: readonly string[]): string {
+  return `no form found, but ${paths.join(", ")} did not load — so this site was not probed`;
 }
 
 /**
@@ -634,6 +688,16 @@ export async function formE2eAudit(ctx: AuditContext): Promise<AuditResult> {
         details: { checkedAt } satisfies FormE2eDetails,
       };
     }
+    if ("routesUnread" in outcome) {
+      // Nothing is written, as above: a look that did not finish clears no verdict.
+      return {
+        audit: "form-e2e",
+        site: label,
+        status: "skip",
+        summary: formE2eRoutesUnreadSummary(outcome.routesUnread),
+        details: { checkedAt } satisfies FormE2eDetails,
+      };
+    }
     if ("testModeUndeclared" in outcome) {
       if (outcome.healthUnreadable !== undefined) {
         // An UNREADABLE /health is not an undeclared one: the site may declare
@@ -701,7 +765,8 @@ export async function formE2eAudit(ctx: AuditContext): Promise<AuditResult> {
         summary:
           `no contact form (n/a)` +
           (outcome.discoveredLooked !== undefined
-            ? ` — none at ${CONTACT_PATHS.join(" or ")}, nor on ${outcome.discoveredLooked} discovered route(s)`
+            ? ` — none at ${CONTACT_PATHS.join(" or ")}, nor on ${outcome.discoveredLooked}${outcome.discoveredTotal === undefined ? "" : ` of ${outcome.discoveredTotal}`} discovered route(s)` +
+              (outcome.discoveredTotal === undefined ? "" : " (the others did not load)")
             : "") +
           coverageNote,
         // By design, and still written: the "no form" verdict and its stamp land.
@@ -730,6 +795,9 @@ export async function formE2eAudit(ctx: AuditContext): Promise<AuditResult> {
     const synthesizedNote =
       (outcome.formAt !== undefined
         ? ` — form at ${outcome.formAt}, declared in /health forms.paths (none at ${CONTACT_PATHS.join(" or ")})`
+        : "") +
+      (outcome.declaredSeen !== undefined
+        ? ` — the form(s) declared at ${outcome.declaredSeen.join(", ")} also rendered, not submitted`
         : "") +
       (outcome.retried !== undefined
         ? ` — the first load refused to click, nothing sent (${outcome.retried}); this is a fresh load's result`
@@ -879,6 +947,13 @@ export const SYNTHESIZE_REQUIRED_EXPR = `
  *  never reached), so the probe waits past this before submitting. */
 const FILL_SETTLE_MS = 1200;
 const PAGE_TIMEOUT_MS = 30_000;
+/** The cap on the dry run of the submit click. gallerysonder's gate mounts at 3 s. */
+const TRIAL_CLICK_MS = 10_000;
+/** The cap on filling a field the hydrated page does not have. Four such fields at
+ *  Playwright's 30 s, twice on a retry, cost about four minutes (#1803). */
+const ABSENT_FIELD_MS = 5_000;
+/** How much later than the status region an answer must land to be called later. */
+const STATUS_ORDER_SLACK_MS = 100;
 const HEALTH_TIMEOUT_MS = 10_000;
 
 /** An error's first line, for a detail that has to stay one line. */
@@ -906,7 +981,19 @@ export type ConsentGates = {
   /** A gate was seen that no button could answer (yet). Reported only while
    *  `answered` is unset, so a gate whose buttons arrived late is not blamed. */
   unanswerable: boolean;
+  /** An answer was pressed, set before the press: its own POST may start first. */
+  pressed?: true;
+  /** The gate reloaded the page on its answer and came back, more than once. */
+  returned?: true;
 };
+
+/** How many documents of one page a gate is answered in. A gate that reloads the
+ *  page and forgets the answer would otherwise be answered forever. */
+const MAX_CONSENT_ANSWERS = 2;
+
+/** The probe could not get past the gate, or could not keep it away. */
+const consentBlocked = (c: Pick<ConsentGates, "answered" | "unanswerable" | "returned">) =>
+  c.returned === true || (c.unanswerable && c.answered === undefined);
 
 /**
  * Answer a cookie-consent gate whenever one covers the page (#1736).
@@ -937,13 +1024,25 @@ export async function answerConsentGates(
   const seen: ConsentGates = {
     unanswerable: false,
   };
+  // Per document and not per page: a gate that reloads the page on its answer and
+  // forgets it shows again, and has to be answered again (#1800).
+  let answeredHere = false;
+  let answers = 0;
+  page.on("domcontentloaded", () => {
+    answeredHere = false;
+    clickRefused = false;
+  });
   await page.addLocatorHandler(
     gate,
     async (dialog) => {
       // Answered once already: this is the same gate on its way out. Svelte keeps an
       // outroing element in the DOM, inert, for its fade, so it still matches, and
       // a second click on it lands on the page beneath (gallerysonder, 2026-10-27).
-      if (seen.answered !== undefined) return;
+      if (answeredHere) return;
+      if (answers >= MAX_CONSENT_ANSWERS) {
+        seen.returned = true;
+        return;
+      }
       // A button that refused its click once is not tried again: each try costs
       // CONSENT_CLICK_MS, and Playwright calls the handler on every retry of the
       // action. A gate seen with no button yet is looked at again (late buttons).
@@ -962,15 +1061,19 @@ export async function answerConsentGates(
           return;
         }
         const label = ((await button.textContent().catch(() => null)) ?? "").trim().slice(0, 40);
+        seen.pressed = true;
+        answeredHere = true;
         const clicked = await button
           .click({ timeout: CONSENT_CLICK_MS })
           .then(() => true)
           .catch(() => false);
         if (!clicked) {
+          answeredHere = false;
           clickRefused = true;
           seen.unanswerable = true;
           return;
         }
+        answers++;
         seen.answered = label;
       } catch {
         seen.unanswerable = true;
@@ -1003,15 +1106,24 @@ export function markerGuardExpr(tokenValue: string): string {
         }
         el.value = value;
       };
+      const mark = (form) => {
+        add(form, "testMode", "true");
+        add(form, "cf-turnstile-response", ${JSON.stringify(tokenValue)});
+      };
       window.addEventListener(
         "submit",
         (e) => {
-          if (!(e.target instanceof HTMLFormElement)) return;
-          add(e.target, "testMode", "true");
-          add(e.target, "cf-turnstile-response", ${JSON.stringify(tokenValue)});
+          if (e.target instanceof HTMLFormElement) mark(e.target);
         },
         true,
       );
+      // form.submit() fires no submit event, so a site script calling it would send
+      // an unmarked form (#1800).
+      const submit = HTMLFormElement.prototype.submit;
+      HTMLFormElement.prototype.submit = function () {
+        mark(this);
+        return submit.call(this);
+      };
     })();
   `;
 }
@@ -1021,7 +1133,7 @@ export function markerGuardExpr(tokenValue: string): string {
  *  which a plain cut at 120 characters dropped (#1736). */
 export function probeErrorDetail(
   err: unknown,
-  consent?: Pick<ConsentGates, "answered" | "unanswerable">,
+  consent?: Pick<ConsentGates, "answered" | "unanswerable" | "returned">,
 ): string {
   const text = String(err);
   const head = (text.split("\n")[0] ?? "").slice(0, 120);
@@ -1032,8 +1144,10 @@ export function probeErrorDetail(
   return (
     head +
     (blocker ? ` — ${blocker}` : "") +
-    (consent?.unanswerable && consent.answered === undefined
-      ? " — a cookie-consent dialog covered the page and the probe could not answer it"
+    (consent !== undefined && consentBlocked(consent)
+      ? consent.returned
+        ? " — a cookie-consent dialog came back after it was answered"
+        : " — a cookie-consent dialog covered the page and the probe could not answer it"
       : "")
   );
 }
@@ -1053,6 +1167,21 @@ export type FormProbePage = {
   url?: () => string;
 };
 
+/** What `findFormPath` met on the way, for the caller to report. */
+export type RouteLook = {
+  /** The first host a route landed on that is not the site's and had a form. */
+  host?: string;
+  /** How many routes answered 2xx on the site itself. */
+  loaded?: number;
+  /** Routes that could not be read: an error status other than 404 or 410, a
+   *  navigation that failed, or no time left. A form may be behind each. */
+  unread?: string[];
+  /** The unread routes the time budget cut off. Nothing is known about them. */
+  outOfTime?: string[];
+  /** Routes that rendered a `<form>` with no email field. */
+  emailless?: string[];
+};
+
 /**
  * Navigate `paths` in order and return the URL of the first that renders a contact
  * form — a `<form>` carrying an email field. `null` means no candidate route has
@@ -1067,17 +1196,34 @@ export async function findFormPath(
   page: FormProbePage,
   baseUrl: string,
   paths: readonly string[] = CONTACT_PATHS,
-  /** Filled with the first host a route landed on that is not the site's, so the
-   *  caller can report it: such a route is skipped, which must never read as
-   *  "no form" (an old domain that 301s everywhere would clear its failure). */
-  offSite?: { host?: string },
+  /** Filled in as the routes are looked at. A route that redirected off the site
+   *  or did not load is skipped, which must never read as "no form" (an old
+   *  domain that 301s everywhere would clear its failure). */
+  look: RouteLook = {},
+  /** When to stop looking (epoch ms). A route not reached by then is unread. */
+  deadlineAt = Infinity,
 ): Promise<string | null> {
   for (const path of paths) {
     const url = new URL(path, baseUrl).toString();
+    const unread = () => {
+      const route = new URL(url).pathname;
+      (look.unread ??= []).push(route);
+      // 50 ms of slack: a navigation timer may end a moment before the clock does.
+      if (Date.now() >= deadlineAt - 50) (look.outOfTime ??= []).push(route);
+    };
+    const left = deadlineAt - Date.now();
+    if (left <= 0) {
+      unread();
+      continue;
+    }
     const resp = await page
-      .goto(url, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS })
+      .goto(url, { waitUntil: "domcontentloaded", timeout: Math.min(PAGE_TIMEOUT_MS, left) })
       .catch(() => null);
-    if (!resp || !resp.ok()) continue;
+    if (!resp || !resp.ok()) {
+      const status = resp?.status?.();
+      if (status !== 404 && status !== 410) unread();
+      continue;
+    }
     // A route that redirected off the site (a careers link pointed at an
     // applicant-tracking host) is a miss: the fill and click below would act
     // on that host's form, which no testMode declaration covers.
@@ -1085,27 +1231,47 @@ export async function findFormPath(
       // Reported only when the foreign page carries a form the probe would have
       // filled before the guard (an old domain 301ing to its new site). A
       // formless one (a hosted booking page) is a plain miss, as it was before.
-      if (offSite && (await pageHasContactForm(page))) offSite.host ??= hostOf(page.url());
+      if ((await contactFormOn(page)) === "form") look.host ??= hostOf(page.url());
       continue;
     }
-    if (await pageHasContactForm(page)) return url;
+    look.loaded = (look.loaded ?? 0) + 1;
+    const found = await contactFormOn(page);
+    if (found === "form") return url;
+    if (found === "emailless") (look.emailless ??= []).push(new URL(url).pathname);
   }
   return null;
 }
 
 /** The contact-form test both the submit path and the forms.none look apply: a
- *  `<form>` on the page and an email field. */
-async function pageHasContactForm(page: FormProbePage): Promise<boolean> {
+ *  `<form>` on the page and an email field, its name in any case (#2000). */
+async function contactFormOn(page: FormProbePage): Promise<"form" | "emailless" | "none"> {
   const forms = await page
     .locator("form")
     .count()
     .catch(() => 0);
-  if (forms === 0) return false;
+  if (forms === 0) return "none";
   const emails = await page
-    .locator('input[name="email"], input[type="email"]')
+    .locator('input[name="email" i], input[type="email"]')
     .count()
     .catch(() => 0);
-  return emails > 0;
+  return emails > 0 ? "form" : "emailless";
+}
+
+/** The routes in `paths` that render no contact form on either of two looks. One
+ *  bad load must not raise the alarm a lost form raises (#1999, #2002). */
+async function routesWithoutForm(
+  page: FormProbePage & { waitForTimeout: (ms: number) => Promise<void> },
+  baseUrl: string,
+  paths: readonly string[],
+): Promise<string[]> {
+  let missing = [...paths];
+  for (let look = 1; look <= 2 && missing.length > 0; look++) {
+    if (look > 1) await page.waitForTimeout(SECOND_LOOK_MS);
+    const still: string[] = [];
+    for (const p of missing) if ((await findFormPath(page, baseUrl, [p])) === null) still.push(p);
+    missing = still;
+  }
+  return missing;
 }
 
 /**
@@ -1123,6 +1289,24 @@ export async function formDiscoveryPaths(
   const tried = new Set(CONTACT_PATHS.map((p) => new URL(p, baseUrl).href));
   const { routes } = await discoverRoutes(baseUrl, deps, cap);
   return routes.filter((r) => !tried.has(new URL(r).href));
+}
+
+/** Look for a form along the discovered routes, inside one time budget. `unread`
+ *  names the routes that leave the look unfinished: every one the budget cut off,
+ *  and, when no route loaded, every one that failed. A 404 is a stale sitemap
+ *  entry, and one failed route beside one that loaded is a miss. */
+async function discoverForm(
+  page: FormProbePage,
+  baseUrl: string,
+  budgetMs: number,
+): Promise<{ at: string | null; loaded: number; total: number; unread: string[] }> {
+  const deadlineAt = Date.now() + budgetMs;
+  const paths = await formDiscoveryPaths(baseUrl);
+  const look: RouteLook = {};
+  const at = await findFormPath(page, baseUrl, paths, look, deadlineAt);
+  const loaded = look.loaded ?? 0;
+  const unread = (loaded === 0 ? look.unread : look.outOfTime) ?? [];
+  return { at, loaded, total: paths.length, unread };
 }
 
 /**
@@ -1229,11 +1413,79 @@ function declaredPaths(v: unknown): { paths?: string[] } {
  *  to answer first (#1610 review). Multipart, URL-encoded and JSON bodies all spell the
  *  field name. A body Playwright cannot read stays a candidate rather than be missed
  *  when it is multipart (a file upload, or one past Chromium's inline limit); a POST with no body at all is not one (#1668 review:
- *  a bodyless keepalive passed a form that sent nothing). */
-export function carriesProbeMarker(postData: string | null, contentType?: string): boolean {
+ *  a bodyless keepalive passed a form that sent nothing). `takesFiles: false` = the
+ *  form has no file field, so its own body is readable and an unreadable one is some
+ *  other upload (#1820). */
+export function carriesProbeMarker(
+  postData: string | null,
+  contentType?: string,
+  takesFiles = true,
+): boolean {
   return postData === null
-    ? /multipart\/form-data/i.test(contentType ?? "")
+    ? takesFiles && /multipart\/form-data/i.test(contentType ?? "")
     : postData.includes("testMode");
+}
+
+/** True when a body sends `testMode` as a field: URL-encoded, multipart or JSON (a
+ *  JSON string inside JSON included). Stricter than {@link carriesProbeMarker}, for
+ *  a request to another host: a session recorder's page snapshot holds the marker
+ *  input's name without sending the form (#1820). */
+export function sendsMarkerField(postData: string | null): boolean {
+  return (
+    postData !== null &&
+    /(?:^|&)testMode=|form-data; name="testMode"|\\*"testMode\\*"\s*:/.test(postData)
+  );
+}
+
+/** The mailbox name in the address the probe types, which every body encoding
+ *  leaves readable. */
+const PROBE_MAILBOX = "monitor";
+const PROBE_PHONE = "5555550123";
+
+/** The name, address, phone number and message the probe types, as JSON, URL-encoded
+ *  (once or twice over) and multipart bodies spell them. The whole entry and not a word of it: a page title
+ *  can say "monitor". The phone may have been formatted by the site's own mask. */
+const PROBE_ENTRY =
+  /reddoor(?: |\+|%(?:25)?2[0B])monitor|monitor(?:\+|%(?:25)?2B|\\u002b)e2e|synthetic(?: |\+|%(?:25)?2[0B])end-to-end|555(?:%[0-9A-F]{2}|\D){0,4}555(?:%[0-9A-F]{2}|\D){0,3}0123/i;
+
+/** True when `text` holds something the probe typed. A site can save a half-filled form
+ *  as it is typed. */
+const holdsProbeEntry = (text: string | null): boolean => text !== null && PROBE_ENTRY.test(text);
+
+/** True when a readable body has no trace of the address the probe typed, so it is
+ *  not the contact form's: a cookie-consent form, say, which the marker guard marks
+ *  like any other (#1800). */
+export function lacksProbeEmail(postData: string | null): boolean {
+  return postData !== null && !postData.includes(PROBE_MAILBOX);
+}
+
+/**
+ * Whether a request the page made before the probe clicked may have sent the form,
+ * so that a retry could send it twice (#1737). A same-site analytics beacon has not
+ * (#1803), and a self-submit by GET or to another host may have. PURE.
+ */
+export function maySendForm(
+  req: { method: string; url: string; body: string | null; contentType?: string | undefined },
+  baseUrl: string,
+  formPath: string,
+): boolean {
+  let url: URL;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return false;
+  }
+  // On another host the marker proves nothing: the guard marks every form the page
+  // submits, a tracking pixel's included. What the probe typed does, marked or not.
+  if (!isSameSitePost(req.url, baseUrl))
+    return holdsProbeEntry(url.search) || (req.method === "POST" && holdsProbeEntry(req.body));
+  if (url.searchParams.has("testMode")) return true;
+  if (req.method !== "POST") return false;
+  return (
+    url.pathname === formPath ||
+    carriesProbeMarker(req.body, req.contentType) ||
+    holdsProbeEntry(req.body)
+  );
 }
 
 /** The failure a SvelteKit form action reports inside an HTTP 200: an enhanced
@@ -1360,8 +1612,9 @@ export async function lookForContactForm(
     launch: () => Promise<{ newPage: () => Promise<unknown>; close: () => Promise<void> }>;
   },
   baseUrl: string,
-  /** Filled with how many discovered routes were also looked at, for the n/a line. */
-  looked: { discovered?: number } = {},
+  /** Filled with how many discovered routes loaded, of how many, for the n/a line. */
+  looked: { discovered?: number; total?: number } = {},
+  discoveryBudgetMs = FORM_DISCOVERY_BUDGET_MS,
 ): Promise<{ formAt: string } | { unverified: string } | null> {
   let browser: Awaited<ReturnType<typeof opener.launch>> | undefined;
   try {
@@ -1381,16 +1634,18 @@ export async function lookForContactForm(
       const status = resp?.status?.();
       if (path !== "/" && (status === 404 || status === 410)) continue;
       if (!resp || !resp.ok()) return { unverified: `${url} answered ${status ?? "nothing"}` };
-      if (await pageHasContactForm(page)) return { formAt: url };
+      if ((await contactFormOn(page)) === "form") return { formAt: url };
     }
     // Then along the sitemap, as the testMode path looks before its n/a, so a
-    // `none` claim over a form on /join-the-team is not believed. A discovered
+    // `none` claim over a form on /join-the-team is not believed. One discovered
     // route that does not load is a miss here, as it is there: a stale sitemap
-    // entry must not hold the site uncovered forever.
-    const discovered = await formDiscoveryPaths(baseUrl);
-    const elsewhere = await findFormPath(page, baseUrl, discovered);
-    if (elsewhere !== null) return { formAt: elsewhere };
-    looked.discovered = discovered.length;
+    // entry must not hold the site uncovered forever. None loading is no look, and
+    // nor is one that ran out of time.
+    const found = await discoverForm(page, baseUrl, discoveryBudgetMs);
+    if (found.at !== null) return { formAt: found.at };
+    if (found.unread.length > 0) return { unverified: `${found.unread.join(", ")} did not load` };
+    looked.discovered = found.loaded;
+    looked.total = found.total;
     return null;
   } catch (err) {
     return { unverified: firstLine(err) };
@@ -1419,6 +1674,8 @@ export async function defaultFormRunner(
     /** Test-only: the cap on each field fill. Default: Playwright's own (30 s),
      *  which is how four fills that found no field took #1737's two minutes. */
     fillTimeoutMs?: number;
+    /** Test-only: the cap on route discovery (default FORM_DISCOVERY_BUDGET_MS). */
+    discoveryBudgetMs?: number;
   } = {},
 ): Promise<FormRunner> {
   const { chromium } = await import("@playwright/test");
@@ -1426,8 +1683,9 @@ export async function defaultFormRunner(
   const settleMs = opts.settleMs ?? FILL_SETTLE_MS;
   const submitTimeoutMs = opts.submitTimeoutMs ?? PAGE_TIMEOUT_MS;
   const fillTimeoutMs = opts.fillTimeoutMs;
+  const discoveryBudgetMs = opts.discoveryBudgetMs ?? FORM_DISCOVERY_BUDGET_MS;
   /** Where the form was, filled in by `probe` for `submit` to report. */
-  type Located = { formAt?: string; discoveredLooked?: number };
+  type Located = { formAt?: string; discoveredLooked?: number; discoveredTotal?: number };
   const runner = {
     coverage: (urls: readonly string[]) => checkTurnstileCoverage(urls, { hydrationTimeoutMs }),
     async submit(o: Parameters<FormRunner["submit"]>[0]): Promise<FormSubmitOutcome> {
@@ -1438,7 +1696,14 @@ export async function defaultFormRunner(
         return located.formAt === undefined ? out : { ...out, formAt: located.formAt };
       return located.discoveredLooked === undefined
         ? out
-        : { ...out, discoveredLooked: located.discoveredLooked };
+        : {
+            ...out,
+            discoveredLooked: located.discoveredLooked,
+            ...(located.discoveredTotal !== undefined &&
+            located.discoveredTotal !== located.discoveredLooked
+              ? { discoveredTotal: located.discoveredTotal }
+              : {}),
+          };
     },
     async probe(
       { baseUrl, testSitekey }: Parameters<FormRunner["submit"]>[0],
@@ -1455,14 +1720,16 @@ export async function defaultFormRunner(
         // (no marker guard, no fill, no click). None found is n/a, the verdict a
         // testMode site with no form already earns; a form found, or a look that
         // could not run, stays uncovered.
-        const looked: { discovered?: number } = {};
+        const looked: { discovered?: number; total?: number } = {};
         const declaredNone = await lookForContactForm(
           { launch: () => launchBrowser(chromium) },
           baseUrl,
           looked,
+          discoveryBudgetMs,
         );
         if (declaredNone !== null) return { testModeUndeclared: true, declaredNone };
         if (looked.discovered !== undefined) located.discoveredLooked = looked.discovered;
+        if (looked.total !== undefined) located.discoveredTotal = looked.total;
         return { formPresent: false, formsHealth };
       }
       // Hoisted above the try: the catch below reports what the widget did, and
@@ -1488,9 +1755,7 @@ export async function defaultFormRunner(
       // later: a dialog that merely mentions cookies must not mark a pass.
       const consentNote = (failed: boolean) => ({
         ...(consent.answered !== undefined ? { consentAnswered: consent.answered } : {}),
-        ...(failed && consent.unanswerable && consent.answered === undefined
-          ? { consentUnanswered: true as const }
-          : {}),
+        ...(failed && consentBlocked(consent) ? { consentUnanswered: true as const } : {}),
       });
       const browser = await launchBrowser(chromium);
       try {
@@ -1502,6 +1767,7 @@ export async function defaultFormRunner(
         for (let attempt = 1; ; attempt++) {
           delete located.formAt;
           delete located.discoveredLooked;
+          delete located.discoveredTotal;
           synthesized.length = 0;
           resynthesized.length = 0;
           containerPresent = false;
@@ -1526,12 +1792,21 @@ export async function defaultFormRunner(
           // between reddoor's failing probe and its passing ones.
           let hydrationMismatch = false;
           let firstPageError: string | undefined;
-          // Any same-site POST this page made, the probe's own included: a refusal
-          // after one may have sent something, so it is never retried (#1737 review).
-          let postedSameSite = false;
+          // A request this page made that may have sent the form: a refusal after
+          // one is never retried (#1737 review).
+          let formMaySent = false;
+          let formPath = "";
           page.on("request", (req) => {
-            if (req.method() === "POST" && isSameSitePost(req.url(), baseUrl))
-              postedSameSite = true;
+            formMaySent ||= maySendForm(
+              {
+                method: req.method(),
+                url: req.url(),
+                body: req.postData(),
+                contentType: req.headers()["content-type"],
+              },
+              baseUrl,
+              formPath,
+            );
           });
           // The site's REAL Turnstile widget renders here — the probe never swaps
           // the sitekey (see the note on TurnstileObservation), so this is the one
@@ -1573,10 +1848,18 @@ export async function defaultFormRunner(
           // act on the form it found. No form there ⇒ the routes the site
           // declares in `forms.paths`, which it vouches forward the marker.
           const probePage = page as unknown as FormProbePage;
-          const offSite: { host?: string } = {};
-          let found = await findFormPath(probePage, baseUrl, CONTACT_PATHS, offSite);
+          const contactLook: RouteLook = {};
+          let found = await findFormPath(probePage, baseUrl, CONTACT_PATHS, contactLook);
           if (!found && formsHealth.paths) {
-            found = await findFormPath(probePage, baseUrl, formsHealth.paths);
+            let declaredLook: RouteLook = {};
+            found = await findFormPath(probePage, baseUrl, formsHealth.paths, declaredLook);
+            // Nothing was sent, so a second look is safe, and one timeout or 5xx
+            // does not raise the alarm a lost form raises (#1999).
+            if (!found && attempt === 1) {
+              await page.waitForTimeout(SECOND_LOOK_MS);
+              declaredLook = {};
+              found = await findFormPath(probePage, baseUrl, formsHealth.paths, declaredLook);
+            }
             if (found) located.formAt = new URL(found).pathname;
             // The site says a form is there and none rendered: its form is down
             // (a 404, a 500, a redirect away), which is a failure, never the
@@ -1586,7 +1869,7 @@ export async function defaultFormRunner(
                 formPresent: true,
                 success: false,
                 ...consentNote(true),
-                detail: declaredFormMissingDetail(formsHealth.paths),
+                detail: declaredFormMissingDetail(formsHealth.paths, declaredLook.emailless),
                 turnstile: {
                   containerPresent,
                   scriptLoaded: turnstileScriptLoaded,
@@ -1597,7 +1880,7 @@ export async function defaultFormRunner(
                 formsHealth,
               };
           }
-          if (!found && offSite.host !== undefined && attempt === 1)
+          if (!found && contactLook.host !== undefined && attempt === 1)
             // A contact route that left the site (an old domain 301ing to a new
             // one), with no form on a contact or declared route either, is a
             // failure, as it was when the probe followed it, never n/a. Checked
@@ -1606,7 +1889,7 @@ export async function defaultFormRunner(
               formPresent: true,
               success: false,
               ...consentNote(true),
-              detail: offSiteRedirectDetail(offSite.host),
+              detail: offSiteRedirectDetail(contactLook.host),
               turnstile: {
                 containerPresent,
                 scriptLoaded: turnstileScriptLoaded,
@@ -1619,10 +1902,14 @@ export async function defaultFormRunner(
           if (!found && attempt === 1) {
             // Still none: look along the sitemap before calling the site formless,
             // and submit nothing found there (see formE2eUndeclaredFormSummary).
-            const discovered = await formDiscoveryPaths(baseUrl);
-            const elsewhere = await findFormPath(probePage, baseUrl, discovered);
-            if (elsewhere) return { undeclaredFormAt: new URL(elsewhere).pathname };
-            located.discoveredLooked = discovered.length;
+            const discovered = await discoverForm(probePage, baseUrl, discoveryBudgetMs);
+            if (discovered.at) return { undeclaredFormAt: new URL(discovered.at).pathname };
+            // A contact route that errored, or a sitemap none of whose routes
+            // loaded, may hold the form: n/a would clear the last verdict on it.
+            const unread = [...(contactLook.unread ?? []), ...discovered.unread];
+            if (unread.length > 0) return { routesUnread: unread };
+            located.discoveredLooked = discovered.loaded;
+            located.discoveredTotal = discovered.total;
           }
           if (!found) {
             // The fresh load found no form where the first found one: that is not
@@ -1647,6 +1934,8 @@ export async function defaultFormRunner(
               };
             return { formPresent: false, formsHealth };
           }
+
+          formPath = new URL(found).pathname;
 
           // Sampled on the route findFormPath SETTLED on, so a `.cf-turnstile` seen
           // on `/contact` is never attributed to a `/` probe or vice versa. The
@@ -1718,23 +2007,49 @@ export async function defaultFormRunner(
           // Fills are per-field best-effort (a site may lack a phone field), but
           // WHICH fills landed is tracked so the pre-click verification below knows
           // exactly what to expect. The whole sequence is re-runnable on purpose.
-          const fills = [
-            { selector: '[name="name"]', value: "Reddoor Monitor" },
-            { selector: '[name="email"]', value: "monitor+e2e@reddoorla.com" },
-            { selector: '[name="phone"]', value: "5555550123" },
-            {
-              selector: '[name="message"]',
-              value: SYNTHETIC_TEXT,
-            },
-          ];
-          const filled: { selector: string; value: string }[] = [];
+          // The name as written wins, and any other case only when there is none
+          // (#2000): an `EMAIL` newsletter box above the form must not take the fill.
+          const field = async (name: string, value: string) => {
+            const has = async (selector: string) =>
+              (await page
+                .locator(selector)
+                .count()
+                .catch(() => 1)) > 0;
+            const exact = `[name="${name}"]`;
+            if (await has(exact)) return { selector: exact, value };
+            const anyCase = `[name="${name}" i]`;
+            return (await has(anyCase))
+              ? { selector: anyCase, value }
+              : { selector: exact, value, timeout: ABSENT_FIELD_MS };
+          };
+          // A route is checked for a move off the site when it loads. A script or
+          // meta refresh can still move it later, and what follows would then act
+          // on another host's form (#2001). Asked before the fills, before a refill
+          // and just before the click.
+          const leftSite = (): FormSubmitOutcome | null =>
+            isSameSitePost(page.url(), baseUrl)
+              ? null
+              : {
+                  formPresent: true,
+                  success: false,
+                  ...retried(),
+                  ...consentNote(true),
+                  detail: leftSiteDetail(hostOf(page.url())),
+                  turnstile: turnstileSeen(),
+                  formsHealth,
+                };
+          const filled: { selector: string; value: string; timeout?: number }[] = [];
           const fillAll = async () => {
             for (const f of fills) {
               const landed = await page
                 .fill(
                   f.selector,
                   f.value,
-                  fillTimeoutMs === undefined ? {} : { timeout: fillTimeoutMs },
+                  fillTimeoutMs !== undefined
+                    ? { timeout: fillTimeoutMs }
+                    : f.timeout !== undefined
+                      ? { timeout: f.timeout }
+                      : {},
                 )
                 .then(() => true)
                 .catch(() => false);
@@ -1757,6 +2072,17 @@ export async function defaultFormRunner(
             hydrationTimeoutMs > 0
               ? await waitForHydration(page, { timeoutMs: hydrationTimeoutMs })
               : "settled";
+          const leftBeforeFill = leftSite();
+          if (leftBeforeFill) return leftBeforeFill;
+          const fills = [
+            await field("name", "Reddoor Monitor"),
+            await field("email", "monitor+e2e@reddoorla.com"),
+            await field("phone", PROBE_PHONE),
+            await field("message", SYNTHETIC_TEXT),
+          ];
+          // Set before the fills: the first of them can answer a consent gate that was
+          // already up, and so reload the page.
+          await page.evaluate("window.__formE2eDocument = true").catch(() => {});
           const fillStartedAt = Date.now();
           await fillAll();
           const fillMs = Date.now() - fillStartedAt;
@@ -1764,6 +2090,33 @@ export async function defaultFormRunner(
           // Beat the bot-timing screen, then submit and wait for the success banner
           // (role="status") the starter renders on a successful action.
           await page.waitForTimeout(settleMs);
+
+          // A dry run of the submit click: everything the click waits for, a consent
+          // gate answered included, and no click. A gate that reloads the page on its
+          // answer does it here, so the fresh form is filled below and not sent empty
+          // (#1800). Its failure is the real click's to report.
+          const submitButton = page.locator('button[type="submit"], input[type="submit"]').first();
+          if ((await submitButton.count().catch(() => 0)) > 0)
+            await submitButton
+              .click({ trial: true, timeout: Math.min(TRIAL_CLICK_MS, submitTimeoutMs) })
+              .catch(() => {});
+          // Asked of the document, not counted by its load event: the dry run can end on
+          // the new page before that page has finished parsing.
+          const reloaded =
+            (await page
+              .evaluate('window.__formE2eDocument ? "same" : "new"')
+              .catch(() => "new")) === "new";
+          if (reloaded) {
+            await page
+              .waitForLoadState("domcontentloaded", { timeout: TRIAL_CLICK_MS })
+              .catch(() => {});
+            if (hydrationTimeoutMs > 0)
+              await waitForHydration(page, { timeoutMs: hydrationTimeoutMs });
+          }
+
+          // Asked here too, or the refill below would type into the other host's form.
+          const leftBeforeRefill = leftSite();
+          if (leftBeforeRefill) return leftBeforeRefill;
 
           // Verify the fills survived the settle, and refill once if not. A client
           // re-render during the settle discards everything fillAll did — seen live
@@ -1808,10 +2161,24 @@ export async function defaultFormRunner(
               ? []
               : ((await page.evaluate(SYNTHESIZE_REQUIRED_EXPR).catch(() => [])) as string[]);
           for (const name of resynthesized) if (!synthesized.includes(name)) synthesized.push(name);
-          const refilled = wipedCount > 0;
+          // A reload is not a re-render: the consent note says why the page was new.
+          const refilled = wipedCount > 0 && !reloaded;
           const hydrationUnconfirmed = refilled && hydration !== "marker";
-          if (wipedCount > 0) await fillAll();
-          else if (resynthesized.length > 0) await page.evaluate(injectExpr);
+          if (wipedCount > 0) {
+            await fillAll();
+          } else if (resynthesized.length > 0) await page.evaluate(injectExpr);
+          // A new document starts the site's bot-timing clock again, whether or not its
+          // fields had to be filled again.
+          if (reloaded) await page.waitForTimeout(settleMs);
+          // Read here, not at the click, so nothing comes between the marker check and
+          // the click. A region already showing says nothing about the order (#1818).
+          const statusRegion = page.locator('[role="status"]').first();
+          const statusWasVisible = await statusRegion.isVisible().catch(() => false);
+          const takesFiles =
+            (await page
+              .locator('form input[type="file"]')
+              .count()
+              .catch(() => 1)) > 0;
           // The last thing before the click: the marker must be on the form. A page
           // that re-renders on a change event drops the hidden input this probe
           // added, and an unmarked submission is a real lead to the client. Refuse
@@ -1827,6 +2194,8 @@ export async function defaultFormRunner(
               markerCheckError = firstLine(e);
               return false;
             })) as boolean;
+          const leftBeforeClick = leftSite();
+          if (leftBeforeClick) return leftBeforeClick;
           if (!markerPresent) {
             const where = (await page
               .evaluate(
@@ -1842,11 +2211,11 @@ export async function defaultFormRunner(
               ...(wipeCheckError ? [`wipe check threw: ${wipeCheckError}`] : []),
               ...(markerCheckError ? [`marker check threw: ${markerCheckError}`] : []),
               ...(firstPageError ? [`first page error: ${firstPageError}`] : []),
-              ...(postedSameSite && attempt === 1
-                ? ["the page made a same-site POST, so no retry"]
+              ...(formMaySent && attempt === 1
+                ? ["the page may already have sent the form, so no retry"]
                 : []),
             ].join("; ");
-            if (attempt === 1 && !postedSameSite) {
+            if (attempt === 1 && !formMaySent) {
               firstRefusal = evidence;
               await ctx.close().catch(() => {});
               continue;
@@ -1882,6 +2251,9 @@ export async function defaultFormRunner(
           // audit treats absent timing as "no claim to make".
           let startedAt = 0;
           let postElapsedMs: number | undefined;
+          // The consent dialog's own form is marked like any other, so its POST is told
+          // apart by what it lacks: the address the probe typed (#1800).
+          const emailFilled = filled.some((f) => f.value.includes(PROBE_MAILBOX));
           const isMarkerPost = (req: {
             method(): string;
             url(): string;
@@ -1890,7 +2262,8 @@ export async function defaultFormRunner(
           }) =>
             req.method() === "POST" &&
             isSameSitePost(req.url(), baseUrl) &&
-            carriesProbeMarker(req.postData(), req.headers()["content-type"]);
+            carriesProbeMarker(req.postData(), req.headers()["content-type"], takesFiles) &&
+            !(consent.pressed && emailFilled && lacksProbeEmail(req.postData()));
           // Sent, as against answered: "no POST was sent" and "it never answered"
           // are different failures (#1668).
           let markerPostSent = false;
@@ -1898,19 +2271,29 @@ export async function defaultFormRunner(
           // must not then say nothing was sent (#1668 review). Only after the click:
           // a recorder's batch before it is not the form's.
           let offHostPost: string | undefined;
+          // Where a 307/308 sent the action's own POST. It explains the failure even
+          // though a same-site POST went first; a copy to another host does not.
+          let redirectedTo: string | undefined;
           page.on("request", (req) => {
+            const from = req.redirectedFrom();
+            if (from && isMarkerPost(from) && !isSameSitePost(req.url(), baseUrl))
+              redirectedTo ??= new URL(req.url()).host;
             if (isMarkerPost(req)) markerPostSent = true;
             else if (
               startedAt > 0 &&
               req.method() === "POST" &&
-              carriesProbeMarker(req.postData(), req.headers()["content-type"])
+              !isSameSitePost(req.url(), baseUrl) &&
+              sendsMarkerField(req.postData())
             )
               offHostPost ??= new URL(req.url()).host;
           });
           const postResponse = page
-            .waitForResponse((r) => isMarkerPost(r.request()), {
-              timeout: submitTimeoutMs,
-            })
+            .waitForResponse(
+              // A 307 or 308 sends the same POST on, marker and all, so the answer to
+              // judge is the one it leads to (#1817).
+              (r) => isMarkerPost(r.request()) && r.status() !== 307 && r.status() !== 308,
+              { timeout: submitTimeoutMs },
+            )
             .then((r) => {
               if (startedAt > 0) postElapsedMs = Date.now() - startedAt;
               return r;
@@ -1922,24 +2305,25 @@ export async function defaultFormRunner(
           // the site action plus its central ingest call — and not the page load,
           // the fills, or the deliberate FILL_SETTLE_MS pause.
           startedAt = Date.now();
-          await page
-            .locator('button[type="submit"], input[type="submit"]')
-            .first()
-            .click({ timeout: submitTimeoutMs });
-          const ok = await page
-            .locator('[role="status"]')
-            .first()
+          await submitButton.click({ timeout: submitTimeoutMs });
+          const ok = await statusRegion
             .waitFor({ state: "visible", timeout: submitTimeoutMs })
             .then(() => true)
             .catch(() => false);
           const elapsedMs = Date.now() - startedAt;
-          const postAfterStatus = ok && postElapsedMs === undefined;
           // The banner alone is not the verdict (#1610, #1668): a site can render
           // its error into the same `role="status"` region as its thanks, before or
           // without its POST. A pass is the marker POST answering below 400 (a
           // native form's 303 included), however long after the region showed, up
           // to the submit cap. The wait costs nothing when the POST has answered.
           const settledPost = ok ? await postResponse : null;
+          // Compared by their stamps, with slack for two browser messages that arrive
+          // out of order: a page that shows its error just after the answer (#1818).
+          const postAfterStatus =
+            ok &&
+            !statusWasVisible &&
+            postElapsedMs !== undefined &&
+            postElapsedMs > elapsedMs + STATUS_ORDER_SLACK_MS;
           // A SvelteKit action's failure arrives as a 200 whose JSON says so.
           const bodyFailure =
             settledPost !== null && settledPost.status() < 400
@@ -1947,10 +2331,28 @@ export async function defaultFormRunner(
               : null;
           const bannerLied =
             ok && (settledPost === null || settledPost.status() >= 400 || bodyFailure !== null);
-          if (ok && !bannerLied)
+          if (ok && !bannerLied) {
+            // The submission counts for the route it was made on. Each other route
+            // the site declares is loaded too, so a lost form is noticed, and is
+            // not submitted: one test lead per site a night (#2002).
+            const others = (formsHealth.paths ?? []).filter(
+              (p) => new URL(p, baseUrl).href !== found,
+            );
+            const missing =
+              others.length > 0
+                ? await routesWithoutForm(
+                    (await ctx.newPage()) as unknown as Parameters<typeof routesWithoutForm>[0],
+                    baseUrl,
+                    others,
+                  )
+                : [];
             return {
               formPresent: true,
-              success: true,
+              success: missing.length === 0,
+              ...(missing.length > 0
+                ? { detail: otherDeclaredFormMissingDetail(new URL(found).pathname, missing) }
+                : {}),
+              ...(others.length > 0 && missing.length === 0 ? { declaredSeen: others } : {}),
               elapsedMs,
               ...retried(),
               ...(postElapsedMs !== undefined ? { postElapsedMs } : {}),
@@ -1962,6 +2364,7 @@ export async function defaultFormRunner(
               turnstile: turnstileSeen(),
               formsHealth,
             };
+          }
           const actionResp = await postResponse;
           const alertText = await page
             .locator('[role="alert"]')
@@ -1987,6 +2390,7 @@ export async function defaultFormRunner(
         `,
             )
             .catch(() => null)) as NoBannerFormState | null;
+          const wentTo = redirectedTo ?? (markerPostSent ? undefined : offHostPost);
           const post = actionResp
             ? {
                 status: actionResp.status(),
@@ -2012,8 +2416,8 @@ export async function defaultFormRunner(
               refilled,
               hydrationUnconfirmed,
               ...(bannerLied ? { bannerShown: true } : {}),
-              ...(actionResp === null && markerPostSent ? { postUnanswered: true } : {}),
-              ...(actionResp === null && !markerPostSent && offHostPost ? { offHostPost } : {}),
+              ...(actionResp === null && markerPostSent && !wentTo ? { postUnanswered: true } : {}),
+              ...(actionResp === null && wentTo ? { offHostPost: wentTo } : {}),
               ...(bannerLied && postAfterStatus ? { postAfterStatus: true } : {}),
             }),
             turnstile: turnstileSeen(),
