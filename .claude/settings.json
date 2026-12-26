@@ -22,7 +22,8 @@
       "Read(//private/var/folders/43/jd0wryqs0133n5vry9f7lhf40000gn/T/tmp.ZTvGlJOTzn/vineyard-custom-homes/**)",
       "Read(//var/folders/43/jd0wryqs0133n5vry9f7lhf40000gn/T/cleanup-reddoor-starter/src/**)",
       "Read(//private/var/folders/43/jd0wryqs0133n5vry9f7lhf40000gn/T/cleanup-reddoor-starter/src/**)",
-      "WebFetch(domain:reddoor-maintenance.netlify.app)"
+      "WebFetch(domain:reddoor-maintenance.netlify.app)",
+      "WebFetch(domain:dashboard.reddoorla.com)"
     ],
     "deny": [
       "Bash(git push --force:*)",
