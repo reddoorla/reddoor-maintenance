@@ -1,6 +1,6 @@
 import type { SubmissionRow } from "../../../../src/reports/submission-row.js";
 import { relativeTimeFromNow } from "../../../../src/dashboard/relative-time.js";
-import { fanoutFailures } from "../../../../src/dashboard/submission-rules.js";
+import { fanoutFailures, SNAPSHOT_FIELD_MAX } from "../../../../src/dashboard/submission-rules.js";
 import { safeUrl } from "../../../../src/util/html.js";
 import { isSiteComposed, SITE_COMPOSED_KEYS } from "../../../../src/forms/composed-message.js";
 
@@ -81,6 +81,13 @@ function extraFields(raw: string | null): SubmissionDetail[] {
   return rows;
 }
 
+/** Where a lead's Source links. A page address the snapshot cut ends in the cockpit's own note,
+ *  so it is no address: its link goes to the site it came from, and the text shows the rest. */
+function sourceHref(sourceUrl: string): string {
+  const href = safeUrl(sourceUrl);
+  return href !== "#" && sourceUrl.length > SNAPSHOT_FIELD_MAX ? `${new URL(href).origin}/` : href;
+}
+
 export function buildSubmissionRowView(
   s: SubmissionRow,
   now: Date = new Date(),
@@ -132,7 +139,8 @@ export function buildSubmissionRowView(
     : reasonTokens.join(", ");
   kv("Phone", s.phone);
   if (s.message) details.push({ kind: "message", text: s.message });
-  if (s.sourceUrl) details.push({ kind: "source", href: safeUrl(s.sourceUrl), text: s.sourceUrl });
+  if (s.sourceUrl)
+    details.push({ kind: "source", href: sourceHref(s.sourceUrl), text: s.sourceUrl });
   kv("UTM", s.utm);
   details.push(...extraFields(s.extraFields));
   kv("Spam", spamDetail);

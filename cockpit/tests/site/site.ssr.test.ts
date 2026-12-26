@@ -98,6 +98,15 @@ describe("/s/:slug parity with renderSiteDashboardHtml", () => {
     expect(html.match(/— not set —/g)?.length).toBe(2);
   });
 
+  it("does not call a stored value it does not know 'not set'", () => {
+    const html = renderedHtml(input({ site: siteRow({ planPeriod: "Biannual" }) }));
+    const select = /<select id="detail-planPeriod"[\s\S]*?<\/select>/.exec(html)?.[0] ?? "";
+    expect(select).toMatch(/<option value="">\s*— not set —/);
+    expect(select).toMatch(
+      /<option value="" disabled(="")? selected(="")? hidden(="")?>\s*— select —/,
+    );
+  });
+
   for (const [name, i] of CASES) {
     it(name, () => {
       expect(rendered(i)).toMatchSnapshot();

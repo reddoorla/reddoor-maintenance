@@ -83,7 +83,7 @@
         >
           {#if row.optional}<option value="" selected={row.current === null}>
               — not set —
-            </option>{:else if row.current === null || !row.options.includes(row.current)}<option
+            </option>{/if}{#if row.current === null ? !row.optional : !row.options.includes(row.current)}<option
               value=""
               disabled
               selected

@@ -2,7 +2,11 @@
   {
     "id": "accept-empty-for-every-enum",
     "edits": [
-      { "file": "src/dashboard/site-details.ts", "find": "if (v === \"\" && f.optional) return \"\";", "replace": "if (v === \"\") return \"\";" }
+      {
+        "file": "src/dashboard/site-details.ts",
+        "find": "if (v === \"\" && f.optional) return \"\";",
+        "replace": "if (v === \"\") return \"\";"
+      }
     ],
     "test": "tests/dashboard/site-details.test.ts",
     "expect": "red"
@@ -10,9 +14,26 @@
   {
     "id": "drop-not-set-option",
     "edits": [
-      { "file": "cockpit/src/lib/site/DetailField.svelte", "find": "{#if row.optional}<option value=\"\" selected={row.current === null}>", "replace": "{#if false}<option value=\"\" selected={row.current === null}>" }
+      {
+        "file": "cockpit/src/lib/site/DetailField.svelte",
+        "find": "{#if row.optional}<option value=\"\" selected={row.current === null}>",
+        "replace": "{#if false}<option value=\"\" selected={row.current === null}>"
+      }
     ],
     "test": "cockpit/tests/site/site.dom.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "unknown-value-reads-not-set",
+    "why": "A stored value outside the options shows as not set",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/site/DetailField.svelte",
+        "find": "{#if row.current === null ? !row.optional : !row.options.includes(row.current)}",
+        "replace": "{#if row.current === null && !row.optional}"
+      }
+    ],
+    "test": "cockpit/tests/site/site.ssr.test.ts",
     "expect": "red"
   }
 ]

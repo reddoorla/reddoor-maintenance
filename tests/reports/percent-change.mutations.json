@@ -2,7 +2,11 @@
   {
     "id": "floor-not-round",
     "edits": [
-      { "file": "src/reports/percent-change.ts", "find": "const pct = Math.round(", "replace": "const pct = Math.floor(" }
+      {
+        "file": "src/reports/percent-change.ts",
+        "find": "const pct = Math.round(",
+        "replace": "const pct = Math.floor("
+      }
     ],
     "test": "tests/reports/percent-change.test.ts",
     "expect": "red"
@@ -10,8 +14,16 @@
   {
     "id": "swap-up-down",
     "edits": [
-      { "file": "src/reports/percent-change.ts", "find": "{ kind: \"up\", pct }", "replace": "{ kind: \"down\", pct }" },
-      { "file": "src/reports/percent-change.ts", "find": "{ kind: \"down\", pct: Math.abs(pct) }", "replace": "{ kind: \"up\", pct: Math.abs(pct) }" }
+      {
+        "file": "src/reports/percent-change.ts",
+        "find": "{ kind: \"up\", pct }",
+        "replace": "{ kind: \"down\", pct }"
+      },
+      {
+        "file": "src/reports/percent-change.ts",
+        "find": "{ kind: \"down\", pct: Math.abs(pct) }",
+        "replace": "{ kind: \"up\", pct: Math.abs(pct) }"
+      }
     ],
     "test": "tests/reports/percent-change.test.ts",
     "expect": "red"
@@ -19,7 +31,11 @@
   {
     "id": "drop-new-case",
     "edits": [
-      { "file": "src/reports/percent-change.ts", "find": "return cur > 0 ? { kind: \"new\" } : { kind: \"none\" };", "replace": "return { kind: \"none\" };" }
+      {
+        "file": "src/reports/percent-change.ts",
+        "find": "return cur > 0 ? { kind: \"new\" } : { kind: \"none\" };",
+        "replace": "return { kind: \"none\" };"
+      }
     ],
     "test": "tests/reports/percent-change.test.ts",
     "expect": "red"

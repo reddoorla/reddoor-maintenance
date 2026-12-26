@@ -1,6 +1,6 @@
 [
   {
-    "id": "page-note-after-domain",
+    "id": "cut-page-drops-its-path",
     "edits": [
       {
         "file": "src/dashboard/snapshot.ts",

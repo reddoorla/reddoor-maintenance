@@ -2,7 +2,11 @@
   {
     "id": "notify-drops-no-composed-keys",
     "edits": [
-      { "file": "src/forms/notify.ts", "find": ".filter(([k]) => !(composed && SITE_COMPOSED_KEYS.has(k)))", "replace": ".filter(() => true)" }
+      {
+        "file": "src/forms/notify.ts",
+        "find": ".filter(([k]) => !(composed && SITE_COMPOSED_KEYS.has(k)))",
+        "replace": ".filter(() => true)"
+      }
     ],
     "test": "tests/forms/notify.test.ts",
     "expect": "red"
@@ -10,7 +14,11 @@
   {
     "id": "cockpit-drops-no-composed-keys",
     "edits": [
-      { "file": "cockpit/src/lib/submission/view.ts", "find": "if (composed && SITE_COMPOSED_KEYS.has(k)) {", "replace": "if (false) {" }
+      {
+        "file": "cockpit/src/lib/submission/view.ts",
+        "find": "if (composed && SITE_COMPOSED_KEYS.has(k)) {",
+        "replace": "if (false) {"
+      }
     ],
     "test": "cockpit/tests/submissions/composed-duplicate.ssr.test.ts",
     "expect": "red"
@@ -18,9 +26,16 @@
   {
     "id": "truthy-composed-flag",
     "edits": [
-      { "file": "src/forms/composed-message.ts", "find": "return extra.composedMessage === true;", "replace": "return Boolean(extra.composedMessage);" }
+      {
+        "file": "src/forms/composed-message.ts",
+        "find": "return extra.composedMessage === true;",
+        "replace": "return Boolean(extra.composedMessage);"
+      }
     ],
-    "test": ["tests/forms/notify.test.ts", "cockpit/tests/submissions/composed-duplicate.ssr.test.ts"],
+    "test": [
+      "tests/forms/notify.test.ts",
+      "cockpit/tests/submissions/composed-duplicate.ssr.test.ts"
+    ],
     "expect": "red"
   }
 ]
