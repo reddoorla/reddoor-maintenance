@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { createServer } from "node:http";
 import { randomInt } from "node:crypto";
 import type { AddressInfo } from "node:net";
@@ -712,7 +713,10 @@ describe("capture.mjs against a local server", () => {
     expect(sha256(readFileSync(join(dir, m.pages[0].file)))).toBe(m.pages[0].sha256);
   }, 30_000);
 
-  const runCapture = async (handler: Parameters<typeof createServer>[1]) => {
+  const runCapture = async (
+    handler: Parameters<typeof createServer>[1],
+    extraEnv: NodeJS.ProcessEnv = {},
+  ) => {
     const server = createServer(handler);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const { port } = server.address() as AddressInfo;
@@ -721,7 +725,7 @@ describe("capture.mjs against a local server", () => {
       const child = spawn(
         process.execPath,
         ["scripts/webflow-capture/capture.mjs", "--ref", `http://127.0.0.1:${port}`, "--out", dir],
-        { stdio: ["ignore", "ignore", "pipe"] },
+        { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, ...extraEnv } },
       );
       child.stderr.on("data", (d) => (stderr += d));
       child.on("exit", r);
@@ -772,6 +776,89 @@ describe("capture.mjs against a local server", () => {
     for (const body of everythingStored(dir)) expect(body).not.toContain(key);
     const loader = m.files.find((f: { url: string }) => f.url.endsWith("/loader"));
     expect(readFileSync(join(dir, loader.file), "utf8")).toContain("REDACTED-gcp-api-key");
+    expect(checkCapture(dir).ok).toBe(true);
+  }, 30_000);
+
+  it("keeps a key from an excluded reference's manifest entry (#2391)", async () => {
+    const key = fakeGcpKey();
+    const { code } = await runCapture((req, res) => {
+      const url = decodeURIComponent(req.url ?? "");
+      res.writeHead(url === "/" ? 200 : 404);
+      res.end(
+        url === "/"
+          ? `<html data-wf-site="s1"><iframe src="https://www.youtube.com/embed/x?key=${key}"></iframe></html>`
+          : "",
+      );
+    });
+    expect(code).toBe(0);
+    const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    expect(m.excluded).toHaveLength(1);
+    expect(m.excluded[0].url).toContain("REDACTED-gcp-api-key");
+    expect(JSON.stringify(m)).not.toContain(key);
+  }, 30_000);
+
+  it("keeps a key from a failed download's note, when the fetch error carries the URL (#2391)", async () => {
+    const key = fakeGcpKey();
+    const preload = join(mkdtempSync(join(tmpdir(), "wf-preload-")), "fetch-breaks.mjs");
+    writeFileSync(
+      preload,
+      `const real = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = String(input);
+  if (url.includes("/js/broken")) return Promise.reject(new Error("socket reset at " + url));
+  return real(input, init);
+};
+`,
+    );
+    const { stderr } = await runCapture(
+      (req, res) => {
+        const url = decodeURIComponent(req.url ?? "");
+        res.writeHead(url === "/" ? 200 : 404);
+        res.end(
+          url === "/"
+            ? `<html data-wf-site="s1"><script src="/js/broken.js?key=${key}"></script></html>`
+            : "",
+        );
+      },
+      { NODE_OPTIONS: `--import ${pathToFileURL(preload).href}` },
+    );
+    expect(stderr).not.toContain(key);
+    const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    expect(m.failed).toHaveLength(1);
+    expect(m.failed[0].note).toContain("REDACTED-gcp-api-key");
+    expect(JSON.stringify(m)).not.toContain(key);
+  }, 30_000);
+
+  it("redacts a key written with character entities in the stored page, and the check finds its asset (#2391)", async () => {
+    const key = fakeGcpKey().slice(0, -1) + "-";
+    const entities = key.replace(/-/g, "&#45;");
+    const { code } = await runCapture((req, res) => {
+      const url = decodeURIComponent(req.url ?? "");
+      if (url.startsWith("/maps/staticmap")) {
+        const ok = new URL(url, "http://x").searchParams.get("key") === key;
+        res.writeHead(ok ? 200 : 403);
+        res.end(ok ? Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]) : "");
+        return;
+      }
+      res.writeHead(url === "/" ? 200 : 404);
+      res.end(
+        url === "/"
+          ? `<html data-wf-site="s1"><img src="/maps/staticmap?center=x&key=${entities}"></html>`
+          : "",
+      );
+    });
+    expect(code).toBe(0);
+    const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    expect(m.files.map((f: { url: string }) => f.url)).toContainEqual(
+      expect.stringContaining("staticmap?center=x&key=REDACTED-gcp-api-key"),
+    );
+    for (const body of everythingStored(dir)) {
+      expect(body).not.toContain(key);
+      expect(body).not.toContain(entities);
+    }
+    expect(readFileSync(join(dir, m.pages[0].file), "latin1")).toContain(
+      "key=REDACTED-gcp-api-key",
+    );
     expect(checkCapture(dir).ok).toBe(true);
   }, 30_000);
 
