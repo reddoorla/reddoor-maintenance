@@ -1,0 +1,457 @@
+[
+  {
+    "id": "2333-left-dropped",
+    "why": "Text past the left edge is not overflow",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.left < box.left - 1",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2333-left-slack-wide",
+    "why": "The left slack grows to 5px",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.left < box.left - 1",
+        "replace": "r.left < box.left - 5"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2333-left-slack-none",
+    "why": "Half a pixel of rounding at the left is overflow",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.left < box.left - 1",
+        "replace": "r.left < box.left"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2333-right-dropped",
+    "why": "Text past the right edge is not overflow",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.right > box.right + 1",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2333-right-slack-wide",
+    "why": "The right slack grows to 5px",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.right > box.right + 1",
+        "replace": "r.right > box.right + 5"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2333-right-slack-none",
+    "why": "Half a pixel of rounding at the right is overflow",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.right > box.right + 1",
+        "replace": "r.right > box.right"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2333-top-dropped",
+    "why": "Text past the top edge is not overflow",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.top < box.top - 1",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2333-top-slack-wide",
+    "why": "The top slack grows to 5px",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.top < box.top - 1",
+        "replace": "r.top < box.top - 5"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2333-top-slack-none",
+    "why": "Half a pixel of rounding at the top is overflow",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.top < box.top - 1",
+        "replace": "r.top < box.top"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2333-bottom-dropped",
+    "why": "Text past the bottom edge is not overflow",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.bottom > box.bottom + 1",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2333-bottom-slack-wide",
+    "why": "The bottom slack grows to 5px",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.bottom > box.bottom + 1",
+        "replace": "r.bottom > box.bottom + 5"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2333-bottom-slack-none",
+    "why": "Half a pixel of rounding at the bottom is overflow",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.bottom > box.bottom + 1",
+        "replace": "r.bottom > box.bottom"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-ignore-ancestors",
+    "why": "Text its parent clips is called overflow",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "    if (!up || up === document.body",
+        "replace": "    if (true || !up || up === document.body"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-parent-only",
+    "why": "Only the parent is asked, not what is above it",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "    if (inFlow) position = s.position;",
+        "replace": "    if (inFlow) position = s.position;\n    break;"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-y-as-x",
+    "why": "A clip of the other axis counts",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "if (all || (inFlow && s.overflowX !== \"visible\"))",
+        "replace": "if (all || (inFlow && s.overflowY !== \"visible\"))"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-absolute-clipped",
+    "why": "A static clip is taken to hold an absolute box",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "holdsFixed || s.position !== \"static\"",
+        "replace": "true"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-absolute-escapes",
+    "why": "A positioned clip is taken to miss an absolute box",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "holdsFixed || s.position !== \"static\"",
+        "replace": "holdsFixed"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-fixed-clipped",
+    "why": "A positioned clip is taken to hold a fixed box",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "        ? holdsFixed\n",
+        "replace": "        ? s.position !== \"static\"\n"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-position-kept",
+    "why": "What holds the parent is asked of the text itself",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "    if (inFlow) position = s.position;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-no-contain",
+    "why": "contain: paint does not clip",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "(inFlow && paintContained)",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-no-clip-path",
+    "why": "clip-path does not clip",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "s.clipPath !== \"none\"",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-inline",
+    "why": "An inline box is taken to clip",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": " || s.display === \"inline\"",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-contents",
+    "why": "A display: contents box is taken to clip",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "s.display === \"contents\" || ",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-no-slot",
+    "why": "The clip round a slot is missed",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "below.assignedSlot ?? ",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-no-host",
+    "why": "The clip round a shadow host is missed",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "(root instanceof ShadowRoot ? root.host : null)",
+        "replace": "null"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-scroll-hidden",
+    "why": "A box a visitor cannot scroll is scrolled",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "const scrolls = /auto|scroll/;",
+        "replace": "const scrolls = /auto|scroll|hidden/;"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-scroll-always",
+    "why": "A box whose text shows is scrolled",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "r.bottom > box.top && r.top < box.bottom) {\n        return null;",
+        "replace": "r.bottom > box.top && r.top < box.bottom) {"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-scroll-unused",
+    "why": "Text scrolled out is never scrolled back to",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "const from = await el.evaluate(deps.scrollToOwnText);",
+        "replace": "const from = null as [number, number] | null;"
+      }
+    ],
+    "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-scroll-left",
+    "why": "The node is left scrolled",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "    if (scrolled) {",
+        "replace": "    if (false as boolean && scrolled) {"
+      }
+    ],
+    "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-covered-invisible",
+    "why": "A covered node is reported as invisible",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "      return \"unsettled\";\n    } finally {",
+        "replace": "      return \"invisible\";\n    } finally {"
+      }
+    ],
+    "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-black-only",
+    "why": "Black text on black reads covered",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "[\"#000\", \"#fff\"]",
+        "replace": "[\"#000\"]"
+      }
+    ],
+    "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-fill",
+    "why": "The forced colour leaves the text's own fill transparent",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "  style.setProperty(\"-webkit-text-fill-color\", colour, \"important\");\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2330-no-verdict",
+    "why": "The spec drops why a node is unconfirmed",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "verdict === \"invisible\" ? n : { ...n, unconfirmed: verdict }",
+        "replace": "n"
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2330-artifact",
+    "why": "The artifact does not say which node",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": ", unconfirmed: n.unconfirmed }",
+        "replace": " }"
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2330-one-count",
+    "why": "Unconfirmed nodes are counted as invisible",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "const seen = nodes.length - unconfirmed;",
+        "replace": "const seen = nodes.length;"
+      }
+    ],
+    "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  }
+]
