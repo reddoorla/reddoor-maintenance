@@ -62,6 +62,9 @@ interface Scenario {
   outcome: string;
   /** What every `steps.<id>.outputs.<x>` reads as. */
   output: string;
+  /** `github.event.workflow_run.head_branch`: the branch the watched run ran on. Defaults to
+   *  the ref's own branch. */
+  headBranch?: string;
   /** Per-step overrides of `outcome`, by step id — a red run where one step
    *  failed and the one an `if:` names was skipped or green. */
   outcomes?: Record<string, string>;
@@ -101,6 +104,8 @@ function evaluate(expr: string, s: Scenario): boolean {
 
   const resolve = (path: string): Value => {
     if (path === "github.ref") return s.ref;
+    if (path === "github.event.workflow_run.head_branch")
+      return s.headBranch ?? s.ref.replace(/^refs\/heads\//, "");
     if (/^inputs\.[\w-]+$/.test(path)) return ""; // scheduled runs carry no inputs
     const step = /^steps\.([\w-]+)\.(outcome|conclusion)$/.exec(path);
     if (step) return s.outcomes?.[step[1]!] ?? s.outcome;
@@ -415,6 +420,16 @@ describe("fleet-daily's row-failure issue — permissions, and a close that need
     expect(evaluate(s.if!, BRANCH_FAILED)).toBe(false);
   });
 
+  // workflow_run runs on the default branch, so github.ref is main even when the conductor
+  // ran on a PR branch. Only the head branch says which run this is.
+  it("opens and closes on a conductor run from a branch, whatever the ref reads", () => {
+    const fromBranch = { ...MAIN_FAILED, headBranch: "fix/some-pr-branch" };
+    expect(evaluate(step(FD_OPEN).if!, fromBranch)).toBe(false);
+    expect(evaluate(step(FD_OPEN).if!, { ...MAIN_CANCELLED, headBranch: "fix/x" })).toBe(false);
+    expect(evaluate(step(FD_CLOSE).if!, { ...GREEN_WROTE, headBranch: "fix/x" })).toBe(false);
+    expect(evaluate(step(FD_CLOSE).if!, { ...GREEN_WROTE, headBranch: "main" })).toBe(true);
+  });
+
   it("closes only on a green main run that wrote a row", () => {
     const s = step(FD_CLOSE);
     expect(evaluate(s.if!, GREEN_WROTE)).toBe(true);
@@ -455,11 +470,11 @@ exit 1
   }
   const BACKLOG = "Backlog: no item yet; add a new one, proposed tier P1.";
 
-  it("files the row-failure title, says no row was written, links this run, and carries the backlog line", async () => {
+  it("files the row-failure title, says this run failed and wrote no row, links this run, and carries the backlog line", async () => {
     for (const status of ["failure", "cancelled"]) {
       const { title, body } = await filed(status);
       expect(title, status).toBe("Nightly fleet-daily row failing");
-      expect(body, status).toContain("no `fleet_daily` row was written");
+      expect(body, status).toContain("this fleet-daily run failed and wrote no row");
       expect(body, status).toContain("/actions/runs/");
       expect(body, status).toContain(BACKLOG);
       expect(body, status).toContain("auto-closes on the next green run");
