@@ -7,6 +7,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 type Call = { name: string; opts: unknown };
 const calls: Call[] = [];
+/** Selectors the fake page has no element for. */
+let absent = /^$/;
 const timeoutOf = (name: string) =>
   calls.filter((c) => c.name === name).map((c) => (c.opts as { timeout?: number })?.timeout);
 
@@ -15,6 +17,8 @@ vi.mock("@playwright/test", () => {
     click: async (opts: unknown) => void calls.push({ name: "click", opts }),
     waitFor: async (opts: unknown) => void calls.push({ name: "waitFor", opts }),
     textContent: async () => null,
+    isVisible: async () => false,
+    count: async () => 1,
   };
   // The consent-gate handler (#1736) builds a locator and registers it; nothing
   // in this fake ever shows a gate, so the handler never runs.
@@ -27,12 +31,14 @@ vi.mock("@playwright/test", () => {
     addLocatorHandler: async () => {},
     addInitScript: async () => {},
     goto: async () => ({ ok: () => true }),
+    url: () => "https://fixture.test/contact",
     locator: (selector: string) => ({
-      count: async () => (selector === ".cf-turnstile" ? 0 : 1),
+      count: async () => (selector === ".cf-turnstile" || absent.test(selector) ? 0 : 1),
       first: () => first,
       filter: () => gate,
     }),
-    fill: async () => {},
+    fill: async (selector: string, _value: string, opts: unknown) =>
+      void calls.push({ name: `fill ${selector}`, opts }),
     evaluate: async (expr: string) => {
       if (expr.includes(`form [name="testMode"]`)) return true;
       if (expr.includes("let wiped")) return 0;
@@ -40,7 +46,7 @@ vi.mock("@playwright/test", () => {
     },
     waitForLoadState: async (_state: string, opts: unknown) =>
       void calls.push({ name: "waitForLoadState", opts }),
-    waitForFunction: async (_expr: string, _arg: unknown, opts: unknown) =>
+    waitForFunction: async (_expr: unknown, _arg: unknown, opts: unknown) =>
       void calls.push({ name: "waitForFunction", opts }),
     waitForTimeout: async (ms: number) => void calls.push({ name: "waitForTimeout", opts: ms }),
     waitForResponse: async (_pred: unknown, opts: unknown) => {
@@ -62,6 +68,7 @@ const { defaultFormRunner } = await import("../../src/audits/form-e2e.js");
 
 beforeEach(() => {
   calls.length = 0;
+  absent = /^$/;
   vi.stubGlobal(
     "fetch",
     async () =>
@@ -89,7 +96,11 @@ describe("defaultFormRunner waits", () => {
     expect(timeoutOf("waitForLoadState")).toEqual([5000]);
     expect(timeoutOf("waitForFunction")[0]).toBeGreaterThan(4000);
     expect(timeoutOf("waitForResponse")).toEqual([30_000]);
-    expect(timeoutOf("click")).toEqual([30_000]);
+    // The dry run of the click, then the click.
+    expect(calls.filter((c) => c.name === "click").map((c) => c.opts)).toEqual([
+      { trial: true, timeout: 10_000 },
+      { timeout: 30_000 },
+    ]);
     expect(timeoutOf("waitFor")).toEqual([30_000]);
   });
 
@@ -101,7 +112,7 @@ describe("defaultFormRunner waits", () => {
     expect(timeoutOf("waitForLoadState")).toEqual([500]);
     expect(timeoutOf("waitForFunction")[0]).toBeLessThanOrEqual(500);
     expect(timeoutOf("waitForResponse")).toEqual([3100]);
-    expect(timeoutOf("click")).toEqual([3100]);
+    expect(timeoutOf("click")).toEqual([3100, 3100]);
     expect(timeoutOf("waitFor")).toEqual([3100]);
   });
 
@@ -115,10 +126,23 @@ describe("defaultFormRunner waits", () => {
       // The runner arms no setTimeout of its own now, so this guards against one
       // coming back (mutation 1668-M1 turns it red); the wait itself is pinned by
       // the live-runner fixtures that answer after 2.5 s and 10 s.
-      expect(spy.mock.calls.map((c) => c[1])).not.toContain(2000);
+      // Any timer at all, not the one value #1669 used: a cap put back at 10 s
+      // would cut off a POST that answers at 25 (#1819).
+      expect(spy.mock.calls.map((c) => c[1]).filter((ms) => (ms ?? 0) > 0)).toEqual([]);
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("gives a field the page does not have 5 s, not Playwright's 30 (#1803)", async () => {
+    absent = /name="phone"/;
+    await run();
+    expect(calls.filter((c) => c.name.startsWith("fill")).map((c) => c.opts)).toEqual([
+      {},
+      {},
+      { timeout: 5000 },
+      {},
+    ]);
   });
 
   // A settle of 0 is a real value, not "unset": it must reach the wait as 0,

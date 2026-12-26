@@ -185,6 +185,7 @@ const WEIRD: RawRecord = {
     Status: "wat", // unknown status value — must round-trip verbatim, not vanish
     "maintenence freq": "Fortnightly", // unrecognized → "None" on BOTH sides
     "Netlify ID": "  padded-id  ", // trimToNull applies on BOTH sides
+    "Git repo": "  reddoorla/weird  ", // the same (#2364): the sweeps refuse a padded value
     "Copy — Intro": "   ", // whitespace-only → null on both sides
     "Notify Routing": "{not json", // malformed → null on both sides
     "Security advisories": "also not json", // malformed → null on both sides
@@ -237,6 +238,8 @@ describe("fleet-state read layer ≡ mapRow (the Phase 2 equivalence instrument)
 
   it("weird record: coercion edges match (unknown enums, padded strings, bad JSON, the third Prismic state)", async () => {
     await expectEquivalent(WEIRD);
+    const db = await seeded([WEIRD]);
+    expect((await getSiteBySlug(db, "weird-site"))?.gitRepo).toBe("reddoorla/weird");
   });
 
   it("getSiteBySlug returns null for an unknown slug", async () => {
