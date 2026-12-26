@@ -89,5 +89,18 @@
     ],
     "test": "tests/cli/report-command.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "8-not-stored-fails-the-run",
+    "why": "An approval given while the send run re-rendered the report turns the run red.",
+    "edits": [
+      {
+        "file": "src/reports/unattended.ts",
+        "find": "if (status === \"not-stored\") {",
+        "replace": "if (false) {"
+      }
+    ],
+    "test": "tests/reports/unattended.test.ts",
+    "expect": "red"
   }
 ]

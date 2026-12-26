@@ -307,6 +307,15 @@ describe("approveCleanReports", () => {
     ]);
   });
 
+  it("a report approved while its preview re-rendered waits, and fails nothing", async () => {
+    const r = await run([earlier, draft()], ON_DUE, { refresh: async () => "not-stored" });
+    expect(r.approve).not.toHaveBeenCalled();
+    expect(r.failed).toBe(false);
+    expect(r.lines).toEqual([
+      "• waits for approval (it changed while this run worked): Acme Co — Maintenance — 2027-01-07",
+    ]);
+  });
+
   it("one report's failure is a ✗ line and does not stop the next", async () => {
     const second = draft({ id: "recREP2", reportId: "R2" });
     const r = await run([earlier, draft(), second], ON_DUE, {

@@ -170,6 +170,11 @@ export async function approveCleanReports(
     }
     try {
       const status = await deps.refresh(row.id);
+      // Nothing was stored because the row moved meanwhile: he approved it, say.
+      if (status === "not-stored") {
+        waits(row, "it changed while this run worked");
+        continue;
+      }
       const fresh = status === "rendered" ? await deps.getReport(row.id) : null;
       if (!fresh) throw new Error(`its preview could not be refreshed (${status})`);
       const hold = unattendedHold(site, fresh, reports, now);

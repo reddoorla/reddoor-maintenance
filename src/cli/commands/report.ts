@@ -1073,7 +1073,7 @@ async function redateReadyRow(
     const also = ours
       ? "or approved and unapproved again, or another run re-dated it"
       : "or another run took its approval back or re-dated it";
-    return `⚠ ${moved} — ${after}not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, ${also}`;
+    return `⚠ ${moved} — ${after}not re-dated: it was approved, refreshed, claimed for a send, sent, withdrawn or superseded while this run worked, ${also}`;
   }
   row.dueOn = to;
   row.period = to.slice(0, 7);

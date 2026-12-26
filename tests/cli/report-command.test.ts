@@ -1237,7 +1237,7 @@ describe("draftDueReports — P1-117 early drafts", () => {
       fakeRedate({ stored: false }),
     );
     expect(res.output).toContain(
-      `⚠ ${MOVED} — not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, or approved and unapproved again, or another run re-dated it`,
+      `⚠ ${MOVED} — not re-dated: it was approved, refreshed, claimed for a send, sent, withdrawn or superseded while this run worked, or approved and unapproved again, or another run re-dated it`,
     );
   });
 
@@ -1327,7 +1327,7 @@ describe("draftDueReports — P1-117 early drafts", () => {
       "rerender rec_drafted 2026-06-01 to 2026-06-02",
     ]);
     expect(res.output).toContain(
-      `⚠ ${MOVED} — approval taken back, but not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, or approved and unapproved again`,
+      `⚠ ${MOVED} — approval taken back, but not re-dated: it was approved, refreshed, claimed for a send, sent, withdrawn or superseded while this run worked, or approved and unapproved again`,
     );
     // An overlapping run that re-dated it first rewrote the mark this write
     // conditions on, so the line names that too (#2157 round 6).
@@ -1349,7 +1349,7 @@ describe("draftDueReports — P1-117 early drafts", () => {
       fakeRedate({ took: false, stored: false }),
     );
     expect(res.output).toContain(
-      `⚠ ${MOVED} — not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, or another run took its approval back or re-dated it`,
+      `⚠ ${MOVED} — not re-dated: it was approved, refreshed, claimed for a send, sent, withdrawn or superseded while this run worked, or another run took its approval back or re-dated it`,
     );
     expect(res.output).not.toContain("approved and unapproved again");
   });
@@ -1361,7 +1361,7 @@ describe("draftDueReports — P1-117 early drafts", () => {
       fakeRedate({ stored: false }),
     );
     expect(res.output).toContain(
-      `⚠ ${MOVED} — not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, or another run took its approval back or re-dated it`,
+      `⚠ ${MOVED} — not re-dated: it was approved, refreshed, claimed for a send, sent, withdrawn or superseded while this run worked, or another run took its approval back or re-dated it`,
     );
     expect(res.output).not.toContain("approved and unapproved again");
   });
