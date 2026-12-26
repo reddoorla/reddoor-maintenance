@@ -264,6 +264,7 @@ const lateGatePage = (
   slow: boolean,
   onTyped: boolean,
   hydratesAfterMs: number,
+  leavesAfterMs: number | undefined,
 ) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Contact</title></head>
 <body>
@@ -302,6 +303,8 @@ const lateGatePage = (
       });
       document.body.appendChild(gate);
     }, ${gateAfterMs});
+    if (${leavesAfterMs !== undefined} && sessionStorage.getItem("answered"))
+      setTimeout(() => (location = location.href.replace("127.0.0.1", "localhost")), ${leavesAfterMs ?? 0});
     if (!sessionStorage.getItem("answered")) {
       if (${onTyped}) f.querySelector("textarea").addEventListener("input", mountGate, { once: true });
       else mountGate();
@@ -420,6 +423,8 @@ type Fixture = {
     slowScriptMs?: number;
     onTyped?: boolean;
     hydratesAfterMs?: number;
+    /** After the reload, the page moves to localhost this long after it loads. */
+    leavesAfterMs?: number;
   };
   /** The action answers 308 to /act on this host, which gives the real answer (#1817). */
   redirectPost?: "same" | "other";
@@ -584,6 +589,7 @@ beforeAll(async () => {
             fixture.lateGate.slowScriptMs !== undefined,
             fixture.lateGate.onTyped ?? false,
             fixture.lateGate.hydratesAfterMs ?? 0,
+            fixture.lateGate.leavesAfterMs,
           ),
         );
         return;
@@ -1872,6 +1878,20 @@ describe("form-e2e live runner — a form off /contact: submitted when declared,
     },
     90_000,
   );
+
+  it("does not click on a page that left during the settle after a reload (#2001)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        lateGate: { afterMs: 100, onTyped: true, reload: true, leavesAfterMs: 1500 },
+      },
+      { ...FAST, settleMs: 2500 },
+    );
+    expect(out).toMatchObject({ formPresent: true, success: false });
+    expect("detail" in out && out.detail).toBe(leftSiteDetail(`localhost:${new URL(base).port}`));
+    expect(posts).toHaveLength(0);
+  }, 90_000);
 
   it("loads the other declared routes when /contact has a form, and submits only /contact (#2002)", async () => {
     const out = await submit({ health: PATHS, banner: true, alsoFormAt: "/join-the-team" });

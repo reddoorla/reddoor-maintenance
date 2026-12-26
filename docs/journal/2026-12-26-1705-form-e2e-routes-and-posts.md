@@ -22,4 +22,8 @@ The live-runner test file grew from 84 cases to 114 and takes about four minutes
 
 **A check with no test was hiding a gap.** The mutant that removed the host check before the fills survived, because the later check reported the same thing. Once the test watched for typing on the other host, it failed on unmutated code: after a move during the settle, the refill typed the probe's details there. The host is now checked before the refill too.
 
+**Round 2 found the same mistake in the next test.** "A reload that is still parsing is waited for" mounted its gate 300 ms after load. On a slow machine a fill met it instead of the dry run, and the test failed 5 runs of 5 under load. The gate now mounts after the last field is typed. The probe had the same blind spot: a gate already up when the fills start reloaded the page before the probe had noted which document it was in, and a page that hydrates late was then clicked too early, on `main` too. It notes the document before the fills now.
+
+**What counts as the probe's own entry.** The first version looked for the word "monitor" and stopped the retry on a page titled "Monitor Homes". It now looks for the whole name, address, message or phone, the phone in any mask.
+
 Usage: see ledger, session_013FT5PFzJppNh2bguATroLU
