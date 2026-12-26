@@ -1,6 +1,6 @@
 import { resolveNavigable } from "./journey.js";
-import { usablePages } from "./pages.js";
-import { matchesEveryPath, parseRobots, type RobotsRule } from "./crawl.js";
+import { homePageOf, usablePages } from "./pages.js";
+import { parseRobots, siteWideRule } from "./crawl.js";
 import type { Scope } from "./goals.js";
 import type { PageVitals } from "./accessibility.js";
 import type { FormProbe } from "./interaction.js";
@@ -559,6 +559,7 @@ function placeholderLink(
 
 function textChecks(
   pages: { url: string; extract: PageExtract }[],
+  home: { extract: PageExtract } | null,
   businessName: string | null,
 ): SiteCheck[] {
   const out: SiteCheck[] = [];
@@ -626,7 +627,7 @@ function textChecks(
   }
 
   out.push(underConstruction(pages));
-  out.push(nameInTitle(pages, businessName));
+  out.push(nameInTitle(home, businessName));
   return out;
 }
 
@@ -664,7 +665,7 @@ function underConstruction(pages: { url: string; extract: PageExtract }[]): Site
 const LEADING_ARTICLES = new Set(["the"]);
 
 function nameInTitle(
-  pages: { url: string; extract: PageExtract }[],
+  home: { extract: PageExtract } | null,
   businessName: string | null,
 ): SiteCheck {
   const WHY =
@@ -674,7 +675,6 @@ function nameInTitle(
   // check that grades a site against a name we guessed at would be worse than
   // no check.
   if (!businessName) return unknown("name-in-title", LABEL, WHY, "quick");
-  const home = pages[0];
   if (!home || !home.extract.title) {
     return unknown("name-in-title", LABEL, WHY, "quick");
   }
@@ -1282,9 +1282,13 @@ export function restrictsFraming(csp: string | undefined): boolean {
   return csp.split(",").some((policy) =>
     policy.split(";").some((d) => {
       const [name, ...sources] = d.trim().split(/\s+/);
-      if (name?.toLowerCase() !== "frame-ancestors" || sources.length === 0) return false;
-      // `*`, a bare scheme, or a host wildcard like `https://*` allows every site.
-      return !sources.some((s) => /^(?:\*|https?:|(?:https?:\/\/)?\*(?::\*)?\/?)$/i.test(s));
+      if (name?.toLowerCase() !== "frame-ancestors") return false;
+      // No source at all means 'none': every frame is refused (CSP).
+      // `*`, a bare scheme, or a host wildcard like `https://*`, with or without
+      // a port, allows every site.
+      return !sources.some((s) =>
+        /^(?:\*|https?:|(?:https?:\/\/)?\*(?::(?:\*|\d+))?\/?)$/i.test(s),
+      );
     }),
   );
 }
@@ -1541,21 +1545,15 @@ function sidecarChecks(
     // a tie, as the crawl reads it). A rule that matches some paths, Allow or
     // Disallow, leaves a blanket block a blanket block; `Disallow: /$` or
     // `Disallow: /a` alone shuts one page or one section and is not this
-    // finding. Decided on the patterns, never on a sample path, whose letters
-    // a rule like `Allow: /*a` would happen to match.
-    const wildcard = parseRobots(crawl.robotsTxt)
-      .filter((g) => g.agents.includes("*"))
-      .flatMap((g) => g.rules)
-      .filter((r) => matchesEveryPath(r.path));
-    const longest = (type: "allow" | "disallow") =>
-      wildcard
-        .filter((r) => r.type === type)
-        .reduce<RobotsRule | null>((a, r) => (a && a.path.length >= r.path.length ? a : r), null);
-    const disallow = longest("disallow");
-    const allow = longest("allow");
-    const blocker =
-      disallow && !(allow && allow.path.length >= disallow.path.length) ? disallow : null;
+    // finding.
+    const groups = parseRobots(crawl.robotsTxt);
+    const deciding = siteWideRule(
+      groups.filter((g) => g.agents.includes("*")).flatMap((g) => g.rules),
+    );
+    const blocker = deciding?.type === "disallow" ? deciding : null;
     const blocked = blocker !== null;
+    // A crawler named in a group of its own never reads the `*` rules (RFC 9309).
+    const anyNamed = groups.some((g) => !g.agents.includes("*"));
     out.push(
       check(
         "robots-not-blocking",
@@ -1564,7 +1562,7 @@ function sidecarChecks(
         "quick",
         !blocked,
         blocked
-          ? `${blocker.line.trim()} applies to every crawler`
+          ? `${blocker.line.trim()} applies to every crawler${anyNamed ? " not named in a group of its own" : ""}`
           : "nothing site-wide is disallowed",
       ),
     );
@@ -1881,7 +1879,7 @@ function analyticsCheck(pages: { url: string; extract: PageExtract }[]): SiteChe
  * `/legal/terms` match and `/privacy-dentistry-blog-post` does not.
  */
 const DELIBERATELY_HIDDEN_SEGMENT =
-  /^(?:privacy(?:-policy|-notice|-statement)?|terms(?:-of-(?:use|service))?|terms-(?:and-)?conditions|legal|disclaimer|cookies?(?:-policy|-notice)?|thank-?you(?:-for-[a-z-]+|-page|-\d+)?|thanks|confirmation|search|login|log-in|signin|sign-in|wp-login|account|my-account)$/i;
+  /^(?:privacy(?:-policy|-notice|-statement)?|terms(?:-of-(?:use|service))?|terms-(?:and-)?conditions|legal|disclaimer|cookies?(?:-policy|-notice)?|thank-?you(?:-for-[a-z0-9-]+|-page|-\d+|-(?:contact|consultation|submission|request|booking|order))?|thanks|confirmation|search|login|log-in|signin|sign-in|wp-login|account|my-account)$/i;
 
 export function isDeliberatelyHiddenPath(url: string): boolean {
   try {
@@ -3046,17 +3044,38 @@ const DMARC_LABEL = "A DMARC policy that turns forged mail away";
  * `monitoring` is `p=none`, and also a record with no readable `p=` tag:
  * RFC 7489 makes `p` required, and a receiver that cannot read one applies no
  * policy, which is the same outcome as `none`. Only `quarantine` and `reject`
- * turn a forged message away.
+ * turn a forged message away, and `quarantine` at `pct=0` asks for that on no
+ * message at all. `reject` at `pct=0` still enforces: the messages `pct` leaves
+ * out get the next policy down, which is quarantine (RFC 7489 6.6.4).
  */
 export type DmarcState = "missing" | "monitoring" | "enforcing";
 export function dmarcPolicyTag(record: string): string | null {
   return /(?:^|;)\s*p\s*=\s*([a-z]+)/i.exec(record)?.[1]?.toLowerCase() ?? null;
 }
+/** `p=quarantine; pct=0`: a policy applied to none of the mail. */
+function quarantinesNothing(record: string): boolean {
+  return (
+    dmarcPolicyTag(record) === "quarantine" && /(?:^|;)\s*pct\s*=\s*0+\s*(?:;|$)/i.test(record)
+  );
+}
 export function dmarcState(record: string | null): DmarcState {
   if (record === null) return "missing";
-  const m = /(?:^|;)\s*p\s*=\s*([a-z]+)/i.exec(record);
-  const policy = m?.[1]?.toLowerCase();
+  const policy = dmarcPolicyTag(record);
+  if (quarantinesNothing(record)) return "monitoring";
   return policy === "quarantine" || policy === "reject" ? "enforcing" : "monitoring";
+}
+/** What a record that enforces nothing does with a forged message, in words. */
+function monitoringEvidence(record: string): string {
+  const why =
+    dmarcPolicyTag(record) === "none"
+      ? "monitoring only (p=none)"
+      : quarantinesNothing(record)
+        ? "applied to none of your mail (p=quarantine; pct=0)"
+        : "no valid p= policy, so receivers apply none";
+  // `rua` asks for summaries and `ruf` for copies of single failures; either is
+  // a report. A tag with no address after it asks for nothing.
+  const reported = /(?:^|;)\s*ru[af]\s*=\s*[^;\s]/i.test(record);
+  return `${why}: forged mail is still delivered${reported ? " and reported to you" : ", and no report address is set"} — ${clipRecord(record)}`;
 }
 
 export function dnsChecks(dns: DnsFindings | null): SiteCheck[] {
@@ -3124,7 +3143,7 @@ export function dnsChecks(dns: DnsFindings | null): SiteCheck[] {
         state === "missing"
           ? `no record at _dmarc.${dns.domain}`
           : state === "monitoring"
-            ? `${dmarcPolicyTag(dns.dmarc!) === "none" ? "monitoring only (p=none)" : "no valid p= policy, so receivers apply none"}: forged mail is still delivered${/(?:^|;)\s*rua\s*=/i.test(dns.dmarc!) ? " and reported to you" : ", and no report address is set"} — ${clipRecord(dns.dmarc!)}`
+            ? monitoringEvidence(dns.dmarc!)
             : clipRecord(dns.dmarc!),
       ),
     );
@@ -3446,13 +3465,15 @@ function namedForm(probe: FormProbe, how: string | null): string {
 
 function formInteractionChecks(
   pages: { extract: PageExtract; formProbe?: FormProbe | null | undefined }[],
-  probes: (FormProbe | null | undefined)[],
 ): SiteCheck[] {
   const WHY_EMPTY =
     "Somebody who taps send too early should be told what is missing. A form that submits anyway puts a blank enquiry in your inbox and tells them it worked, so they never follow up and you have nothing to follow up on.";
   const WHY_EMAIL =
     "A mistyped address is the one mistake that costs you the whole enquiry: the message arrives, and there is no way to answer it. Catching it while the visitor is still on the page is the only chance to fix it.";
 
+  // The pages every other form check reads, never the crawl's own list: a probe
+  // stored on a page those checks drop must not decide the verdict (#2270).
+  const probes = pages.map((p) => p.formProbe);
   const probe = probes.find((p) => p) ?? null;
 
   // Absent on every page means the browser pass never tried a form — probing
@@ -3485,9 +3506,6 @@ function formInteractionChecks(
   // A page with an enquiry form whose probe never ran (a timeout, a mismatch)
   // is a form we did not try. A null on another page is no answer for it, so
   // "no enquiry form to try" would be false (W3 review round 4).
-  // Paired through each page's own probe, never by index: `pages` has had the
-  // unusable pages dropped, `probes` has not, so an index would read another
-  // page's probe after a drop (W3 review round 5, finding 3).
   const untried = pages.some(
     (p) => p.formProbe === undefined && (p.extract.forms ?? []).some((f) => f.kind === "enquiry"),
   );
@@ -3740,7 +3758,7 @@ export function runSiteChecks(
 
   return [
     ...anchorChecks(pages, crawl.origin),
-    ...textChecks(pages, businessName),
+    ...textChecks(pages, homePageOf(crawl, pages), businessName),
     ...headingChecks(pages, businessName),
     ...schemaChecks(pages, crawl.origin, phones),
     ...metaChecks(pages),
@@ -3751,15 +3769,12 @@ export function runSiteChecks(
     ),
     ...formChecks(
       pages,
-      crawl.pages.map((p) => p.formProbe),
+      pages.map((p) => p.formProbe),
     ),
     ...browserChecks(pages),
     ...dnsChecks(dns),
     ...httpChecks(http),
-    ...formInteractionChecks(
-      pages,
-      crawl.pages.map((p) => p.formProbe),
-    ),
+    ...formInteractionChecks(pages),
     ...headerChecks(crawl.homeHeaders ?? {}, headersMeasured),
     ...sidecarChecks(crawl, linked, aliasOf),
     analyticsCheck(pages),

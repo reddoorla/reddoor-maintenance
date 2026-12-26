@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   resolveReportBaseUrl,
   reportUrl,
-  reportPrintUrl,
   DEFAULT_REPORT_BASE_URL,
 } from "../../src/prospect/report-url.js";
 
@@ -42,16 +41,5 @@ describe("reportUrl", () => {
   // mean either audience silently moving the day the other is repointed.
   it("does not point at the ops app", () => {
     expect(reportUrl(TOKEN, undefined)).not.toContain("reddoor-maintenance");
-  });
-});
-
-describe("reportPrintUrl", () => {
-  it("is the report URL plus /print", () => {
-    expect(reportPrintUrl(TOKEN, undefined)).toBe(`https://reddoorla.com/audit/${TOKEN}/print`);
-  });
-
-  it("stays on the same token as the page it prints", () => {
-    expect(reportPrintUrl(TOKEN, undefined)).toContain(TOKEN);
-    expect(reportPrintUrl(TOKEN, undefined).startsWith(reportUrl(TOKEN, undefined))).toBe(true);
   });
 });

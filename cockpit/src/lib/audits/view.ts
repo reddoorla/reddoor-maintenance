@@ -36,7 +36,10 @@ function review(a: ProspectAuditListItem): AuditRowView["review"] {
   if (a.superseded_by) return { cls: "withdrawn", label: "Superseded by a newer report" };
   const state = reviewState(a);
   if (state === "withdrawn") return { cls: "withdrawn", label: "Withdrawn: the link 404s" };
-  if (state === "live") return { cls: "live", label: "Approved: the link is live" };
+  if (state === "live") {
+    const partial = a.status === "partial" ? " (partial run)" : "";
+    return { cls: "live", label: `Approved: the link is live${partial}` };
+  }
   return a.status === "partial"
     ? { cls: "do-not-send", label: "Draft, partial run: do not send" }
     : { cls: "draft", label: "Draft, not approved: the link 404s" };

@@ -22,6 +22,12 @@ describe("/audits review state", () => {
     );
   });
 
+  it("#2264: an approved partial run still says part of it did not run", () => {
+    expect(label({ status: "partial", approved_at: "2026-11-23T20:00:00.000Z" })).toBe(
+      "Approved: the link is live (partial run)",
+    );
+  });
+
   it("a row with no report behind it has no review state", () => {
     expect(label({ status: "running" })).toBeNull();
     expect(label({ status: "failed" })).toBeNull();

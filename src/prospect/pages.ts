@@ -103,6 +103,19 @@ export function isInfraPath(url: string): boolean {
 }
 
 /**
+ * The home page, or null when the crawl did not read it. Never "the first
+ * page": a home page robots.txt disallows is not in the list, and page one is
+ * then some other page (#2271).
+ */
+export function homePageOf<T extends { url: string }>(
+  crawl: { homeUrl?: string | null },
+  pages: readonly T[],
+): T | null {
+  if (crawl.homeUrl === undefined) return pages[0] ?? null;
+  return pages.find((p) => p.url === crawl.homeUrl) ?? null;
+}
+
+/**
  * The pages a cross-page check may reason about, all read from one view.
  *
  * The view is whichever of rendered/raw more pages actually have, with rendered

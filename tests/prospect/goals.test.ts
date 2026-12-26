@@ -965,3 +965,100 @@ describe("W3 review round 2 — no readable page means nothing was measured", ()
     expect(status(fit, "hours")).toBe("missing");
   });
 });
+
+describe("price-signal — a penalty cancels only the amount it governs (#2277)", () => {
+  const priced = (text: string) =>
+    checkGoal("enquire", "inferred", crawl(text), null).requirements.find(
+      (r) => r.key === "price-signal",
+    );
+
+  it.each([
+    "Haircuts from $45, and we waive the cancellation fee for members.",
+    "Consultations from $150 with no rescheduling charge.",
+    "Haircuts from $45 a visit; a late fee of $10 applies to missed visits.",
+    "Haircuts from $45 with a late fee of $10.",
+    "Packages from $45 and cancellation fees from $20.",
+    "Our cancellation fee is waived, haircuts from $45.",
+    "Haircuts from $45 with your first late fee waived.",
+    "Members never pay a cancellation fee, haircuts from $45.",
+    "A late fee of $10 applies to missed visits; haircuts from $45.",
+    "No cancellation fee. Haircuts from $45.",
+    "Cancellation takes 24 hours' notice; haircuts from $45.",
+    "Haircuts from $45 a visit; cancellation needs a day's notice.",
+    "Haircuts from $45 a visit (late fee $10).",
+  ])("a price: %s", (text) => {
+    const r = priced(text);
+    expect(r?.status).toBe("met");
+    expect(r?.evidence).toMatch(/\$(?:45|150)/);
+  });
+
+  it.each([
+    "A $50 cancellation fee applies to appointments missed without notice",
+    "Cancellation fees range from $25 to $50.",
+    "For late cancellations, fees start at $50.",
+    "Rescheduling fees start at $25, or $40 on the day.",
+    "No-show fees start at $25.",
+  ])("a penalty: %s", (text) => {
+    expect(priced(text)?.status).toBe("missing");
+  });
+
+  it("quotes the price as the receipt, not the penalty beside it", () => {
+    expect(
+      priced(`${"A late fee of $10 applies to every missed visit; ".padEnd(75)}haircuts from $45.`)
+        ?.evidence,
+    ).toContain("$45");
+  });
+});
+
+describe("price-signal — a penalty is read off the sentence, not the word fines (#2276)", () => {
+  const status = (text: string) =>
+    checkGoal("enquire", "inferred", crawl(text), null).requirements.find(
+      (r) => r.key === "price-signal",
+    )?.status;
+
+  it.each([
+    "Penalties include civil suits for no less than $1,000 per violation, attorney costs and fines ranging from $5,000.",
+    "Penalties include civil suits for no less than $1,000 and, for each day the violation continues after written notice, fines starting at $5,000.",
+    "Copying this work is punishable by imprisonment and by fees starting at $5,000.",
+    "Violations carry fines starting at $500.",
+    "Violations carry fines ranging from $500 to $5,000.",
+  ])("a penalty: %s", (text) => {
+    expect(status(text)).toBe("missing");
+  });
+
+  it("a statute's reach ends: text with no full stop does not lose every later price", () => {
+    const filler = "our crew keeps every job site tidy ".repeat(10);
+    expect(status(`Penalties include civil suits ${filler} haircuts from $45`)).toBe("met");
+  });
+
+  it.each([
+    "Omelette aux fines herbes from $14.",
+    "Fines–herbes salmon from $28.",
+    "fines-herbes omelette from $14.",
+    "Fines herbs from $4 a bunch.",
+    "Stay in Fines Creek cabins from $120 a night.",
+    "Crusher fines starting at $38 per yard, delivered.",
+    "Decomposed granite fines starting at $45 a ton.",
+    "Screened fines ranging from $30 to $55 a yard.",
+    "Limestone fines of 1/4 inch minus, from $42 per ton.",
+    "Traffic violation defense from $299.",
+    "Avoid fines for code violations: inspections from $199.",
+  ])("a price: %s", (text) => {
+    expect(status(text)).toBe("met");
+  });
+});
+
+describe("checkGoal — the home page is found by address, not position (#2271)", () => {
+  it("does not read another page's links as the home page's when the home was disallowed", () => {
+    const other = crawl("", [{ href: "/contact", text: "Contact", rel: "" }], []);
+    other.pages[0]!.url = "https://example.com/services";
+    const status = (over: Partial<CrawlResult>) =>
+      checkGoal("enquire", "inferred", { ...other, ...over }, null).requirements.find(
+        (r) => r.key === "qualifying-form",
+      )?.status;
+    // The first page of an older report is its home page, whose unread contact
+    // link makes the form unmeasured; a page known not to be home does not.
+    expect(status({})).toBe("unmeasured");
+    expect(status({ homeUrl: null })).toBe("missing");
+  });
+});

@@ -19,9 +19,3 @@ export function resolveReportBaseUrl(raw: string | undefined): string {
 export function reportUrl(token: string, raw = process.env.REPORT_BASE_URL): string {
   return `${resolveReportBaseUrl(raw)}/audit/${token}`;
 }
-
-/** The print-designed variant, which the runner renders to a PDF. Same token,
- *  same guards — a separate document, not a stylesheet over the page. */
-export function reportPrintUrl(token: string, raw = process.env.REPORT_BASE_URL): string {
-  return `${reportUrl(token, raw)}/print`;
-}

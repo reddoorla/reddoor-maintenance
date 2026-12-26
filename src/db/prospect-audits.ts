@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { sql } from "kysely";
 import type { Db } from "./client.js";
 import { PROSPECT_AUDIT_DAILY_CAP, capBounds } from "../prospect/daily-cap.js";
 import { retryOnBusy } from "./busy.js";
@@ -694,6 +695,7 @@ export async function supersedeProspectAudit(
   const keys = await db
     .selectFrom("prospect_audits")
     .select(["token", "site_key", "created_at", "approved_at", "withdrawn_at", "superseded_by"])
+    .select(sql<number>`rowid`.as("inserted"))
     .where("token", "in", [oldToken, newToken])
     .where("status", "not in", NO_REPORT_STATUSES)
     .execute();
@@ -715,7 +717,12 @@ export async function supersedeProspectAudit(
   // way back through this command; and a draft that never went out is
   // withdrawn, not superseded, or its never-sent link would start pointing at
   // the live report.
-  if (newRow.created_at < oldRow.created_at)
+  // Two rows created in the same millisecond are told apart by the order they
+  // were inserted: on the timestamp alone they passed both ways round (#2265).
+  if (
+    newRow.created_at < oldRow.created_at ||
+    (newRow.created_at === oldRow.created_at && newRow.inserted < oldRow.inserted)
+  )
     return {
       status: "refused",
       token: oldToken,

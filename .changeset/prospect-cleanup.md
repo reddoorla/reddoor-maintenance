@@ -1,0 +1,5 @@
+---
+"@reddoorla/maintenance": patch
+---
+
+Prospect audit fixes. The price check no longer loses a real price to a penalty nearby, and reads a recited law as a penalty (#2276, #2277). robots.txt is read one way in the crawler table and the site-wide check, and the evidence says when a crawler has a group of its own (#2279, #2280). The home page is found by address, not by position, and one page spelled several ways takes one seat (#2271, #2274). DNS: a null MX is no mail server, escaped TXT answers are decoded, `ruf=` counts as a report address, and `p=quarantine; pct=0` no longer passes (#1960, #1961, #2267). A probe on a page the checks drop no longer decides the form verdict (#2270). The analysis is told today's date in Pacific time (#2278). A reader's copy of a report leaves out our run costs and the answers no page shows (#2283), and the editor's own visit is never recorded as an open (#2263). Superseding tells two rows of the same millisecond apart (#2265). The unused PDF code is gone (#2259).

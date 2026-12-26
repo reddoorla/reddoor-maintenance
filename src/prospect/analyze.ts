@@ -11,6 +11,7 @@ import type {
 import type { SiteGoal } from "./goals.js";
 import { questionSetFor, questionSetFromChosen, type QuestionSet } from "./questions.js";
 import type { GoalFit } from "./goals.js";
+import { pacificYmd } from "../util/date.js";
 import { pathDepth } from "../util/path-depth.js";
 
 /** Bounds on what reaches the model: enough site to judge, small enough to stay
@@ -277,7 +278,7 @@ export function buildAnalyzeInput(
 
   const user = [
     `Site: ${url}`,
-    `Today's date is ${now.toISOString().slice(0, 10)}.`,
+    `Today's date is ${pacificYmd(now)}.`,
     "",
     "## What the automated checks found",
     summarizeFindings(checks),

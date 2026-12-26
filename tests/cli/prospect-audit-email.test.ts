@@ -31,21 +31,6 @@ vi.mock("../../src/prospect/email.js", async (importOriginal) => {
   };
 });
 
-// With --email and a persisted token, the command prints the PDF leave-behind
-// from the live website's print route: renderReportPdf launches Chromium and
-// navigates to REPORT_BASE_URL's /audit/{token}/print. Against an in-memory
-// token that page cannot exist, so every --email test here launched a browser,
-// waited on a real 404 from the website, and recorded "Could not attach the
-// PDF": 2 to 28 s a test, and a browser launch in a suite meant to be offline.
-// Stubbed to that same outcome (a throw the command turns into a warning), so
-// what these tests assert is unchanged. The renderer itself is covered by
-// tests/prospect/pdf.test.ts.
-vi.mock("../../src/prospect/pdf.js", () => ({
-  renderReportPdf: vi.fn(async () => {
-    throw new Error("PDF rendering disabled in tests");
-  }),
-}));
-
 const ORIGINAL_ENV = { ...process.env };
 
 /** Same offline crawl/analyze/lighthouse stubs the sibling prospect-audit test
@@ -211,17 +196,13 @@ describe("prospect-audit CLI — --email", () => {
     expect(payload.email).toEqual(emailOverride);
   });
 
-  // #1487 tested the --email PDF branch here: the command printed the print
-  // route and recorded a render failure as a warning.
-  // W1 changed this: the saved report is a draft, and the print route 404s a
-  // draft to the renderer, so no PDF is attempted at save time. The email still
-  // goes, says why there is no PDF, and is told the run was partial.
-  it("W1: renders no PDF for a draft, warns why, and tells the email the run was partial", async () => {
+  // The saved report is a draft and its print page 404s, so no PDF comes with it.
+  // The email still goes, says why, and is told the run was partial.
+  it("W1: warns that a draft comes with no PDF, and tells the email the run was partial", async () => {
     process.env.TURSO_DATABASE_URL = ":memory:";
     process.env.PROSPECT_AUDIT_RECIPIENTS = "tucker@reddoorla.com";
     delete process.env.REPORT_BASE_URL;
     emailOverride = { sent: true, messageId: "msg_pdf", recipients: ["tucker@reddoorla.com"] };
-    const { renderReportPdf } = await import("../../src/prospect/pdf.js");
     const { sendAuditEmail } = await import("../../src/prospect/email.js");
     const { output, code } = await runProspectAuditCommand("https://acme.example/", {
       probes: false,
@@ -232,11 +213,10 @@ describe("prospect-audit CLI — --email", () => {
     expect(code).toBe(0);
     const payload = JSON.parse(output) as { token: string | null; warnings: string[] };
     expect(payload.token).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(renderReportPdf).not.toHaveBeenCalled();
     expect(payload.warnings).toContain(
       "No PDF attached: the report is a draft, and its print page opens only once it is approved.",
     );
     expect(sendAuditEmail).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(sendAuditEmail).mock.calls[0]![1]).toMatchObject({ pdf: null, partial: true });
+    expect(vi.mocked(sendAuditEmail).mock.calls[0]![1]).toMatchObject({ partial: true });
   });
 });

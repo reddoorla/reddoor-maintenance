@@ -573,6 +573,9 @@ export async function runProspectAudit(
   // count, then what the model wrote, stamped as a recommendation. A model fix
   // tagged to a requirement a measured fix already covers is dropped rather
   // than printed twice.
+  // A `--technical` run skips analyze, so its measured fixes are dropped with it:
+  // accepted as it is (the operator, 2026-12-26, #2262), since nothing reads them
+  // there. The website's Technical view works out its own "what to fix first".
   const reconciled: StageResult<AnalyzeResult> = analyze.ok
     ? {
         ok: true,

@@ -103,7 +103,9 @@ function scoreLine(label: string, value: number | null): string {
  *  StageResult already collapses "failed" and "deliberately skipped"
  *  (--no-probes, the checks→analyze cascade) into the same `ok: false` — both
  *  mean the report has a "not measured" section, so both count as partial
- *  here too. */
+ *  here too, and so does a `--technical` run, whose paid stages were never
+ *  meant to run: accepted as it is (the operator, 2026-12-26, #2262). Only
+ *  `analyze.error === TECHNICAL_SKIPPED` tells that run apart. */
 export function auditStatus(result: ProspectAuditResult): FinishedProspectAuditStatus {
   // Lighthouse is left out (TEC-07): nothing it measures reaches the
   // prospect's page, so a run that lost only Lighthouse has no "not measured"
@@ -274,6 +276,10 @@ const NO_DB_CAP_WARNING =
  * `--json` consumers see it too. Same answer if the reservation itself throws:
  * a Turso blip must not block a legitimate audit, but must not look like a
  * passed check either.
+ *
+ * A `--technical` run takes a slot like any other, though it spends no model
+ * tokens: accepted as it is (the operator, 2026-12-26, #2262). The cap is a
+ * runaway brake, not a budget.
  */
 async function reserveDailyCapSlot(
   url: string,
@@ -548,10 +554,9 @@ export async function runProspectAuditCommand(
   // prospect/render.js are above: it reaches `resend` (a devDependency) and
   // must stay out of bin.js's static import graph (see bin.ts's
   // central-dep-blocker comment).
-  // The PDF leave-behind used to be printed here, from the website's print
-  // route. W1: every report this saves is a draft, and the print route 404s a
-  // draft to anything without the edit session, the PDF renderer included. So
-  // no PDF is attempted at save time; the email says so.
+  // No PDF is made here or on approval (the operator, 2026-12-26, #2259): an
+  // approved report is saved as one from its print page. Every report this saves
+  // is a draft, whose print page 404s, so the operator is told.
   if (opts.email && token) {
     warnings.push(
       "No PDF attached: the report is a draft, and its print page opens only once it is approved.",
@@ -568,7 +573,6 @@ export async function runProspectAuditCommand(
         link,
         recipients,
         auditId,
-        pdf: null,
         partial: auditStatus(result) === "partial",
       });
       if (!email.sent) {

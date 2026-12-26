@@ -68,22 +68,6 @@ export function parseRobots(txt: string): RobotsGroup[] {
   return groups;
 }
 
-/** Does a robots.txt path pattern cover the site root? RFC 9309 gives `*` the
- *  meaning "any run of characters" and `$` the meaning "end of path", so
- *  `Disallow: /`, `Disallow: /*` and `Disallow: /$` are three spellings of one
- *  site-wide block. Matching only the literal "/" reports a fully blocked site
- *  as open — the one error this report must never make. */
-export function pathCoversRoot(pattern: string): boolean {
-  if (!pattern) return false;
-  const anchored = pattern.endsWith("$");
-  const body = anchored ? pattern.slice(0, -1) : pattern;
-  const source = body
-    .split("*")
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".*");
-  return new RegExp(`^${source}${anchored ? "$" : ""}`).test("/");
-}
-
 /** Does a robots.txt path pattern match every path on the site? `/`, `/*`,
  *  `*`, `/**` and `/*$` do; `/$` (the home page alone) and `/a` do not. Read
  *  off the pattern itself, so no sample path decides it. */
@@ -97,10 +81,6 @@ export function matchesEveryPath(pattern: string): boolean {
 /**
  * Does a robots.txt path pattern match this path? RFC 9309 prefix semantics,
  * with `*` for any run of characters and `$` anchoring the end.
- *
- * `pathCoversRoot` is this function asked about "/", and stays separate because
- * it answers a different question — "is the whole site blocked?" — which the
- * report states as a headline.
  */
 export function robotsPathMatches(pattern: string, path: string): boolean {
   if (!pattern) return false;
@@ -172,9 +152,24 @@ export function decidingRule(rules: RobotsRule[], path: string): RobotsRule | nu
   return best;
 }
 
-/** Can each agent fetch the site root? Only rules that cover "/" decide: a
- *  `Disallow: /admin` scopes a section, not the site, and must not read as a
- *  block in the report. An agent-specific group wins over the wildcard group. */
+/** The rule that decides the whole site: the longest of the patterns that match
+ *  every path, Allow on a tie. Null when no rule does. One reading for the
+ *  per-agent table here and the `robots-not-blocking` check, which used to
+ *  answer `Disallow: /*` + `Allow: /` differently (#2279). Decided on the
+ *  patterns, never on a sample path, whose letters a rule like `Allow: /*a`
+ *  would happen to match. */
+export function siteWideRule(rules: RobotsRule[]): RobotsRule | null {
+  return decidingRule(
+    rules.filter((r) => matchesEveryPath(r.path)),
+    "/",
+  );
+}
+
+/** Can each agent fetch the site? A rule that matches every path decides
+ *  (`siteWideRule`); with none, a rule on the home page alone (`Disallow: /$`)
+ *  does. A `Disallow: /admin` scopes a section, not the site, and must not read
+ *  as a block in the report. An agent-specific group wins over the wildcard
+ *  group. */
 export function evaluateAgentAccess(robotsTxt: string | null): RobotsAgentAccess[] {
   if (robotsTxt === null) {
     return ALL_AGENTS.map((agent) => ({ agent, allowed: true, matchedRule: null }));
@@ -190,11 +185,10 @@ export function evaluateAgentAccess(robotsTxt: string | null): RobotsAgentAccess
     const matched = named.length > 0 ? named : groups.filter((g) => g.agents.includes("*"));
     if (matched.length === 0) return { agent, allowed: true, matchedRule: null };
     const header = `User-agent: ${named.length > 0 ? agent : "*"}`;
-    const rootRules = matched.flatMap((g) => g.rules).filter((r) => pathCoversRoot(r.path));
-    const block = rootRules.find((r) => r.type === "disallow");
-    const allow = rootRules.find((r) => r.type === "allow");
-    if (block && !allow) return { agent, allowed: false, matchedRule: `${header} → ${block.line}` };
-    return { agent, allowed: true, matchedRule: allow ? `${header} → ${allow.line}` : null };
+    const rules = matched.flatMap((g) => g.rules);
+    const rule = siteWideRule(rules) ?? decidingRule(rules, "/");
+    if (rule === null) return { agent, allowed: true, matchedRule: null };
+    return { agent, allowed: rule.type === "allow", matchedRule: `${header} → ${rule.line}` };
   });
 }
 
@@ -1024,9 +1018,10 @@ function rawQueryWithout(u: URL, drop: (key: string) => boolean): string {
   const kept = u.search
     .replace(/^\?/, "")
     .split("&")
-    // An empty segment (a stray, doubled or trailing `&`) carries nothing, so it
-    // goes too, or `?a=1&` and `?a=1` took two seats (W3 review round 8, finding 2).
-    .filter((segment) => segment !== "" && !drop(keyOfSegment(segment)));
+    // An empty segment (a stray, doubled or trailing `&`, or a bare `=`) carries
+    // nothing, so it goes too, or `?a=1&` and `?a=1` took two seats (W3 review
+    // round 8, finding 2; the `=`, #2274).
+    .filter((segment) => segment !== "" && segment !== "=" && !drop(keyOfSegment(segment)));
   const rest = kept.join("&");
   return rest === "" ? "" : `?${rest}`;
 }
@@ -1042,10 +1037,23 @@ function keyOfSegment(segment: string): string {
   }
 }
 
+/** True when the URL's query carries at least one tracking key. */
+function hasTrackingQuery(u: URL): boolean {
+  return [...u.searchParams.keys()].some((key) => isTrackingKey(key));
+}
+
 /** The URL with its tracking keys stripped. */
 function withoutTracking(u: URL): URL {
   const copy = new URL(u.toString());
   copy.search = rawQueryWithout(u, isTrackingKey);
+  return copy;
+}
+
+/** The URL with its empty query segments, and a `?` with nothing after it,
+ *  dropped. Every key and value stays exactly as written. */
+function tidyQuery(u: URL): URL {
+  const copy = new URL(u.toString());
+  copy.search = rawQueryWithout(u, () => false);
   return copy;
 }
 
@@ -1088,7 +1096,10 @@ export function normalizeCandidates(
   origin: string,
   max: number,
   robotsTxt: string | null,
-): { chosen: string[]; considered: number } {
+  /** The address the crawl was asked for, when the home page answered somewhere
+   *  else. It is the home page under another address, so it takes no seat. */
+  entry: string | null = null,
+): { chosen: string[]; considered: number; home: string | null } {
   // Every fetchable address on this site, in the order given. Same SITE, not
   // same origin: a sitemap written on `http://` or `www.` for an `https://` apex
   // site lists this site's pages, and dropping them all read one stored site at
@@ -1104,6 +1115,8 @@ export function normalizeCandidates(
   // that redirected to `?route=…` or `?lang=…` is still the home, and
   // site-checks reads the first page as the home. Its identity takes its seat
   // here, so a tracking or sort duplicate of it takes no second one.
+  // Null when robots.txt disallows it or it is infrastructure: then page one is
+  // some other page, and `home` in the result says so (#2271).
   const home = urls.length > 0 ? fetchableOnSite(urls[0] as string, origin, robotsTxt) : null;
   // The bare address of each path that has one. A sort or tracking variant of
   // such a path is that page's duplicate, so the bare page takes the variant's
@@ -1118,11 +1131,15 @@ export function normalizeCandidates(
     seen.add(identityKey(home));
     pages.push(home.toString());
     if (!hasContentQuery(home)) placed.add(sitePathKey(home));
+    // `/` that redirected to `/?lang=en` is the page already seated (#2271).
+    const asked = entry === null ? null : fetchableOnSite(entry, origin, robotsTxt);
+    if (asked !== null) seen.add(identityKey(asked));
   }
   // Of the addresses that are one page, the clean one is the one fetched when
   // the sitemap or a link lists it; otherwise the first one, with its tracking
-  // keys stripped (W3 review round 6, finding 2). The group keeps the rank of
-  // its first member.
+  // keys stripped (W3 review round 6, finding 2). Either way a stray `&`, `=` or
+  // trailing `?` is dropped, so listing order does not decide the spelling
+  // (#2274). The group keeps the rank of its first member.
   const groups = new Map<string, URL[]>();
   for (const u of all) {
     const key = identityKey(u);
@@ -1133,7 +1150,8 @@ export function normalizeCandidates(
   }
   const uniq: URL[] = [];
   for (const members of groups.values()) {
-    uniq.push(members.find((m) => !hasNonContentQuery(m)) ?? withoutTracking(members[0] as URL));
+    const clean = members.find((m) => !hasNonContentQuery(m));
+    uniq.push(clean ? tidyQuery(clean) : withoutTracking(members[0] as URL));
   }
   // Distinct paths first: every address with no content key, one seat per path.
   // Then the content-keyed variants (`?page_id=7`, `?route=…`, `?page=2`), each
@@ -1162,7 +1180,11 @@ export function normalizeCandidates(
   for (const u of uniq) {
     if (hasContentQuery(u) && !isDatedOrPaginated(u.toString())) pages.push(u.toString());
   }
-  return { chosen: pages.slice(0, max), considered: pages.length };
+  return {
+    chosen: pages.slice(0, max),
+    considered: pages.length,
+    home: home === null ? null : home.toString(),
+  };
 }
 
 /** An address rankCandidates gave us, moved onto this site's origin, with its
@@ -1397,9 +1419,13 @@ async function fetchSidecars(
   // review round 8, finding 1).
   const worst = new Map<string, { verdict: SitemapAddressVerdict; example: string }>();
   const rank = (v: SitemapAddressVerdict): number => (v === "off" ? 2 : v === "unsettled" ? 1 : 0);
+  // A fragment names a place on a page, not a page: `/x#a` and `/x#b` are one
+  // address (#2274).
+  const listedAddress = (loc: string): string =>
+    (toSameOrigin(loc, origin) ?? loc).replace(/#.*$/s, "");
   for (const loc of listed) {
     const verdict = sitemapAddressVerdict(loc, origin, redirectedFrom);
-    const key = toSameOrigin(loc, origin) ?? loc;
+    const key = listedAddress(loc);
     const seen = worst.get(key);
     if (seen === undefined || rank(verdict) > rank(seen.verdict)) {
       worst.set(key, { verdict, example: loc });
@@ -1414,7 +1440,7 @@ async function fetchSidecars(
     }
   }
   for (const loc of listed) {
-    const onSite = toSameOrigin(loc, origin) ?? loc;
+    const onSite = listedAddress(loc);
     if (listedOnce.has(onSite)) continue;
     listedOnce.add(onSite);
     sitemapUrls.push(onSite);
@@ -1454,6 +1480,11 @@ export async function crawlSite(rawUrl: string, deps: CrawlDeps): Promise<CrawlR
   // anything downstream is derived from `start`.
   start.username = "";
   start.password = "";
+  // An address pasted from a campaign link carries its tracking keys. They name
+  // no content, and visiting with them files our own requests under the
+  // prospect's campaign (#2274). Assigned only when a key goes, so an address
+  // with none is requested exactly as given.
+  if (hasTrackingQuery(start)) start.search = withoutTracking(start).search;
   // Check the ENTRY host before the first fetch. The redirect guard below has
   // always covered where a hostile site can send us SECOND; nothing covered a
   // caller pointing the crawler at an internal address to BEGIN with, and the
@@ -1509,6 +1540,9 @@ export async function crawlSite(rawUrl: string, deps: CrawlDeps): Promise<CrawlR
       { exitCode: 1 },
     );
   }
+  // The same keys added by the site's own redirect are not part of the address
+  // either; the response in hand is still the page's.
+  if (hasTrackingQuery(resolved)) resolved = withoutTracking(resolved);
   const resolvedUrl = resolved.toString();
   const origin = resolved.origin;
   // The host the entry was requested on, when the homepage redirected away from
@@ -1517,7 +1551,11 @@ export async function crawlSite(rawUrl: string, deps: CrawlDeps): Promise<CrawlR
 
   const sidecars = await fetchSidecars(origin, deps, redirectedFrom);
 
-  const { chosen: pageUrls, considered: pagesConsidered } = normalizeCandidates(
+  const {
+    chosen: pageUrls,
+    considered: pagesConsidered,
+    home: homeUrl,
+  } = normalizeCandidates(
     rankCandidates({
       home: resolvedUrl,
       nav: navLinks(home.body, resolvedUrl),
@@ -1529,6 +1567,7 @@ export async function crawlSite(rawUrl: string, deps: CrawlDeps): Promise<CrawlR
     origin,
     deps.maxPages,
     sidecars.robotsTxt,
+    start.toString(),
   );
 
   const rendered = await deps
@@ -1539,7 +1578,7 @@ export async function crawlSite(rawUrl: string, deps: CrawlDeps): Promise<CrawlR
   for (const url of pageUrls) {
     let res: FetchResponse | null = null;
     let error: string | null = null;
-    if (url === resolvedUrl) {
+    if (url === homeUrl) {
       res = home;
     } else {
       if (deps.delayMs > 0) await sleep(deps.delayMs);
@@ -1618,6 +1657,7 @@ export async function crawlSite(rawUrl: string, deps: CrawlDeps): Promise<CrawlR
     llmsTxt: sidecars.llmsTxt,
     sidecarErrors: sidecars.sidecarErrors,
     homeHeaders,
+    homeUrl,
     pages,
   };
 }

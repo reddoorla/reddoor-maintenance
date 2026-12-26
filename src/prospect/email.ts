@@ -2,7 +2,6 @@ import { escapeHtml, safeUrl } from "../util/html.js";
 import { hostnameOf } from "../util/url.js";
 import { defaultResendClient, type ResendClient } from "../reports/send/resend.js";
 import type { ProspectAuditResult } from "./types.js";
-import { filenameSlug } from "../util/slug.js";
 import { formatIsoDate } from "../util/date.js";
 
 /**
@@ -219,15 +218,6 @@ export type SendAuditEmailOptions = {
    * entire pipeline rerun, which mints genuinely new content anyway.
    */
   auditId?: string | null;
-  /**
-   * The print-designed PDF leave-behind, when one was rendered.
-   *
-   * Optional on purpose: rendering it needs a live page and a headless browser,
-   * and neither is worth losing a delivered report over. Absent, the email goes
-   * exactly as it did before — the HTML sheet and the link — and the caller has
-   * already recorded a warning saying why.
-   */
-  pdf?: Buffer | null;
   /** W1. A partial run: the sheet says "do not send". */
   partial?: boolean;
   /** Defaults to `defaultResendClient()`. */
@@ -265,18 +255,9 @@ export async function sendAuditEmail(
     to: opts.recipients,
     subject: built.subject,
     html: built.html,
-    // The print sheet, when one was rendered, and nothing else. The old HTML
-    // attachment was a second rendering of the report that drifted from the
-    // page; the report is the link.
-    attachments: opts.pdf
-      ? [
-          {
-            filename: `prospect-audit-${filenameSlug(hostnameOf(result.url))}.pdf`,
-            content: opts.pdf.toString("base64"),
-            contentType: "application/pdf",
-          },
-        ]
-      : [],
+    // Nothing is attached: the report is the link. An approved report is saved as
+    // a PDF from its print page, in the browser (#2259).
+    attachments: [],
     idempotencyKey,
   });
 
