@@ -2704,7 +2704,19 @@ const SITE_NM: SiteConfig = {
   a11yRoutes: ["/faint"],
 };
 
-type HydrationWait = { route: string; wait: string };
+/** Its first route hydrates only after the wait's 5 s cap, as a cold first load
+ *  can (#1932); the rest hydrate late but inside it. */
+const SITE_COLD: SiteConfig = {
+  pages: {
+    ...SITE_HY.pages,
+    "/dev/a11y-fixtures": hydratingPage("Fixtures", 5200).replaceAll('class="faint"', ""),
+  },
+  a11yRoutes: ["/hydrates-late"],
+};
+
+type HydrationWait = { route: string; wait: string; ms: number; late?: true };
+const waitsOf = (r: AuditResult | undefined) =>
+  (r?.details as { hydration?: HydrationWait[] } | undefined)?.hydration ?? [];
 
 const contrastNodesByRoute = (r: AuditResult | undefined): Record<string, string[]> => {
   const out: Record<string, string[]> = {};
@@ -2720,6 +2732,7 @@ describe("audits/a11y — the scan waits for html[data-hydrated] (#948's residua
   const sites: string[] = [];
   const runs: AuditResult[] = [];
   let markerless: AuditResult | undefined;
+  let coldFirst: AuditResult | undefined;
 
   beforeAll(async () => {
     // Each run is its own build, preview server and browser: cold, as #948's were.
@@ -2731,6 +2744,9 @@ describe("audits/a11y — the scan waits for html[data-hydrated] (#948's residua
     const site = await makeFixtureSite(SITE_NM);
     sites.push(site);
     markerless = await a11yAudit({ site: { path: site }, spawn: livePlaywright });
+    const cold = await makeFixtureSite(SITE_COLD);
+    sites.push(cold);
+    coldFirst = await a11yAudit({ site: { path: cold }, spawn: livePlaywright });
   }, 300_000);
 
   afterAll(async () => {
@@ -2749,12 +2765,14 @@ describe("audits/a11y — the scan waits for html[data-hydrated] (#948's residua
 
   it("records that each scanned route was waited for by its marker, not by the cap", () => {
     for (const run of runs) {
-      expect((run.details as { hydration?: HydrationWait[] }).hydration).toEqual([
-        { route: "a11y fixtures", wait: "marker" },
-        { route: "animate-in demo", wait: "marker" },
-        { route: "/hydrates-late", wait: "marker" },
-        { route: "/hydrates-late-too", wait: "marker" },
+      const ms = expect.any(Number);
+      expect(waitsOf(run)).toEqual([
+        { route: "a11y fixtures", wait: "marker", ms },
+        { route: "animate-in demo", wait: "marker", ms },
+        { route: "/hydrates-late", wait: "marker", ms },
+        { route: "/hydrates-late-too", wait: "marker", ms },
       ]);
+      expect(run.summary).not.toContain("hydrating");
     }
   });
 
@@ -2764,10 +2782,28 @@ describe("audits/a11y — the scan waits for html[data-hydrated] (#948's residua
   });
 
   it("pays the cap once on a site without the marker, not once per route", () => {
-    expect((markerless?.details as { hydration?: HydrationWait[] }).hydration).toEqual([
-      { route: "a11y fixtures", wait: "settled" },
-      { route: "animate-in demo", wait: "not-waited" },
-      { route: "/faint", wait: "not-waited" },
+    const waits = waitsOf(markerless);
+    const ms = expect.any(Number);
+    expect(waits).toEqual([
+      { route: "a11y fixtures", wait: "settled", ms },
+      { route: "animate-in demo", wait: "not-waited", ms },
+      { route: "/faint", wait: "not-waited", ms },
     ]);
+    expect(waits[0]?.ms).toBeGreaterThanOrEqual(4900);
+    for (const w of waits.slice(1)) expect(w.ms).toBeLessThan(1000);
+    expect(markerless?.summary).not.toContain("hydrating");
+  });
+
+  it("one slow first route does not turn the wait off for the rest, and is named (#1932)", () => {
+    const ms = expect.any(Number);
+    expect(waitsOf(coldFirst)).toEqual([
+      { route: "a11y fixtures", wait: "settled", ms, late: true },
+      { route: "animate-in demo", wait: "marker", ms },
+      { route: "/hydrates-late", wait: "marker", ms },
+    ]);
+    expect(contrastNodesByRoute(coldFirst)).toEqual({ "/hydrates-late": ["#stays-faint"] });
+    expect(coldFirst?.summary).toMatch(
+      /; 1 route may have been scanned before hydrating: a11y fixtures \(not hydrated after 5\d{3} ms\)$/,
+    );
   });
 });
