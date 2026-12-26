@@ -261,12 +261,12 @@
   },
   {
     "id": "2094-a-space-before-colon",
-    "why": "#2094: a space before the colon in the hidden words, which the accessible name then carries",
+    "why": "#2094: a space between the name and its hidden words, so the accessible name reads \"Backup : finished\"",
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": ": {step.words}",
-        "replace": " : {step.words}"
+        "find": "<span class=\"ov-cycle-name\">{step.short}</span><span class=\"visually-hidden\"",
+        "replace": "<span class=\"ov-cycle-name\">{step.short}</span> <span class=\"visually-hidden\""
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
@@ -274,12 +274,12 @@
   },
   {
     "id": "2094-b-space-before-comma",
-    "why": "#2094: a space before the wait's comma",
+    "why": "#2094: a space between the wait's name and its comma, so the accessible name reads \"Next run ,\"",
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "<span class=\"visually-hidden\">,</span>",
-        "replace": "<span class=\"visually-hidden\"> ,</span>"
+        "find": "<span class=\"ov-cycle-name\">Next run</span><span class=\"visually-hidden\">,</span>",
+        "replace": "<span class=\"ov-cycle-name\">Next run</span> <span class=\"visually-hidden\">,</span>"
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
