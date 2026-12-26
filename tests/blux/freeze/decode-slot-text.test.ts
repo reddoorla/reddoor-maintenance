@@ -2,7 +2,9 @@ import { describe, it, expect } from "vitest";
 import { TextNode } from "node-html-parser";
 import { decodeSlotText } from "../../../src/blux/freeze/decode-slot-text.js";
 import { escapeHtml } from "../../../src/util/html.js";
-import * as root from "../../../src/index.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as blux from "../../../src/blux/index.js";
 
 // A slot's text is the export's HTML source. Seeds decode it once, before they
 // write it into a Prismic rich-text field, which escapes it again on render.
@@ -42,7 +44,12 @@ describe("decodeSlotText", () => {
     }
   });
 
-  it("is exported from the package root", () => {
-    expect(root.decodeSlotText).toBe(decodeSlotText);
+  it("is exported from the light @reddoorla/maintenance/blux subpath", () => {
+    expect(blux.decodeSlotText).toBe(decodeSlotText);
+    const pkg = JSON.parse(readFileSync(join(__dirname, "../../../package.json"), "utf-8"));
+    expect(pkg.exports["./blux"]).toEqual({
+      types: "./dist/blux/index.d.ts",
+      import: "./dist/blux/index.js",
+    });
   });
 });

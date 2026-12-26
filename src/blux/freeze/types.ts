@@ -17,7 +17,7 @@ export interface Slot {
    * entities kept (`Airport &amp; Hub`). The manifest keeps this form so a seed
    * that already decodes it does not decode twice after a re-freeze. A seed that
    * writes the text into Prismic decodes it with `decodeSlotText`, exported from
-   * the package root.
+   * the `@reddoorla/maintenance/blux` subpath.
    */
   text?: string;
   /** Present when kind === "image": the assembled (cloudfront) image url. */

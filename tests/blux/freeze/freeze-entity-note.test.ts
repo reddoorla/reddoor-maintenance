@@ -52,6 +52,12 @@ describe("blux freeze prints a note for entity text", () => {
     expect(lines[1]).toContain("decodeSlotText");
   });
 
+  it("reads one slot as 'holds', not 'hold'", async () => {
+    frozen.slots = [text("s0.t0", "Airport &amp; Hub")];
+    const r = await runBluxCommand("freeze", dir, { out: join(dir, "out") });
+    expect(r.output.split("\n")[1]).toContain("1 text slot holds HTML entities");
+  });
+
   it("prints no note when no slot text holds an entity", async () => {
     frozen.slots = [text("s0.t0", "plain copy"), text("s0.t1", "3 < 4")];
     const r = await runBluxCommand("freeze", dir, { out: join(dir, "out") });

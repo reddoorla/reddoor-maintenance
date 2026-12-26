@@ -825,8 +825,9 @@ export async function runBluxCommand(
       (s) => s.kind === "text" && decodeSlotText(s.text ?? "") !== s.text,
     ).length;
     const note = entities
-      ? `\nnote: ${entities} text slot${entities === 1 ? "" : "s"} hold HTML entities; ` +
-        `decode each with decodeSlotText(text) before a seed writes it to Prismic`
+      ? `\nnote: ${entities} text slot${entities === 1 ? "" : "s"} ` +
+        `${entities === 1 ? "holds" : "hold"} HTML entities; decode each with ` +
+        `decodeSlotText from @reddoorla/maintenance/blux before a seed writes it to Prismic`
       : "";
     return {
       output:
