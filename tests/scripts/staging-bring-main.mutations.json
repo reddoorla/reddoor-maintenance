@@ -653,5 +653,18 @@
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "M56-exit2-message-no-patch-caveat",
+    "why": "the exit-2 refusal does not say a put-back may be a dependent that pins an older patch on purpose (#2025 item 2)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "          `${describeRegressions(r.regressions)}. ${tried} A put-back may be a dependent that pins an older ` +\n          \"patch on purpose: a v9 lockfile records no ranges for a transitive dependent, so this cannot tell \" +\n          \"that from a put-back here, and each one is checked by hand with the runbook's exit-2 steps. \" +\n          \"Nothing was made; this lockfile is a human's \" +\n",
+        "replace": "          `${describeRegressions(r.regressions)}. ${tried} Nothing was made; this lockfile is a human's ` +\n"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
   }
 ]

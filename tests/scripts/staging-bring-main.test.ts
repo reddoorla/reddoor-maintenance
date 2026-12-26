@@ -1081,5 +1081,7 @@ describe("staging-bring-main: what pnpm chose", () => {
     );
     expect(r.status).toBe(2);
     expect(r.stderr).toMatch(/cookie 2\.0\.2 \(staging\) -> 2\.0\.1/);
+    expect(r.stderr).toMatch(/may be a dependent that pins an older patch on purpose/);
+    expect(r.stderr).toMatch(/exit-2 steps/);
   });
 });

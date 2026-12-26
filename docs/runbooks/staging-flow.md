@@ -156,8 +156,9 @@ setting or the order below, so this is a runbook rather than a template there.
   Renovate took `foo` 1.0.0 to 1.0.1) still counts: each newer copy in that line
   must resolve the dependency at least as new within the side's own line of it
   (a newer copy that resolves another major, as an override's dependent does
-  once its own range catches up, changed its range). An `npm:` alias (`foo: npm:bar@^1`) is checked as the package it names, under its alias. It lets
-  through a dependent the merged lockfile no longer has in that line
+  once its own range catches up, changed its range). An `npm:` alias (`foo: npm:bar@^1`) is checked as the package it names, under its alias. A dependent
+  the merge put back (`rolldown` 1.3.0 became 1.2.16) is held to the merged copy in its line that replaced it, so its own dependencies still count
+  (`@oxc-project/types` 0.157.0 became 0.156.0 under it). It lets through a dependent the merged lockfile no longer has and no copy in its line replaced
   (nothing depends on that copy now), a downgrade on purpose (the merged
   `package.json` range, a `catalog:` one read through the lockfile's catalogs,
   rejects the version the side had, or an `overrides`

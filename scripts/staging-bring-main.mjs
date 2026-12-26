@@ -790,7 +790,10 @@ if (isMain(import.meta.url)) {
       ].join(" ");
       console.error(
         `stopped: pnpm's merge of ${LOCKFILE} put back versions a side already had: ` +
-          `${describeRegressions(r.regressions)}. ${tried} Nothing was made; this lockfile is a human's ` +
+          `${describeRegressions(r.regressions)}. ${tried} A put-back may be a dependent that pins an older ` +
+          "patch on purpose: a v9 lockfile records no ranges for a transitive dependent, so this cannot tell " +
+          "that from a put-back here, and each one is checked by hand with the runbook's exit-2 steps. " +
+          "Nothing was made; this lockfile is a human's " +
           '(docs/runbooks/staging-flow.md, "Promotion, each time").',
       );
       code = 2;
