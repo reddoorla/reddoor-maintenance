@@ -1176,6 +1176,8 @@ export type RouteLook = {
   /** Routes that could not be read: an error status other than 404 or 410, a
    *  navigation that failed, or no time left. A form may be behind each. */
   unread?: string[];
+  /** The unread routes the time budget cut off. Nothing is known about them. */
+  outOfTime?: string[];
   /** Routes that rendered a `<form>` with no email field. */
   emailless?: string[];
 };
@@ -1203,7 +1205,12 @@ export async function findFormPath(
 ): Promise<string | null> {
   for (const path of paths) {
     const url = new URL(path, baseUrl).toString();
-    const unread = () => (look.unread ??= []).push(new URL(url).pathname);
+    const unread = () => {
+      const route = new URL(url).pathname;
+      (look.unread ??= []).push(route);
+      // 50 ms of slack: a navigation timer may end a moment before the clock does.
+      if (Date.now() >= deadlineAt - 50) (look.outOfTime ??= []).push(route);
+    };
     const left = deadlineAt - Date.now();
     if (left <= 0) {
       unread();
@@ -1285,8 +1292,9 @@ export async function formDiscoveryPaths(
 }
 
 /** Look for a form along the discovered routes, inside one time budget. `unread`
- *  is filled only when no route loaded and at least one should have: a 404 is a
- *  stale sitemap entry, not a page that failed. */
+ *  names the routes that leave the look unfinished: every one the budget cut off,
+ *  and, when no route loaded, every one that failed. A 404 is a stale sitemap
+ *  entry, and one failed route beside one that loaded is a miss. */
 async function discoverForm(
   page: FormProbePage,
   baseUrl: string,
@@ -1297,7 +1305,8 @@ async function discoverForm(
   const look: RouteLook = {};
   const at = await findFormPath(page, baseUrl, paths, look, deadlineAt);
   const loaded = look.loaded ?? 0;
-  return { at, loaded, total: paths.length, unread: loaded === 0 ? (look.unread ?? []) : [] };
+  const unread = (loaded === 0 ? look.unread : look.outOfTime) ?? [];
+  return { at, loaded, total: paths.length, unread };
 }
 
 /**
@@ -1616,7 +1625,8 @@ export async function lookForContactForm(
     // Then along the sitemap, as the testMode path looks before its n/a, so a
     // `none` claim over a form on /join-the-team is not believed. One discovered
     // route that does not load is a miss here, as it is there: a stale sitemap
-    // entry must not hold the site uncovered forever. None loading is no look.
+    // entry must not hold the site uncovered forever. None loading is no look, and
+    // nor is one that ran out of time.
     const found = await discoverForm(page, baseUrl, discoveryBudgetMs);
     if (found.at !== null) return { formAt: found.at };
     if (found.unread.length > 0) return { unverified: `${found.unread.join(", ")} did not load` };

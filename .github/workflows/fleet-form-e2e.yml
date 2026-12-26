@@ -78,7 +78,8 @@ jobs:
         # fetch each, declared sites one browser session — far lighter than
         # fleet-smoke. A site with no form at its contact or declared routes also
         # looks along its sitemap, capped at 90 s a site (FORM_DISCOVERY_BUDGET_MS,
-        # #2005), so a hanging one costs about 3 min. 30 min leaves headroom.
+        # #2005), so a hanging one costs about 3 min, and one with five declared routes
+        # that all hang about 6. 30 min leaves headroom.
         timeout-minutes: 30
         env:
           REDDOOR_FORM_E2E_LIVE: "1"

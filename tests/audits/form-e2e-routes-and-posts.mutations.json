@@ -362,5 +362,31 @@
     ],
     "test": "tests/audits/form-e2e-runner-timing.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "2005-cut-off-forgiven",
+    "why": "a route the budget cut off is a miss once another loaded",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "(loaded === 0 ? look.unread : look.outOfTime) ?? []",
+        "replace": "(loaded === 0 ? look.unread : undefined) ?? []"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1997-one-failed-holds",
+    "why": "one failed route holds a site whose others loaded",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "if (Date.now() >= deadlineAt - 50) (look",
+        "replace": "(look"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
   }
 ]

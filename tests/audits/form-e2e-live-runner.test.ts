@@ -1657,6 +1657,20 @@ describe("form-e2e live runner — a form off /contact: submitted when declared,
     expect(Date.now() - started).toBeLessThan(20_000);
   }, 90_000);
 
+  it("one route that loaded does not make up for the routes the budget cut off", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        contactAbsent: true,
+        sitemap: ["/about", "/b", "/c"],
+        plain: { "/": 200, "/about": 200, "/b": "hang", "/c": "hang" },
+      },
+      { ...FAST, discoveryBudgetMs: 3000 },
+    );
+    expect(out).toEqual({ routesUnread: ["/b", "/c"] });
+  }, 90_000);
+
   it("looks at a declared route once more before it calls the form lost (#1999)", async () => {
     const out = await submit({ health: PATHS, banner: true, ...MOVED, movedFails: 1 });
     expect(out).toMatchObject({ formPresent: true, success: true, formAt: "/join-the-team" });
