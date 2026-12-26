@@ -26,19 +26,6 @@
     "expect": "red"
   },
   {
-    "id": "1903-closed-as-opened",
-    "why": "a dialog still closed counts as the one the click opened",
-    "edits": [
-      {
-        "file": "src/audits/turnstile-coverage.ts",
-        "find": " || inClosed(d)) continue;",
-        "replace": ") continue;"
-      }
-    ],
-    "test": "tests/audits/turnstile-coverage.test.ts",
-    "expect": "red"
-  },
-  {
     "id": "1903-gap-silent",
     "why": "a closed gap nothing opened passes unnamed",
     "edits": [

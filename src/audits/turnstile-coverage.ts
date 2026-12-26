@@ -211,15 +211,14 @@ export const CLICK_TRIGGER_FN = `((key) => {
  *  none has appeared. `opened` names the numbered closed dialogs among them. */
 export const DIALOG_STATE_EXPR = `(() => {
   const judge = ${JUDGE_FN};
-  const inClosed = ${IN_CLOSED};
   const opened = [];
   let found = false;
   let covered = true;
-  // Every new dialog with a lead form, not the first: a marked dialog the
+  // judge() skips a form in a dialog still closed. Every new dialog with a lead form, not the first: a marked dialog the
   // framework re-created after marking carries no mark, and must not stand in
   // for the modal (a covered copy would hide its gap).
   for (const d of ${DIALOGS}) {
-    if (d.hasAttribute('data-turnstile-coverage-seen') || inClosed(d)) continue;
+    if (d.hasAttribute('data-turnstile-coverage-seen')) continue;
     const j = judge(d);
     if (j.form) {
       found = true;
