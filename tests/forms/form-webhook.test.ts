@@ -399,7 +399,7 @@ describe("form webhook — Turnstile, building sites, and the deferred tail", ()
     await new Promise((r) => setTimeout(r, 0));
     expect(returned, "the response waited on the tail").toBe(true);
     expect(d.forwardForm).not.toHaveBeenCalled();
-    expect(await pending).toEqual({
+    expect(await pending).toMatchObject({
       status: "accepted",
       submissionId: "recSUB",
       notifyStatus: "deferred",

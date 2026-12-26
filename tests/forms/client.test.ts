@@ -29,6 +29,33 @@ describe("submitToIngest", () => {
     expect(JSON.parse(init.body as string)).toEqual({ formType: "contact", email: "a@b.co" });
   });
 
+  it("passes ingest's verdict through (#2027)", async () => {
+    const send = (body: unknown) =>
+      submitToIngest({
+        url: "https://dash/api/forms/reddoor",
+        token: "tok",
+        payload: { email: "a@b.co" },
+        fetch: vi.fn().mockResolvedValue(jsonResponse(200, body)),
+      });
+    expect(await send({ ok: true, id: "r", spam: false, turnstile: true })).toEqual({
+      ok: true,
+      id: "r",
+      spam: false,
+      turnstile: true,
+    });
+    expect(await send({ ok: true, id: "r", spam: true, turnstile: false })).toEqual({
+      ok: true,
+      id: "r",
+      spam: true,
+      turnstile: false,
+    });
+    // Only a boolean is a verdict: anything else reads as "not told".
+    expect(await send({ ok: true, id: "r", spam: "no", turnstile: 1 })).toEqual({
+      ok: true,
+      id: "r",
+    });
+  });
+
   it("returns an error result for a non-2xx response", async () => {
     const fetchMock = vi
       .fn()
