@@ -65,7 +65,7 @@
     "edits": [
       {
         "file": "src/audits/form-e2e.ts",
-        "find": "? /multipart\\/form-data/i.test(contentType ?? \"\")",
+        "find": "? takesFiles && /multipart\\/form-data/i.test(contentType ?? \"\")",
         "replace": "? true"
       }
     ],
