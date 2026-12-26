@@ -98,3 +98,13 @@ describe("fleet-daily workflow: the concurrency queue", () => {
     expect(block).toMatch(/^\s+queue: max\s*$/m);
   });
 });
+
+// Review round 1, item 8: the header describes what the writer does, so it cannot name the
+// 24-hour window the --only rule no longer uses.
+describe("fleet-daily workflow: the header describes the writer", () => {
+  it("names the night an --only run merges into, not a 24-hour window", () => {
+    const header = workflow.split("\non:")[0]!;
+    expect(header).not.toMatch(/24 h/);
+    expect(header).toMatch(/night its own clock names/);
+  });
+});
