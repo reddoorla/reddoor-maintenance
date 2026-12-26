@@ -225,8 +225,10 @@ export type NetlifyDeployResult = {
   checkedAt: string;
 };
 export type BrowserAuditFields = {
-  desktopOk: boolean;
-  mobileOk: boolean;
+  /** null = no route sampled, not measured (#1815). */
+  desktopOk: boolean | null;
+  /** null = no route sampled, not measured (#1815). */
+  mobileOk: boolean | null;
   /** null = no link checked, not measured (P1-78c). */
   linksOk: boolean | null;
   /** null = no route sampled, not measured (P1-78c). */
