@@ -456,8 +456,8 @@ export function mergeEvents(stored, incoming) {
     }
     const won = cmpReading(m, old) > 0 ? m : old;
     by.set(m.message_id, {
-      message_id: old.message_id,
       session_id: pickText(old.session_id ?? "", m.session_id ?? ""),
+      message_id: old.message_id,
       agent_id: pickText(old.agent_id, m.agent_id),
       parent_tool_use_id: pickText(old.parent_tool_use_id, m.parent_tool_use_id),
       agent_type: pickText(old.agent_type, m.agent_type),

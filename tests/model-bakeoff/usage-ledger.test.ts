@@ -1,6 +1,8 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   COLUMNS,
@@ -1485,6 +1487,16 @@ describe("mergeEvents", () => {
     expect(mergeEvents([named], [bare])).toEqual([want]);
   });
 
+  it("keeps the key order of a single reading when the same reading is merged again", () => {
+    const [one] = eventRecords([
+      eventsCall(S.id, [
+        serverEvent("m1", OPUS, 8, { agent_id: "ac41", subagent_type: "Explore" }, [], T(1)),
+      ]),
+    ]);
+    const [again] = mergeEvents([one!], [one!]);
+    expect(JSON.stringify(again)).toBe(JSON.stringify(one));
+  });
+
   it("keeps the later timestamp, in either order, when two readings differ only in time", () => {
     const early = { ...rec("m1", 5), timestamp: T(2) };
     const late = { ...rec("m1", 5), timestamp: T(3) };
@@ -1511,6 +1523,35 @@ describe("mergeEvents", () => {
         timestamp: T(5),
       },
     ]);
+  });
+
+  it("keeps the larger model and session_id of a message, in either order of readings", () => {
+    const small = { ...rec("m1", 5), model: HAIKU, session_id: "session_test0000" };
+    const big = { ...rec("m1", 5), model: OPUS, session_id: S.id };
+    expect(mergeEvents([small], [big])).toEqual([big]);
+    expect(mergeEvents([big], [small])).toEqual([big]);
+  });
+
+  it("keeps the later of two timestamps that are one instant written two ways, in either order", () => {
+    const bare = { ...rec("m1", 5), timestamp: "2026-01-02T01:00:00Z" };
+    const fraction = { ...rec("m1", 5), timestamp: "2026-01-02T01:00:00.000Z" };
+    expect(mergeEvents([bare], [fraction])).toEqual([bare]);
+    expect(mergeEvents([fraction], [bare])).toEqual([bare]);
+  });
+
+  it("keeps the reading with more input when the outputs are equal, in either order", () => {
+    const usage = { out: 5, cr: 0, cw5m: 0, cw1h: 0 };
+    const small = { ...rec("m1", 5), usage: { ...usage, in: 1 } };
+    const big = { ...rec("m1", 5), usage: { ...usage, in: 9 } };
+    expect(mergeEvents([small], [big])).toEqual([big]);
+    expect(mergeEvents([big], [small])).toEqual([big]);
+  });
+
+  it("keeps the reading with more thinking or web searches when the usage is equal, in either order", () => {
+    const quiet = rec("m1", 5);
+    const busy = { ...rec("m1", 5), thinking: 3, webSearch: 2 };
+    expect(mergeEvents([quiet], [busy])).toEqual([busy]);
+    expect(mergeEvents([busy], [quiet])).toEqual([busy]);
   });
 });
 
@@ -1570,6 +1611,36 @@ describe("ingest: assistant events", () => {
         .map((r) => [r.agent_id, r.requests, r.output_tokens]),
     ).toEqual([["agent-ac41", 1, 3]]);
     expect(st.events).toHaveLength(2);
+  });
+
+  it("names an untranscribed message's agent from a transcribed message's parent_tool_use_id", () => {
+    const messages = transcriptMessages(S, {
+      main: "",
+      agents: [
+        {
+          id: "agent-ac41",
+          meta: { agentType: "Explore" },
+          text: tline("m1", OPUS, 100),
+        },
+      ],
+    });
+    const st = ingest(empty as never, {
+      messages,
+      calls: [
+        eventsCall(S.id, [
+          serverEvent("m1", OPUS, 8, {
+            agent_id: "ac41",
+            subagent_type: "Explore",
+            parent_tool_use_id: "toolu_1",
+          }),
+          serverEvent("m2", OPUS, 3, { parent_tool_use_id: "toolu_1" }),
+        ]),
+      ] as never,
+    });
+    expect(agentRows(st)).toEqual([["agent-ac41", "Explore", OPUS, 1]]);
+    expect(
+      st.rows.filter((r) => r.source === "assistant-events").map((r) => r.output_tokens),
+    ).toEqual([3]);
   });
 
   it("leaves the cloud total and the residual exactly where the results put them", () => {
@@ -1659,6 +1730,34 @@ describe("ingest: a parent_tool_use_id is named by whichever harvest holds its a
   });
 });
 
+describe("ingest: a parent_tool_use_id is named within its own session", () => {
+  it("leaves another session's parent-only message to its own tool call", () => {
+    const other = "session_test0002";
+    const st = harvest([
+      eventsCall(S.id, [
+        serverEvent(
+          "m1",
+          OPUS,
+          4,
+          { agent_id: "a1", subagent_type: "Explore", parent_tool_use_id: "toolu_1" },
+          [],
+          T(1),
+        ),
+      ]),
+      eventsCall(other, [serverEvent("m2", OPUS, 6, { parent_tool_use_id: "toolu_1" }, [], T(2))]),
+    ]);
+    expect(
+      st.rows
+        .filter((r) => r.source === "assistant-events")
+        .map((r) => [r.session_id, r.agent_id, r.agent_type, r.requests])
+        .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+    ).toEqual([
+      [S.id, "agent-a1", "Explore", 1],
+      [other, "toolu_1", "(unknown)", 1],
+    ]);
+  });
+});
+
 describe("ingest: an agent's type", () => {
   it("is its first known type within one harvest; only an agent with no typed event is (unknown)", () => {
     const st = harvest([
@@ -1672,6 +1771,16 @@ describe("ingest: an agent's type", () => {
       ["agent-a1", "Explore", OPUS, 2],
       ["agent-a2", "(unknown)", OPUS, 1],
     ]);
+  });
+
+  it("is the first type an agent's events name, when a later event names another", () => {
+    const st = harvest([
+      eventsCall(S.id, [
+        serverEvent("m1", OPUS, 1, { agent_id: "a1", subagent_type: "Explore" }, [], T(1)),
+        serverEvent("m2", OPUS, 1, { agent_id: "a1", subagent_type: "Plan" }, [], T(2)),
+      ]),
+    ]);
+    expect(agentRows(st)).toEqual([["agent-a1", "Explore", OPUS, 2]]);
   });
 
   it("is not erased by a later harvest's event for the agent that has no type, in either order", () => {
@@ -1752,4 +1861,91 @@ describe("ingest: harvest order", () => {
       expect(new Set(outs).size).toBe(1);
       expect(outs[0]).toContain("agent-");
     });
+});
+
+// One harvest's transcript root: each page is a list_events result, as the harness writes it.
+function harvestRoot(pages: object[][]) {
+  const root = mkdtempSync(join(tmpdir(), "usage-ledger-cli-"));
+  mkdirSync(join(root, "-proj"), { recursive: true });
+  writeFileSync(
+    join(root, "-proj", "sess.jsonl"),
+    pages
+      .map((data, i) => {
+        const id = `toolu_${i}`;
+        const use = {
+          type: "assistant",
+          message: {
+            role: "assistant",
+            content: [
+              {
+                type: "tool_use",
+                id,
+                name: "mcp__claude-code-remote__list_events",
+                input: { session_id: S.id, kinds: ["assistant", "result"], limit: 100 },
+              },
+            ],
+          },
+        };
+        const res = {
+          type: "user",
+          timestamp: T(9),
+          message: {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: id,
+                content: JSON.stringify({ ccr: { data, has_more: false } }),
+              },
+            ],
+          },
+        };
+        return `${JSON.stringify(use)}\n${JSON.stringify(res)}`;
+      })
+      .join("\n") + "\n",
+  );
+  return root;
+}
+
+const CLI = fileURLToPath(new URL("../../scripts/model-bakeoff/usage-ledger.mjs", import.meta.url));
+const OUTPUTS = ["results.jsonl", "events.jsonl", "messages.jsonl", "sessions.csv", "ledger.csv"];
+
+// Runs `mcp` once per harvest into one store, and returns the bytes of every output file.
+function storeAfter(harvests: object[][][]) {
+  const out = mkdtempSync(join(tmpdir(), "usage-ledger-out-"));
+  for (const pages of harvests) {
+    const r = spawnSync(
+      process.execPath,
+      [CLI, "mcp", "--root", harvestRoot(pages), "--out", out],
+      {
+        encoding: "utf8",
+      },
+    );
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+  }
+  return Object.fromEntries(
+    OUTPUTS.map((f) => [f, existsSync(join(out, f)) ? readFileSync(join(out, f), "utf8") : null]),
+  );
+}
+
+describe("usage-ledger CLI: a page harvested again writes the same bytes", () => {
+  const P = [
+    serverEvent("m1", OPUS, 8, { agent_id: "ac41", subagent_type: "Explore" }, [], T(1)),
+    serverEvent("m2", HAIKU, 3, {}, [], T(2)),
+  ];
+  const Q = [
+    serverEvent("m1", OPUS, 50, { agent_id: "ac41", subagent_type: "Explore" }, [], T(1)),
+    serverEvent("m3", OPUS, 2, { agent_id: "ac42", subagent_type: "Plan" }, [], T(3)),
+  ];
+
+  it("harvesting the same page twice gives the bytes of one harvest", () => {
+    expect(storeAfter([[P], [P]])).toEqual(storeAfter([[P]]));
+  });
+
+  it("after a reverse-order harvest, a repeated page changes no byte, and either order agrees", () => {
+    const once = storeAfter([[Q], [P]]);
+    expect(storeAfter([[Q], [P], [P]])).toEqual(once);
+    expect(storeAfter([[P], [Q]])).toEqual(once);
+  });
 });
