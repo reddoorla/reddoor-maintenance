@@ -164,22 +164,41 @@ function teeTargets(text) {
     const frame = top();
     const seg = frame.seg;
     const ch = text[i];
-    if (ch === "'") {
+    if (seg.quote) {
+      if (ch === '"') {
+        seg.quote = false;
+        i++;
+      } else if (ch === "\\" && /[$`"\\\n]/.test(text[i + 1] ?? "")) {
+        if (text[i + 1] !== "\n") addPart(seg, { text: text[i + 1], quoted: true });
+        i += 2;
+      } else if (ch === "`" && frame.closer === "`") {
+        pop(i + 1);
+        i++;
+      } else if (ch === "`" || (ch === "$" && text[i + 1] === "(")) {
+        open(seg, ch === "`" ? "`" : ")", i, true);
+        i += ch === "`" ? 1 : 2;
+      } else {
+        addPart(seg, { text: ch, quoted: true });
+        i++;
+      }
+    } else if (ch === "$" && text[i + 1] === "'") {
+      let value = "";
+      let j = i + 2;
+      while (j < text.length && text[j] !== "'") {
+        if (text[j] === "\\") j++;
+        value += text[j++] ?? "";
+      }
+      addPart(seg, { text: value, quoted: true });
+      i = j + 1;
+    } else if (ch === "'") {
       const end = text.indexOf("'", i + 1);
       const stop = end < 0 ? text.length : end;
       addPart(seg, { text: text.slice(i + 1, stop), quoted: true });
       i = stop + 1;
     } else if (ch === '"') {
-      let value = "";
-      let j = i + 1;
-      while (j < text.length && text[j] !== '"') {
-        if (text[j] === "\\" && /[$`"\\\n]/.test(text[j + 1] ?? "")) {
-          if (text[j + 1] !== "\n") value += text[j + 1];
-          j += 2;
-        } else value += text[j++];
-      }
-      addPart(seg, { text: value, quoted: true });
-      i = j + 1;
+      seg.quote = true;
+      addPart(seg, { text: "", quoted: true });
+      i++;
     } else if (ch === "\\") {
       if (i + 1 < text.length && text[i + 1] !== "\n")
         addPart(seg, { text: text[i + 1], quoted: true });

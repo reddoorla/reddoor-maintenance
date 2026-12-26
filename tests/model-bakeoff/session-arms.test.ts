@@ -952,3 +952,32 @@ describe("review round 6 (P1-83d): the tee scan is one tokenizer", () => {
     expect(redirectTargets("x | tee $(echo f)")).toEqual(["$(echo f)"]);
   });
 });
+
+describe("review round 4 of the tokenizer (P1-83d): quotes nested in a substitution", () => {
+  it("reads a double quote inside a substitution inside double quotes", () => {
+    expect(redirectTargets(`V="$(echo a | tr -d '"')"\necho "$V" | tee t1`)).toEqual(["t1"]);
+    expect(redirectTargets(`echo "$(echo a | sed 's/"//g') done" | tee t1`)).toEqual(["t1"]);
+    expect(redirectTargets(`echo "n: $(echo "it's")" | tee t1`)).toEqual(["t1"]);
+    expect(redirectTargets(`V="$(echo '"a"' | cut -d '"' -f2)"; echo "$V" | tee t1`)).toEqual([
+      "t1",
+    ]);
+  });
+
+  it("reads a tee inside a substitution inside double quotes", () => {
+    expect(redirectTargets(`echo "$(printf 'a "b' | tee t1)"`)).toEqual(["t1"]);
+  });
+
+  it("reads a tee inside a plain assignment's substitution, with $( and backticks", () => {
+    expect(redirectTargets('X="$(echo hi | tee t1)"')).toEqual(["t1"]);
+    expect(redirectTargets('X="`echo hi | tee t1`"')).toEqual(["t1"]);
+  });
+
+  it("splits nothing at a | or ; in plain double-quoted text", () => {
+    expect(redirectTargets('echo "a | tee t2; b"')).toEqual([]);
+  });
+
+  it("reads a backslash-quote inside $'...' as a quote, not the end", () => {
+    expect(redirectTargets("printf $'don\\'t\\n' | tee t1")).toEqual(["t1"]);
+    expect(redirectTargets("awk -F$'\\'' '{print $1}' </dev/null | tee t1")).toEqual(["t1"]);
+  });
+});
