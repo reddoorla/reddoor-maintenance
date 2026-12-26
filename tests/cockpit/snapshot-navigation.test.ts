@@ -1341,7 +1341,9 @@ describe("cockpit navigation, in a browser, against the built app", () => {
     await figuresSettled(page);
     const dot = page.locator(".ov-spark .ov-spark-end").first();
     expect(await page.locator(".ov-spark .ov-spark-end").count()).toBeGreaterThan(0);
-    const style = await dot.evaluate((el) => {
+    const style = await dot.evaluate(async (el) => {
+      // The dot grows in by its width, so read it once that has ended, not on the way.
+      await Promise.all(el.getAnimations().map((x) => x.finished));
       const cs = getComputedStyle(el);
       return {
         tag: el.tagName,
