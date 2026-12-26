@@ -84,7 +84,8 @@ const SNAP = snapshot({
 });
 
 function pageHtml(view: OverviewView, email: string | null = null): string {
-  const inner = render(OverviewPage, { props: { data: { view } } });
+  // The layout's offset is 0 here: the server render never runs the page's clock (#2091).
+  const inner = render(OverviewPage, { props: { data: { view, clockOffsetMs: 0 } } });
   const children = createRawSnippet(() => ({ render: () => inner.body }));
   const outer = render(Layout, { props: { data: { email, path: "/" }, children } });
   return withoutComments(`<!doctype html><html><head>${outer.head}${inner.head}</head>

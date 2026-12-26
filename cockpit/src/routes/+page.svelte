@@ -26,6 +26,7 @@
     trendKey,
     trendReadout,
   } from "../lib/overview/motion.js";
+  import { setBarWindow } from "../lib/freshness.js";
   import PageStyles from "../lib/PageStyles.svelte";
   import healthCss from "../lib/cockpit/health.css?inline";
   import overviewCss from "../lib/overview/overview.css?inline";
@@ -34,7 +35,7 @@
   // P1-78g, P1-87 PR 3: the overview. The first screen is the status strip and two
   // panels (fleet health, and how much is happening); the leads, client reports and
   // trends follow. Every string and number comes decided from lib/overview/view.ts.
-  let { data }: { data: { view: OverviewView } } = $props();
+  let { data }: { data: { view: OverviewView; clockOffsetMs: number } } = $props();
   const v = $derived(data.view);
   const allOk = $derived(
     v.health.tiers.watch + v.health.tiers.attention + v.health.tiers.broken === 0,
@@ -157,9 +158,16 @@
       document.removeEventListener("mouseout", onDocOut, true);
     };
     const onDragEnd = (e: DragEvent) => {
-      // Chromium was never seen reporting a dragend at 0,0 (0 of 1021 logged). The guard stays as a
-      // safety for an unknown position: the flag stays as it is there.
-      if (e.clientX !== 0 || e.clientY !== 0) {
+      // A drop point outside the viewport, or at 0,0, is an unknown position: the flag stays as it is
+      // there. Firefox reports a drop above the page at (0, -86), where elementFromPoint finds nothing
+      // (#2136); Chromium was never seen reporting 0,0 (0 of 1021 logged), and that stays unknown too.
+      const inView =
+        (e.clientX !== 0 || e.clientY !== 0) &&
+        e.clientX >= 0 &&
+        e.clientY >= 0 &&
+        e.clientX <= innerWidth &&
+        e.clientY <= innerHeight;
+      if (inView) {
         const drop = document.elementFromPoint(e.clientX, e.clientY);
         finePointerOver = drop !== null && el !== undefined && el.contains(drop);
       }
@@ -285,10 +293,10 @@
   // P1-87 PR 5a: the nightly bar's clock. Until the page mounts, the view's own instant
   // is the clock, so the server render says what the view says; then the clock moves the
   // marker once a minute and the bar re-reads the snapshot while the run is writing.
-  // The view is made on the server's clock, so the page's clock carries the offset
-  // between the two, read once at mount (P1-87 PR 5a, review round 1).
+  // The view is made on the server's clock, so the page's clock carries the offset between the two:
+  // the layout's offset for the snapshot in hand, read live so a re-read's offset applies (#2091).
   let clock = $state<number | null>(null);
-  let offsetMs = 0;
+  const pageNow = () => Date.now() + data.clockOffsetMs;
   const nowMs = $derived(clock ?? Date.parse(v.cycle.nowIso));
   const marker = $derived(
     v.cycle.marker === null
@@ -308,10 +316,17 @@
     // for while the intro is on (a tab shown with its view due, which the clock re-reads on that
     // show, or due within the intro) waits for the intro's end, so a re-read never inserts a row
     // or a figure under it (F2: a refresh plays no intro on what it inserts).
+    // The intro's timer runs only while the tab is visible (#2217): hiding the tab stops it with the
+    // time left, and the next show runs the rest. So the intro ends on a visible tab, and a held
+    // re-read runs there too.
     let introTimer: ReturnType<typeof setTimeout> | undefined;
+    let introLeft = INTRO_MS;
+    let introStartedAt = 0;
     let rereadHeld = false;
     const endIntro = () => {
+      introTimer = undefined;
       intro = false;
+      document.removeEventListener("visibilitychange", startIntro);
       if (rereadHeld) {
         rereadHeld = false;
         // As the clock does: a read's failure is not waited for and never thrown.
@@ -319,17 +334,28 @@
       }
     };
     const startIntro = () => {
-      if (document.visibilityState !== "visible") return;
-      document.removeEventListener("visibilitychange", startIntro);
-      introTimer = setTimeout(endIntro, INTRO_MS);
+      if (document.visibilityState === "visible") {
+        if (introTimer !== undefined) return;
+        introStartedAt = Date.now();
+        introTimer = setTimeout(endIntro, introLeft);
+      } else if (introTimer !== undefined) {
+        clearTimeout(introTimer);
+        introTimer = undefined;
+        introLeft -= Date.now() - introStartedAt;
+      }
     };
     document.addEventListener("visibilitychange", startIntro);
     startIntro();
-    offsetMs = Date.parse(v.cycle.nowIso) - Date.now();
-    clock = Date.now() + offsetMs;
+    clock = pageNow();
+    // The notice is not raised inside the bar's refresh window: the bar's own re-read brings that
+    // data in (#2086). Cleared on unmount, as the own-write wrap is.
+    setBarWindow(() => {
+      const t = pageNow();
+      return Date.parse(v.cycle.refresh.fromIso) <= t && t < Date.parse(v.cycle.refresh.untilIso);
+    });
     const cycle = startCycleClock({
       getView: () => v.cycle,
-      nowMs: () => Date.now() + offsetMs,
+      nowMs: pageNow,
       isVisible: () => document.visibilityState === "visible",
       listenVisible: (handler) => {
         document.addEventListener("visibilitychange", handler);
@@ -348,6 +374,7 @@
     });
     return () => {
       cycle.stop();
+      setBarWindow(null);
       document.removeEventListener("visibilitychange", startIntro);
       clearTimeout(introTimer);
       for (const t of freshTimers.values()) clearTimeout(t);

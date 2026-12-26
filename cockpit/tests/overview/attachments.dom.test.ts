@@ -32,7 +32,7 @@ describe("the overview's figures are handed to the count-up (P1-165)", () => {
   it("marks every tile's figure counted or counting at mount", async () => {
     const { mount, unmount, flushSync } = await import("svelte");
     const { page: props } = await import("./page-props.svelte.js");
-    props.data = { view: overviewFromSnapshot(snapshot(), NOW) };
+    props.data = { view: overviewFromSnapshot(snapshot(), NOW), clockOffsetMs: 0 };
     const { default: Page } = await import("../../src/routes/+page.svelte");
     const app = mount(Page, { target, props: props as never });
     flushSync();

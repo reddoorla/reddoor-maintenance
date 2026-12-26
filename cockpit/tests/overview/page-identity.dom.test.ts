@@ -29,14 +29,19 @@ describe("the overview across a data refresh (P1-87 minors)", () => {
     vi.useRealTimers();
   });
 
+  // The layout's offset for the view: the server's clock against this one (#2091).
+  const withOffset = (view: ReturnType<typeof overviewFromSnapshot>) => ({
+    view,
+    clockOffsetMs: Date.parse(view.cycle.nowIso) - Date.now(),
+  });
   async function mountWith(view: ReturnType<typeof overviewFromSnapshot>) {
-    props.data = { view };
+    props.data = withOffset(view);
     const { default: Page } = await import("../../src/routes/+page.svelte");
     app = mount(Page, { target, props: props as never });
     flushSync();
   }
   const show = (view: ReturnType<typeof overviewFromSnapshot>) => {
-    props.data = { view };
+    props.data = withOffset(view);
     flushSync();
   };
 
@@ -179,5 +184,28 @@ describe("the overview across a data refresh (P1-87 minors)", () => {
     show(viewAt(later));
     expect(readout(), "the night now under the pointer").toBe(rect(k).getAttribute("data-title"));
     expect(readout(), "which is another night than before").not.toBe(before);
+  });
+
+  it("unmounted mid-slide, the page leaves no timer behind: each slide's timer is cleared (#2208)", async () => {
+    vi.useFakeTimers({ now: NOW.getTime() });
+    const at = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+    const feed = (...ids: string[]) =>
+      overviewFromSnapshot(
+        snapshot({
+          feedEvents: ids.map((id) => event({ id, ts: at(3_600_000), type: "vuln_cleared" })),
+        }),
+        NOW,
+      );
+    await mountWith(feed("old"));
+    // Let the frame the ticker asks for at mount run, so only the page's own timers are counted.
+    await vi.advanceTimersByTimeAsync(20);
+    const mounted = vi.getTimerCount();
+    show(feed("old", "new"));
+    await vi.advanceTimersByTimeAsync(20);
+    // Mid-slide: the new line's timer is pending.
+    expect(vi.getTimerCount(), "a slide's timer is pending").toBeGreaterThan(mounted);
+    await unmount(app!);
+    app = null;
+    expect(vi.getTimerCount(), "unmount clears every timer the page set").toBe(0);
   });
 });
