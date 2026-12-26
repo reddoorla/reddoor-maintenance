@@ -451,7 +451,7 @@ async function viewNewest(
 /** The newest published version inside `range`, from the registry via
  *  `pnpm view` (npm semver, the versioning Renovate applies to an npm range).
  *  Null for a regex `allowedVersions`, which this does not evaluate, and when the
- *  registry could not be read, tried twice, 2 s apart. That failure prints one
+ *  registry gave no version, tried twice, 2 s apart. That prints one
  *  `DEPS_CAP_UNREAD <site> <package>` line (#1956): the package counts as behind for
  *  the night, and its first-seen night restarts, with nothing else to say why. */
 export async function newestAllowed(
@@ -467,7 +467,7 @@ export async function newestAllowed(
   const second = await viewNewest(pkg, range, sitePath, spawn);
   if (second === null) {
     console.warn(
-      `DEPS_CAP_UNREAD ${basename(sitePath)} ${pkg}: \`pnpm view ${pkg}@${range}\` failed twice, so it counts as behind this run`,
+      `DEPS_CAP_UNREAD ${basename(sitePath)} ${pkg}: \`pnpm view ${pkg}@${range}\` gave no version, twice (the registry did not answer, or nothing is published in that range), so it counts as behind this run`,
     );
   }
   return second;
