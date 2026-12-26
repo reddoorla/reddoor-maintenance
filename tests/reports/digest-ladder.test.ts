@@ -183,6 +183,28 @@ describe("the subject and the order", () => {
   });
 });
 
+describe("an item no one gave a level (#1778)", () => {
+  it("is ranked and named by its kind: a failed deploy is Broken", () => {
+    const ci = item({ key: "ci:a", siteName: "Acme", severity: "critical", level: "attention" });
+    const deploy = item({
+      key: "deploy:b",
+      kind: "deploy",
+      siteName: "Beta",
+      title: "deploy failed",
+    });
+    expect(deploy.level).toBeUndefined();
+    expect(orderAttention([ci, deploy]).map((i) => i.key)).toEqual(["deploy:b", "ci:a"]);
+    const subject = digestSubject({
+      date: "2026-10-08",
+      readyForYourYes: [],
+      needsAttention: [ci, deploy],
+      changes: { added: ["ci:a", "deploy:b"], worse: [] },
+      lastSentOn: "2026-10-01",
+    });
+    expect(subject).toContain("Act: Beta — deploy failed");
+  });
+});
+
 describe("a rise in level is news", () => {
   it("a key mailed at Attention that is now Broken, same count, is worse", () => {
     const log: DigestSendLog = {
@@ -293,10 +315,14 @@ describe("the badge from the send log (review round 4)", () => {
     expect(it!.status).toBe("new");
   });
 
-  it("only a standing item is re-badged: the snapshot's NEW stands though the log says worse", () => {
-    const fresh = item({ key: "ci:a", status: "new" });
-    const [it] = badgeFromSendLog([fresh], { added: [], worse: ["ci:a"] }, true);
-    expect(it!.status).toBe("new");
+  it("the snapshot's badge gives way to what the last mail carried (#1776)", () => {
+    const badge = (status: "new" | "worse", worse: string[]) =>
+      badgeFromSendLog([item({ key: "ci:a", status })], { added: [], worse }, true)[0]!.status;
+    // Up again since last night, but no higher than it was mailed.
+    expect(badge("worse", [])).toBe("standing");
+    // Back after a night away, and still remembered from the last mail.
+    expect(badge("new", [])).toBe("standing");
+    expect(badge("new", ["ci:a"])).toBe("worse");
   });
 
   it("NEW wins over WORSE when a key is both", () => {

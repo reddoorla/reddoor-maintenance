@@ -312,21 +312,21 @@ function digestSubjectSuffix(input: Parameters<typeof digestSubject>[0]): string
 }
 
 /** P1-78d: the badge says what is news in THIS email, against what the last mail
- *  carried (`changes`, from the send log). Only a standing item is re-badged: a badge
- *  the snapshot set (NEW after a gap, WORSE) stands. An unread log (none stored, or a
- *  failed read) says nothing about what was mailed, so every badge stands. A new ask
- *  under a key (`key#ask`) is news too, as the subject counts it (`touchedBy`). */
+ *  carried (`changes`, from the send log). The snapshot compares with last night, mailed
+ *  or not, so its own NEW or WORSE is dropped too where the last mail already carried
+ *  the item as it is (#1776). An unread log (none stored, or a failed read) says nothing
+ *  about what was mailed, so the snapshot's badge stands. A new ask under a key
+ *  (`key#ask`) is news too, as the subject counts it (`touchedBy`). */
 export function badgeFromSendLog(
   items: readonly AttentionItem[],
   changes: { added: readonly string[]; worse: readonly string[] },
   logRead: boolean,
 ): AttentionItem[] {
+  if (!logRead) return [...items];
   return items.map((it): AttentionItem => {
-    if (!logRead) return it;
-    if (it.status !== "standing" && it.status !== undefined) return it;
     if (touchedBy(it, changes.added)) return { ...it, status: "new" };
     if (touchedBy(it, changes.worse)) return { ...it, status: "worse" };
-    return it;
+    return { ...it, status: "standing" };
   });
 }
 
