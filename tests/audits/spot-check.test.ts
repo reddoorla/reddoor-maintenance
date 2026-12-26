@@ -124,6 +124,36 @@ describe("one page", () => {
     expect(requests.filter((q) => !q.startsWith("GET"))).toEqual([]);
   });
 
+  it("reports a forbidden picture a visitor sees, and not one off the page", async () => {
+    const strict = (body: string) => (_req: IncomingMessage, res: ServerResponse) => {
+      res.setHeader("content-type", "text/html");
+      res.setHeader("content-security-policy", "img-src data:");
+      res.end(doc(`<h1>A page</h1>${body}`));
+    };
+    const at = async (body: string) => {
+      pages["/strict"] = strict(body);
+      return openPage(browser, `${site}/strict`, { site, width: "1280", settle: 50 });
+    };
+    const off = await at(`<script>new Image().src = "/pixel"</script>`);
+    expect(off.failures.size).toBe(0);
+    expect(off.findings.filter((f) => f.level === "broken")).toEqual([]);
+    const seen = await at(`<img src="/seen" alt="" width="50" height="50">`);
+    expect(kinds(seen.findings)).toContain("broken media");
+  });
+
+  it("asks again for a page that stalls after its first bytes", async () => {
+    let asked = 0;
+    pages["/stall"] = (_req, res) => {
+      res.setHeader("content-type", "text/html");
+      if (asked++ > 0) return res.end(doc(GOOD));
+      res.write("<!doctype html><p>half");
+      setTimeout(() => res.destroy(), 200);
+    };
+    const r = await openPage(browser, `${site}/stall`, { site, width: "1280", settle: 50 });
+    expect(asked).toBe(2);
+    expect(kinds(r.findings)).toEqual([]);
+  });
+
   it("says when a page arrives as a file", async () => {
     pages["/file"] = (_req, res) =>
       res.setHeader("content-type", "application/octet-stream").end("x");
@@ -271,24 +301,16 @@ describe("failures are asked for again without the browser (the %2B trap)", () =
   }, 60_000);
 
   it("keeps a page that refuses to be framed, and a picture that is a web page", async () => {
-    const html = async (url: string) =>
-      new Response("x", {
-        headers: { "content-type": url.endsWith("b.png") ? "image/png" : "text/html" },
-      });
+    const html = async () => new Response("x", { headers: { "content-type": "text/html" } });
     const { confirmed } = await confirmFailures(
       html,
       new Map([
         ["https://x.test/embed", "net::ERR_BLOCKED_BY_RESPONSE document"],
         ["https://x.test/a.png", "net::ERR_BLOCKED_BY_ORB image"],
-        ["https://x.test/b.png", "csp image"],
         ["https://x.test/fine", "403 document"],
       ]),
     );
-    expect([...confirmed.keys()]).toEqual([
-      "https://x.test/embed",
-      "https://x.test/a.png",
-      "https://x.test/b.png",
-    ]);
+    expect([...confirmed.keys()]).toEqual(["https://x.test/embed", "https://x.test/a.png"]);
   });
 
   it("clears one that failed once", async () => {
