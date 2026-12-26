@@ -107,6 +107,30 @@ describe("one page", () => {
     expect(kinds(r.findings)).toEqual(["broken overflow"]);
   });
 
+  it("sees it when only the body clips it, because a finger still pans there", async () => {
+    const wide = `<style>body{overflow-x:hidden}</style><div style="width:640px">wide</div>`;
+    expect(kinds((await visit(GOOD + wide, "390")).findings)).toEqual(["broken overflow"]);
+  });
+
+  it("leaves the page's own fetch working", async () => {
+    const r = await visit(
+      GOOD +
+        `<script>
+         fetch(new Request("/a", { method: "POST", body: "hi" }));
+         fetch(new Request("/b", { method: "POST", body: "hi", keepalive: true }));
+         fetch("http://").catch(() => {})</script>`,
+    );
+    expect(r.findings).toEqual([]);
+    expect(requests.filter((q) => !q.startsWith("GET"))).toEqual([]);
+  });
+
+  it("says when a page arrives as a file", async () => {
+    pages["/file"] = (_req, res) =>
+      res.setHeader("content-type", "application/octet-stream").end("x");
+    const r = await openPage(browser, `${site}/file`, { site, width: "1280", settle: 50 });
+    expect(kinds(r.findings)).toEqual(["look page"]);
+  });
+
   it.each([
     [
       "overflow the page clips",
@@ -115,7 +139,7 @@ describe("one page", () => {
     ["a form field called Company Name", "<label>Company Name</label>"],
     [
       "a hidden tracking pixel",
-      `<img src="/empty" style="display:none"><img src="/empty" width="1">`,
+      `<img src="/empty" style="display:none"><img src="/empty" width="1"><img src="/empty" height="1"><img src="/empty" style="width:1px">`,
     ],
   ])("does not report %s", async (_what, body) => {
     pages["/empty"] = (_req, res) => {
@@ -247,16 +271,24 @@ describe("failures are asked for again without the browser (the %2B trap)", () =
   }, 60_000);
 
   it("keeps a page that refuses to be framed, and a picture that is a web page", async () => {
-    const html = async () => new Response("x", { headers: { "content-type": "text/html" } });
+    const html = async (url: string) =>
+      new Response("x", {
+        headers: { "content-type": url.endsWith("b.png") ? "image/png" : "text/html" },
+      });
     const { confirmed } = await confirmFailures(
       html,
       new Map([
         ["https://x.test/embed", "net::ERR_BLOCKED_BY_RESPONSE document"],
         ["https://x.test/a.png", "net::ERR_BLOCKED_BY_ORB image"],
+        ["https://x.test/b.png", "csp image"],
         ["https://x.test/fine", "403 document"],
       ]),
     );
-    expect([...confirmed.keys()]).toEqual(["https://x.test/embed", "https://x.test/a.png"]);
+    expect([...confirmed.keys()]).toEqual([
+      "https://x.test/embed",
+      "https://x.test/a.png",
+      "https://x.test/b.png",
+    ]);
   });
 
   it("clears one that failed once", async () => {
@@ -424,6 +456,7 @@ describe("addresses, links and the page list", () => {
         link("tel:1-800-FLOWERS"),
         link("https://portal.a.com/login"),
         link("https://a.com/logout"),
+        link("https://a.com/blog/how-to-delete-x"),
         link("https://www.facebook.com/acme"),
         link("https://www.google.com/maps/place/x"),
         link("https://www.linkedin.com/company/x"),
@@ -431,6 +464,7 @@ describe("addresses, links and the page list", () => {
       ["https://a.com/opened"],
     );
     expect(f.map((x) => `${x.level} ${x.detail}`).sort()).toEqual([
+      "broken https://a.com/blog/how-to-delete-x answers 404",
       "broken https://a.com/gone answers 404",
       "broken mail link with no address: mailto:",
       "broken phone link with no number: tel:",
@@ -444,7 +478,7 @@ describe("addresses, links and the page list", () => {
       new Response(
         url.endsWith("/sitemap.xml")
           ? "<sitemapindex><sitemap><loc>https://a.com/one.xml</loc></sitemap></sitemapindex>"
-          : "<urlset><url><loc>https://a.com/x</loc></url><url><loc>https://a.com/f.pdf</loc></url></urlset>",
+          : "<urlset><url><loc>https://a.com/x</loc></url><url><loc>https://a.com//x</loc></url><url><loc>https://a.com/f.pdf</loc></url></urlset>",
       );
     expect(await listPages(f, "https://a.com")).toEqual({
       pages: ["https://a.com/", "https://a.com/x"],

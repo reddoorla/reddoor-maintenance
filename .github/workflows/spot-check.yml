@@ -77,15 +77,23 @@ jobs:
         run: |
           status=0
           pnpm tsx scripts/spot-check.mts --site "$SITES" --out spot-check-out || status=$?
-          if [ -f spot-check-out/summary.md ]; then
-            { echo "### Sites"; echo; cat spot-check-out/summary.md; } >> "$GITHUB_STEP_SUMMARY"
-            for d in spot-check-out/*/digest.md; do
-              [ -f "$d" ] && { echo; sed 's/^#/###/' "$d"; } >> "$GITHUB_STEP_SUMMARY"
-            done
-          fi
           # 3 means it checked everything and found something: the finding is the
           # result, not a failure of the run.
           [ "$status" -eq 3 ] || exit "$status"
+
+      # Its own step, so a run that was stopped still says what it had found.
+      - name: Write the summary
+        if: ${{ !cancelled() }}
+        run: |
+          [ -f spot-check-out/summary.md ] || exit 0
+          {
+            echo "### Sites"
+            echo
+            cat spot-check-out/summary.md
+            for d in spot-check-out/*/digest.md; do
+              if [ -f "$d" ]; then echo; sed 's/^#/###/' "$d"; fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

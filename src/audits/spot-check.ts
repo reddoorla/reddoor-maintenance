@@ -8,7 +8,7 @@
  * had passed.
  *
  * It is read-only. It never clicks, and it answers every write to the site, and every
- * form sent anywhere, itself, so none can be sent (`refuseWrites`).
+ * form submitted anywhere, itself, so none can be sent (`refuseWrites`).
  *
  * Two kinds of finding: `broken` is a fault, `look` is for a person to judge.
  */
@@ -74,11 +74,13 @@ const sameSite = (url: string, site: string): boolean => {
   }
 };
 
+/** Its frames fail now and then in a headless browser, and say nothing about the site. */
+const TURNSTILE = /challenges\.cloudflare\.com/;
+
 /** Console lines that say nothing about the site: Turnstile's, in a headless
  *  browser, and "Failed to load resource", which the network checks report better. */
 export const isConsoleNoise = (text: string, source = ""): boolean =>
-  /%c%d|Error:? 600010|Failed to load resource/.test(text) ||
-  /challenges\.cloudflare\.com/.test(text + source);
+  /%c%d|Error:? 600010|Failed to load resource/.test(text) || TURNSTILE.test(text + source);
 
 // ---- plain requests ----------------------------------------------------------------
 
@@ -189,7 +191,8 @@ export async function listPages(
   const pagesOf = (urls: string[]) => {
     // Rebuilt on the site's own address: a sitemap may name another host.
     const paths = urls.flatMap((u) => {
-      if (URL.canParse(u, home)) return new URL(u, home).pathname.replace(/(.)\/+$/, "$1");
+      if (URL.canParse(u, home))
+        return new URL(u, home).pathname.replace(/^\/+/, "/").replace(/(.)\/+$/, "$1");
       problems.push(`the sitemap names an address that is not one: ${u}`);
       return [];
     });
@@ -221,16 +224,20 @@ export function inspectPage() {
   const media = "img, picture, video, iframe, svg, canvas, object, form, input";
   const root = document.documentElement;
   // Clipped on either, it cannot be scrolled to: a marquee, or a full-bleed slider.
-  const clipped = [root, document.body].some((el) =>
-    /hidden|clip/.test(getComputedStyle(el).overflowX),
-  );
+  // Not on a phone that has widened its window: there a finger still pans to it.
+  const clipped =
+    window.innerWidth <= root.clientWidth + 20 && // a scrollbar's width
+    [root, document.body].some((el) => /hidden|clip/.test(getComputedStyle(el).overflowX));
+  const pixel = (i: HTMLImageElement) =>
+    [i.getAttribute("width"), i.getAttribute("height")].some((n) => n === "0" || n === "1") ||
+    i.style.width === "1px";
   const painted = (el: Element) => getComputedStyle(el).backgroundImage !== "none";
   return {
     images: [...document.images]
       // `currentSrc` is empty on a lazy image the browser never asked for.
       .filter((i) => i.complete && i.naturalWidth === 0 && i.currentSrc)
-      // A tracking pixel is not a picture: hidden, or one pixel by its own attributes.
-      .filter((i) => visible(i) && !["0", "1"].includes(i.getAttribute("width") ?? ""))
+      // A tracking pixel is not a picture: hidden, or one pixel by its attributes or CSS.
+      .filter((i) => visible(i) && !pixel(i))
       .map((i) => i.currentSrc),
     videos: [...document.querySelectorAll("video")]
       .filter((v) => v.error !== null && v.currentSrc)
@@ -283,15 +290,14 @@ const isWrite = (r: Request, site: string): boolean =>
   !["GET", "HEAD", "OPTIONS"].includes(r.method()) &&
   (sameSite(r.url(), site) || r.isNavigationRequest());
 
-/** Playwright cannot see what a page sends while it is being closed, so the ways
- *  to send it are taken away. */
+/** Playwright cannot see what outlives the page, so nothing may: a beacon is
+ *  dropped, and a `keepalive` request becomes an ordinary one. */
 const NO_PARTING_WRITES = `(() => {
   Navigator.prototype.sendBeacon = () => true;
   const send = window.fetch;
   window.fetch = function (input, init) {
-    const r = new Request(input, init);
-    return r.keepalive && r.method !== "GET"
-      ? Promise.resolve(new Response(null, { status: 204 }))
+    return (init?.keepalive ?? input?.keepalive)
+      ? send.call(this, input, { ...init, keepalive: false })
       : send.apply(this, arguments);
   };
 })()`;
@@ -377,10 +383,9 @@ async function readPage(context: BrowserContext, url: string, o: PageOptions): P
   let wrote = false;
   page.on("request", (r) => (wrote ||= isWrite(r, o.site)));
   page.on("pageerror", (e) => {
-    // An error thrown wholly in another company's script is theirs.
-    const from = e.stack?.match(/https?:\/\/[^\s)]+/g) ?? [];
-    const theirs = from.length > 0 && !from.some((at) => sameSite(at, o.site));
-    add(theirs ? "look" : "broken", "script-error", e.message.split("\n")[0] ?? "");
+    // One that does not name the site's own script may be another company's.
+    const ours = e.stack?.match(/https?:\/\/[^\s)]+/g)?.some((at) => sameSite(at, o.site));
+    add(ours ? "broken" : "look", "script-error", e.message.split("\n")[0] ?? "");
   });
   page.on("console", (m) => {
     if (m.type() === "error" && !isConsoleNoise(m.text(), m.location().url))
@@ -389,6 +394,7 @@ async function readPage(context: BrowserContext, url: string, o: PageOptions): P
   /** Media and embeds count from anywhere, the rest only from the site itself. */
   const counts = (type: string, at: string) =>
     /^https?:/.test(at) &&
+    !TURNSTILE.test(at) &&
     (type === "image" || type === "media" || type === "document" || sameSite(at, o.site));
   page.on("response", (r) => {
     const type = r.request().resourceType();
@@ -405,14 +411,17 @@ async function readPage(context: BrowserContext, url: string, o: PageOptions): P
 
   // No answer, or a server error, gets a second try before it is a finding: on
   // 2026-11-25 two pages timed out and loaded in about 1.2s the next time.
-  const go = () => page.goto(url, { waitUntil: "domcontentloaded", timeout: TIMEOUT });
+  const go = () => page.goto(url, { waitUntil: "commit", timeout: TIMEOUT });
   const nothing = () => ({ findings, failures: new Map(), forms: [], links: [], loadedImages });
   let download = false;
   let response = await go().catch((e: Error) => {
     download = e.message.includes("Download is starting");
     return null;
   });
-  if (download) return nothing(); // a file, not a page
+  if (download) {
+    add("look", "page", "downloads a file instead of showing a page");
+    return nothing();
+  }
   if (response === null || response.status() >= 500) {
     failures.clear();
     findings.length = 0;
@@ -425,6 +434,7 @@ async function readPage(context: BrowserContext, url: string, o: PageOptions): P
   // An error page says nothing more about the site.
   if (response && response.status() >= 400) add("broken", "page", `answers ${response.status()}`);
   if (response === null || response.status() >= 400) return nothing();
+  await page.waitForLoadState("domcontentloaded", { timeout: TIMEOUT });
   await page.waitForLoadState("load", { timeout: 20_000 }).catch(() => {});
   await o.after?.(page);
   await page.waitForTimeout(o.settle ?? 1000);
@@ -473,8 +483,9 @@ async function readPage(context: BrowserContext, url: string, o: PageOptions): P
  * fails there too. In a cloud container Chromium's `%2B` reaches the origin as a
  * literal `+`, so good images answer 403 to it and 200 to Node; without this
  * three healthy sites read as broken. It also drops an answer that failed once.
- * A plain request sees less than a browser: a page that refuses to be framed, and
- * a picture's address that answers with a web page, are broken however well they answer.
+ * A plain request sees less than a browser: what
+ * the page or the other host forbids it to show, and a picture's address that answers
+ * with a web page, are broken however well they answer.
  */
 export async function confirmFailures(
   fetchFn: Fetch,
@@ -485,7 +496,7 @@ export async function confirmFailures(
   await pool([...failures], AT_ONCE, async ([url, why]) => {
     const { status, type } = await plainAnswer(fetchFn, url);
     const wrong =
-      /BLOCKED_BY_RESPONSE document/.test(why) ||
+      /BLOCKED_BY_RESPONSE|^csp/.test(why) ||
       (/ (?:image|media)$/.test(why) && /^(?:text\/|application\/json)/.test(type));
     if (isOk(status) && !wrong)
       cleared.push(`${url} (${why} in the browser, ${status} to a plain request)`);
@@ -622,7 +633,7 @@ export async function checkLinks(
         /google\.[a-z.]+\/maps|maps\.(?:google|apple)|goo\.gl|calendly|acuity|zocdoc|nexhealth|\bbook(?:ing)?\b/i;
       if (own ? done.has(strip(href)) : !useful.test(href)) continue;
       // Asking for one of these may do what it says.
-      if (own && /log-?out|sign-?out|unsubscribe|delete|\/api\//i.test(href)) continue;
+      if (own && /\/(?:log-?out|sign-?out|unsubscribe|delete|api)(?:[/?#]|$)/i.test(href)) continue;
       if (own) done.add(strip(href));
       toGet.push({ href, from, own });
     }
@@ -683,7 +694,8 @@ export async function runControl(
   const loaded: string[] = [];
   for (const width of widths) {
     const good = await openPage(browser, url, { site: url, width, settle });
-    goodFaults.push(...(await brokenIn(good)));
+    const faults = await brokenIn(good);
+    goodFaults.push(...faults.map((f) => ({ ...f, detail: `${f.detail} at ${width}` })));
     loaded.push(...good.loadedImages);
   }
   lines.push(`known-good page ${url}: ${goodFaults.length === 0 ? "clean" : "NOT CLEAN"}`);
