@@ -39,7 +39,10 @@
       "Bash(git push * -f)",
       "Bash(git push * -f *)",
       "Bash(git push * +*)",
-      "Read(~/.config/reddoor-maint/**)"
+      "Read(~/.config/reddoor-maint/**)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(//proc/**)"
     ],
     "ask": [
       "Bash(npm publish:*)",
