@@ -1,4 +1,5 @@
 import type { LandOptions, Runner } from "./land-prs.mjs";
+import type { Options, Result } from "./staging-bring-main.mjs";
 
 export type Outcome = "synced" | "made" | "landed" | "moved" | "conflict" | "blocked" | "error";
 
@@ -24,7 +25,9 @@ export function prepare(o: {
   pnpm?: string;
   main?: string;
   staging?: string;
-}): State;
+  /** a test's stand-in for staging-bring-main.mjs */
+  bringMain?: (o: Options) => Result;
+}): Promise<State>;
 
 export function land(
   o: {
@@ -45,6 +48,7 @@ export function report(o: {
   tries?: number;
   run?: Runner;
   log?: (line: string) => void;
+  sleep?: (ms: number) => Promise<void>;
 }): Promise<{ flagged: boolean }>;
 
 export function parseArgs(argv: string[]): {

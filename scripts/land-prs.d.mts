@@ -122,6 +122,14 @@ export function isTransientReadFailure(r: {
   timedOut?: boolean;
 }): boolean;
 
+/** Issue a read again, up to `readAttempts` times, while it fails in transport. */
+export function withReadRetries(
+  call: () => Promise<RunResult>,
+  sleep: (ms: number) => Promise<void>,
+  t: Pick<Timing, "readAttempts" | "readRetryMs">,
+  onRetry?: (r: RunResult, attempt: number) => void,
+): Promise<RunResult & { attempts: number }>;
+
 /** How many "no checks reported" rounds to tolerate, from the head's age. */
 export function noChecksRetriesFor(
   committedAtMs: number,

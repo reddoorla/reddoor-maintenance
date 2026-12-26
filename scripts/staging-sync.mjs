@@ -8,39 +8,59 @@
 //
 // Three commands, because they hold three different credentials:
 //   prepare  none. It runs the site's pnpm, so the app's token is not minted until it is done.
+//            That keeps the token out of reach by accident; one job is not a wall against
+//            hostile code, which could outlive its step.
 //   land     GH_TOKEN is the Renovate app's: a PR opened with GITHUB_TOKEN starts no CI.
 //   report   GH_TOKEN is the job's own GITHUB_TOKEN: the issue, and the retry's dispatch.
-// Each writes its outcome to --state, and `report` acts on the last one. A step that died
-// before writing leaves an `error`, or nothing, which reads as one.
+// Each writes its outcome to --state, and `report` acts on the last one. Anything but a finish
+// or a retry is flagged, so a step killed before it could write is too. `report` needs nothing
+// but Node, so it still runs when the install step failed.
 //
-// Outcomes: synced (nothing to bring), landed, moved (`staging` moved while CI ran: run again
-// from its new tip), and the three a person must see: conflict, blocked, error.
+// Outcomes: synced (nothing to bring), made (prepared, for `land`), landed, moved (`staging`
+// moved, or the PR was merged by something else: run again from the new tip), and the three a
+// person must see: conflict, blocked, error.
 //
-// Exit codes: 0 synced, landed or handed to a retry; 2 (prepare) a conflict or a lockfile that
-// is a human's; 1 anything else. `report` exits 1 whenever it flags.
+// Exit codes: 0 synced, made, landed or moved; 2 (prepare) a conflict or a lockfile that is a
+// human's; 1 anything else. `report` exits 1 whenever it flags.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { flagValue, isMain } from "./lib/cli.mjs";
-import { ghFailureDetail, landPrs, realRunner } from "./land-prs.mjs";
-import { bringMain, describeRegressions } from "./staging-bring-main.mjs";
+import {
+  DEFAULT_TIMING,
+  ghFailureDetail,
+  landPrs,
+  realRunner,
+  realSleep,
+  withReadRetries,
+} from "./land-prs.mjs";
 
 export const APP = "reddoor-renovate[bot]";
 export const BRANCH_PREFIX = "staging-sync/";
 export const ISSUE_TITLE = "Staging sync: main is not reaching staging";
 export const MAX_TRIES = 3;
-const ISSUE_AUTHOR = "github-actions[bot]";
 const OPERATOR = "tucksravin";
 const RUNBOOK =
-  "https://github.com/reddoorla/reddoor-maintenance/blob/main/docs/runbooks/staging-flow.md";
+  "https://github.com/reddoorla/reddoor-maintenance/blob/main/docs/runbooks/staging-flow.md#the-sync-job";
 // A bring-main PR a person or a session opened: `claude/main-into-staging-…` is
-// staging-bring-main.mjs's own default, the others are names used by hand.
+// staging-bring-main.mjs's own default, the others are names used by hand. The runbook tells
+// people to use one of them.
 const BY_HAND = /^main$|main-into-staging|bring-main/;
 
 // ── prepare ──────────────────────────────────────────────────────────────────────────
 
 /** Merge `main` into `staging` locally, as staging-bring-main.mjs does. Changes nothing on GitHub. */
-export function prepare({ dir, branch, pnpm, main = "origin/main", staging = "origin/staging" }) {
-  const r = bringMain({ dir, main, staging, branch, fetch: false, pnpm });
+export async function prepare({
+  dir,
+  branch,
+  pnpm,
+  main = "origin/main",
+  staging = "origin/staging",
+  bringMain,
+}) {
+  // Loaded here, not at the top: it needs js-yaml, and `report` must run without an install.
+  const script = await import("./staging-bring-main.mjs");
+  const o = { dir, main, staging, branch, fetch: false, pnpm };
+  const r = (bringMain ?? script.bringMain)(o);
   switch (r.status) {
     case "up-to-date":
       return { outcome: "synced" };
@@ -54,7 +74,7 @@ export function prepare({ dir, branch, pnpm, main = "origin/main", staging = "or
     case "regressed":
       return {
         outcome: "conflict",
-        detail: `pnpm's merge of pnpm-lock.yaml put back versions a side already had: ${describeRegressions(r.regressions, 20)}`,
+        detail: `pnpm's merge of pnpm-lock.yaml put back versions a side already had: ${script.describeRegressions(r.regressions, 20)}`,
       };
   }
   throw new Error(`staging-bring-main gave an unknown status: ${r.status}`);
@@ -63,29 +83,28 @@ export function prepare({ dir, branch, pnpm, main = "origin/main", staging = "or
 // ── GitHub ───────────────────────────────────────────────────────────────────────────
 
 async function api(ctx, path, args = []) {
-  const r = await ctx.run("gh", ["api", `repos/${ctx.repo}/${path}`, ...args], {
-    timeoutMs: 60_000,
-  });
+  const call = () =>
+    ctx.run("gh", ["api", `repos/${ctx.repo}/${path}`, ...args], { timeoutMs: 60_000 });
+  // Only a read is ever repeated.
+  const r = args.length ? await call() : await withReadRetries(call, ctx.sleep, DEFAULT_TIMING);
   if (r.code !== 0) throw new Error(`gh api ${path}: ${ghFailureDetail(r)}`);
   return r.stdout.trim() ? JSON.parse(r.stdout) : null;
 }
 
-async function openItems(ctx, path) {
-  const all = [];
-  for (let page = 1; ; page++) {
-    const got = await api(ctx, `${path}&state=open&per_page=100&page=${page}`);
-    all.push(...got);
-    if (got.length < 100) return all;
-  }
-}
+const comment = (ctx, n, body) => api(ctx, `issues/${n}/comments`, ["-f", `body=${body}`]);
 
-const stagingTip = async (ctx) => (await api(ctx, "branches/staging")).commit.sha;
+/** Still the commit this job pushed: its PR's body names it. A fix, or an amend, moves the head. */
+const untouched = (pr) => pr.body?.includes(pr.head.sha);
 
 async function closePr(ctx, pr, why) {
-  await api(ctx, `issues/${pr.number}/comments`, ["-f", `body=${why}`]);
+  await comment(ctx, pr.number, why);
   await api(ctx, `pulls/${pr.number}`, ["--method", "PATCH", "-f", "state=closed"]);
-  await api(ctx, `git/refs/heads/${pr.head.ref}`, ["--method", "DELETE"]);
   ctx.log(`closed #${pr.number}: ${why}`);
+  try {
+    await api(ctx, `git/refs/heads/${pr.head.ref}`, ["--method", "DELETE"]);
+  } catch (e) {
+    ctx.log(`note: ${e.message}`);
+  }
 }
 
 // ── land ─────────────────────────────────────────────────────────────────────────────
@@ -98,21 +117,26 @@ export async function land({
   runUrl,
   run = realRunner,
   log = console.log,
+  sleep = realSleep,
   ...o
 }) {
-  const ctx = { repo, run, log };
+  const ctx = { repo, run, log, sleep };
   const { branch, sha, main, staging } = state;
 
   // One bring-main PR at a time. An earlier one of this job's is superseded. Anyone else's is
-  // left alone, and so is one of this job's that somebody has pushed a fix to.
-  for (const pr of await openItems(ctx, "pulls?base=staging")) {
+  // left alone, and so is one of this job's that somebody has pushed to. A fork's never counts:
+  // anyone can open one.
+  for (const pr of await api(ctx, "pulls?base=staging&state=open&per_page=100")) {
+    if (pr.head.repo?.full_name?.toLowerCase() !== repo.toLowerCase()) continue;
     const ours = pr.head.ref.startsWith(BRANCH_PREFIX) && pr.user.login === APP;
-    if (ours && (await api(ctx, `commits/${pr.head.sha}`)).author?.login === APP) {
+    if (ours && untouched(pr)) {
       await closePr(ctx, pr, `Superseded by a newer run of the sync job: ${runUrl}`);
     } else if (ours || BY_HAND.test(pr.head.ref)) {
       return {
         outcome: "blocked",
-        detail: `#${pr.number} already brings main into staging and is not this job's to replace; land or close it`,
+        pr: pr.number,
+        detail:
+          "This PR already brings main into staging and is not the job's to replace. Land or close it.",
       };
     }
   }
@@ -133,7 +157,7 @@ export async function land({
   if (push.code !== 0) throw new Error(`git push: ${ghFailureDetail(push)}`);
 
   const body =
-    `Brings \`main\` (${main}) into \`staging\` (${staging}), made by the staging sync job with ` +
+    `Brings \`main\` (${main}) into \`staging\` (${staging}) as ${sha}, made by the staging sync job with ` +
     `\`staging-bring-main.mjs\`. The job merges it as a merge commit once CI passes.\n\nRun: ${runUrl}`;
   const pr = await api(ctx, "pulls", [
     ...["-f", "title=chore: bring main into staging", "-f", `head=${branch}`],
@@ -150,14 +174,23 @@ export async function land({
     checksTimeoutMin: 30,
     run,
     log,
+    sleep,
   });
   const { status, reason } = results[0];
-  if (status === "merged" || status === "skipped") return { outcome: "landed", pr: pr.number };
-  if ((await stagingTip(ctx)) !== staging) {
-    await closePr(ctx, pr, "`staging` moved while CI ran, so the sync job is starting again.");
-    return { outcome: "moved", detail: "staging kept moving while CI ran" };
+  if (status === "merged") return { outcome: "landed" };
+
+  const now = await api(ctx, `pulls/${pr.number}`);
+  // Merged, but not by a merge this run saw succeed: by hand, perhaps as a squash, which leaves
+  // main out. A fresh run finds staging level, or brings main again.
+  if (now.merged) return { outcome: "moved", detail: `#${pr.number} was merged by something else` };
+  if (now.state === "open" && untouched(now)) {
+    const tip = (await api(ctx, "branches/staging")).commit.sha;
+    if (tip !== staging) {
+      await closePr(ctx, now, "`staging` moved while CI ran, so the sync job is starting again.");
+      return { outcome: "moved", detail: "staging kept moving while CI ran" };
+    }
   }
-  return { outcome: "blocked", pr: pr.number, detail: `#${pr.number} did not merge: ${reason}` };
+  return { outcome: "blocked", pr: pr.number, detail: `The PR did not merge: ${reason}` };
 }
 
 // ── report ───────────────────────────────────────────────────────────────────────────
@@ -166,9 +199,13 @@ const HEAD = {
   conflict:
     "`main` and `staging` conflict, and only a person can say which side is right. Nothing was merged.",
   blocked: "The sync job could not merge `main` into `staging`.",
-  moved: `\`staging\` moved during each of ${MAX_TRIES} tries, so the sync job gave up.`,
+  moved: "The sync job has to start again, and could not by itself.",
   error: "The sync job failed before it could bring `main` into `staging`.",
 };
+
+/** The reason without what differs on every run: PR numbers, shas, the script's temp folder. */
+const sameReason = (text) =>
+  text.replace(/#\d+|\b[0-9a-f]{7,40}\b/g, "").replace(/bring-main-\w+/g, "");
 
 /** Ask for a retry, or keep exactly one open issue while `main` is not reaching `staging`. */
 export async function report({
@@ -179,26 +216,29 @@ export async function report({
   tries = 1,
   run = realRunner,
   log = console.log,
+  sleep = realSleep,
 }) {
-  const ctx = { repo, run, log };
-  const { outcome, detail = "The run's log says where it stopped." } = state;
+  const ctx = { repo, run, log, sleep };
+  const { outcome } = state;
+  const detail = (state.detail ?? "The run's log says where it stopped.").replaceAll("```", "'''");
 
   if (outcome === "moved" && tries < MAX_TRIES) {
-    await api(ctx, `actions/workflows/${workflow}/dispatches`, [
-      ...["-f", "ref=main", "-f", `inputs[tries]=${tries + 1}`],
-    ]);
-    log(`staging moved; dispatched try ${tries + 1} of ${MAX_TRIES}`);
-    return { flagged: false };
+    try {
+      await api(ctx, `actions/workflows/${workflow}/dispatches`, [
+        ...["-f", "ref=main", "-f", `inputs[tries]=${tries + 1}`],
+      ]);
+      log(`${detail}; dispatched try ${tries + 1} of ${MAX_TRIES}`);
+      return { flagged: false };
+    } catch (e) {
+      log(`could not dispatch another try, so this is flagged: ${e.message}`);
+    }
   }
 
-  const open = (await openItems(ctx, "issues?creator=app%2Fgithub-actions")).filter(
-    (i) => !i.pull_request && i.title === ISSUE_TITLE && i.user.login === ISSUE_AUTHOR,
-  );
+  const bots = await api(ctx, "issues?creator=app%2Fgithub-actions&state=open&per_page=100");
+  const open = bots.filter((i) => !i.pull_request && i.title === ISSUE_TITLE);
   if (outcome === "synced" || outcome === "landed") {
     for (const i of open) {
-      await api(ctx, `issues/${i.number}/comments`, [
-        ...["-f", `body=\`staging\` has everything on \`main\` again: ${runUrl}`],
-      ]);
+      await comment(ctx, i.number, `\`staging\` has everything on \`main\` again: ${runUrl}`);
       await api(ctx, `issues/${i.number}`, ["--method", "PATCH", "-f", "state=closed"]);
       log(`closed #${i.number}`);
     }
@@ -208,10 +248,11 @@ export async function report({
   // The detail names files and packages, so it goes in a code block: `@scope/pkg` pings nobody.
   const body = [
     HEAD[outcome] ?? HEAD.error,
-    `\`\`\`\n${detail.replaceAll("```", "'''")}\n\`\`\``,
-    `Until this is fixed, \`staging\` lacks commits that \`main\` has, and an open promotion PR stays out of date. What to do: ${RUNBOOK} ("The sync job").`,
+    ...(state.pr ? [`PR: #${state.pr}`] : []),
+    `\`\`\`\n${detail}\n\`\`\``,
+    `Until this is fixed, \`staging\` lacks commits that \`main\` has, and an open promotion PR stays out of date. What to do: ${RUNBOOK}`,
     `Latest run: ${runUrl}`,
-    "_Filed by the staging sync job, which closes it when `staging` is level with `main` again._",
+    `_Filed by the staging sync job. After fixing it by hand, run the \`staging-sync\` workflow once from the Actions tab: it closes this when \`staging\` has everything on \`main\`._`,
   ].join("\n\n");
   const [issue] = open;
   if (!issue) {
@@ -222,8 +263,8 @@ export async function report({
   } else {
     // Always the latest run in the body; a comment (which notifies) only for a new reason.
     await api(ctx, `issues/${issue.number}`, ["--method", "PATCH", "-f", `body=${body}`]);
-    if (!issue.body?.includes(detail)) {
-      await api(ctx, `issues/${issue.number}/comments`, ["-f", `body=${body}`]);
+    if (!sameReason(issue.body ?? "").includes(sameReason(detail))) {
+      await comment(ctx, issue.number, body);
     }
     log(`updated #${issue.number}`);
   }
@@ -275,7 +316,7 @@ async function main() {
   try {
     const s =
       o.command === "prepare"
-        ? prepare(o)
+        ? await prepare(o)
         : await land({ state: readState(o.state), repo: o.repo, dir: o.dir, runUrl });
     save(s);
     console.log(`staging-sync ${o.command}: ${s.outcome}${s.detail ? `. ${s.detail}` : ""}`);

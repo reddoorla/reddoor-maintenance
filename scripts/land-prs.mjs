@@ -481,7 +481,7 @@ export function isTransientReadFailure(r) {
 
 /** Run `call` again while it fails transiently, up to `t.readAttempts` times in all. The
  *  result carries `attempts` so a stop can say how many it took. `call` must be a read. */
-async function withReadRetries(call, sleep, t, onRetry = () => {}) {
+export async function withReadRetries(call, sleep, t, onRetry = () => {}) {
   for (let attempt = 1; ; attempt++) {
     const r = await call();
     // `!(a < b)`, not `a >= b`: a budget that is not a number ends the loop, never extends it.

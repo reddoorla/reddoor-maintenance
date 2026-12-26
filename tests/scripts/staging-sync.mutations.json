@@ -70,7 +70,7 @@
     "edits": [
       {
         "file": "scripts/staging-sync.mjs",
-        "find": "await openItems(ctx, \"pulls?base=staging\")",
+        "find": "await api(ctx, \"pulls?base=staging&state=open&per_page=100\")",
         "replace": "[]"
       }
     ],
@@ -135,8 +135,125 @@
     "edits": [
       {
         "file": "scripts/staging-sync.mjs",
-        "find": "ours && (await api(ctx, `commits/${pr.head.sha}`)).author?.login === APP",
+        "find": "ours && untouched(pr)",
         "replace": "ours"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M11-close-over-a-fix",
+    "why": "round 1: a fix pushed during the run is closed when staging moves",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "now.state === \"open\" && untouched(now)",
+        "replace": "now.state === \"open\""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M12-event-commit",
+    "why": "round 1: a re-run of an old run reads the event's main",
+    "edits": [
+      {
+        "file": ".github/workflows/staging-sync.yml",
+        "find": "          ref: main\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M13-fork-holds-it",
+    "why": "round 1: a stranger's fork PR stops the job",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "if (pr.head.repo?.full_name?.toLowerCase() !== repo.toLowerCase()) continue;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M14-comment-per-push",
+    "why": "round 1: a new PR number reads as a new reason",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "!sameReason(issue.body ?? \"\").includes(sameReason(detail))",
+        "replace": "!issue.body.includes(detail)"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M15-squash-by-hand",
+    "why": "round 1: a PR merged by something else is taken as landed",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "if (now.merged) return { outcome: \"moved\"",
+        "replace": "if (now.merged) return { outcome: \"landed\""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M16-regressed-is-level",
+    "why": "round 1: a lockfile that went backwards reads as nothing to bring",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "        outcome: \"conflict\",\n        detail: `pnpm's",
+        "replace": "        outcome: \"synced\",\n        detail: `pnpm's"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M17-tries-ignored",
+    "why": "round 1: the workflow's TRIES is not read",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "Number(e.TRIES) || 1",
+        "replace": "1"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M18-flag-is-green",
+    "why": "round 1: a flagged run ends green",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "return r.flagged ? 1 : 0;",
+        "replace": "return 0;"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M19-default-token-lands",
+    "why": "round 1: land uses GITHUB_TOKEN, whose PR starts no CI",
+    "edits": [
+      {
+        "file": ".github/workflows/staging-sync.yml",
+        "find": "GH_TOKEN: ${{ steps.app-token.outputs.token }}",
+        "replace": "GH_TOKEN: ${{ github.token }}"
       }
     ],
     "test": "tests/scripts/staging-sync.test.ts",

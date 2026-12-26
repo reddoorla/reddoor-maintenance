@@ -37,6 +37,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: site
+          # Not the event's commit: given one, checkout moves origin/main back to it, and a
+          # re-run of an old run would call staging level with a main that has moved on.
+          ref: main
           fetch-depth: 0 # the merge needs the merge base, and origin/staging
           persist-credentials: false
 
@@ -56,7 +59,7 @@ jobs:
         working-directory: maintenance
         run: corepack enable && pnpm install --frozen-lockfile --ignore-scripts --prod
 
-      # Runs the site's pnpm, so it holds no token, and the app's does not exist yet.
+      # Runs the site's pnpm, so it is given no token, and the app's does not exist yet.
       - name: Merge main into staging, locally
         id: prepare
         env:
