@@ -50,7 +50,9 @@ import { handlerError } from "../../src/dashboard/handler-helpers.js";
 // edge, before this function runs, so a throttled lead leaves no row, no dead letter
 // and no log here. The trace is on the sending site: its function log says
 // "→ 429 … the lead was not stored" and its visitor is asked to wait a minute and
-// try again (#906, src/forms/client.ts RATE_LIMITED_MESSAGE).
+// try again (#906, src/forms/client.ts RATE_LIMITED_MESSAGE). Only on a site that
+// runs the package version that added it, and only through createIngestAction or
+// createIngestEndpoint; a site calling submitToIngest itself has to do both.
 //
 // REVISIT when a single minute clears ~40 (a third of the limit), when a visitor
 // reports that wording, or if the endpoint ever takes browser-direct traffic, at which point per-IP starts

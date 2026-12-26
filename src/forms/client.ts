@@ -32,11 +32,15 @@ export type IngestClientResult =
       id: string;
       /** Ingest filed the submission as spam: it is stored and nobody is emailed.
        *  `ok` alone does not say so. Absent = ingest gave no verdict (an older
-       *  ingest, a test-mode probe, or a lead saved during a store outage), so act on
-       *  a genuine lead only when this is `false`. Keep it on the server: shown to the
-       *  browser, it tells a bot which posts were caught. */
+       *  ingest, a test-mode probe, or a lead saved during a store outage).
+       *  `false` means nothing caught it when it arrived, not that a person sent it: a
+       *  token ingest could not verify is let through. Before an action a forged post
+       *  must not trigger (a conversion event, a CRM record), require
+       *  `spam === false && turnstile === true`. Keep both on the server: shown to the
+       *  browser, they tell a bot which posts were caught. */
       spam?: boolean;
-      /** A Turnstile token passed, solved on the site's own host. Absent as above. */
+      /** Cloudflare passed the visitor's Turnstile token, and did not name another
+       *  host as the one it was solved on. Absent as above. */
       turnstile?: boolean;
     }
   | { ok: false; status: number; error: string };

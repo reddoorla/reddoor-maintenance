@@ -114,7 +114,7 @@ describe("ingestSubmission — a site-composed message on a Turnstile-gated site
     expect(retroBucket).toHaveBeenCalledTimes(1);
   });
 
-  it("ignores the flag from a gated site whose server composes nothing (#1930)", async () => {
+  it("does not scan as composed a flagged post from a gated site whose server composes nothing (#1930)", async () => {
     const { d, findRecentDuplicates, retroBucket } = setup();
     await ingestSubmission(
       d,

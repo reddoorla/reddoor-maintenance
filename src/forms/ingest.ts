@@ -120,7 +120,7 @@ export type IngestResult =
       notifyStatus: NotifyStatus | "deferred";
       /** What ingest decided about a stored submission (#2027). Absent when it decided
        *  nothing: a testMode probe, or a lead dead-lettered before its site was known.
-       *  `turnstile` is true only for a token that passed on the site's own host. */
+       *  `turnstile` is `passedOnSiteHost`: a token that passed, on no other host. */
       verdict?: { spam: boolean; turnstile: boolean };
     }
   | { status: "rejected"; reason: "invalid-payload"; errors: string[] }
