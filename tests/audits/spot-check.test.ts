@@ -33,7 +33,7 @@ const PNG = Buffer.from(
 );
 const GOOD = `<nav><a href="/">Home</a></nav><h1>Fine</h1><img src="/ok.png"><footer>End</footer>`;
 const doc = (body: string) =>
-  `<!doctype html><html><head><title>t</title><link rel="icon" href="data:,"></head><body>${body}</body></html>`;
+  `<!doctype html><html><head><title>t</title><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"></head><body>${body}</body></html>`;
 
 let server: Server;
 let browser: Browser;
@@ -94,9 +94,48 @@ describe("one page", () => {
     ["look empty-section", GOOD + `<section data-slice-type="x" style="height:80px"></section>`],
     ["look no-nav", `<h1 style="margin-top:300px">Fine</h1><footer>End</footer>`],
     ["look no-footer", `<nav><a href="/">Home</a></nav>`],
+    ["look script-error", GOOD + "<script src='http://localhost:PORT/theirs.js'></script>"],
     ["look form", GOOD + "<form><input></form>"],
   ])("%s", async (kind, body) => {
-    expect(kinds((await visit(body)).findings)).toEqual([kind]);
+    pages["/theirs.js"] = (_req, res) => res.end("throw new Error('widget')");
+    const port = new URL(site).port;
+    expect(kinds((await visit(body.replace("PORT", port))).findings)).toEqual([kind]);
+  });
+
+  it("sees a page that is too wide on a phone", async () => {
+    const r = await visit(GOOD + `<div style="width:640px">wide</div>`, "390");
+    expect(kinds(r.findings)).toEqual(["broken overflow"]);
+  });
+
+  it.each([
+    [
+      "overflow the page clips",
+      `<style>body{overflow-x:hidden}</style><div style="width:3000px">.</div>`,
+    ],
+    ["a form field called Company Name", "<label>Company Name</label>"],
+    [
+      "a hidden tracking pixel",
+      `<img src="/empty" style="display:none"><img src="/empty" width="1">`,
+    ],
+  ])("does not report %s", async (_what, body) => {
+    pages["/empty"] = (_req, res) => {
+      res.statusCode = 204;
+      res.end();
+    };
+    expect((await visit(GOOD + body)).findings).toEqual([]);
+  });
+
+  it("does not blame the site for a script that trips over our empty answer", async () => {
+    const r = await visit(
+      GOOD + `<script>fetch("/api", { method: "POST" }).then((r) => r.json())</script>`,
+    );
+    expect(kinds(r.findings)).toEqual(["look script-error"]);
+  });
+
+  it("gives up on a page whose script never rests", async () => {
+    pages["/"] = GOOD + "<script>setTimeout(() => { for (;;); }, 100)</script>";
+    const o = { site, width: "1280", settle: 50, deadline: 1500 };
+    await expect(openPage(browser, `${site}/`, o)).rejects.toThrow("not read within 1.5s");
   });
 
   it("accepts a page with no <nav>, but a link at the top", async () => {
@@ -143,6 +182,25 @@ describe("one page", () => {
     expect(r.findings.map((f) => f.detail)).toEqual(details);
   });
 
+  it("sends no form to another company, and nothing as the page closes", async () => {
+    const other = site.replace("127.0.0.1", "localhost");
+    pages["/next"] = GOOD;
+    await visit(
+      GOOD +
+        `<form method="post" action="${other}/theirs"></form><script>
+         addEventListener("pagehide", () => {
+           navigator.sendBeacon("/beacon");
+           fetch("/keep", { method: "POST", keepalive: true });
+         });
+         addEventListener("load", () => {
+           setTimeout(() => document.forms[0].requestSubmit(), 5);
+           setTimeout(() => (location.href = "/next"), 60);
+         })</script>`,
+    ).catch(() => {});
+    expect(requests.filter((q) => !q.startsWith("GET"))).toEqual([]);
+    expect(requests).toContain("GET /next");
+  });
+
   it("never sends a form, even when the page's own script does", async () => {
     pages["/send"] = (_req, res) => res.end("sent");
     const r = await visit(
@@ -181,6 +239,19 @@ describe("failures are asked for again without the browser (the %2B trap)", () =
       `${site}/a%2Bb.png (403 image in the browser, 200 to a plain request)`,
     ]);
   }, 60_000);
+
+  it("keeps a page that refuses to be framed, and a picture that is a web page", async () => {
+    const html = async () => new Response("x", { headers: { "content-type": "text/html" } });
+    const { confirmed } = await confirmFailures(
+      html,
+      new Map([
+        ["https://x.test/embed", "net::ERR_BLOCKED_BY_RESPONSE document"],
+        ["https://x.test/a.png", "net::ERR_BLOCKED_BY_ORB image"],
+        ["https://x.test/fine", "403 document"],
+      ]),
+    );
+    expect([...confirmed.keys()]).toEqual(["https://x.test/embed", "https://x.test/a.png"]);
+  });
 
   it("clears one that failed once", async () => {
     let first = true;
@@ -231,7 +302,9 @@ describe("the control", () => {
     });
     const r = await runControl(browser, `${site}/`, { settle: 50 });
     expect(r.ok).toBe(false);
-    expect(r.lines.at(-1)).toBe("the same page, broken on purpose: MISSED request, page");
+    expect(r.lines.at(-1)).toBe(
+      "the same page, broken on purpose: MISSED request at 1280, page at 1280, request at 390, page at 390",
+    );
   }, 60_000);
 
   // tsx compiles the code that runs in the page another way than vitest does.
@@ -276,6 +349,21 @@ describe("the whole site", () => {
     }
   }, 60_000);
 
+  it("checks the other pages when one cannot be read, and says which", async () => {
+    pages["/"] = GOOD + `<a href="/moved">a</a><a href="/b">b</a>`;
+    // It leaves while it is being read.
+    pages["/moved"] =
+      GOOD +
+      `<div style="height:4000px"></div><script>onscroll = () => (location.href = "/b")</script>`;
+    pages["/b"] = GOOD;
+    const r = await spotCheckSite("s", site, { browser, fetchFn, settle: 200 });
+    expect(r.unchecked).toHaveLength(3);
+    expect(r.unchecked[0]).toContain(`${site}/moved at`);
+    expect(r.pages).toContain(`${site}/b`);
+    expect(digest(r)).toContain("## Not checked");
+    expect(summary([r], [])).toContain("3 visits not checked");
+  }, 60_000);
+
   it("says how many pages the limit left out", async () => {
     pages["/"] = GOOD + `<a href="/a">a</a><a href="/b">b</a>`;
     pages["/a"] = pages["/b"] = GOOD;
@@ -314,7 +402,7 @@ describe("addresses, links and the page list", () => {
   it("checks the site's other pages, and phone, mail and map links", async () => {
     const link = (raw: string, href = raw) => [href, { raw, from: "p" }] as const;
     const f = await checkLinks(
-      answer({ "https://a.com/ok": [200] }),
+      answer({ "https://a.com/ok": [200], "https://portal.a.com/login": [403] }),
       "https://a.com",
       new Map([
         link("https://a.com/ok"),
@@ -324,6 +412,13 @@ describe("addresses, links and the page list", () => {
         link("tel:+15555550100"),
         link("mailto:"),
         link("mailto:hi@a.com?subject=x"),
+        link("mailto:?subject=x&body=https://a.com"),
+        link("mailto:a%40b.com"),
+        link("tel:911"),
+        link("tel:1-800-FLOWERS"),
+        link("https://portal.a.com/login"),
+        link("https://a.com/logout"),
+        link("https://www.facebook.com/acme"),
         link("https://www.google.com/maps/place/x"),
         link("https://www.linkedin.com/company/x"),
       ]),
@@ -333,6 +428,7 @@ describe("addresses, links and the page list", () => {
       "broken https://a.com/gone answers 404",
       "broken mail link with no address: mailto:",
       "broken phone link with no number: tel:",
+      "look https://portal.a.com/login answers 403",
       "look https://www.google.com/maps/place/x answers 404",
     ]);
   });
@@ -347,7 +443,21 @@ describe("addresses, links and the page list", () => {
     expect(await listPages(f, "https://a.com")).toEqual({
       pages: ["https://a.com/", "https://a.com/x"],
       source: "sitemap",
+      problems: [],
     });
+  });
+
+  it("says what a sitemap names and nobody can read", async () => {
+    const xml: Record<string, string> = {
+      "https://a.com/sitemap.xml":
+        "<sitemapindex><sitemap><loc>https://a.com/one.xml</loc></sitemap><sitemap><loc>https://a.com/two.xml</loc></sitemap></sitemapindex>",
+      "https://a.com/one.xml":
+        "<urlset><url><loc>https://a.com/x</loc></url><url><loc>http://</loc></url></urlset>",
+    };
+    const f = async (url: string) => new Response(xml[url] ?? "", { status: xml[url] ? 200 : 404 });
+    const { pages, problems } = await listPages(f, "https://a.com");
+    expect(pages).toEqual(["https://a.com/", "https://a.com/x"]);
+    expect(problems.join()).toMatch(/two\.xml.*cannot be read.*not one: http:\/\//);
   });
 });
 
@@ -377,9 +487,10 @@ describe("the write-up", () => {
       skipped: 0,
       findings: [f({ detail: "`<img>`\n# title" })],
       cleared: [],
+      unchecked: [],
       forms: [],
     };
-    expect(digest(r)).toContain("- **k** on u at 1280: ` img # title`");
+    expect(digest(r)).toContain("- **k** on `u` at 1280: ` img # title`");
   });
 
   it("shows a site that could not be checked as not checked", () => {
@@ -398,11 +509,12 @@ describe("the write-up", () => {
 describe("the sites to check", () => {
   const row = (name: string, status: string) =>
     ({ name, slug: name, status, url: `https://${name}.com` }) as unknown as WebsiteRow;
-  const rows = [row("a", "maintained"), row("b", "launching"), row("c", "building")];
+  const rows = [row("a", "maintained"), row("b", "launching"), row("d", "archived")];
 
-  it("takes the active sites for all, any named site, and refuses a name it does not know", () => {
-    expect(pickSites(rows, "all").map((t) => t.name)).toEqual(["a", "b"]);
-    expect(pickSites(rows, "c, a").map((t) => t.name)).toEqual(["a", "c"]);
+  it("takes the launched sites for all, any other by name, and refuses one it does not know", () => {
+    expect(pickSites(rows, "all").map((t) => t.name)).toEqual(["a"]);
+    expect(pickSites(rows, "b, a").map((t) => t.name)).toEqual(["a", "b"]);
+    expect(() => pickSites(rows, "d")).toThrow("d");
     expect(() => pickSites(rows, "a,zzz")).toThrow("zzz");
     expect(() => pickSites(rows, "")).toThrow("no site asked for");
   });

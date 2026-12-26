@@ -2,13 +2,14 @@
  * Look at every page of one site, or of the fleet, the way a person would (#2308).
  *
  *   pnpm tsx scripts/spot-check.mts --site reddoor            one or more roster slugs, by comma
- *   pnpm tsx scripts/spot-check.mts --site all                every active site
+ *   pnpm tsx scripts/spot-check.mts --site all                every launched site
  *   pnpm tsx scripts/spot-check.mts --url https://example.com any address, no roster needed
  *   pnpm tsx scripts/spot-check.mts --control https://reddoorla.com [--break-image <text>]
  *
  * Writes `<out>/<slug>/result.json`, `digest.md` and pictures of the home page, and
  * `<out>/summary.md`. `--out` defaults to `spot-check-out`. Exits 0 when nothing is
- * broken, 1 when something is, 2 when it could not check, 64 for a bad argument.
+ * broken, 3 when something is, 2 when it could not check, 64 for a bad argument. Not 1:
+ * that is what Node says when it crashes.
  *
  * Run it on GitHub with the `spot-check` workflow, not on a machine where agents are
  * running: it keeps four pages open. In a cloud container set NODE_USE_ENV_PROXY=1, or
@@ -27,14 +28,15 @@ import {
   summary,
   type SiteReport,
 } from "../src/audits/spot-check.js";
-import { ACTIVE_STATUSES, siteSlug, type WebsiteRow } from "../src/fleet/site-row.js";
+import { siteSlug, type WebsiteRow } from "../src/fleet/site-row.js";
 import { launchBrowser } from "../src/util/analytics-block.js";
 
 const slugOf = (r: WebsiteRow) => siteSlug(r.name);
 
 type Target = { name: string; url: string };
 
-/** The sites asked for. A slug may name any site that is not archived; `all` is the active ones. */
+/** The sites asked for. A slug may name any site that is not archived; `all` is the launched
+ *  ones, because this repo is public and so are a run's pictures. */
 export function pickSites(rows: WebsiteRow[], asked: string): Target[] {
   const slugs = asked
     .split(",")
@@ -42,7 +44,7 @@ export function pickSites(rows: WebsiteRow[], asked: string): Target[] {
     .filter(Boolean);
   const all = slugs.includes("all");
   const picked = rows.filter((r) =>
-    all ? r.status !== null && ACTIVE_STATUSES.has(r.status) : slugs.includes(slugOf(r)),
+    all ? r.status === "maintained" : r.status !== "archived" && slugs.includes(slugOf(r)),
   );
   const unknown = all ? [] : slugs.filter((s) => !picked.some((r) => slugOf(r) === s));
   if (unknown.length) throw new Error(`no site in the roster has the slug ${unknown.join(", ")}`);
@@ -50,21 +52,38 @@ export function pickSites(rows: WebsiteRow[], asked: string): Target[] {
   return picked.map((r) => ({ name: slugOf(r), url: r.url }));
 }
 
+function parse() {
+  try {
+    return parseArgs({
+      options: {
+        site: { type: "string" },
+        url: { type: "string" },
+        control: { type: "string" },
+        "break-image": { type: "string", default: "" },
+        "max-pages": { type: "string", default: "150" },
+        out: { type: "string", default: "spot-check-out" },
+      },
+    }).values;
+  } catch (e) {
+    console.error((e as Error).message);
+    return null;
+  }
+}
+
 async function main(): Promise<number> {
-  const { values } = parseArgs({
-    options: {
-      site: { type: "string" },
-      url: { type: "string" },
-      control: { type: "string" },
-      "break-image": { type: "string", default: "" },
-      "max-pages": { type: "string", default: "150" },
-      out: { type: "string", default: "spot-check-out" },
-    },
-  });
-  const maxPages = Number(values["max-pages"]);
-  const modes = [values.site, values.url, values.control].filter((v) => v !== undefined);
-  if (modes.length !== 1 || !Number.isInteger(maxPages) || maxPages < 1) {
-    console.error("give one of --site <slugs|all>, --url <address> or --control <address>");
+  const usage = "give one of --site <slugs|all>, --url <address> or --control <address>";
+  const values = parse();
+  const maxPages = Number(values?.["max-pages"]);
+  const modes = [values?.site, values?.url, values?.control].filter((v) => v !== undefined);
+  const address = values?.url ?? values?.control;
+  const ok =
+    modes.length === 1 &&
+    Number.isInteger(maxPages) &&
+    maxPages > 0 &&
+    (address === undefined || /^https?:/.test(address)) &&
+    URL.canParse(address ?? "https://none.test");
+  if (!values || !ok) {
+    console.error(usage);
     return 64;
   }
 
@@ -99,14 +118,14 @@ async function main(): Promise<number> {
         // One site must not cost the others their check, and must not read as clean.
         failed.push({ name, why: (e as Error).message.split("\n")[0] ?? "failed" });
       }
+      // After every site, so a run that is stopped still says what it found.
+      writeFileSync(join(values.out, "summary.md"), summary(reports, failed));
       const done = reports.at(-1);
       console.log(done?.name === name ? `${name}: ${done.pages.length} pages` : `${name}: FAILED`);
     }
-    const table = summary(reports, failed);
-    writeFileSync(join(values.out, "summary.md"), table);
-    console.log(`\n${table}`);
-    if (failed.length) return 2;
-    return reports.some((r) => r.findings.some((f) => f.level === "broken")) ? 1 : 0;
+    console.log(`\n${summary(reports, failed)}`);
+    if (failed.length || reports.some((r) => r.unchecked.length)) return 2;
+    return reports.some((r) => r.findings.some((f) => f.level === "broken")) ? 3 : 0;
   } finally {
     await browser.close();
   }

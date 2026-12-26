@@ -10,8 +10,8 @@ name: spot-check
 #
 # It reads the roster and writes nothing to it. It never sends a form. The run is red
 # only when it could not check something; what it found is in the summary and in the
-# `spot-check` artifact. This repo is public, so both are too: name a site that has
-# not launched only if its address may be seen.
+# `spot-check` artifact. This repo is public, so both are too: `all` is the launched
+# sites, and one that has not launched is checked only when it is named.
 on:
   workflow_dispatch:
     inputs:
@@ -83,9 +83,9 @@ jobs:
               [ -f "$d" ] && { echo; sed 's/^#/###/' "$d"; } >> "$GITHUB_STEP_SUMMARY"
             done
           fi
-          # 1 means it checked everything and found something: the finding is the
+          # 3 means it checked everything and found something: the finding is the
           # result, not a failure of the run.
-          [ "$status" -le 1 ] || exit "$status"
+          [ "$status" -eq 3 ] || exit "$status"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

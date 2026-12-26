@@ -99,7 +99,7 @@ token, which leaves nothing to renew. Only one of the pair stops both clocks.
 Event-driven, not scheduled: `ci` (push + every PR), `release` (push to `main`),
 `report-rerender` (dispatch only), and `site-retest` (dispatch only: one site's re-test
 from the cockpit's Re-test button or `gh workflow run site-retest.yml -f site=<slug>`), and
-`spot-check` (dispatch only: every page of the active sites, or of the sites named, looked at
+`spot-check` (dispatch only: every page of the launched sites, or of the sites named, looked at
 the way a person would, `gh workflow run spot-check.yml -f sites=all`).
 
 `pm-pass-watch`, the missed-PM-pass alarm, moved to `reddoorla/reddoor-workspace` at the
