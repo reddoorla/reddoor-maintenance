@@ -113,14 +113,15 @@ const YOURS = [
 const SO_YOURS = /\bso (?:the|this) merge is the operator['’]s\b/i;
 /** Something comes before the merge: an answer of his, or a person or event the body names. */
 const NOT_YET = [
-  /^(?:please )?(?:do not|don['’]t) merge\b/i,
-  /^(?:this (?:pr|pull request) |it )?(?:is )?(?:not to be|must not be|should not be) merged\b/i,
+  /^before merging:/i,
+  /^(?:please )?(?:do not|don['’]t) (?:merge|land)\b/i,
+  /^(?:this (?:pr|pull request) |it )?(?:is )?(?:not to be|must not be|should not be) (?:merged|landed)\b/i,
   /^(?:this (?:pr|pull request) |it )?(?:is )?(?:waits|waiting|held|holds) (?:for|on) the operator\b/i,
   /^(?:[^.;:]|[.;:](?!\s))*?\bthis (?:pr|pull request) (?:waits|is waiting|is held) (?:for|on) the operator\b/i,
 ];
 /** The same mid-sentence. It counts only against a "yours": "for the operator to merge, but do not merge before #12". */
 const BUT_NOT_YET =
-  /\b(?:do not|don['’]t|not to be|must not be|should not be) merged?\b.*\b(?:until|before|yet|unless)\b/i;
+  /\b(?:do not|don['’]t|must not|not to be|must not be|should not be) (?:merged?|land(?:ed)?)\b.*\b(?:until|before|yet|unless)\b/i;
 const HOLD_LABEL = /^hold:\s*/i;
 const HELD_LINE_MAX = 160;
 /** A pasted blob on one line is not a hold, and would take seconds to search. */
@@ -134,7 +135,10 @@ const plain = (text: string): string =>
 
 /** Each clause of a line to the line's end: as written, and with quoted text and code blanked for matching. */
 function clauses(line: string): Array<{ shown: string; read: string }> {
-  const read = line.replace(/`[^`]*`|"[^"]*"|“[^”]*”/g, (m) => "x".repeat(m.length));
+  // A mark straight after a letter or digit is inches or a closing quote, and opens nothing.
+  const read = line.replace(/`[^`]*`|(?<![\p{L}\p{N}])"[^"]*"|“[^”]*”/gu, (m) =>
+    "x".repeat(m.length),
+  );
   const starts = [0, ...[...read.matchAll(/\*\*|[.;:·]\s+/g)].map((m) => m.index + m[0].length)];
   return starts.map((at) => ({ shown: plain(line.slice(at)), read: plain(read.slice(at)) }));
 }

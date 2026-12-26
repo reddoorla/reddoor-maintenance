@@ -201,6 +201,9 @@ describe("classify", () => {
     ["The merge is the operator's (do not merge before the DNS move).", "The merge is"],
     ["For the operator to merge.\nPlease do not merge this yet.", "Please do not merge"],
     ["The merge is the operator's. Not to be merged until it is answered.", "Not to be merged"],
+    ['The page breaks at 27" wide. **Do not merge** until the 30" one is checked.', "Do not merge"],
+    ["## ⚠️ Before merging: create the staging ruleset (yours)", "Before merging: create"],
+    ["For the operator to merge, but do not land before #12.", "For the operator to merge"],
     ["Hold: until DNS moves, then the merge is the operator's.", "Hold: until DNS moves"],
     ["For the operator to merge.\n```pnpm test``` ok\nDo not merge until #12.", "Do not merge"],
   ])("takes %j as held, with something before the merge", (body, starts) => {
