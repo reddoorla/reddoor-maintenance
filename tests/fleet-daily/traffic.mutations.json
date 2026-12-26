@@ -517,8 +517,8 @@
     "edits": [
       {
         "file": "src/reports/ga/failover.ts",
-        "find": "?#.!']/gi",
-        "replace": "?#.!']/i"
+        "find": "?#.!'])/gi",
+        "replace": "?#.!'])/i"
       }
     ],
     "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
@@ -530,7 +530,7 @@
     "edits": [
       {
         "file": "src/reports/ga/failover.ts",
-        "find": "(?:@|%40)[^\\s()<>[\\]{}\",;:=&/?#]*[^\\s()<>[\\]{}\",;:=&/?#.!']/gi",
+        "find": "(?:@|%40)(?:\\[[^\\]\\s]+\\]|[^\\s()<>[\\]{}\",;:=&/?#]*[^\\s()<>[\\]{}\",;:=&/?#.!'])/gi",
         "replace": "(?:@|%40)/gi"
       }
     ],
@@ -569,7 +569,7 @@
     "edits": [
       {
         "file": "src/reports/ga/key.ts",
-        "find": "  } catch {\n    throw new KeyFileUnreadableError();",
+        "find": "  } catch {\n    throw new Error(\"GA key file unreadable\");",
         "replace": "  } catch (e) {\n    throw e;"
       }
     ],
@@ -660,8 +660,8 @@
     "edits": [
       {
         "file": "src/reports/ga/failover.ts",
-        "find": "/[^\\s()<>[\\]{}\",;:=&/?#]+(?:@|%40)",
-        "replace": "/(?:@|%40)"
+        "find": "(?:\"[^\"\\r\\n]{1,64}\"|[^\\s()<>[\\]{}\",;:=&/?#]+)(?:@|%40)",
+        "replace": "(?:@|%40)"
       }
     ],
     "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
@@ -673,7 +673,7 @@
     "edits": [
       {
         "file": "src/reports/ga/failover.ts",
-        "find": "[^\\s()<>[\\]{}\",;:=&/?#]*[^\\s()<>[\\]{}\",;:=&/?#.!']/gi",
+        "find": "(?:\\[[^\\]\\s]+\\]|[^\\s()<>[\\]{}\",;:=&/?#]*[^\\s()<>[\\]{}\",;:=&/?#.!'])/gi",
         "replace": "[^\\s.]+/gi"
       }
     ],
@@ -816,8 +816,8 @@
     "edits": [
       {
         "file": "src/reports/ga/failover.ts",
-        "find": "]+(?:@|%40)",
-        "replace": "]+(?:@)"
+        "find": "+)(?:@|%40)",
+        "replace": "+)(?:@)"
       }
     ],
     "test": ["tests/reports/ga/failover.test.ts"],
@@ -829,8 +829,34 @@
     "edits": [
       {
         "file": "src/reports/ga/failover.ts",
-        "find": "?#]*[^\\s()<>[\\]{}\",;:=&/?#.!']/gi",
-        "replace": "?#]*\\.[^\\s()<>[\\]{}\",;:=&/?#.!']+/gi"
+        "find": "|[^\\s()<>[\\]{}\",;:=&/?#]*[^\\s()<>[\\]{}\",;:=&/?#.!'])/gi",
+        "replace": "|[^\\s()<>[\\]{}\",;:=&/?#]*\\.[^\\s()<>[\\]{}\",;:=&/?#.!']+)/gi"
+      }
+    ],
+    "test": ["tests/reports/ga/failover.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2098-quoted-name",
+    "why": "A quoted name is stored",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "(?:\"[^\"\\r\\n]{1,64}\"|",
+        "replace": "(?:"
+      }
+    ],
+    "test": ["tests/reports/ga/failover.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2098-bracket-host",
+    "why": "An address at a bracketed host is stored",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "(?:\\[[^\\]\\s]+\\]|",
+        "replace": "(?:"
       }
     ],
     "test": ["tests/reports/ga/failover.test.ts"],

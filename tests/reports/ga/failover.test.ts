@@ -238,6 +238,8 @@ describe("maskAddresses (#2098)", () => {
     ["user@localhost refused", "<account> refused"],
     ["o'brien@b.com refused", "<account> refused"],
     ["jörg@bücher.example refused", "<account> refused"],
+    ['"john doe"@x.com denied', "<account> denied"],
+    ["user@[10.0.0.1] refused", "<account> refused"],
     ["at 5 @ noon, no address", "at 5 @ noon, no address"],
   ])("%s", (text, masked) => {
     expect(maskAddresses(text)).toBe(masked);
