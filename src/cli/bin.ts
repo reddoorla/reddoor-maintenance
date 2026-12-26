@@ -1015,7 +1015,8 @@ cli
         rerender?: string;
         testSend?: string;
         testVerdict?: string;
-        testStreak?: boolean;
+        testStreak?: boolean | string;
+        "--"?: string[];
         cwd?: string;
         verbose?: boolean;
       },

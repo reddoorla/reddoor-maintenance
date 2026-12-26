@@ -42,13 +42,15 @@ export type ReportCommandOptions = {
    *  the positional argument (`clean`, or what was wrong). */
   testVerdict?: string;
   /** P1-33(c): print the clean-send streak from `report_test_sends`. */
-  testStreak?: boolean;
+  testStreak?: boolean | string;
   type?: string;
   cwd?: string;
   /** Every positional word cac parsed (`cli.args`). The `[site]` argument keeps
    *  only the first, so an unquoted `--test-verdict ts_x header is broken` would
    *  record "header"; the test modes refuse more than one word instead. */
   positionals?: string[];
+  /** The words after a bare `--`, which cac keeps out of the positionals. */
+  "--"?: string[];
   /** Never accepted: present only so `--test-send` can refuse it by name. cac
    *  already rejects these as unknown options; this guards direct callers of
    *  `runReportCommand`, which bypass the parser. */
@@ -309,9 +311,12 @@ async function runTestCommand(
   if (modes.filter(Boolean).length > 1 || others.some(Boolean)) {
     usage("--test-send, --test-verdict and --test-streak each run alone");
   }
-  if ((opts.positionals?.length ?? 0) > 1) {
+  const afterDashes = opts["--"] ?? [];
+  const words = [...(opts.positionals ?? []), ...afterDashes];
+  if (words.length > 1 || afterDashes.length > 0) {
     usage(
-      `got ${opts.positionals!.length} words (${opts.positionals!.join(" ")}): quote the verdict, ` +
+      `got ${words.length} word${words.length === 1 ? "" : "s"} (${words.join(" ")}): ` +
+        `quote a verdict and leave out any bare --, ` +
         `e.g. report --test-verdict <sendId> "header is broken"`,
     );
   }
@@ -325,7 +330,10 @@ async function runTestCommand(
   const testSends = await import("../../db/test-sends.js");
 
   if (opts.testStreak) {
-    if (positional !== undefined) usage("--test-streak takes no argument");
+    // cac makes a word after the flag its value, not a positional.
+    if (positional !== undefined || opts.testStreak !== true) {
+      usage("--test-streak takes no argument");
+    }
     const db = await openDb(readDbConfig());
     try {
       return { output: testSends.formatTestStreak(await testSends.listTestSends(db)), code: 0 };
