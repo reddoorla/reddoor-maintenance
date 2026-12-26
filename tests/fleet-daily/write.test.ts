@@ -11,10 +11,20 @@ import { runMigrations } from "../../src/db/migrate.js";
 import { kyselyOverClient, type Db } from "../../src/db/client.js";
 import { writeFleetDaily, type GitHubReads } from "../../src/fleet-daily/write.js";
 import { nightOf, parseConductorLog, ageDeps } from "../../src/fleet-daily/core.js";
-import { readRecentRows } from "../../src/fleet-daily/read.js";
-import type { FleetDailyCounts, TrafficCounts } from "../../src/fleet-daily/types.js";
+import { readRecentRows, upsertRow } from "../../src/fleet-daily/read.js";
+import type { FleetDailyCounts, StepResult, TrafficCounts } from "../../src/fleet-daily/types.js";
 import type { CockpitModel } from "../../src/dashboard/fleet-cockpit.js";
-import { countFirstParentMerges, githubReads } from "../../scripts/fleet-daily.mjs";
+import {
+  appendRowOutput,
+  countFirstParentMerges,
+  githubReads,
+  rowOutputLine,
+} from "../../scripts/fleet-daily.mjs";
+import { skippedCount } from "../../src/fleet-daily/core.js";
+import { readFileSync, mkdtempSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CLOCK_UTC, nightStart } from "../../scripts/nightly-conductor.mjs";
 
 const PLANNED = [
   "fleet-db-backup.yml",
@@ -64,7 +74,7 @@ const FULL_LOG = logOf(
 const SKIP_LOG = logOf(
   PLANNED.map(
     (f, i) =>
-      `NIGHTLY ${f} skipped: run ${101 + i} (created 2026-10-26T06:07:13Z) was dispatched by the conductor within 12 h`,
+      `NIGHTLY ${f} skipped: run ${101 + i} (created 2026-10-26T06:07:13Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)`,
   ),
   "NIGHTLY_CONDUCTOR_SUMMARY dispatched=0 completed=0 wait_exceeded=0 skipped=8 dispatch_failed=0 total=8",
 );
@@ -229,6 +239,54 @@ describe("the night key", () => {
     expect(nightOf("2026-10-26T07:19:00Z")).toBe("2026-10-25"); // 12:19am PDT Mon
     expect(nightOf("2026-11-03T07:07:00Z")).toBe("2026-11-02"); // 11:07pm PST, after DST ends
   });
+
+  it("agrees with the conductor's night start over a year, at the clock's own boundary", () => {
+    const pacific = (ms: number) =>
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Los_Angeles",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(ms));
+    const day0 = Date.parse("2026-01-01T00:00:00Z");
+    const instants: number[] = [];
+    for (let d = 0; d < 365; d++) {
+      const midnight = day0 + d * 24 * 3600_000;
+      instants.push(midnight + 6 * 3600_000 + 7 * 60_000 - 1); // 06:06:59.999Z
+      instants.push(midnight + 6 * 3600_000 + 7 * 60_000); // 06:07:00Z
+      for (let h = 0; h < 24; h++) instants.push(midnight + h * 3600_000 + 30 * 60_000);
+    }
+    expect(CLOCK_UTC).toBe("06:07");
+    for (const ms of instants)
+      expect(nightOf(new Date(ms).toISOString())).toBe(pacific(nightStart(ms)));
+  });
+
+  it("a fallback that starts after the clock's 06:07Z keeps its own night, and the next clock's run is a new one", async () => {
+    const FALLBACK = {
+      ...NIGHT_RUN,
+      id: 7001,
+      event: "schedule",
+      createdAt: "2026-12-01T19:20:57Z",
+      startedAt: "2026-12-01T19:21:02Z",
+    };
+    const CLOCK = {
+      ...NIGHT_RUN,
+      id: 7002,
+      createdAt: "2026-12-02T06:07:08Z",
+      startedAt: "2026-12-02T06:07:12Z",
+    };
+    await write(FALLBACK, FULL_LOG, {}, new Date("2026-12-01T20:00:00Z"));
+    await write(
+      CLOCK,
+      FULL_LOG.replaceAll("2026-10-26T", "2026-12-02T"),
+      {},
+      new Date("2026-12-02T08:00:00Z"),
+    );
+    const r = await rows();
+    expect(r.map((x) => x.night)).toEqual(["2026-12-01", "2026-11-30"]);
+    expect(r[0]!.counts.run.id).toBe(CLOCK.id);
+    expect(r[1]!.counts.run.id).toBe(FALLBACK.id);
+  });
 });
 
 describe("the conductor's log", () => {
@@ -371,7 +429,7 @@ describe("a full night", () => {
       NIGHT_RUN,
       FULL_LOG.replace(
         "NIGHTLY fleet-form-e2e.yml dispatched run=107 at=2026-10-26T07:55:00Z",
-        "NIGHTLY fleet-form-e2e.yml skipped: run 555 (created 2026-10-26T02:30:00Z) was dispatched by the conductor within 12 h",
+        "NIGHTLY fleet-form-e2e.yml skipped: run 555 (created 2026-10-26T02:30:00Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)",
       ).replace("NIGHTLY fleet-form-e2e.yml run=107 conclusion=success minutes=5\n", ""),
     );
     expect((await only()).coverage.value!.form_e2e_checked_at).toEqual({
@@ -415,7 +473,7 @@ describe("the runs that are not a full night", () => {
       [
         ...PLANNED.filter((f) => f !== "fleet-prismic-drift.yml").map(
           (f) =>
-            `NIGHTLY ${f} skipped: run 1 (created 2026-10-26T06:07:13Z) was dispatched by the conductor within 12 h`,
+            `NIGHTLY ${f} skipped: run 1 (created 2026-10-26T06:07:13Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)`,
         ),
         "NIGHTLY fleet-prismic-drift.yml dispatched run=110 at=2026-10-26T07:19:05Z",
         "NIGHTLY fleet-prismic-drift.yml run=110 conclusion=success minutes=4",
@@ -500,6 +558,163 @@ describe("the runs that are not a full night", () => {
     });
   });
 
+  it("a slow --only re-run reads as running after its write, and the next night fills its conclusion", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const slow = logOf(
+      [
+        "NIGHTLY fleet-smoke.yml dispatched run=201 at=2026-10-26T16:51:10Z",
+        "NIGHTLY fleet-smoke.yml run=201 still in_progress after 30 min; moving on, it files its own issue if it fails",
+      ],
+      "NIGHTLY_CONDUCTOR_SUMMARY dispatched=1 completed=0 wait_exceeded=1 skipped=0 dispatch_failed=0 total=1",
+    );
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9003,
+        createdAt: "2026-10-26T16:51:00Z",
+        startedAt: "2026-10-26T16:51:05Z",
+      },
+      slow,
+    );
+    expect(out).toEqual({ action: "merged", night: "2026-10-25" });
+    expect((await only()).steps["fleet-smoke.yml"]).toEqual({
+      outcome: "running",
+      runId: 201,
+      conclusion: null,
+    });
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 9101,
+        createdAt: "2026-10-27T06:07:05Z",
+        startedAt: "2026-10-27T06:07:10Z",
+      },
+      FULL_LOG,
+      { runConclusion: async (id) => (id === 201 ? "success" : null) },
+      new Date("2026-10-27T08:20:00Z"),
+    );
+    const night = (await rows()).find((r) => r.night === "2026-10-25")!;
+    expect(night.counts.steps["fleet-smoke.yml"]).toEqual({
+      outcome: "completed",
+      runId: 201,
+      conclusion: "success",
+    });
+  });
+
+  it("a re-read of an older night never puts a filled step back to running, which nothing would fill again", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 9101,
+        createdAt: "2026-10-27T06:07:05Z",
+        startedAt: "2026-10-27T06:07:10Z",
+      },
+      FULL_LOG,
+      { runConclusion: async (id) => (id === 105 ? "success" : null) },
+      new Date("2026-10-27T08:20:00Z"),
+    );
+    const older = async () => (await rows()).find((r) => r.night === "2026-10-25")!;
+    const filled = { outcome: "completed", runId: 105, conclusion: "success" };
+    expect((await older()).counts.steps["fleet-lighthouse.yml"]).toEqual(filled);
+    await write(NIGHT_RUN, FULL_LOG);
+    expect((await older()).counts.steps["fleet-lighthouse.yml"]).toEqual(filled);
+  });
+
+  it.each([
+    ["no result", null],
+    [
+      "a failed dispatch",
+      { outcome: "failed", runId: null, conclusion: "dispatch-failed", error: "HTTP 500" },
+    ],
+    ["a running step", { outcome: "running", runId: 106, conclusion: null }],
+    ["a filled skipped step", { outcome: "skipped", runId: 106, conclusion: "success" }],
+  ])("a slow re-run on an older night leaves %s as it was", async (_, stored) => {
+    await write(NIGHT_RUN, FULL_LOG);
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 9101,
+        createdAt: "2026-10-27T06:07:05Z",
+        startedAt: "2026-10-27T06:07:10Z",
+      },
+      FULL_LOG,
+      {},
+      new Date("2026-10-27T08:20:00Z"),
+    );
+    const older = async () => (await rows()).find((r) => r.night === "2026-10-25")!;
+    const row = await older();
+    const counts = {
+      ...row.counts,
+      steps: { ...row.counts.steps, "fleet-smoke.yml": stored as StepResult | null },
+    };
+    await upsertRow(db, { ...row, counts });
+    const slow = logOf(
+      [
+        "NIGHTLY fleet-smoke.yml dispatched run=406 at=2026-10-26T16:51:10Z",
+        "NIGHTLY fleet-smoke.yml run=406 still in_progress after 30 min; moving on, it files its own issue if it fails",
+      ],
+      "NIGHTLY_CONDUCTOR_SUMMARY dispatched=1 completed=0 wait_exceeded=1 skipped=0 dispatch_failed=0 total=1",
+    );
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9003,
+        createdAt: "2026-10-26T16:51:00Z",
+        startedAt: "2026-10-26T16:51:05Z",
+      },
+      slow,
+    );
+    expect(out.action).toBe("none");
+    expect((await older()).counts.steps["fleet-smoke.yml"]).toEqual(stored);
+  });
+
+  it("a slow --only re-run keeps the coverage the night already counted", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const before = (await only()).coverage.value!;
+    expect(before.security_audit_at).toEqual({ value: 1 });
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 9003,
+        createdAt: "2026-10-26T16:51:00Z",
+        startedAt: "2026-10-26T16:51:05Z",
+      },
+      logOf(
+        [
+          "NIGHTLY fleet-security.yml dispatched run=301 at=2026-10-26T16:51:10Z",
+          "NIGHTLY fleet-security.yml run=301 still in_progress after 30 min; moving on, it files its own issue if it fails",
+        ],
+        "NIGHTLY_CONDUCTOR_SUMMARY dispatched=1 completed=0 wait_exceeded=1 skipped=0 dispatch_failed=0 total=1",
+      ),
+    );
+    const after = await only();
+    expect(after.steps["fleet-security.yml"]!.outcome).toBe("running");
+    expect(after.coverage.value).toEqual(before);
+  });
+
+  it("a cut --only log with no summary never overwrites a step the night already completed", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const before = await rows();
+    const cut = `${ts}##[group]Run node scripts/nightly-conductor.mjs --ref main\n${ts}NIGHTLY_CONDUCTOR_PLAN total=1\n${ts}NIGHTLY fleet-smoke.yml dispatched run=201 at=2026-10-26T16:51:10Z`;
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9003,
+        createdAt: "2026-10-26T16:51:00Z",
+        startedAt: "2026-10-26T16:51:05Z",
+      },
+      cut,
+    );
+    expect(out.action).toBe("none");
+    expect(await rows()).toEqual(before);
+    expect((await only()).steps["fleet-smoke.yml"]).toEqual({
+      outcome: "completed",
+      runId: 106,
+      conclusion: "failure",
+    });
+  });
+
   it("a daytime --only run never makes a row of its own date", async () => {
     await write(NIGHT_RUN, FULL_LOG);
     await write(
@@ -514,7 +729,7 @@ describe("the runs that are not a full night", () => {
     expect((await rows()).map((r) => r.night)).toEqual(["2026-10-25"]);
   });
 
-  it("an --only run with no night in the 24 hours before it writes nothing", async () => {
+  it("an --only run whose night has no row writes nothing", async () => {
     const out = await write(
       {
         ...NIGHT_RUN,
@@ -528,6 +743,33 @@ describe("the runs that are not a full night", () => {
     expect(await rows()).toEqual([]);
   });
 
+  it("an --only run merges only into its own night, never the night before within 24 hours", async () => {
+    // A fallback run at 19:20Z names the night that started at 06:07Z the same day.
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 9010,
+        event: "schedule",
+        createdAt: "2026-10-26T19:20:57Z",
+        startedAt: "2026-10-26T19:21:02Z",
+      },
+      FULL_LOG,
+    );
+    const before = await rows();
+    // 10h49m later, but past the clock at 06:07Z on 10-27: that is the next night, with no row.
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9004,
+        createdAt: "2026-10-27T06:10:00Z",
+        startedAt: "2026-10-27T06:10:05Z",
+      },
+      ONLY_SMOKE_LOG,
+    );
+    expect(out.action).toBe("none");
+    expect(await rows()).toEqual(before);
+  });
+
   it("a log with no summary line is refused, not read as a skip", async () => {
     await expect(write(NIGHT_RUN, `${ts}nothing here`)).rejects.toThrow(
       /NIGHTLY_CONDUCTOR_SUMMARY/,
@@ -537,6 +779,71 @@ describe("the runs that are not a full night", () => {
   it("a conductor run off main writes nothing", async () => {
     const out = await write({ ...NIGHT_RUN, headBranch: "claude/x" }, FULL_LOG);
     expect(out.action).toBe("none");
+  });
+});
+
+/** #1769 item 3: a conductor that died before its summary still printed its plan line. */
+describe("a conductor that died before its summary", () => {
+  const withoutSummary = (log: string) =>
+    log.replace(/\n[^\n]*NIGHTLY_CONDUCTOR_SUMMARY[^\n]*$/, "");
+  const withPlan = (log: string, total: number) =>
+    withoutSummary(log).replace(
+      `${ts}NIGHTLY `,
+      `${ts}NIGHTLY_CONDUCTOR_PLAN total=${total}\n${ts}NIGHTLY `,
+    );
+
+  it("a full plan with no summary is a full night, and its steps are written", async () => {
+    const out = await write(NIGHT_RUN, withPlan(FULL_LOG, 8));
+    expect(out).toEqual({ action: "wrote", night: "2026-10-25" });
+    const c = await only();
+    expect(c.steps["fleet-db-backup.yml"]).toEqual({
+      outcome: "completed",
+      runId: 101,
+      conclusion: "success",
+    });
+    expect(Object.keys(c.steps)).toHaveLength(PLANNED.length);
+  });
+
+  it("a step dispatched with no later line reads as running, and a step never named is null", async () => {
+    const cut = withPlan(FULL_LOG, 8)
+      .replace("NIGHTLY fleet-smoke.yml run=106 conclusion=failure minutes=30\n", "")
+      .replace("NIGHTLY daily-reports.yml dispatched run=108 at=2026-10-26T08:00:00Z\n", "")
+      .replace("NIGHTLY daily-reports.yml run=108 conclusion=success minutes=4", "");
+    await write(NIGHT_RUN, cut);
+    const c = await only();
+    expect(c.steps["fleet-smoke.yml"]).toEqual({
+      outcome: "running",
+      runId: 106,
+      conclusion: null,
+    });
+    expect(c.steps["daily-reports.yml"]).toBeNull();
+  });
+
+  it("a plan line with no nightly line after it still writes the night, its steps not run", async () => {
+    const plan = `${ts}##[group]Run node scripts/nightly-conductor.mjs --ref main\n${ts}NIGHTLY_CONDUCTOR_PLAN total=8`;
+    expect(await write(NIGHT_RUN, plan)).toEqual({ action: "wrote", night: "2026-10-25" });
+    const c = await only();
+    expect(Object.keys(c.steps)).toHaveLength(PLANNED.length);
+    expect(Object.values(c.steps).every((s) => s === null)).toBe(true);
+  });
+
+  it("a plan for fewer nightlies with no summary is an --only run, and merges", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9003,
+        createdAt: "2026-10-26T16:51:00Z",
+        startedAt: "2026-10-26T16:51:05Z",
+      },
+      withPlan(ONLY_SMOKE_LOG, 1),
+    );
+    expect(out).toEqual({ action: "merged", night: "2026-10-25" });
+    expect((await only()).steps["fleet-smoke.yml"]).toEqual({
+      outcome: "completed",
+      runId: 201,
+      conclusion: "success",
+    });
   });
 });
 
@@ -562,6 +869,27 @@ describe("the next night", () => {
     expect(prev.steps["fleet-lighthouse.yml"]).toEqual({
       outcome: "completed",
       runId: 105,
+      conclusion: "success",
+    });
+  });
+
+  it("fills in the conclusion of a step the guard skipped on that night, keeping it skipped", async () => {
+    const SKIPPED_FORM = FULL_LOG.replace(
+      "NIGHTLY fleet-form-e2e.yml dispatched run=107 at=2026-10-26T07:55:00Z",
+      "NIGHTLY fleet-form-e2e.yml skipped: run 555 (created 2026-10-26T02:30:00Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)",
+    ).replace("NIGHTLY fleet-form-e2e.yml run=107 conclusion=success minutes=5\n", "");
+    await write(NIGHT_RUN, SKIPPED_FORM);
+    await write(
+      NEXT,
+      FULL_LOG.replaceAll("2026-10-26T", "2026-10-27T"),
+      { runConclusion: async (id) => (id === 555 ? "success" : null) },
+      new Date("2026-10-27T08:20:00Z"),
+    );
+    expect(
+      (await rows()).find((r) => r.night === "2026-10-25")!.counts.steps["fleet-form-e2e.yml"],
+    ).toEqual({
+      outcome: "skipped",
+      runId: 555,
       conclusion: "success",
     });
   });
@@ -846,16 +1174,94 @@ describe("the dependency lists", () => {
 });
 
 describe("first-parent merges", () => {
+  const UNTIL = "2026-10-27T00:00:00.000Z";
+  const AT = "2026-10-26T00:00:00Z";
   it("counts the PR commits on main's first-parent line, not a merged branch's own commits", () => {
     const c = new Map([
-      ["h", { parents: ["g", "x2"], message: "Merge pull request #12 from a/b" }],
-      ["x2", { parents: ["x1"], message: "wip (#999)" }],
-      ["g", { parents: ["f"], message: "feat: thing (#11)\n\nbody" }],
-      ["f", { parents: ["e"], message: "chore: direct push" }],
-      ["e", { parents: ["d"], message: "fix: other (#10)" }],
+      [
+        "h",
+        {
+          parents: ["g", "x2"],
+          message: "Merge pull request #12 from a/b",
+          committer: "web-flow",
+          committedAt: AT,
+        },
+      ],
+      ["x2", { parents: ["x1"], message: "wip (#999)", committer: "web-flow", committedAt: AT }],
+      [
+        "g",
+        {
+          parents: ["f"],
+          message: "feat: thing (#11)\n\nbody",
+          committer: "web-flow",
+          committedAt: AT,
+        },
+      ],
+      [
+        "f",
+        { parents: ["e"], message: "chore: direct push", committer: "web-flow", committedAt: AT },
+      ],
+      [
+        "e",
+        { parents: ["d"], message: "fix: other (#10)", committer: "web-flow", committedAt: AT },
+      ],
     ]);
-    expect(countFirstParentMerges("h", c)).toBe(3);
-    expect(countFirstParentMerges(null, c)).toBe(0);
+    expect(countFirstParentMerges("h", c, UNTIL)).toBe(3);
+    expect(countFirstParentMerges(null, c, UNTIL)).toBe(0);
+  });
+
+  it("counts a squash or a merge commit only when GitHub's web-flow committed it, never a direct push or a person's merge", () => {
+    const c = new Map([
+      [
+        "h",
+        {
+          parents: ["g"],
+          message: "fix: direct push (#20)",
+          committer: "tucksravin",
+          committedAt: AT,
+        },
+      ],
+      [
+        "g",
+        { parents: ["f"], message: "feat: squash (#11)", committer: "web-flow", committedAt: AT },
+      ],
+      [
+        "f",
+        {
+          parents: [],
+          message: "Merge pull request #9 from a/b",
+          committer: "tucksravin",
+          committedAt: AT,
+        },
+      ],
+    ]);
+    // g is web-flow's squash; f is a merge commit a person made, so it does not count.
+    expect(countFirstParentMerges("h", c, UNTIL)).toBe(1);
+  });
+
+  it("counts only commits committed by the cut-off, and walks past newer ones to reach them", () => {
+    const c = new Map([
+      [
+        "h",
+        {
+          parents: ["g"],
+          message: "feat: after (#30)",
+          committer: "web-flow",
+          committedAt: "2026-10-27T01:00:00Z",
+        },
+      ],
+      ["g", { parents: ["f"], message: "feat: in (#11)", committer: "web-flow", committedAt: AT }],
+      [
+        "f",
+        {
+          parents: [],
+          message: "Merge pull request #9 from a/b",
+          committer: "web-flow",
+          committedAt: AT,
+        },
+      ],
+    ]);
+    expect(countFirstParentMerges("h", c, UNTIL)).toBe(2);
   });
 });
 
@@ -874,6 +1280,44 @@ describe("the GitHub reads", () => {
       "https://api.github.com/repos/o/r/actions/runs/9001/attempts/2/jobs?per_page=10",
       "https://api.github.com/repos/o/r/actions/jobs/77/logs",
     ]);
+  });
+});
+
+describe("the merge count's GitHub read", () => {
+  it("lists main with no until, and counts the web-flow squashes committed by the cut-off", async () => {
+    const urls: string[] = [];
+    const list = [
+      {
+        sha: "h",
+        parents: [{ sha: "g" }],
+        commit: { message: "feat: later (#30)", committer: { date: "2026-10-27T01:00:00Z" } },
+        committer: { login: "web-flow" },
+      },
+      {
+        sha: "g",
+        parents: [{ sha: "f" }],
+        commit: { message: "feat: squash (#11)", committer: { date: "2026-10-26T12:00:00Z" } },
+        committer: { login: "web-flow" },
+      },
+      {
+        sha: "f",
+        parents: [],
+        commit: { message: "fix: direct (#10)", committer: { date: "2026-10-26T10:00:00Z" } },
+        committer: { login: "tucksravin" },
+      },
+    ];
+    const fetch = (async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify(list));
+    }) as unknown as typeof globalThis.fetch;
+    const n = await githubReads(fetch, "t", "o/r").mergesSince(
+      "2026-10-26T00:00:00Z",
+      "2026-10-27T00:00:00.000Z",
+    );
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain("since=");
+    expect(urls[0]).not.toContain("until=");
+    expect(n).toBe(1);
   });
 });
 
@@ -958,5 +1402,135 @@ describe("the traffic block", () => {
     });
     expect(out.action).toBe("merged");
     expect((await only()).traffic).toEqual({ value: TRAFFIC });
+  });
+});
+
+/** #1769 item 5: the workflow's close step reads this one output line. */
+describe("the step output the row-failure issue's close step reads", () => {
+  it("says wrote=yes when a row was written or merged, and wrote=no when the run wrote nothing", () => {
+    expect(rowOutputLine({ action: "wrote", night: "2026-10-25" })).toBe("wrote=yes\n");
+    expect(rowOutputLine({ action: "merged", night: "2026-10-25" })).toBe("wrote=yes\n");
+    expect(rowOutputLine({ action: "none", why: "the conductor dispatched nothing" })).toBe(
+      "wrote=no\n",
+    );
+  });
+});
+
+/** Review round 1: a run cut before its summary never replaces a night's row, and a step it
+ *  only started never overwrites a finished one. */
+describe("a run cut before its summary", () => {
+  const CUT = {
+    ...NIGHT_RUN,
+    id: 9020,
+    attempt: 1,
+    createdAt: "2026-10-26T08:40:41Z",
+    startedAt: "2026-10-26T08:40:45Z",
+  };
+  const planOnly = `${ts}##[group]Run node scripts/nightly-conductor.mjs --ref main\n${ts}NIGHTLY_CONDUCTOR_PLAN total=8`;
+
+  it("a full plan with only its plan line never replaces the night's row, and lands no step", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const before = (await only()).steps;
+    const out = await write(CUT, planOnly);
+    expect(out.action).toBe("none");
+    expect((await only()).steps).toEqual(before);
+  });
+
+  it("a --force run cut after one dispatch never overwrites a step the night finished", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const cut = withPlanOnlyDispatch();
+    const out = await write({ ...CUT, id: 9021 }, cut);
+    expect(out.action).toBe("none");
+    const c = await only();
+    expect(c.steps["fleet-db-backup.yml"]).toEqual({
+      outcome: "completed",
+      runId: 101,
+      conclusion: "success",
+    });
+    expect(c.steps["fleet-smoke.yml"]).toEqual({
+      outcome: "completed",
+      runId: 106,
+      conclusion: "failure",
+    });
+  });
+
+  it("an --only run cut after its plan line writes nothing", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const before = await rows();
+    const out = await write(
+      { ...CUT, id: 9022, createdAt: "2026-10-26T16:51:00Z", startedAt: "2026-10-26T16:51:05Z" },
+      `${ts}NIGHTLY_CONDUCTOR_PLAN total=1`,
+    );
+    expect(out.action).toBe("none");
+    expect(await rows()).toEqual(before);
+  });
+
+  it("a guard run cut after three skips writes nothing, and leaves the night as it was", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const before = await rows();
+    const cut = logOf(
+      [
+        "NIGHTLY_CONDUCTOR_PLAN total=8",
+        ...PLANNED.slice(0, 3).map(
+          (f, i) =>
+            `NIGHTLY ${f} skipped: run ${101 + i} (created 2026-10-26T06:07:13Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)`,
+        ),
+      ],
+      "",
+    ).replace(/\n[^\n]*NIGHTLY_CONDUCTOR_SUMMARY[^\n]*$/, "");
+    const out = await write(
+      {
+        ...CUT,
+        id: 9023,
+        event: "schedule",
+        createdAt: "2026-10-26T07:19:00Z",
+        startedAt: "2026-10-26T07:19:02Z",
+      },
+      cut,
+    );
+    expect(out.action).toBe("none");
+    expect(await rows()).toEqual(before);
+  });
+});
+
+/** FULL_LOG's first dispatch, then cut: the plan line, one dispatch, no conclusion, no summary. */
+function withPlanOnlyDispatch(): string {
+  return logOf(
+    [
+      "NIGHTLY_CONDUCTOR_PLAN total=8",
+      "NIGHTLY fleet-db-backup.yml dispatched run=501 at=2026-10-26T08:40:50Z",
+    ],
+    "",
+  ).replace(/\n[^\n]*NIGHTLY_CONDUCTOR_SUMMARY[^\n]*$/, "");
+}
+
+describe("the skipped count and the row output, which the workflow and the cut-run rule read", () => {
+  it("counts a cut log's skipped steps when there is no summary, and the summary's count otherwise", () => {
+    const cut = parseConductorLog(
+      [
+        "NIGHTLY_CONDUCTOR_PLAN total=8",
+        ...PLANNED.slice(0, 3).map(
+          (f, i) =>
+            `${ts}NIGHTLY ${f} skipped: run ${101 + i} (created 2026-10-26T06:07:13Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)`,
+        ),
+      ].join("\n"),
+    );
+    expect(skippedCount(cut)).toBe(3);
+    expect(skippedCount(parseConductorLog(SKIP_LOG))).toBe(8);
+  });
+
+  it("appends wrote=yes or wrote=no to the output file the workflow gave, and nothing without one", () => {
+    const dir = mkdtempSync(join(tmpdir(), "row-output-"));
+    const file = join(dir, "out.txt");
+    appendRowOutput(file, { action: "wrote", night: "2026-10-25" });
+    appendRowOutput(file, { action: "none", why: "x" });
+    expect(readFileSync(file, "utf-8")).toBe("wrote=yes\nwrote=no\n");
+    appendRowOutput(undefined, { action: "wrote", night: "2026-10-25" });
+    expect(existsSync(join(dir, "undefined"))).toBe(false);
+  });
+
+  it("the script hands its outcome to that output file, so the close step can read it", () => {
+    const src = readFileSync(join(__dirname, "../../scripts/fleet-daily.mts"), "utf-8");
+    expect(src).toMatch(/appendRowOutput\(process\.env\.GITHUB_OUTPUT, out\);/);
   });
 });

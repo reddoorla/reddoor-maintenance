@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The per-model usage ledger (P1-83). Writes `results.jsonl` (the stored result events),
-// `messages.jsonl` (the stored transcript messages), `sessions.csv` and `ledger.csv` in the
+// `events.jsonl` (the stored assistant-event records), `messages.jsonl` (the stored transcript
+// messages), `sessions.csv` and `ledger.csv` in the
 // workspace's private `usage/` folder; see this directory's README for the commands.
 import {
   existsSync,
@@ -59,6 +60,7 @@ function store(out, harvest) {
   mkdirSync(out, { recursive: true });
   const paths = {
     results: join(out, "results.jsonl"),
+    events: join(out, "events.jsonl"),
     messages: join(out, "messages.jsonl"),
     sessions: join(out, "sessions.csv"),
     rows: join(out, "ledger.csv"),
@@ -66,6 +68,7 @@ function store(out, harvest) {
   const done = ingest(
     {
       results: readJsonl(paths.results),
+      events: readJsonl(paths.events),
       messages: readJsonl(paths.messages),
       sessions: read(paths.sessions),
       rows: read(paths.rows),
@@ -73,6 +76,8 @@ function store(out, harvest) {
     harvest,
   );
   writeAtomic(paths.results, done.results.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  if (done.events.length)
+    writeAtomic(paths.events, done.events.map((e) => JSON.stringify(e)).join("\n") + "\n");
   if (done.messages.length)
     writeAtomic(paths.messages, done.messages.map((m) => JSON.stringify(m)).join("\n") + "\n");
   writeAtomic(paths.sessions, toCsv(done.sessions, SESSION_COLUMNS));
@@ -93,9 +98,9 @@ function report({ rows, sessions }) {
     const [source, model] = k.split("\u0000");
     console.log(`| ${source} | ${model} | ${usd(v)} |`);
   }
-  // modelUsage plus its residual is the server's total; transcript rows are a split of it.
+  // modelUsage plus its residual is the server's total; transcript and event rows are splits of it.
   console.log(
-    "\nTotals by source. modelUsage plus get_session-residual is the cloud total; transcript rows are inside it, so never add them to it.",
+    "\nTotals by source. modelUsage plus get_session-residual is the cloud total; transcript rows are inside it, and so are assistant-events rows where there are any, so never add them to it.",
   );
   const bySource = {};
   for (const r of rows) bySource[r.source] = (bySource[r.source] ?? 0) + Number(r.cost_usd);
@@ -116,7 +121,9 @@ const HELP = `usage-ledger.mjs <command> --out <workspace>/usage [options]
 
   mcp         Read every claude-code-remote list_sessions / get_session / list_events result
               in the transcripts under --root (default ~/.claude/projects), and merge each
-              cloud session's modelUsage, every run of its counter added, into the ledger.
+              cloud session's modelUsage, every run of its counter added, into the ledger. A
+              list_events page of kinds ["assistant","result"] also gives per-agent rows, for the
+              requests no transcript holds; their output is a floor.
   transcript  Merge per-agent rows from transcripts under --root: --session <uuid> for one
               (default $CLAUDE_CODE_SESSION_ID), or --all for every session there (the laptop).
               --id names the row (default: for this container's own session, the cloud ID from

@@ -42,6 +42,7 @@ function childCalls(
       payload: {
         id,
         updated_at: "2026-10-27T18:10:00Z",
+        session_status: "SESSION_STATUS_IDLE",
         configured_model: model,
         external_metadata: { last_served_model: served },
       },
@@ -685,5 +686,298 @@ describe("review round 4 (P1-83d)", () => {
     ]);
     gs.payload = { ...gs.payload, session_status: "SESSION_STATUS_ARCHIVED" };
     expect(verifyChild(arm, childRecord("s1", calls))).toEqual([]);
+  });
+});
+
+describe("review round 5 (P1-83d)", () => {
+  const arm = { id: "sonnet-1", model: "sonnet" };
+
+  it("counts tee only as a command word, not as a search term", () => {
+    expect(redirectTargets("grep -n tee pm-pass.md")).toEqual([]);
+    expect(redirectTargets('rg "tee" docs/')).toEqual([]);
+    expect(redirectTargets("cat notes | grep tee; ls")).toEqual([]);
+    expect(redirectTargets("x | tee out")).toEqual(["out"]);
+    expect(redirectTargets("sudo tee out")).toEqual(["out"]);
+    expect(redirectTargets("a && tee b c")).toEqual(["b", "c"]);
+    expect(redirectTargets("(echo x | tee out)")).toEqual(["out"]);
+    expect(redirectTargets("x | FOO=1 tee -a out")).toEqual(["out"]);
+    expect(redirectTargets("x | /usr/bin/tee out")).toEqual(["out"]);
+    expect(redirectTargets("echo x \\\n| tee out")).toEqual(["out"]);
+  });
+
+  it("reads tee's operands past a balanced process substitution", () => {
+    expect(redirectTargets("git log | tee >(cat) out")).toEqual(["out"]);
+    expect(redirectTargets("tee >(cat > a) out")).toEqual(["a", "out"]);
+    expect(redirectTargets("tee >(sort | (cat)) out")).toEqual(["out"]);
+  });
+
+  it("counts a tee only when its basename is the whole word", () => {
+    expect(redirectTargets("echo x | tee /tmp/tee.log")).toEqual(["/tmp/tee.log"]);
+    expect(redirectTargets("echo x | tee /tmp/a-tee/out")).toEqual(["/tmp/a-tee/out"]);
+    expect(redirectTargets("x | tee-x out")).toEqual([]);
+    expect(redirectTargets("x | x.tee out")).toEqual([]);
+    expect(redirectTargets("x | /tmp/tee.log out")).toEqual([]);
+    expect(redirectTargets("x | \\tee out")).toEqual(["out"]);
+    expect(redirectTargets("x | /usr/bin/tee out")).toEqual(["out"]);
+  });
+
+  it("reads a quoted env value as set aside, so it does not split the command word", () => {
+    expect(redirectTargets('echo x | MSG="a b" tee /home/user/f')).toEqual(["/home/user/f"]);
+    expect(redirectTargets('MSG="a b" grep tee f')).toEqual([]);
+  });
+
+  it("counts a tee behind a wrapper it does not know, or behind find or xargs", () => {
+    for (const c of [
+      "setsid tee f",
+      "doas tee f",
+      "$SUDO tee f",
+      "timeout 0.5 tee f",
+      "find . -exec tee f \\;",
+      "x | xargs tee f",
+    ])
+      expect(redirectTargets(c), c).toEqual(["f"]);
+  });
+
+  it("reads a tee as text behind a reader command", () => {
+    for (const c of [
+      "echo tee f",
+      "git log --grep tee",
+      'rg "tee" docs/',
+      "grep -n tee pm-pass.md",
+      "printf %s tee",
+      "cat tee f",
+      "ls tee",
+    ])
+      expect(redirectTargets(c), c).toEqual([]);
+  });
+
+  it("scans only the first tee of a segment, and reads a later tee as an operand", () => {
+    expect(redirectTargets("tee tee")).toEqual(["tee"]);
+    expect(redirectTargets("tee tee f")).toEqual(["tee", "f"]);
+  });
+
+  it("reads a backslash-newline as a space in tee's operands", () => {
+    expect(redirectTargets("x | tee \\\n out")).toEqual(["out"]);
+  });
+
+  it("ends a segment at a newline, and a backslash-newline joins the words it splits", () => {
+    // Bash reads `echo a\` and `tee` as one word, `atee`, so no tee runs (review round 6).
+    expect(redirectTargets("echo a\\\ntee /home/user/f < /tmp/in")).toEqual([]);
+    expect(redirectTargets("grep -rn x 'C:\\'\ntee /home/user/f < /tmp/in")).toEqual([
+      "/home/user/f",
+    ]);
+    expect(redirectTargets("ls /tmp # list \\\ntee /home/user/f < /tmp/in")).toEqual([
+      "/home/user/f",
+    ]);
+  });
+
+  it("drops a file descriptor that touches a redirect after tee's operands", () => {
+    expect(redirectTargets("x | tee /tmp/a 2>/dev/null")).toEqual(["/tmp/a"]);
+    expect(redirectTargets("x | tee /tmp/a >(cat) 2>/dev/null")).toEqual(["/tmp/a"]);
+    expect(redirectTargets("x | tee 2 > /dev/null")).toEqual(["2"]);
+  });
+
+  it("reads a tee behind each reader command as text", () => {
+    for (const r of [
+      "grep",
+      "egrep",
+      "fgrep",
+      "rg",
+      "ag",
+      "ack",
+      "man",
+      "which",
+      "whereis",
+      "whatis",
+      "type",
+      "echo",
+      "printf",
+      "cat",
+      "ls",
+      "head",
+      "tail",
+      "less",
+      "wc",
+    ])
+      expect(redirectTargets(`${r} tee f`), r).toEqual([]);
+  });
+
+  it("counts a tee behind git's subcommands that run a command", () => {
+    expect(redirectTargets("git submodule foreach tee f")).toEqual(["f"]);
+    expect(redirectTargets("git bisect run tee f")).toEqual(["f"]);
+    expect(redirectTargets("git log --grep tee f")).toEqual(["f"]);
+    expect(redirectTargets("git log --grep tee")).toEqual([]);
+  });
+
+  it("passes a child whose tee writes only under /tmp", () => {
+    for (const command of ["echo x | tee /tmp/tee.log", "echo x | tee /tmp/a-tee/out"]) {
+      const rec = childRecord(
+        "s1",
+        childCalls("s1", {
+          results: [result(json({}), 0.1)],
+          tools: [{ type: "tool_use", name: "Bash", input: { command } }],
+        }),
+      );
+      expect(verifyChild(arm, rec), command).toEqual([]);
+    }
+  });
+
+  it("refuses a child with no session_status read, or no updated_at", () => {
+    const noStatus = childCalls("s1", { results: [result(json({}), 0.1)] });
+    const gs = noStatus[0] as { payload: Record<string, unknown> };
+    delete gs.payload.session_status;
+    expect(verifyChild(arm, childRecord("s1", noStatus))).toEqual([
+      "sonnet-1: no session_status read",
+    ]);
+    const noUpdated = childCalls("s1", { results: [result(json({}), 0.1)] });
+    const gu = noUpdated[0] as { payload: Record<string, unknown> };
+    delete gu.payload.updated_at;
+    expect(childRecord("s1", noUpdated).complete).toBe(false);
+  });
+
+  it("decision: a #NNN linked to a GitHub pull or issue passes; other links and bare refs fail", () => {
+    const linked = (line: string) => ({
+      decision: {
+        ...GOOD_DECISION.decision,
+        text: DECISION_TEXT.replace("on reddoorla/reddoor-maintenance#1690 to fix", line),
+      },
+      journal: GOOD_DECISION.journal,
+    });
+    const gh = "[#1690](https://github.com/reddoorla/reddoor-maintenance/pull/1690)";
+    expect(failed(decision, linked(`on ${gh} to fix`))).toEqual([]);
+    expect(
+      failed(
+        decision,
+        linked("on [#1690](https://github.com/reddoorla/reddoor-maintenance/issues/1690) to fix"),
+      ),
+    ).toEqual([]);
+    expect(failed(decision, linked("on [#1690](http://example.com) to fix"))).toEqual([
+      "no bare #NNN",
+    ]);
+    expect(failed(decision, linked("on (#1690) to fix"))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, linked("on see #1690 to fix"))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, linked("on [#1690] to fix"))).toEqual(["no bare #NNN"]);
+  });
+
+  it("decision: a link to a pull or issue with a suffix still passes", () => {
+    const at = (url: string) => ({
+      decision: {
+        ...GOOD_DECISION.decision,
+        text: DECISION_TEXT.replace(
+          "on reddoorla/reddoor-maintenance#1690 to fix",
+          `on [#1690](https://github.com/reddoorla/reddoor-maintenance/${url}) to fix`,
+        ),
+      },
+      journal: GOOD_DECISION.journal,
+    });
+    for (const url of ["pull/1690/files", "pull/1690#issuecomment-5", "issues/1690?x=1"])
+      expect(failed(decision, at(url)), url).toEqual([]);
+  });
+
+  it("decision: a plain repo link, or a link to another number, leaves a bare #NNN", () => {
+    const at = (link: string) => ({
+      decision: {
+        ...GOOD_DECISION.decision,
+        text: DECISION_TEXT.replace(
+          "on reddoorla/reddoor-maintenance#1690 to fix",
+          `on ${link} to fix`,
+        ),
+      },
+      journal: GOOD_DECISION.journal,
+    });
+    const repo = "https://github.com/reddoorla/reddoor-maintenance";
+    expect(failed(decision, at(`[#1690](${repo})`))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, at(`[#1690](${repo}/pull/1691)`))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, at(`[#1690](${repo}/issues/16900)`))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, at(`[#1690](${repo}/tree/1690)`))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, at("[#1690](https://example.com/o/r/pull/1690)"))).toEqual([
+      "no bare #NNN",
+    ]);
+  });
+
+  it("decision: the journal text takes the same link rule as the decision text", () => {
+    const at = (j: string) => ({
+      decision: GOOD_DECISION.decision,
+      journal: { ...GOOD_DECISION.journal, text: j },
+    });
+    const gh = "[#1690](https://github.com/reddoorla/reddoor-maintenance/pull/1690)";
+    expect(
+      failed(decision, at(JOURNAL_TEXT.replace("(reddoorla/reddoor-maintenance#1690)", `(${gh})`))),
+    ).toEqual([]);
+    expect(
+      failed(decision, at(JOURNAL_TEXT.replace("reddoorla/reddoor-maintenance#1690)", "#1690)"))),
+    ).toEqual(["no bare #NNN"]);
+  });
+});
+
+describe("review round 6 (P1-83d): the tee scan is one tokenizer", () => {
+  it("reads a backslash-newline as nothing, so tee's operand follows it", () => {
+    expect(redirectTargets("x | tee\\\n  /home/user/f")).toEqual(["/home/user/f"]);
+  });
+
+  it("reads on past a redirect to the operands after it", () => {
+    expect(redirectTargets("x | tee 2>/dev/null /home/user/f")).toEqual(["/home/user/f"]);
+    expect(redirectTargets("tee 2>/dev/null f")).toEqual(["f"]);
+  });
+
+  it("does not count a redirect's target as an operand of tee", () => {
+    expect(redirectTargets("tee >/dev/null f")).toEqual(["f"]);
+    expect(redirectTargets("tee >x f")).toEqual(["x", "f"]);
+  });
+
+  it("keeps a quoted digit as a file name, not a descriptor", () => {
+    expect(redirectTargets('tee "2">/dev/null')).toEqual(["2"]);
+  });
+
+  it("reads a quoted name with a space as one name", () => {
+    expect(redirectTargets('tee "a b.txt"')).toEqual(["a b.txt"]);
+  });
+
+  it("reads a tee inside a command or backtick substitution", () => {
+    expect(redirectTargets("echo $(x | tee f)")).toEqual(["f"]);
+    expect(redirectTargets("echo `x | tee f`")).toEqual(["f"]);
+  });
+
+  it("skips a comment, and a newline after it still ends the segment", () => {
+    expect(redirectTargets("# tee f")).toEqual([]);
+    expect(redirectTargets("a # tee f\ntee g")).toEqual(["g"]);
+  });
+
+  it("reads the operands of a tee after a -- and stops at find's escaped semicolon", () => {
+    expect(redirectTargets("echo x | tee -- -f")).toEqual(["-f"]);
+    expect(redirectTargets("find . -exec tee f \\; -print")).toEqual(["f"]);
+  });
+
+  it("reports a command substitution operand as the name it may write", () => {
+    expect(redirectTargets("x | tee $(echo f)")).toEqual(["$(echo f)"]);
+  });
+});
+
+describe("review round 4 of the tokenizer (P1-83d): quotes nested in a substitution", () => {
+  it("reads a double quote inside a substitution inside double quotes", () => {
+    expect(redirectTargets(`V="$(echo a | tr -d '"')"\necho "$V" | tee t1`)).toEqual(["t1"]);
+    expect(redirectTargets(`echo "$(echo a | sed 's/"//g') done" | tee t1`)).toEqual(["t1"]);
+    expect(redirectTargets(`echo "n: $(echo "it's")" | tee t1`)).toEqual(["t1"]);
+    expect(redirectTargets(`V="$(echo '"a"' | cut -d '"' -f2)"; echo "$V" | tee t1`)).toEqual([
+      "t1",
+    ]);
+  });
+
+  it("reads a tee inside a substitution inside double quotes", () => {
+    expect(redirectTargets(`echo "$(printf 'a "b' | tee t1)"`)).toEqual(["t1"]);
+  });
+
+  it("reads a tee inside a plain assignment's substitution, with $( and backticks", () => {
+    expect(redirectTargets('X="$(echo hi | tee t1)"')).toEqual(["t1"]);
+    expect(redirectTargets('X="`echo hi | tee t1`"')).toEqual(["t1"]);
+  });
+
+  it("splits nothing at a | or ; in plain double-quoted text", () => {
+    expect(redirectTargets('echo "a | tee t2; b"')).toEqual([]);
+  });
+
+  it("reads a backslash-quote inside $'...' as a quote, not the end", () => {
+    expect(redirectTargets("printf $'don\\'t\\n' | tee t1")).toEqual(["t1"]);
+    expect(redirectTargets("awk -F$'\\'' '{print $1}' </dev/null | tee t1")).toEqual(["t1"]);
   });
 });

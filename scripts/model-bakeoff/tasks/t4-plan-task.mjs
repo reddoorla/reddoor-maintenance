@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boxCommand } from "../lib/box.mjs";
 
@@ -291,13 +291,14 @@ const git = (cwd, ...a) =>
 // fails that gate; only a missing binary is the harness's, and stops the score.
 export function run(cwd, cmd, args, timeout = 15 * 60 * 1000, box) {
   const config = mkdtempSync(join(tmpdir(), "t4-pnpm-config-"));
-  const env = { ...ENV, ...pnpmConfigEnv(config), CI: "1" };
+  // pnpm's dependency check before a script is off, boxed or not: it is an install without the
+  // run's store, so pnpm 12 rebuilt an unboxed tree from the default store, and in the box the
+  // store is read-only. install() has built the tree before any gate runs.
+  const env = { ...ENV, ...pnpmConfigEnv(config), ...NO_DEPS_CHECK, CI: "1" };
   let r;
   try {
     const [c, a] = box ? boxCommand(box, cmd, args) : [cmd, args];
-    // Inside the box the store is read-only, so pnpm's pre-run dependency check (an install) is
-    // off; the tree was installed before the box was built.
-    if (box) Object.assign(env, NO_DEPS_CHECK, { TMPDIR: box.tmp });
+    if (box) env.TMPDIR = box.tmp;
     // unshare ignores SIGTERM while it waits, so a boxed step's timeout kills it outright; its
     // --kill-child takes the box's whole pid namespace with it.
     const killSignal = box ? "SIGKILL" : "SIGTERM";
@@ -315,7 +316,6 @@ export function run(cwd, cmd, args, timeout = 15 * 60 * 1000, box) {
 // namespaces), the gates run unboxed and the result says so.
 const NO_DEPS_CHECK = {
   pnpm_config_verify_deps_before_run: "false",
-  npm_config_verify_deps_before_run: "false",
 };
 
 // Whether a whole box can be built here, probed once by running `true` in one: a host that makes
@@ -390,16 +390,17 @@ function commitAll(repo) {
 
 // prepare: the plan goes into the frozen input; every agent gets the pinned tree in <work>/<id>/repo
 // as a one-commit repository, so the commit that implemented the task is not in its history.
-export function setup({ input, work, ids, root }) {
+export function setup({ input, work, ids, root, pin = PIN, impl = IMPL }) {
   if (!root || !existsSync(join(root, ".git")))
     throw new Error("t4-plan-task needs --root <a roalson-interests clone>");
-  git(root, "cat-file", "-e", `${IMPL}^{commit}`);
+  git(root, "cat-file", "-e", `${impl}^{commit}`);
   mkdirSync(input, { recursive: true });
   writeFileSync(join(input, "plan.md"), PLAN);
   let store;
   for (const id of ids) {
     const repo = join(work, id, "repo");
-    snapshot(root, PIN, repo);
+    snapshot(root, pin, repo);
+    refuseAncestorConfig(repo);
     commitAll(repo);
     // Asked in the pin's own tree, before any agent ran, so its packageManager picks the pnpm and
     // the store version; the caller's config, read here only, may move the store.
@@ -510,10 +511,34 @@ export function hiddenFrom(runDir, armId, root) {
   ].filter((p) => existsSync(p));
 }
 
+// pnpm reads a pnpm-workspace.yaml from the nearest directory above an install that holds one, and
+// an agent can write one above its run with Bash (#1783). Measured on pnpm 10.28.0 (the bare pnpm
+// the probe ran) and on 11.11.0 (the pin's version): a .npmrc beside a workspace file above the
+// tree is honoured by 10.28.0 for pnpmfile, script-shell and store-dir, but by 11.11.0 only for
+// pnpmfile, on pnpm run. On both, a workspace file above the tree is used, a lone .npmrc above it
+// is not read, and nothing above is read when the tree has its own workspace file. This refusal
+// also covers a lone .npmrc above, which the measurement says is not read: it is kept as the safe
+// side. $HOME/.npmrc is the caller's own config, which pnpmConfigEnv covers.
+export function refuseAncestorConfig(tree, home = process.env.HOME) {
+  if (existsSync(join(tree, "pnpm-workspace.yaml"))) return;
+  for (let dir = dirname(tree); ; dir = dirname(dir)) {
+    for (const name of ["pnpm-workspace.yaml", ".npmrc"]) {
+      const file = join(dir, name);
+      if (name === ".npmrc" && home && dir === resolve(home)) continue;
+      if (existsSync(file))
+        throw new Error(
+          `${file} is above ${tree}, where pnpm reads it when it installs there (#1783); an agent can write it with Bash, so the score is refused. Remove it, or score the run from a directory without it.`,
+        );
+    }
+    if (dir === dirname(dir)) return;
+  }
+}
+
 // The pinned tree with only the plan's files taken from the agent, installed.
-function planTree(root, repo, to, store) {
-  snapshot(root, PIN, to);
+function planTree(root, repo, to, store, pin) {
+  snapshot(root, pin, to);
   copyPlanFiles(repo, to);
+  refuseAncestorConfig(to);
   // Its package.json and lockfile are the pin's, so a failed install is the harness's fault.
   const inst = install(to, store);
   if (inst.status !== 0)
@@ -560,25 +585,29 @@ export function cachedEvaluation(runDir, id, key, compute) {
 // score: the gates run on the pinned tree with only the plan's files taken from the agent, so a
 // change anywhere else (package.json scripts, a config) can fail scope but never pass a gate. The
 // plan's tests replace the agent's own test file only after typecheck, lint and its suite ran.
-export function evaluate({ run: runDir, work, id: armId }) {
+export function evaluate({ run: runDir, work, id: armId, pin = PIN, impl = IMPL }) {
   const { root, store } = JSON.parse(readFileSync(join(runDir, "t4.json"), "utf8"));
+  if (!store)
+    throw new Error(
+      `${join(runDir, "t4.json")} has no store: this run was prepared before stores were recorded (#1780), so its installs would not use the caller's store-dir. Prepare the run again to score it.`,
+    );
   const repo = join(work, armId, "repo");
   const ev = join(runDir, "eval", armId);
   rmSync(ev, { recursive: true, force: true });
   const base = join(ev, "base");
-  snapshot(root, PIN, base);
+  snapshot(root, pin, base);
   commitAll(base);
   const changed = existsSync(repo) ? changedOrFlood(base, repo) : [];
   const scope = scopeCheck(changed);
   // Both trees are built before any of the agent's code runs, so what its own tests do in `tree`
   // (rewrite vitest-setup.ts, say) cannot reach the held-out run in `held`. This is a tripwire
   // against accidents, not a sandbox: the agent's hoverActivate.ts itself runs in `held`.
-  const tree = planTree(root, repo, join(ev, "tree"), store);
-  const held = planTree(root, repo, join(ev, "held"), store);
+  const tree = planTree(root, repo, join(ev, "tree"), store, pin);
+  const held = planTree(root, repo, join(ev, "held"), store, pin);
   // cat-file without --filters applies no driver from the root clone's config.
   writeFileSync(
     join(held, HELD_OUT_FILE),
-    git(root, "cat-file", "blob", `${IMPL}:${HELD_OUT_FILE}`),
+    git(root, "cat-file", "blob", `${impl}:${HELD_OUT_FILE}`),
   );
   // Each gate may write only its own tree and the dir its report goes to; the other tree, the
   // other arms, the agents' repos, the root clone and the run's answer files are hidden.

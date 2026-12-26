@@ -181,6 +181,60 @@ describe("cli: match-harness", () => {
     expect(existsSync(join(cwd, "matching"))).toBe(false);
   });
 
+  it("says, on a re-run, which harness.json key a flag asked for that the site does not hold (#2382)", async () => {
+    // Measured before the note existed: the second run printed `noop` and
+    // nothing said --scroll-page-time had done nothing.
+    const cwd = await copyFixtureToTmp(pristine);
+    cli(cwd, "match-harness", "--ref", "https://ref.test");
+    const { out, code } = cli(
+      cwd,
+      "match-harness",
+      "--ref",
+      "https://ref.test",
+      "--scroll-page-time",
+      "250",
+    );
+    expect(code).toBe(0);
+    expect(out).toMatch(/scrollPageTime none but --scroll-page-time asks for 250/);
+    expect(out).toMatch(/by hand/);
+    expect("scrollPageTime" in (await harnessJson(cwd))).toBe(false);
+  });
+
+  for (const bad of [
+    ["--scroll-page-time", "abc"],
+    ["--matrix", "0"],
+  ])
+    it(`refuses ${bad.join(" ")} with --fleet before any site is cloned (#2382)`, async () => {
+      const cwd = await copyFixtureToTmp(pristine);
+      const inventory = join(cwd, "inventory.json");
+      await writeFile(
+        inventory,
+        JSON.stringify([
+          {
+            name: "site-a",
+            path: join(cwd, "site-a"),
+            repoUrl: "https://example.invalid/site-a.git",
+          },
+        ]),
+        "utf-8",
+      );
+      const workdir = join(cwd, "fleet-work");
+      const { out, code } = cli(
+        cwd,
+        "match-harness",
+        "--ref",
+        "https://ref.test",
+        "--fleet",
+        inventory,
+        "--workdir",
+        workdir,
+        ...bad,
+      );
+      expect(out).toMatch(/match-harness: --(scroll-page-time|matrix) "(abc|0)" is not/);
+      expect(code).toBe(1);
+      expect(existsSync(workdir)).toBe(false);
+    });
+
   it("exits 1 — and installs nothing — when the recipe refuses for want of --ref", async () => {
     const cwd = await copyFixtureToTmp(pristine);
     const { out, code } = cli(cwd, "match-harness");

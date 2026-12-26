@@ -275,6 +275,47 @@ export const MATCH_HARNESS_INSTALLED_PATHS: readonly string[] = [
   ...APPENDED_BLOCKS.map(([rel]) => rel),
 ];
 
+/** One option the caller gave, and what the site's harness.json must hold for
+ *  it. `absent` is what a missing key means: 0 for scrollPageTime, which the
+ *  template reads as off, and nothing for the rest. */
+type AskedKey = {
+  key: "ref" | "cand" | "matrix" | "scrollPageTime";
+  flag: string;
+  value: unknown;
+  absent: unknown;
+};
+
+/**
+ * Where a site's own harness.json disagrees with an option the caller gave. The
+ * file is the site's record and is never rewritten, so the note names the key
+ * and the value to set by hand, rather than letting the option do nothing.
+ */
+export function harnessJsonDrift(existing: string, asked: readonly AskedKey[]): string[] {
+  let cfg: unknown;
+  try {
+    cfg = JSON.parse(existing);
+  } catch {
+    cfg = undefined;
+  }
+  if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
+    return [
+      `matching/harness.json could not be parsed as an object, so ${asked.map((a) => a.flag).join(", ")} could not be compared with it`,
+    ];
+  const there = cfg as Record<string, unknown>;
+  const notes: string[] = [];
+  for (const a of asked) {
+    const present = a.key in there;
+    const held = present ? there[a.key] : a.absent;
+    const norm = (v: unknown) =>
+      a.key === "ref" && typeof v === "string" ? v.replace(/\/$/, "") : v;
+    if (JSON.stringify(norm(held)) === JSON.stringify(norm(a.value))) continue;
+    notes.push(
+      `matching/harness.json: ${a.key} ${present ? JSON.stringify(held) : "none"} but ${a.flag} asks for ${JSON.stringify(a.value)} — the site's own file, so set "${a.key}" to ${JSON.stringify(a.value)} in it by hand`,
+    );
+  }
+  return notes;
+}
+
 /**
  * Installs the matching harness into a site: the dev-guarded `/dev/match/[uid]`
  * route, a `site-pages.js` scaffold and its fixture-vs-model test,
@@ -376,7 +417,8 @@ export async function matchHarness(
           const ordered: Record<string, unknown> = {};
           for (const [k, v] of Object.entries(seed)) {
             ordered[k] = v;
-            if (k === "maxHeightDelta" && planned.scrollPageTime !== undefined)
+            // 0 is off, and a key that does nothing is not written (#2382)
+            if (k === "maxHeightDelta" && planned.scrollPageTime)
               ordered.scrollPageTime = planned.scrollPageTime;
           }
           template = JSON.stringify(ordered, null, 2) + "\n";
@@ -402,6 +444,31 @@ export async function matchHarness(
           action: planFileWrite(existing, template, f.owner, previousHere),
         });
       }
+
+      // Only an option the caller GAVE is compared: a default they did not give
+      // is the site's to keep. ref is always given.
+      const asked: AskedKey[] = [
+        { key: "ref", flag: "--ref", value: planned.ref, absent: undefined },
+        ...(opts.cand !== undefined
+          ? [{ key: "cand" as const, flag: "--cand", value: planned.cand, absent: undefined }]
+          : []),
+        ...(opts.matrix !== undefined
+          ? [{ key: "matrix" as const, flag: "--matrix", value: planned.matrix, absent: undefined }]
+          : []),
+        ...(opts.scrollPageTime !== undefined
+          ? [
+              {
+                key: "scrollPageTime" as const,
+                flag: "--scroll-page-time",
+                value: planned.scrollPageTime ?? 0,
+                absent: 0,
+              },
+            ]
+          : []),
+      ];
+      const harnessPlan = plans.find((p) => p.f.rel === HARNESS_JSON_RELATIVE);
+      if (harnessPlan?.existing != null)
+        notes.push(...harnessJsonDrift(harnessPlan.existing, asked));
 
       // The coupled set moves together or not at all. Two deliberate limits,
       // both of them the difference between a guard and an outage:
