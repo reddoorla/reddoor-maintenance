@@ -512,8 +512,6 @@ a.ov-check-link:focus-visible {
     animation: ov-spark-draw var(--spark-ms) ease-out both;
   }
   .ov-tiles[data-intro] .ov-spark .ov-spark-end {
-    transform-box: fill-box;
-    transform-origin: center;
     animation: ov-spark-dot 200ms ease-out var(--spark-ms) both;
   }
   @keyframes ov-spark-draw {
@@ -524,13 +522,14 @@ a.ov-check-link:focus-visible {
       stroke-dashoffset: 0;
     }
   }
-  /* The dot grows in rather than fading: text and marks are never dimmed (the style guide). */
+  /* The dot grows in rather than fading: text and marks are never dimmed (the style guide). Its
+     width grows, not its scale: a non-scaling stroke ignores a scale (#2062). */
   @keyframes ov-spark-dot {
     from {
-      transform: scale(0);
+      stroke-width: 0;
     }
     to {
-      transform: scale(1);
+      stroke-width: 3px;
     }
   }
 }

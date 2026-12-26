@@ -2889,13 +2889,19 @@ export function latelyView(
     const stored = e.siteName?.trim() || null;
     return e.siteId === null ? stored : (known(e.siteId) ?? stored ?? GONE_SITE);
   };
-  for (const e of events)
-    push(
-      e.ts,
-      e.type === "backup_verified" ? backupText(e.data) : (PLAIN_EVENT[e.type] ?? e.summary),
-      eventSite(e),
-      0,
-    );
+  // An override's event outlives a bounce, so its line says the report bounced too (#1852).
+  const bounced = new Set(
+    (s.reports ?? []).filter((r) => r.deliveryStatus === "bounced").map((r) => r.reportId),
+  );
+  const eventText = (e: FleetEvent): string => {
+    if (e.type === "backup_verified") return backupText(e.data);
+    const text = PLAIN_EVENT[e.type] ?? e.summary;
+    const reportId = eventReportId(e);
+    return e.type === "report_sent_with_override" && reportId !== null && bounced.has(reportId)
+      ? `${text}, then bounced`
+      : text;
+  };
+  for (const e of events) push(e.ts, eventText(e), eventSite(e), 0);
   // The newest rehearsal in the window, and whether it is stale: its night is more than two
   // before the expected one (#2205). The feed read keeps the newest one, so the cap cannot hide it.
   const rehearsed = events
@@ -2910,14 +2916,14 @@ export function latelyView(
   for (const r of s.reports ?? []) {
     if (r.sentAt === null || r.withdrawnAt !== null || isTestSend(r)) continue;
     if (named.has(r.reportId)) continue;
-    const how = r.deliveryStatus === "bounced" ? "bounced" : "sent";
+    const back = r.deliveryStatus === "bounced";
+    const how = r.sendOverride
+      ? `sent with an override${back ? ", then bounced" : ""}`
+      : back
+        ? "bounced"
+        : "sent";
     // A report whose override event is not in the feed says so, so the override is not lost (#2075).
-    push(
-      r.sentAt,
-      `${r.reportType} report ${how}${r.sendOverride ? " with an override" : ""}`,
-      siteOf(r.siteId),
-      1,
-    );
+    push(r.sentAt, `${r.reportType} report ${how}`, siteOf(r.siteId), 1);
   }
   // Leads delivered (rank 2): one line per site per Pacific day, at its newest. A lead
   // outside the window is dropped before it is grouped, and the day is dated, so a

@@ -4756,6 +4756,38 @@ describe("the first screen's cleanup (P1-87 minors)", () => {
     expect(v.lately.lines.map((l) => l.text)).toEqual(["Maintenance report sent with an override"]);
   });
 
+  it("a report sent with an override that bounced says both, with or without its event (#1852, #2075)", () => {
+    const lines = (feedEvents: ReturnType<typeof event>[]) =>
+      overviewFromSnapshot(
+        snapshot({
+          reports: [
+            report({
+              id: "rOvB",
+              reportId: "REP-9",
+              siteId: "recA",
+              sentAt: "2026-10-27T10:00:00.000Z",
+              sendOverride: true,
+              deliveryStatus: "bounced",
+            }),
+          ],
+          feedEvents,
+        }),
+        NOW,
+      ).lately.lines.map((l) => l.text);
+    expect(lines([])).toEqual(["Maintenance report sent with an override, then bounced"]);
+    expect(
+      lines([
+        event({
+          id: "ovB",
+          type: "report_sent_with_override",
+          ts: "2026-10-27T10:00:00.000Z",
+          siteName: "Acme",
+          data: { reportId: "REP-9" },
+        }),
+      ]),
+    ).toEqual(["Report sent with an override, then bounced"]);
+  });
+
   it("falls back to 'A site no longer listed' for a blank current name (#2079)", () => {
     const v = overviewFromSnapshot(
       snapshot({

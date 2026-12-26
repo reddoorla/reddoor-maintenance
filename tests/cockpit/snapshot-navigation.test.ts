@@ -245,7 +245,17 @@ async function seed(url: string): Promise<void> {
           ),
           prsMerged: { value: merged },
           events: { value: { pr_automerged: merged / 6, vuln_cleared: 3 } },
-          ...(night === newest ? newestTraffic : {}),
+          // The newest night carries its levels, so the level chart draws both end dots: a line
+          // gets one only where it reaches the newest night (#1867).
+          ...(night === newest
+            ? {
+                ...newestTraffic,
+                ladderVersion: 2,
+                sites: {
+                  value: { cards: 3, tiers: { broken: 1, attention: 1 }, preLaunch: 0, setup: 0 },
+                },
+              }
+            : {}),
         }),
         written_at: new Date().toISOString(),
       })

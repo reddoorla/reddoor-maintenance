@@ -330,8 +330,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "const how = r.deliveryStatus === \"bounced\" ? \"bounced\" : \"sent\";",
-        "replace": "const how = \"sent\";"
+        "find": "const back = r.deliveryStatus === \"bounced\";",
+        "replace": "const back = false as boolean;"
       }
     ],
     "test": "cockpit/tests/overview/view.ssr.test.ts",
@@ -491,6 +491,19 @@
       }
     ],
     "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1852-bounced-override-event-reads-sent",
+    "why": "(#1852) an override's event line does not say its report bounced",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "`${text}, then bounced`",
+        "replace": "text"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
     "expect": "red"
   }
 ]

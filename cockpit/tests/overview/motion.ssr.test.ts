@@ -302,10 +302,13 @@ describe("the overview stylesheet's motion rules (P1-87 minors)", () => {
     expect(decl(ruleBody(keys, "to"), "clip-path"), "and ends whole").toBe("inset(0)");
   });
 
-  it("grows the sparkline's dot from its own centre (#2163)", () => {
+  it("grows the sparkline's dot by its stroke width, which a non-scaling stroke obeys (#2163, #2062)", () => {
     const body = ruleBody(css, ".ov-tiles[data-intro] .ov-spark .ov-spark-end");
     expect(decl(body, "animation")).toMatch(/^ov-spark-dot\b/);
-    expect(decl(body, "transform-box"), "the dot's own box, not the svg's").toBe("fill-box");
-    expect(decl(body, "transform-origin")).toBe("center");
+    const keys = ruleBody(css, "@keyframes ov-spark-dot");
+    expect(decl(ruleBody(keys, "from"), "stroke-width")).toBe("0");
+    expect(decl(ruleBody(keys, "to"), "stroke-width"), "and ends at its size at rest").toBe(
+      decl(ruleBody(css, "\n.ov-spark .ov-spark-end"), "stroke-width"),
+    );
   });
 });

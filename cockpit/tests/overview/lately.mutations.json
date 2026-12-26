@@ -296,7 +296,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "`${r.reportType} report ${how}${r.sendOverride ? \" with an override\" : \"\"}`",
+        "find": "`${r.reportType} report ${how}`",
         "replace": "`Maintenance report ${how}`"
       }
     ],
