@@ -1333,7 +1333,7 @@ describe("every workflow is YAML that GitHub will load, and the extractor reads 
     expect(extractedRows(misread)).not.toEqual(parsedRows(misread));
   });
 
-  it("finds all twenty-one workflows", async () => {
+  it("finds all twenty-two workflows", async () => {
     expect((await readdir(workflowPath("."))).filter((f) => f.endsWith(".yml")).sort()).toEqual([
       "ci.yml",
       "daily-reports.yml",
@@ -1343,6 +1343,7 @@ describe("every workflow is YAML that GitHub will load, and the extractor reads 
       "fleet-db-backup.yml",
       "fleet-form-e2e.yml",
       "fleet-lighthouse.yml",
+      "fleet-nightly-start.yml",
       "fleet-nightly.yml",
       "fleet-prismic-drift.yml",
       "fleet-prismic-sync.yml",

@@ -1,0 +1,50 @@
+name: fleet-nightly-start
+
+# #2087: the nightly bar reads when the conductor run really began, not the 06:07Z cron. GitHub's
+# 02:17Z fallback can start a run about 20 hours late, and the bar would read "not recorded" while
+# that run works. This runs when a fleet-nightly run starts, waits for its first nightly to be
+# dispatched, and records the start in `nightly_starts` (scripts/nightly-start.mts decides; every
+# decision is src/fleet-daily/start.ts's).
+# It is its own workflow, not a step of fleet-nightly, because the conductor holds no Turso secrets
+# and must not wait on, or fail for, this write. Only the script step sees the Turso secrets.
+on:
+  workflow_run:
+    workflows: [fleet-nightly]
+    types: [in_progress]
+
+concurrency:
+  group: fleet-nightly-start
+  cancel-in-progress: false
+
+permissions:
+  contents: read # the scripts and their install
+  actions: read # the conductor run's record and its dispatched runs
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Record the run's start when its first nightly was dispatched
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          pnpm tsx scripts/nightly-start.mts

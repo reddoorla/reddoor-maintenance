@@ -5,6 +5,8 @@
  * src/fleet-daily/start.ts, over an in-memory Turso with the real migrations.
  */
 import { describe, it, expect, beforeEach } from "vitest";
+import { githubStartReads, isMainRun } from "../../scripts/nightly-start.mjs";
+import { DISPATCHER, NIGHTLIES } from "../../scripts/nightly-conductor.mjs";
 import { createClient, type Client } from "@libsql/client";
 import { runMigrations } from "../../src/db/migrate.js";
 import { kyselyOverClient, type Db } from "../../src/db/client.js";
@@ -201,5 +203,53 @@ describe("watchStart: when the run's first nightly began", () => {
     ]);
     expect(await watchStart(h.deps)).toBe("started");
     expect(h.polls()).toBe(1);
+  });
+});
+
+describe("githubStartReads: the run's first nightly, as GitHub lists it", () => {
+  const RUN = "2026-12-27T02:17:00Z";
+  /** A fetch that answers every path with `body`, and records each URL it was asked for. */
+  function fakeFetch(body: unknown, ok = true) {
+    const asked: string[] = [];
+    const fetch = (async (url: string) => {
+      asked.push(String(url));
+      return new Response(JSON.stringify(body), { status: ok ? 200 : 502 });
+    }) as typeof globalThis.fetch;
+    return { fetch, asked };
+  }
+
+  it("asks for the first nightly's dispatches on main since the run began", async () => {
+    const f = fakeFetch({ workflow_runs: [] });
+    await githubStartReads(f.fetch, "t", "reddoorla/reddoor-maintenance").firstDispatchedSince(RUN);
+    expect(f.asked).toHaveLength(1);
+    expect(f.asked[0]).toBe(
+      `https://api.github.com/repos/reddoorla/reddoor-maintenance/actions/workflows/${NIGHTLIES[0]!.file}/runs?event=workflow_dispatch&branch=main&created=${encodeURIComponent(`>=${RUN}`)}&per_page=20`,
+    );
+  });
+
+  it("counts only the dispatcher's own dispatch, not a person's run of the same workflow", async () => {
+    const mine = fakeFetch({ workflow_runs: [{ actor: { login: DISPATCHER } }] });
+    expect(await githubStartReads(mine.fetch, "t", "o/r").firstDispatchedSince(RUN)).toBe(true);
+    const human = fakeFetch({ workflow_runs: [{ actor: { login: "someone" } }] });
+    expect(await githubStartReads(human.fetch, "t", "o/r").firstDispatchedSince(RUN)).toBe(false);
+  });
+
+  it("reads the run's status", async () => {
+    const f = fakeFetch({ status: "completed" });
+    expect(await githubStartReads(f.fetch, "t", "o/r").runStatus(7)).toBe("completed");
+    expect(f.asked[0]).toBe("https://api.github.com/repos/o/r/actions/runs/7");
+  });
+
+  it("throws on a failed read, so the watch retries it at the next poll", async () => {
+    const f = fakeFetch({ message: "bad gateway" }, false);
+    await expect(githubStartReads(f.fetch, "t", "o/r").runStatus(7)).rejects.toThrow(/502/);
+  });
+});
+
+describe("isMainRun: only main's run is recorded", () => {
+  it("is true for a run on main, and false for a branch or no branch", () => {
+    expect(isMainRun({ RUN_HEAD_BRANCH: "main" })).toBe(true);
+    expect(isMainRun({ RUN_HEAD_BRANCH: "claude/x" })).toBe(false);
+    expect(isMainRun({})).toBe(false);
   });
 });
