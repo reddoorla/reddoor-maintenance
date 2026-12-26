@@ -170,12 +170,12 @@
   },
   {
     "id": "2005-no-deadline",
-    "why": "discovery ignores its time budget",
+    "why": "discovery runs far past its time budget",
     "edits": [
       {
         "file": "src/audits/form-e2e.ts",
         "find": "const deadlineAt = Date.now() + budgetMs;",
-        "replace": "const deadlineAt = Infinity;"
+        "replace": "const deadlineAt = Date.now() + budgetMs * 20;"
       }
     ],
     "test": "tests/audits/form-e2e-live-runner.test.ts",
@@ -395,7 +395,7 @@
     "edits": [
       {
         "file": "src/audits/form-e2e.ts",
-        "find": "            if (reloaded) await page.waitForTimeout(settleMs);\n",
+        "find": "          if (reloaded) await page.waitForTimeout(settleMs);\n",
         "replace": ""
       }
     ],
@@ -447,7 +447,7 @@
     "edits": [
       {
         "file": "src/audits/form-e2e.ts",
-        "find": "/reddoor(?: |\\+|%20)monitor|",
+        "find": "/reddoor(?: |\\+|%(?:25)?2[0B])monitor|",
         "replace": "/"
       }
     ],
@@ -499,7 +499,7 @@
     "edits": [
       {
         "file": "src/audits/form-e2e.ts",
-        "find": "/reddoor(?: |\\+|%20)monitor|",
+        "find": "/reddoor(?: |\\+|%(?:25)?2[0B])monitor|",
         "replace": "/monitor|"
       }
     ],

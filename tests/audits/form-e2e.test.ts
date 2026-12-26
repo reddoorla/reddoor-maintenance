@@ -1187,6 +1187,9 @@ describe("audits/form-e2e — which requests sent the form (#1820, #1803, #1800)
     expect(may("POST", "https://acme.com/api/lead", "phone=5555550123")).toBe(true);
     expect(may("POST", "https://acme.com/api/lead", '{"phone":"(555) 555-0123"}')).toBe(true);
     expect(may("POST", "https://acme.com/api/lead", "phone=%28555%29+555-0123")).toBe(true);
+    // A serialized form inside a field of another.
+    expect(may("POST", "https://acme.com/ajax", "data=email%3Dmonitor%252Be2e%2540x")).toBe(true);
+    expect(may("POST", "https://acme.com/ajax", "data=name%3DReddoor%2BMonitor")).toBe(true);
     // The same on another host, which no marker need accompany.
     expect(may("POST", "https://crm.example.com/x", '{"name":"Reddoor Monitor"}')).toBe(true);
     expect(may("GET", "https://crm.example.com/x?email=monitor%2Be2e%40reddoorla.com")).toBe(true);

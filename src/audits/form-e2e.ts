@@ -1443,10 +1443,10 @@ const PROBE_MAILBOX = "monitor";
 const PROBE_PHONE = "5555550123";
 
 /** The name, address, phone number and message the probe types, as JSON, URL-encoded
- *  and multipart bodies spell them. The whole entry and not a word of it: a page title
+ *  (once or twice over) and multipart bodies spell them. The whole entry and not a word of it: a page title
  *  can say "monitor". The phone may have been formatted by the site's own mask. */
 const PROBE_ENTRY =
-  /reddoor(?: |\+|%20)monitor|monitor(?:\+|%2B|\\u002b)e2e|synthetic(?: |\+|%20)end-to-end|555(?:%[0-9A-F]{2}|\D){0,4}555(?:%[0-9A-F]{2}|\D){0,3}0123/i;
+  /reddoor(?: |\+|%(?:25)?2[0B])monitor|monitor(?:\+|%(?:25)?2B|\\u002b)e2e|synthetic(?: |\+|%(?:25)?2[0B])end-to-end|555(?:%[0-9A-F]{2}|\D){0,4}555(?:%[0-9A-F]{2}|\D){0,3}0123/i;
 
 /** True when `text` holds something the probe typed. A site can save a half-filled form
  *  as it is typed. */
@@ -2166,9 +2166,10 @@ export async function defaultFormRunner(
           const hydrationUnconfirmed = refilled && hydration !== "marker";
           if (wipedCount > 0) {
             await fillAll();
-            // A new document starts the site's bot-timing clock again.
-            if (reloaded) await page.waitForTimeout(settleMs);
           } else if (resynthesized.length > 0) await page.evaluate(injectExpr);
+          // A new document starts the site's bot-timing clock again, whether or not its
+          // fields had to be filled again.
+          if (reloaded) await page.waitForTimeout(settleMs);
           // Read here, not at the click, so nothing comes between the marker check and
           // the click. A region already showing says nothing about the order (#1818).
           const statusRegion = page.locator('[role="status"]').first();
