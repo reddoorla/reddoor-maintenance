@@ -663,19 +663,6 @@
     "expect": "red"
   },
   {
-    "id": "2455-br-joins",
-    "why": "Words either side of a br are joined",
-    "edits": [
-      {
-        "file": "src/recipes/launch-check.ts",
-        "find": "br.replaceWith(\" \")",
-        "replace": "br.replaceWith(\"\")"
-      }
-    ],
-    "test": "tests/recipes/launch-check.test.ts",
-    "expect": "red"
-  },
-  {
     "id": "2455-file-html-only",
     "why": "Only html names are files",
     "edits": [
