@@ -240,7 +240,7 @@
       {
         "file": "src/audits/write-audits.ts",
         "find": "audit === \"a11y\" ? 10 : 7",
-        "replace": "audit === \"\" ? 10 : 7"
+        "replace": "(audit as string) === \"\" ? 10 : 7"
       }
     ],
     "test": "tests/audits/fleet-write-gate.test.ts",
