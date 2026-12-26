@@ -765,5 +765,226 @@
     "test": "tests/scripts/land-prs.test.ts",
     "expect": "red",
     "why": "A compare answer with no merge base would read as \"brings nothing\" and squash."
+  },
+  {
+    "id": "R1-A1-commented-dropped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    for (const c of shifts.commented) takeOne(addedLeft, matchKey(c));",
+        "replace": "    // commented dropped"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "An assertion removed and re-added inside a block comment must still be flagged (#1822 review round 1)."
+  },
+  {
+    "id": "R1-A2-dead-dropped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    for (const d of shifts.dead) takeOne(liveLeft, matchKey(d));",
+        "replace": "    // dead dropped"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A skip that was only commented out on the old side backs no added skip."
+  },
+  {
+    "id": "R1-A3-contents-at-main",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "`contents/${encoded}?ref=${sha}`",
+        "replace": "`contents/${encoded}?ref=main`"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "The head text is read at the PR head sha, not at main."
+  },
+  {
+    "id": "R1-A4-rebuild-no-old-index",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    if (out.length !== oldIdx) return null;",
+        "replace": "    // no old-index check"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A hunk whose old start the rebuilt text does not reach must not rebuild."
+  },
+  {
+    "id": "R1-A5-rebuild-no-new-count",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    if (next - at !== h.newCount) return null;",
+        "replace": "    // no new-count check"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A hunk whose new count is wrong must not rebuild."
+  },
+  {
+    "id": "R1-A6-rebuild-no-tail",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  while (next < lines.length) out.push(lines[next++]);\n  return out.join(\"\\n\");",
+        "replace": "  return out.join(\"\\n\");"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "The lines after the last hunk are part of the old text."
+  },
+  {
+    "id": "R1-A7-no-coverage-check",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "      if (l.oldNo !== undefined && !t.before[l.oldNo - 1]) return null;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A states input that does not cover the patch is not used."
+  },
+  {
+    "id": "R1-A8-tsx-as-ts",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "if (/\\.[cm]?tsx$/i.test(name)) return ts.ScriptKind.TSX;",
+        "replace": "if (/\\.[cm]?tsx$/i.test(name)) return ts.ScriptKind.TS;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "In a .tsx file `<T>(` is JSX, so a TS-kind parse would read it as a cast and wrongly give states."
+  },
+  {
+    "id": "R1-A9-closer-guard-dropped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "        !text.trim().startsWith(\"*/\")",
+        "replace": "        true"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A context line starting with a closer hides nothing and is not the wrapped line (round 7)."
+  },
+  {
+    "id": "R1-A10-config-counts-as-set",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    const removedCounts = lineCounts(r.removed);",
+        "replace": "    const removedCounts = new Map(r.removed.map((t) => [t, 1]));"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A config line removed twice and re-added twice is two matches, not one."
+  },
+  {
+    "id": "R1-A11-no-base64-check",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "if (body?.encoding !== \"base64\" || typeof body.content !== \"string\") return null;",
+        "replace": "if (typeof body?.content !== \"string\") return null;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Only text GitHub gives as base64 is read; a file labelled otherwise is read from its patch."
+  },
+  {
+    "id": "R1-A12-jsx-not-nulled",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (jsx) return null;",
+        "replace": "  // jsx read"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A file with JSX gets no parser states, and reads as on main."
+  },
+  {
+    "id": "R1-A13-snapshot-exempt-as-main",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  s.start === s.end && s.start !== \"code\" && !(s.snapshot && !holdsCall(t));",
+        "replace": "  s.start === s.end && s.start !== \"code\" && !s.snapshot;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Undoes item 1: an assertion parked in an inline snapshot counts as re-added."
+  },
+  {
+    "id": "R1-A14-line-at-from-ts",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  const lineAt = (pos) => {",
+        "replace": "  const lineAtTs = (pos) => sf.getLineAndCharacterOfPosition(pos).line;\n  const lineAt = (pos) => {\n    if (lineAtTs(pos) >= 0) return lineAtTs(pos);"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "The arrays break at LF only; TypeScript breaks at U+2028 and a lone CR too (item 3)."
+  },
+  {
+    "id": "R1-A15-parse-not-caught",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  } catch {\n    return null;\n  }\n  // JSX text",
+        "replace": "  } finally {\n  }\n  // JSX text"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A file too deep for the parser is read as on main, not thrown (item 5)."
+  },
+  {
+    "id": "R1-A16-guess-dropped-in-exact",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "      const value = guessed || (exact !== null && exactValue(exact.before[oldNos[i] - 1]));",
+        "replace": "      const value = exact !== null ? exactValue(exact.before[oldNos[i] - 1]) : guessed;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "The guess is kept beside the parser: a value under any receiver stays a value (item 2)."
+  },
+  {
+    "id": "R1-A17-added-file-rebuilt",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    const before =\n      after === null ? null : f.status === \"added\" ? \"\" : rebuildBefore(after, f.patch);",
+        "replace": "    const before =\n      after === null ? null : f.status === \"added\" ? null : rebuildBefore(after, f.patch);"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "survives",
+    "why": "An added file has no old text; a mutant that drops it reads the states of nothing. EQUIVALENT: no flag depends on the states of an added file (it has no removed or context line), so this mutant changes no reason."
   }
 ]

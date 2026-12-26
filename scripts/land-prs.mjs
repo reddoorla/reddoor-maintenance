@@ -1577,14 +1577,6 @@ export async function lineStatesOf(text, fileName) {
   } catch {
     return null;
   }
-  const sf = ts.createSourceFile(
-    fileName,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    scriptKindOf(ts, fileName),
-  );
-  if (!Array.isArray(sf.parseDiagnostics) || sf.parseDiagnostics.length > 0) return null;
   const templates = new Set([
     ts.SyntaxKind.NoSubstitutionTemplateLiteral,
     ts.SyntaxKind.TemplateHead,
@@ -1597,13 +1589,26 @@ export async function lineStatesOf(text, fileName) {
     starts.push(at);
     at += lines[k].length + 1;
   }
-  const lineAt = (pos) => sf.getLineAndCharacterOfPosition(pos).line;
+  // The line holding `pos`, by the same breaks as `lines` (\n only): TypeScript also breaks at a
+  // lone CR or U+2028, so its own line number would drift from the arrays after one.
+  const lineAt = (pos) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= pos) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
   const cls = new Uint8Array(text.length); // 0 code, 1 comment, 2 template
   const snapshot = new Array(lines.length).fill(false);
   const value = new Array(lines.length).fill(false);
+  let jsx = false;
   const visit = (node) => {
     for (const c of node.getChildren(sf)) {
       if (c.kind >= ts.SyntaxKind.FirstJSDocNode && c.kind <= ts.SyntaxKind.LastJSDocNode) continue;
+      if (ts.isJsxElement(c) || ts.isJsxSelfClosingElement(c) || ts.isJsxFragment(c)) jsx = true;
       for (const r of [
         ...(ts.getLeadingCommentRanges(text, c.pos) ?? []),
         ...(ts.getTrailingCommentRanges(text, c.end) ?? []),
@@ -1631,7 +1636,23 @@ export async function lineStatesOf(text, fileName) {
       visit(c);
     }
   };
-  visit(sf);
+  // A file that cannot be walked (a parse or a walk too deep for the stack) is read as on main.
+  let sf;
+  try {
+    sf = ts.createSourceFile(
+      fileName,
+      text,
+      ts.ScriptTarget.Latest,
+      true,
+      scriptKindOf(ts, fileName),
+    );
+    if (!Array.isArray(sf.parseDiagnostics) || sf.parseDiagnostics.length > 0) return null;
+    visit(sf);
+  } catch {
+    return null;
+  }
+  // JSX text is not read by the comment scan, so a file with JSX is read as on main (#1936).
+  if (jsx) return null;
   return lines.map((_, k) => {
     const from = starts[k];
     const to = from + lines[k].length;
@@ -1694,7 +1715,17 @@ function exactStates(f, hunks) {
  *  an inline snapshot's value (which a re-added copy does re-add). */
 const exactValue = (s) => s.value || s.snapshot;
 
-const exactlyWholly = (s) => s.start === s.end && s.start !== "code" && !s.snapshot;
+/** A line wholly inside a comment or a template literal (#1936). An inline snapshot's text is
+ *  data, so its lines are not text when they hold an assertion, a skip or an `.only`: an
+ *  assertion parked in a snapshot is still removed, and a skip there backs no added skip (#1822). */
+const holdsCall = (t) =>
+  hasCall(t, ASSERTION, withoutGenerics) ||
+  hasCall(t, MATCHER_LINE, withoutGenerics) ||
+  hasCall(t, SKIP) ||
+  hasCall(t, ONLY) ||
+  SKIP_BRACKET.test(t);
+const exactlyWholly = (s, t) =>
+  s.start === s.end && s.start !== "code" && !(s.snapshot && !holdsCall(t));
 
 /** The block-comment shifts of a patch read from exact states: the same three lists as
  *  `blockCommentShifts`, but one reading per hunk, from the line states of the file as it is. */
@@ -1720,8 +1751,8 @@ function exactShifts(hunks, t) {
           done = true;
         }
       } else if (l.kind === "+") {
-        if (exactlyWholly(n)) commented.push(text);
-      } else if (exactlyWholly(o)) {
+        if (exactlyWholly(n, text)) commented.push(text);
+      } else if (exactlyWholly(o, text)) {
         dead.push(text);
       }
     }
@@ -1881,7 +1912,7 @@ export function testChangeFlags(files) {
     const hunks = hunksOf(f.patch);
     const oldNos = hunks.flatMap((h) => h.lines.filter((l) => l.kind === "-").map((l) => l.oldNo));
     const exact = oldNos.length === removed.length ? exactStates(f, hunks) : null;
-    const valueLeft = exact ? null : lineCounts(valueLines(f.patch));
+    const valueLeft = lineCounts(valueLines(f.patch));
     const shifts = exact ? exactShifts(hunks, exact) : blockCommentShifts(f.patch);
     // An added line wholly inside a block comment or a template literal re-adds nothing (#1941
     // item 2). A removed line wholly inside one backs no added skip or .only (#1941 item 1), and
@@ -1901,7 +1932,9 @@ export function testChangeFlags(files) {
       const assertion =
         hasCall(t, ASSERTION, withoutGenerics) || hasCall(t, MATCHER_LINE, withoutGenerics);
       // Exact: a value is a line of an assertion call past its first line, or an inline snapshot's.
-      const value = exact ? exactValue(exact.before[oldNos[i] - 1]) : takeOne(valueLeft, t);
+      // The guess (`valueLines`) is kept beside the parser's, so exact mode never reads less.
+      const guessed = takeOne(valueLeft, t);
+      const value = guessed || (exact !== null && exactValue(exact.before[oldNos[i] - 1]));
       if (!value && !assertion) continue;
       if (!takeOne(addedLeft, matchKey(t))) reasons.push(`removed assertion not re-added: ${t}`);
     }

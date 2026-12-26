@@ -4289,6 +4289,264 @@ describe("land-prs: exact line states of a test file (#1936, #2004, #1822)", () 
   });
 });
 
+describe("land-prs: test-change gate, review round 1 (#1822, #2004, #1936)", () => {
+  const T = "tests/scripts/thing.test.ts";
+  const TSX = "tests/scripts/thing.test.tsx";
+  const file = (patch: string, texts?: { before: unknown; after: unknown }, name = T): PrFile =>
+    ({
+      filename: name,
+      status: "modified",
+      changes: 2,
+      patch,
+      ...(texts === undefined ? {} : { texts }),
+    }) as unknown as PrFile;
+  const reasonsOf = (f: PrFile) => testChangeFlags([f]).flatMap((x) => x.reasons);
+  // One hunk over the whole file: the common head and tail are context, the rest is `-` then `+`.
+  const oneHunk = (before: string, after: string): string => {
+    const a = before.split("\n");
+    const b = after.split("\n");
+    let head = 0;
+    while (head < a.length && head < b.length && a[head] === b[head]) head++;
+    let tail = 0;
+    while (
+      tail < a.length - head &&
+      tail < b.length - head &&
+      a[a.length - 1 - tail] === b[b.length - 1 - tail]
+    ) {
+      tail++;
+    }
+    const lines = [
+      ...a.slice(0, head).map((l) => ` ${l}`),
+      ...a.slice(head, a.length - tail).map((l) => `-${l}`),
+      ...b.slice(head, b.length - tail).map((l) => `+${l}`),
+      ...a.slice(a.length - tail).map((l) => ` ${l}`),
+    ];
+    return `@@ -1,${a.length} +1,${b.length} @@\n${lines.join("\n")}`;
+  };
+  // The change read with the parser's states of both texts, as the gate gives them.
+  const gateOf = async (before: string, after: string, name = T) =>
+    reasonsOf(
+      file(
+        oneHunk(before, after),
+        { before: await lineStatesOf(before, name), after: await lineStatesOf(after, name) },
+        name,
+      ),
+    );
+  // The same change read from its patch alone, as on main.
+  const patchOnly = (before: string, after: string, name = T) =>
+    reasonsOf(file(oneHunk(before, after), undefined, name));
+
+  // #1822 item 1: an assertion moved into an inline snapshot's text is removed, not re-added.
+  it.each([
+    "expect(src).toMatchInlineSnapshot(`",
+    "const never = () => expect(0).toMatchInlineSnapshot(`",
+    "x.toMatchInlineSnapshot(`",
+  ])("an assertion parked in an inline snapshot (%s) is not re-added", async (opener) => {
+    const before = ['it("x", () => {', "  expect(a).toBe(1);", "  foo();", "});"].join("\n");
+    const after = [
+      'it("x", () => {',
+      "  foo();",
+      `  ${opener}`,
+      "  expect(a).toBe(1);",
+      "  `);",
+      "});",
+    ].join("\n");
+    expect(await gateOf(before, after)).toEqual([
+      "removed assertion not re-added: expect(a).toBe(1);",
+    ]);
+  });
+
+  it("a skip removed from an inline snapshot's text backs no added skip", async () => {
+    const before = [
+      "expect(o).toMatchInlineSnapshot(`",
+      'it.skip("a", f);',
+      "`);",
+      'it("a", f);',
+    ].join("\n");
+    const after = ["expect(o).toMatchInlineSnapshot(`", "`);", 'it.skip("a", f);'].join("\n");
+    expect(await gateOf(before, after)).toEqual(['added skip: it.skip("a", f);']);
+  });
+
+  // #1822 item 2: every receiver of an expected value, not only a bare `expect(`.
+  it.each([
+    "expect<Foo>(x).toEqual({",
+    "ctx.expect(x).toEqual({",
+    "test.expect(x).toEqual({",
+    "expectBody(x).toEqual({",
+    "held.toEqual({",
+    "t.assert.deepEqual(x, {",
+    "(expect(x)).toEqual({",
+    "expect['soft'](x).toEqual({",
+    "expect?.(x).toEqual({",
+    "assert.deepEqual<Foo>(x, {",
+  ])("a changed value under `%s` is a removed value", async (opener) => {
+    const body = (a: number) =>
+      [`it("x", () => {`, `  ${opener}`, `    a: ${a},`, "    b: 2,", "  });", "});"].join("\n");
+    expect(await gateOf(body(1), body(9))).toEqual(["removed assertion not re-added: a: 1,"]);
+  });
+
+  // #1822 item 3: TypeScript breaks lines at U+2028 and a lone CR; the arrays break at LF only.
+  // A snapshot's value is read from the parser's lines alone, so a shifted map misses it.
+  it.each([
+    ["a U+2028 earlier in a comment", "// a\u2028// b\u2028"],
+    ["a lone CR earlier in a comment", "// a\r// b"],
+  ])("a snapshot value is read at its own line after %s", async (_, head) => {
+    const body = (v: string) =>
+      [
+        head,
+        'it("x", () => {',
+        "  expect(out).toMatchInlineSnapshot(`",
+        `    "${v}"`,
+        "  `);",
+        "});",
+      ].join("\n");
+    expect(await gateOf(body("alpha"), body("beta"))).toEqual([
+      'removed assertion not re-added: "alpha"',
+    ]);
+  });
+
+  // #1822 item 4: a file with JSX is not read by the parser's states, so it reads as on main.
+  it.each(["const a = <p>{x}/*.ts</p>;", "const a = <p>/* hi</p>;"])(
+    "a file with JSX text (%s) gets no state input and reads as on main",
+    async (jsx) => {
+      const before = [
+        jsx,
+        'it("x", () => {',
+        "  a1();",
+        "  expect(a).toBe(1);",
+        "  b();",
+        "});",
+      ].join("\n");
+      const after = [
+        jsx,
+        'it("x", () => {',
+        "  a1();",
+        "  /*",
+        "  expect(a).toBe(1);",
+        "  b();",
+        "  */",
+        "});",
+      ].join("\n");
+      expect(await lineStatesOf(after, TSX)).toBeNull();
+      expect(await gateOf(before, after, TSX)).toEqual(patchOnly(before, after, TSX));
+    },
+  );
+
+  it("a .tsx file is parsed as TSX, so `<T>(` in it is JSX and reads as no states", async () => {
+    expect(await lineStatesOf("const f = <T>(x: T) => x;\n", TSX)).toBeNull();
+    expect(await lineStatesOf("const f = <T>(x: T) => x;\n", T)).not.toBeNull();
+  });
+
+  // #1822 item 5: a file too deep for the walk is read as on main, not thrown.
+  it.each([
+    ["20,000 joined strings", `const s = ${Array(20_000).fill('"a"').join(" + ")};\n`],
+    ["a 5,000-call chain", `const s = a${".b()".repeat(5_000)};\n`],
+  ])("a file with %s is read as on main, not thrown", async (_, src) => {
+    await expect(lineStatesOf(src, T)).resolves.toBeNull();
+  });
+
+  // #1822 item 6: each mutant below must go red.
+  it("an assertion removed and re-added inside a block comment is not re-added", async () => {
+    const before = ['it("x", () => {', "  expect(a).toBe(1);", "  foo();", "});"].join("\n");
+    const after = [
+      'it("x", () => {',
+      "  /*",
+      "  expect(a).toBe(1);",
+      "  */",
+      "  foo();",
+      "});",
+    ].join("\n");
+    expect(await gateOf(before, after)).toEqual([
+      "removed assertion not re-added: expect(a).toBe(1);",
+    ]);
+  });
+
+  it("a skip that was only commented out backs no added skip", async () => {
+    const before = [
+      'it("x", () => {',
+      "  /*",
+      '  it.skip("a", f);',
+      "  */",
+      "  foo();",
+      "});",
+    ].join("\n");
+    const after = ['it("x", () => {', '  it.skip("a", f);', "  foo();", "});"].join("\n");
+    expect(await gateOf(before, after)).toEqual(['added skip: it.skip("a", f);']);
+  });
+
+  it("a context line that starts with a closer is not the line a comment wraps", () => {
+    // The added `/* note` opens a comment above the context `*\/`, which hides nothing.
+    const patch = "@@ -1,3 +1,4 @@\n const x = 1;\n+/* note\n */\n foo();";
+    expect(reasonsOf(file(patch))).toEqual([]);
+  });
+
+  it("a runner config line removed twice and re-added twice is unchanged, not moved", () => {
+    const patch = [
+      "@@ -1,4 +1,4 @@",
+      " export default {",
+      '-  exclude: ["a"],',
+      '-  exclude: ["a"],',
+      '+    exclude: ["a"],',
+      '+    exclude: ["a"],',
+      " };",
+    ].join("\n");
+    expect(testChangeFlags([file(patch, undefined, "vitest.config.ts")])).toEqual([]);
+  });
+
+  it("a state input that does not cover every line of the patch is not used", async () => {
+    const before = ['it("x", () => {', "  expect(a).toBe(1);", "  foo();", "});"].join("\n");
+    const after = ['it("x", () => {', "  foo();", "});"].join("\n");
+    const patch = oneHunk(before, after);
+    const whole = await lineStatesOf(after, T);
+    // Missing the old side's lines, or the new side's, each reads as on main.
+    expect(reasonsOf(file(patch, { before: [], after: whole }))).toEqual(reasonsOf(file(patch)));
+    expect(
+      reasonsOf(file(patch, { before: await lineStatesOf(before, T), after: whole?.slice(0, 1) })),
+    ).toEqual(reasonsOf(file(patch)));
+  });
+
+  it("rebuildBefore returns null when an old start, a new count or a tail does not hold", () => {
+    const after = ["const out = 1;", "expect(out).toBe(2);", "foo();"].join("\n");
+    const patch =
+      "@@ -1,2 +1,2 @@\n const out = 1;\n-expect(out).toBe(1);\n+expect(out).toBe(2);\n";
+    expect(rebuildBefore(after, patch)).toBe(
+      ["const out = 1;", "expect(out).toBe(1);", "foo();"].join("\n"),
+    );
+    // An old start that the rebuilt text does not reach.
+    expect(rebuildBefore(after, patch.replace("@@ -1,2 +1,2 @@", "@@ -2,2 +1,2 @@"))).toBeNull();
+    // A new count the hunk's new lines do not make.
+    expect(rebuildBefore(after, patch.replace("@@ -1,2 +1,2 @@", "@@ -1,2 +1,3 @@"))).toBeNull();
+  });
+
+  it("the head text is read at the PR's head sha, and only as base64 text", async () => {
+    const after = ["const md = `", "Run the linter on", "src/* files", "and report.", "`;"].join(
+      "\n",
+    );
+    const patch =
+      "@@ -2,4 +2,4 @@\n Run the linter on\n-every file\n+src/* files\n and report.\n `;\n";
+    const f = file(patch);
+    const listed = (...fs: PrFile[]): RunResult => ok(JSON.stringify(fs));
+    const contents = (text: string, encoding = "base64") =>
+      ok(JSON.stringify({ encoding, content: Buffer.from(text).toString("base64") }));
+    const AT_HEAD = new RegExp(`^gh api ${P}/contents/.*\\?ref=${A}$`);
+    const through = (route: RunResult): Route[] => [
+      [VIEW(5), [view(), view(), merged()]],
+      [FILES(5), [listed(f)]],
+      [AT_HEAD, [route]],
+      ...green,
+      ...landed(),
+    ];
+    const read = await land([5], through(contents(after)));
+    expect(read.code).toBe(0);
+    // The same text, not labelled base64: read as absent, so the patch alone is read.
+    const labelled = await land([5], through(contents(after, "none")));
+    expect(labelled.code).toBe(1);
+    expect(labelled.lines).toContain(
+      "LAND #5 test change: tests/scripts/thing.test.ts: existing line now inside a block comment: and report.",
+    );
+  });
+});
+
 describe("land-prs: runner config lines and fit.each (#1822)", () => {
   const CONFIG = "vitest.config.ts";
   const config = (patch: string): string[] =>
