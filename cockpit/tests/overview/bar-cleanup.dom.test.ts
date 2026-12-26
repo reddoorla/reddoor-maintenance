@@ -126,4 +126,52 @@ describe("the newer-data notice inside the bar's refresh window (#2086)", () => 
     after.stop();
     target.remove();
   });
+  // The page's own window check (#2086): a notice outside the window is raised, and the page's
+  // offset, not the browser's clock, decides which side of the window a moment is on.
+  it("a newer store after a recorded view's window raises the notice on the mounted page", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-10-27T12:00:00.000Z") });
+    const target = document.createElement("div");
+    document.body.append(target);
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    // A recorded night: its window is the next run's, which starts after this moment.
+    const view = overviewFromSnapshot(
+      snapshot({ nights: [night("2026-10-26")], sites: [] }),
+      new Date("2026-10-27T12:00:00.000Z"),
+    );
+    props.data = { view, clockOffsetMs: 0 };
+    const { default: Page } = await import("../../src/routes/+page.svelte");
+    const app = mount(Page, { target, props: props as never });
+    flushSync();
+    const onNewer = vi.fn();
+    const c = startFreshness(() => ({ version: 41 }), deps(version(42)), env, onNewer);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(onNewer, "outside the window: the notice is raised").toHaveBeenCalledTimes(1);
+    c.stop();
+    await unmount(app);
+    target.remove();
+  });
+
+  it("the page's offset decides the window: a browser clock inside it, offset past its end, raises the notice", async () => {
+    // The browser reads 07:30Z, inside the run's window (it ends at 11:07Z); the layout's offset
+    // puts the page's clock at 13:30Z, past it. The window check reads the page's clock.
+    vi.useFakeTimers({ now: Date.parse("2026-10-27T07:30:00.000Z") });
+    const target = document.createElement("div");
+    document.body.append(target);
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    const view = overviewFromSnapshot(
+      snapshot({ nights: [], sites: [] }),
+      new Date("2026-10-27T07:30:00.000Z"),
+    );
+    props.data = { view, clockOffsetMs: 6 * 60 * MIN };
+    const { default: Page } = await import("../../src/routes/+page.svelte");
+    const app = mount(Page, { target, props: props as never });
+    flushSync();
+    const onNewer = vi.fn();
+    const c = startFreshness(() => ({ version: 41 }), deps(version(42)), env, onNewer);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(onNewer, "the page's clock is past the window").toHaveBeenCalledTimes(1);
+    c.stop();
+    await unmount(app);
+    target.remove();
+  });
 });

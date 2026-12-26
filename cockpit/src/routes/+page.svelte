@@ -298,6 +298,10 @@
   let clock = $state<number | null>(null);
   const pageNow = () => Date.now() + data.clockOffsetMs;
   const nowMs = $derived(clock ?? Date.parse(v.cycle.nowIso));
+  // The wait's one phrase, "Next run, 10:07pm PT in 22 hours" (#2094): the countdown joins it once the clock is read.
+  const nextWords = $derived(
+    `Next run, ${v.cycle.next.startsAt}${clock === null ? "" : ` ${untilWords(v.cycle.next.startIso, nowMs)}`}`,
+  );
   const marker = $derived(
     v.cycle.marker === null
       ? null
@@ -577,7 +581,8 @@
       <!-- One pattern per page: the running bars fill with it (decision 1, an SVG pattern,
            not a gradient). The tile is unrotated, 8 * sqrt(2) on a side, so its diagonal runs corner
            to corner and the next tile carries it on across each edge; the stroke runs 2 units past
-           each corner, so no seam shows a dot (#2088). Stripes stay 8 apart. -->
+           each corner, and the two neighbouring corners it meets are drawn too, so no seam shows
+           a dot (#2088). Stripes stay 8 apart. -->
       <svg class="ov-cycle-defs" width="0" height="0" aria-hidden="true" focusable="false">
         <defs>
           <pattern
@@ -586,7 +591,7 @@
             height="11.3137"
             patternUnits="userSpaceOnUse"
           >
-            <path d="M -2 13.3137 L 13.3137 -2" />
+            <path d="M -2 13.3137 L 13.3137 -2 M -2 2 L 2 -2 M 9.3137 13.3137 L 13.3137 9.3137" />
           </pattern>
         </defs>
       </svg>
@@ -594,6 +599,11 @@
     <ol class="ov-cycle-track">
       {#each v.cycle.steps as step, i (i)}
         <li class="ov-cycle-seg {step.state}">
+          <!-- One phrase, "Backup: finished", is what a screen reader reads. The visible name,
+               time and bar are aria-hidden, so nothing is read twice. The phrase is not split
+               around the name: a hidden span is block-level, and that puts a space before the
+               colon in the accessible name (#2094). -->
+          <span class="visually-hidden">{step.short}: {step.words}</span>
           <span class="ov-cycle-bar" aria-hidden="true">
             {#if step.state === "running"}<svg
                 class="ov-cycle-stripes"
@@ -604,26 +614,22 @@
                 <rect width="100%" height="100%" fill="url(#ov-cycle-stripes)" />
               </svg>{/if}
           </span>
-          <!-- The name and its hidden words sit in one inline wrapper, so a screen reader reads
-               "Backup: finished" with no space before the colon (#2094). -->
-          <span class="ov-cycle-label">
-            <span class="ov-cycle-name">{step.short}</span><span class="visually-hidden">
-              : {step.words}
-            </span>
+          <span class="ov-cycle-label" aria-hidden="true">
+            <span class="ov-cycle-name">{step.short}</span>
           </span>
-          <!-- The time is read once, in the hidden words after the name (P1-87 PR 5a). -->
           <span class="ov-cycle-time" aria-hidden="true">{step.time ?? ""}</span>
         </li>
       {/each}
       <li class="ov-cycle-seg wait">
+        <span class="visually-hidden">{nextWords}</span>
         <span class="ov-cycle-bar" aria-hidden="true">
           {#if marker !== null}<span class="ov-cycle-marker" style="left: {marker * 100}%"
             ></span>{/if}
         </span>
-        <span class="ov-cycle-label">
-          <span class="ov-cycle-name">Next run</span><span class="visually-hidden">,</span>
+        <span class="ov-cycle-label" aria-hidden="true">
+          <span class="ov-cycle-name">Next run</span>
         </span>
-        <span class="ov-cycle-time">
+        <span class="ov-cycle-time" aria-hidden="true">
           <span class="ov-cycle-when">{v.cycle.next.startsAt}</span>
           {#if clock !== null}<span class="ov-cycle-until">
               {untilWords(v.cycle.next.startIso, nowMs)}

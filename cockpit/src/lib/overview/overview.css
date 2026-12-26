@@ -754,7 +754,7 @@ a.ov-check-link:focus-visible {
 }
 .ov-cycle-defs path {
   stroke: var(--ink);
-  stroke-width: 2px;
+  stroke-width: 1px;
 }
 .ov-cycle-track {
   display: grid;

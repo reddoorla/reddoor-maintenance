@@ -1835,17 +1835,23 @@ describe("the nightly audit bar on the page (P1-87 PR 5a)", () => {
     expect(EDOC.querySelectorAll(".ov-cycle-seg.running")).toHaveLength(0);
   });
 
-  // P1-87 PR 5a, review round 3 (#2094): the name and its hidden words are read as one line, so the
-  // accessible name has no space before the colon or the comma.
-  it("keeps each name and its hidden words in one inline label, with no space before the colon or comma (#2094)", () => {
-    const labels = RDOC.querySelectorAll(".ov-cycle-track > li .ov-cycle-label");
-    expect(labels).toHaveLength(9);
-    expect(labels.slice(0, 8).map((l) => l.textContent)).toEqual(
-      RUNNING.cycle.steps.map((x) => `${x.short}: ${x.words}`),
+  // P1-87 PR 5a, review round 3 (#2094): each step is read as one phrase from one hidden span, and
+  // the visible name, time and countdown are aria-hidden, so nothing is read twice.
+  it("reads each step as one phrase from one hidden span, with its visible text aria-hidden (#2094)", () => {
+    const items = RDOC.querySelectorAll(".ov-cycle-track > li");
+    expect(
+      items.slice(0, 8).map((li) => li.querySelector(":scope > .visually-hidden")!.textContent),
+    ).toEqual(RUNNING.cycle.steps.map((x) => `${x.short}: ${x.words}`));
+    expect(items[8]!.querySelector(":scope > .visually-hidden")!.textContent).toBe(
+      "Next run, 11:07pm PT",
     );
-    expect(labels[8]!.textContent).toBe("Next run,");
-    for (const l of labels) {
-      expect(l.textContent).not.toMatch(/\s[:,]/);
+    for (const li of items) {
+      expect(li.querySelectorAll(".visually-hidden")).toHaveLength(1);
+      expect(li.querySelector(".ov-cycle-label")!.getAttribute("aria-hidden")).toBe("true");
+      expect(li.querySelector(".ov-cycle-time")!.getAttribute("aria-hidden")).toBe("true");
+    }
+    for (const hidden of RDOC.querySelectorAll(".ov-cycle-track .visually-hidden")) {
+      expect(hidden.textContent).not.toMatch(/\s[:,]/);
     }
   });
 
@@ -1854,6 +1860,17 @@ describe("the nightly audit bar on the page (P1-87 PR 5a)", () => {
   it("tiles the running stripes unrotated, with the diagonal running past each corner (#2088)", () => {
     const pattern = RDOC.querySelector(".ov-cycle pattern#ov-cycle-stripes")!;
     expect(pattern.getAttribute("patternTransform")).toBeUndefined();
+    // The tile's three pieces: the diagonal, and the two neighbouring corners it meets (#2088).
+    const pieces = pattern.querySelector("path")!.getAttribute("d")!;
+    expect(pieces.match(/M/g)).toHaveLength(3);
+    expect(pieces).toContain("M -2 2 L 2 -2");
+    expect(pieces).toContain("M 9.3137 13.3137 L 13.3137 9.3137");
+    // The stroke is one unit, as the old tile drew it.
+    const defsCss = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    );
+    expect(defsCss).toMatch(/\.ov-cycle-defs path \{\s*stroke: var\(--ink\);\s*stroke-width: 1px;/);
     const side = Number(pattern.getAttribute("width"));
     expect(Number(pattern.getAttribute("height"))).toBe(side);
     expect(side).toBeCloseTo(8 * Math.SQRT2, 3);
@@ -1880,9 +1897,9 @@ describe("the nightly audit bar on the page (P1-87 PR 5a)", () => {
     const words = RDOC.querySelectorAll(".ov-cycle-track > li")
       .slice(0, 8)
       .map((li) => text(li.querySelector(".visually-hidden")!));
-    expect(words).toEqual(RUNNING.cycle.steps.map((x) => `: ${x.words}`));
-    expect(words[1]).toBe(": finished at 11:10pm PT");
-    expect(words[2]).toBe(": running now, or the step beside it");
+    expect(words).toEqual(RUNNING.cycle.steps.map((x) => `${x.short}: ${x.words}`));
+    expect(words[1]).toBe("CMS check: finished at 11:10pm PT");
+    expect(words[2]).toBe("CMS sync: running now, or the step beside it");
   });
 
   it("shows a step's time where it has one, and none where it does not", () => {
@@ -2036,7 +2053,7 @@ describe("the nightly audit bar on the page (P1-87 PR 5a)", () => {
       .trim();
     expect(spoken).toBe("Backup: ran to the end");
     const next = EDOC.querySelector(".ov-cycle-track > li.wait")!;
-    expect(next.querySelector(".visually-hidden")!.textContent).toBe(",");
+    expect(next.querySelector(".visually-hidden")!.textContent).toBe("Next run, 11:07pm PT");
     expect(text(next).startsWith("Next run, 11:07pm PT")).toBe(true);
   });
 
@@ -2093,12 +2110,13 @@ describe("the nightly audit bar on the page (P1-87 PR 5a)", () => {
     ]);
   });
 
-  it("reads each step's time once: the visible time is hidden, and the next run's time stays readable", () => {
+  it("reads each step's time once: the visible time is hidden, and the next run's is read in its phrase", () => {
     const steps = RDOC.querySelectorAll(".ov-cycle-track > li:not(.wait) .ov-cycle-time");
     expect(steps).toHaveLength(8);
     for (const t of steps) expect(t.getAttribute("aria-hidden")).toBe("true");
+    // The wait's time is read in its one phrase, "Next run, 11:07pm PT", so its visible time is hidden too.
     const next = RDOC.querySelector(".ov-cycle-seg.wait .ov-cycle-time")!;
-    expect(next.getAttribute("aria-hidden") ?? null).toBeNull();
+    expect(next.getAttribute("aria-hidden")).toBe("true");
     expect(text(next.querySelector(".ov-cycle-when")!)).toBe(RUNNING.cycle.next.startsAt);
   });
 
