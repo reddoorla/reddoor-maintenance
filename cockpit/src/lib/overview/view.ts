@@ -49,7 +49,7 @@ import { cycleBase, nextDueDate } from "../../../../src/reports/due.js";
 import type { SubmissionRow } from "../../../../src/reports/submission-row.js";
 import { isLeadFormType } from "../../../../src/forms/types.js";
 import type { WebsiteRow } from "../../../../src/fleet/site-row.js";
-import { siteSlug } from "../../../../src/fleet/site-row.js";
+import { a11yRunScannedNoRoute, siteSlug } from "../../../../src/fleet/site-row.js";
 import type { OverviewNight } from "../../../../src/fleet-daily/read.js";
 import { nightOf } from "../../../../src/fleet-daily/core.js";
 import type { StepResult } from "../../../../src/fleet-daily/types.js";
@@ -2252,14 +2252,16 @@ export function checkVerdicts(model: CockpitModel, live: LiveRow[], now: Date): 
   };
   // Accessibility: a pass needs a complete fresh scan (the alarm's rule, production-
   // signals.ts): every route scanned, both counts read, and the scan inside A11Y_STALE_DAYS.
-  // A partial scan is unknown, whatever its count (the alarm raises coverage instead).
+  // A partial scan is unknown, whatever its count (the alarm raises coverage instead), and so
+  // is a run that scanned no route (#1814).
   const a11y = (s: WebsiteRow): Verdict => {
     if (!freshWithin(s.a11yCheckedAt, A11Y_STALE_DAYS, now)) return "notChecked";
     if (
       s.a11yViolations === null ||
       s.a11yRoutesScanned === null ||
       s.a11yRoutesTotal === null ||
-      s.a11yRoutesScanned < s.a11yRoutesTotal
+      s.a11yRoutesScanned < s.a11yRoutesTotal ||
+      a11yRunScannedNoRoute(s.a11yRoutesTotal)
     )
       return "noVerdict";
     return s.a11yViolations === 0;

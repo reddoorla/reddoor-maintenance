@@ -22,7 +22,7 @@ import {
   RECENT_EVENTS_LIMIT,
 } from "../../../../src/dashboard/snapshot-views.js";
 import type { WebsiteRow } from "../../../../src/fleet/site-row.js";
-import { siteSlug } from "../../../../src/fleet/site-row.js";
+import { a11yRunScannedNoRoute, siteSlug } from "../../../../src/fleet/site-row.js";
 import { safeUrl } from "../../../../src/util/html.js";
 import { freshWithin, PRODUCTION_STALE_DAYS } from "../../../../src/alerts/production-signals.js";
 
@@ -225,8 +225,9 @@ function feedGroups(feed: NeedsYouItem[], now: Date): FeedGroupView[] {
 // ---- a site's card health, shown on its Sites row (was the browse panel's card) ----
 
 function a11yDisplay(value: number | null, scanned: number | null, total: number | null): string {
-  const partial = value !== null && scanned !== null && total !== null && scanned < total;
-  return value === null ? DASH : partial ? `${value} (${scanned}/${total} routes)` : String(value);
+  if (value === null || a11yRunScannedNoRoute(total)) return DASH;
+  const partial = scanned !== null && total !== null && scanned < total;
+  return partial ? `${value} (${scanned}/${total} routes)` : String(value);
 }
 
 function depsDisplay(

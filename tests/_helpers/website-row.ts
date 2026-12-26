@@ -53,6 +53,7 @@ export function makeWebsiteRow(over: Partial<WebsiteRow> = {}): WebsiteRow {
     depsMajorBehind: null,
     depsOutdated: null,
     depsMajorOutdated: null,
+    depsHeldPackages: null,
     securityVulnsCritical: null,
     securityVulnsHigh: null,
     securityVulnsModerate: null,

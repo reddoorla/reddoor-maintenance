@@ -122,8 +122,8 @@
     "edits": [
       {
         "file": "src/audits/deps-fields.ts",
-        "find": "const behindPackages = details.outdated ? (details.outdated.behind ?? null) : null;",
-        "replace": "const behindPackages = details.outdated ? (details.outdated.behind ?? null) : [];"
+        "find": "const behindRaw = details.outdated ? (details.outdated.behind ?? null) : null;",
+        "replace": "const behindRaw = details.outdated ? (details.outdated.behind ?? null) : [];"
       }
     ],
     "test": ["tests/audits/write-audits.test.ts", "tests/audits/deps-fields.test.ts"],

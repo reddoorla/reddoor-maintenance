@@ -244,6 +244,13 @@ describe("fleet-state read layer ≡ mapRow (the Phase 2 equivalence instrument)
     expect((await getSiteBySlug(db, "weird-site"))?.gitRepo).toBe("reddoorla/weird");
   });
 
+  it("reads the stored held list, for the site page and the next write-back (#1953)", async () => {
+    const db = await seeded([RICH]);
+    expect((await getSiteBySlug(db, "acme-gallery"))?.depsHeldPackages).toEqual(["typescript@6"]);
+    const bare = await seeded([SPARSE]);
+    expect((await getSiteBySlug(bare, "bare-site"))?.depsHeldPackages).toBeNull();
+  });
+
   it("getSiteBySlug returns null for an unknown slug", async () => {
     const db = await seeded([RICH]);
     expect(await getSiteBySlug(db, "nope")).toBeNull();
