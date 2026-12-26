@@ -470,6 +470,113 @@ const LEFTOVERS: Record<string, Fixture & { left?: true }> = {
     expected: "cut",
     html: section(`<div style="overflow-x:auto;width:500px">${line("")}</div>`),
   },
+  "text in a scroll box, left of where it can scroll to": {
+    left: true,
+    expected: "cut",
+    html: `<div style="overflow-x:auto;width:370px"><p style="margin:0 0 0 -40px;width:300px">${LONG}</p></div>`,
+  },
+  "text in a right-to-left scroll box, right of where it can scroll to": {
+    expected: "cut",
+    html: `<div dir="rtl" style="overflow-x:auto;width:390px"><p dir="ltr" style="margin:0 -46px 0 0;width:300px;white-space:nowrap">${LONG}</p></div>`,
+  },
+  "a right-to-left scroll box, scrolled": {
+    expected: "fine",
+    html:
+      `<div id="s" dir="rtl" style="overflow-x:auto;width:370px">${line("")}</div>` +
+      `<script>document.getElementById("s").scrollLeft=-120</script>`,
+  },
+  "a reversed row in a scroll box": {
+    left: true,
+    expected: "fine",
+    html: `<div style="margin:0 20px;display:flex;flex-direction:row-reverse;overflow-x:auto">${"<p style='margin:0;flex:none;width:300px'>Cabinetry and millwork for the house</p>".repeat(4)}</div>`,
+  },
+  "an app shell's own scroller": {
+    expected: "cut",
+    html: `<main style="height:100vh;overflow-y:auto">${line("")}<div style="height:2000px"></div></main>`,
+  },
+  "a full-width row that scrolls sideways only": {
+    expected: "fine",
+    html: `<div style="height:100vh;overflow-x:auto">${line("")}</div>`,
+    paintOverride: { painted: true, why: "the row runs on; the visitor scrolls to the rest" },
+  },
+  "a border-box margin, past the border, reaches the edge": {
+    expected: "cut",
+    html: section(
+      line(
+        "width:200px;border-right:100px solid transparent;overflow:clip;overflow-clip-margin:border-box 100px;text-indent:210px",
+      ),
+    ),
+  },
+  "a clip margin on the left": {
+    left: true,
+    expected: "cut",
+    html: section(
+      `<div style="margin-left:40px;width:300px;overflow:clip;overflow-clip-margin:60px"><p style="margin:0 0 0 -60px;width:300px">${LONG}</p></div>`,
+    ),
+  },
+  "a clip margin below the box": {
+    expected: "cut",
+    html: section(
+      `<div style="height:1px;overflow:clip;overflow-clip-margin:400px"><p style="margin:60px 0 0;white-space:nowrap">${LONG}</p></div>`,
+      "height:120px",
+    ),
+  },
+  "a clip margin above the box": {
+    expected: "cut",
+    html: section(
+      `<div style="margin-top:100px;height:1px;overflow:clip;overflow-clip-margin:400px"><p style="margin:0;position:relative;top:-60px;white-space:nowrap">${LONG}</p></div>`,
+      "height:120px",
+    ),
+  },
+  "a clip margin, zoomed": {
+    expected: "cut",
+    html: section(
+      line("zoom:2;width:120px;overflow:clip;overflow-clip-margin:80px;text-indent:130px"),
+    ),
+  },
+  "a headline set a hair left, its ink inside": {
+    left: true,
+    expected: "fine",
+    html: section(`<h1 style="margin:0 0 0 -.04em;font:bold 80px/1 Arial">Hello</h1>`),
+  },
+  "a vertical label at the left edge": {
+    left: true,
+    expected: "fine",
+    html: section(
+      `<div style="writing-mode:vertical-rl;font:32px/1 sans-serif;height:200px">Label</div>`,
+    ),
+  },
+  "a skip link above the page": {
+    left: true,
+    expected: "fine",
+    html: `<a style="position:absolute;left:-10px;top:-60px">Skip to main content</a>`,
+    invisible: true,
+  },
+  "a marquee in an inert box": {
+    left: true,
+    expected: "fine",
+    html: `<div inert aria-hidden="true" style="overflow:hidden"><div style="display:flex;width:max-content;transform:translateX(-20%)">${"<p style='margin:0;padding:0 10px;white-space:nowrap'>Cabinetry and millwork for the whole house</p>".repeat(4)}</div></div>`,
+    paintOverride: { painted: true, why: "a marquee runs past the edge by design" },
+  },
+  "an inert track whose slide peeks": {
+    expected: "fine",
+    html: section(
+      `<div inert style="display:flex">${"<p style='margin:0;flex:none;width:300px;white-space:nowrap'>Cabinetry and millwork for the whole house</p>".repeat(3)}</div>`,
+    ),
+    paintOverride: { painted: true, why: "a slide that peeks past the edge by design" },
+  },
+  "an inert slide peeking at the left edge": {
+    left: true,
+    expected: "fine",
+    html: section(`<div inert style="margin-left:-150px;width:300px">${line("")}</div>`),
+    paintOverride: { painted: true, why: "a slide that peeks past the edge by design" },
+  },
+  "an inert box inside the screen, its text in a link": {
+    expected: "cut",
+    html: section(
+      `<div inert><p style="white-space:nowrap;margin:0"><a href="#x">${LONG}</a></p></div>`,
+    ),
+  },
   "an inert box inside the screen, its text cut": {
     expected: "cut",
     html: section(`<div inert><p style="white-space:nowrap;margin:0">${LONG}</p></div>`),
@@ -580,6 +687,47 @@ describe("measure(): what #1892 left out (#1933)", () => {
     await measure(page);
     const left = await page.evaluate(() => Object.getOwnPropertySymbols(window).map(String));
     expect(left).not.toContain("Symbol(reddoor.closedRoots)");
+  });
+
+  it.each([
+    ["a page too deep for the protocol", `${"<div>".repeat(400)}Deep${"</div>".repeat(400)}`],
+    ["a page with a cut line as well", `${"<div>".repeat(400)}</div>${line("")}`],
+  ])("measures %s", async (_what, html) => {
+    await load(section(html));
+    expect((await measure(page)).cut).toHaveLength(html.includes(LONG) ? 1 : 0);
+  });
+
+  it("measures without a root that is gone by the time it is asked for, and ends the session", async () => {
+    await load(LEFTOVERS["text cut in a closed shadow root"]!.html + section(line("")));
+    let detached = 0;
+    const real = page.context();
+    const context = {
+      newCDPSession: async () => {
+        const session = await real.newCDPSession(page);
+        return {
+          send: async (method: string, params?: object) => {
+            if (method === "DOM.resolveNode") throw new Error("No node with given id found");
+            return session.send(method as "DOM.getDocument", params);
+          },
+          detach: async () => {
+            detached++;
+            await session.detach();
+          },
+        };
+      },
+    };
+    const m = await measure({ evaluate: (fn) => page.evaluate(fn), context: () => context });
+    expect(m.cut).toHaveLength(1);
+    expect(detached).toBe(1);
+  });
+
+  it("measures in a browser that has no debugging protocol", async () => {
+    await load(section(line("")));
+    const context = {
+      newCDPSession: () => Promise.reject(new Error("CDP session is only available in Chromium")),
+    };
+    const m = await measure({ evaluate: (fn) => page.evaluate(fn), context: () => context });
+    expect(m.cut).toHaveLength(1);
   });
 
   it("measures a page object that gives no browser context, closed roots unseen", async () => {

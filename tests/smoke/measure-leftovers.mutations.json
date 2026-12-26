@@ -122,7 +122,7 @@
     "edits": [
       {
         "file": "src/smoke/measure.ts",
-        "find": " || (begin < -1 && r.right > 1)",
+        "find": " || (begin < -bearing && r.right > 1)",
         "replace": ""
       }
     ],
@@ -135,8 +135,8 @@
     "edits": [
       {
         "file": "src/smoke/measure.ts",
-        "find": "(begin < -1 && r.right > 1)",
-        "replace": "begin < -1"
+        "find": "(begin < -bearing && r.right > 1)",
+        "replace": "begin < -bearing"
       }
     ],
     "test": "tests/smoke/measure.test.ts",
@@ -161,7 +161,7 @@
     "edits": [
       {
         "file": "src/smoke/measure.ts",
-        "find": "if (x1 <= r + 1) end = Math.min(end, pr);",
+        "find": "if (!shell && x1 <= r + 1) end = Math.min(end, pr);",
         "replace": ""
       }
     ],
@@ -174,7 +174,7 @@
     "edits": [
       {
         "file": "src/smoke/measure.ts",
-        "find": "if (x0 >= l - 1) begin = Math.max(begin, pl);",
+        "find": "if (!shell && x0 >= l - 1) begin = Math.max(begin, pl);",
         "replace": ""
       }
     ],
@@ -187,8 +187,8 @@
     "edits": [
       {
         "file": "src/smoke/measure.ts",
-        "find": "const rtl = cs.direction === \"rtl\";",
-        "replace": "const rtl = false as boolean;"
+        "find": "const fromRight = (cs.direction === \"rtl\") !== reversed;",
+        "replace": "const fromRight = reversed;"
       }
     ],
     "test": "tests/smoke/measure.test.ts",
@@ -200,8 +200,8 @@
     "edits": [
       {
         "file": "src/smoke/measure.ts",
-        "find": "peek = b.right > vw + 1 || b.left < -1;",
-        "replace": "peek = b.width >= 0;"
+        "find": "peek = crosses && a.hasAttribute(\"inert\");",
+        "replace": "peek = a.hasAttribute(\"inert\");"
       }
     ],
     "test": "tests/smoke/measure.test.ts",
@@ -213,7 +213,7 @@
     "edits": [
       {
         "file": "src/smoke/measure.ts",
-        "find": "peek = b.right > vw + 1 || b.left < -1;",
+        "find": "peek = crosses && a.hasAttribute(\"inert\");",
         "replace": "peek = false;"
       }
     ],
@@ -228,6 +228,266 @@
         "file": "src/smoke/measure.ts",
         "find": "if (r === undefined) insetOf",
         "replace": "if (r === undefined || r) insetOf"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-scroll-right-reach",
+    "why": "Text the box cannot scroll to on the right is excused",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "if (!shell && x1 <= r + 1) end",
+        "replace": "if (!shell) end"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-scroll-left-reach",
+    "why": "Text the box cannot scroll to on the left is excused",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "if (!shell && x0 >= l - 1) begin",
+        "replace": "if (!shell) begin"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-scroll-reversed",
+    "why": "A reversed row is taken to scroll to the right",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "const fromRight = (cs.direction === \"rtl\") !== reversed;",
+        "replace": "const fromRight = cs.direction === \"rtl\";"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-scroll-offset",
+    "why": "A right-to-left box already scrolled is read as unscrolled",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "pr - (a.scrollWidth + a.scrollLeft) * qx",
+        "replace": "pr - a.scrollWidth * qx"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-shell-excused",
+    "why": "An app shell's cut text is excused as scrollable",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "const shell =\n",
+        "replace": "const shell =\n            (false as boolean) &&\n"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-shell-any",
+    "why": "A full-width row that scrolls sideways is judged as the page",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "a.scrollHeight > a.clientHeight + 1;",
+        "replace": "a.scrollHeight >= 0;"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-above-page",
+    "why": "A skip link above the page is cut",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": " && y1 + above > 1 ?",
+        "replace": " ?"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-bearing",
+    "why": "A headline aligned by its side bearing is cut",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "Math.max(1, parseFloat(getComputedStyle(el).fontSize) / 10)",
+        "replace": "1"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-inert-own-box",
+    "why": "Only the inert box itself can cross the edge",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "crosses ||= (b.right",
+        "replace": "crosses = (b.right"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-inert-left",
+    "why": "A slide peeking at the left edge is cut",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "(b.right > vw + 1 || b.left < -1) &&",
+        "replace": "b.right > vw + 1 &&"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-inert-inline",
+    "why": "A long link in an inert box is taken for a slide",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "(b.right > vw + 1 || b.left < -1) && !plainInline(a, getComputedStyle(a))",
+        "replace": "b.right > vw + 1 || b.left < -1"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-margin-border",
+    "why": "A border-box margin stops at the padding box",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "m[1] === \"border\" ? px(`border-${s}-width`) : 0",
+        "replace": "0"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-margin-left",
+    "why": "A clip margin does not reach left",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "Math.max(x0, pl - ml * qx)",
+        "replace": "Math.max(x0, pl)"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-margin-top",
+    "why": "A clip margin does not reach up",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "Math.max(y0, pt - mt * qy)",
+        "replace": "Math.max(y0, pt)"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-margin-bottom",
+    "why": "A clip margin does not reach down",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "Math.min(y1, pb + mb * qy)",
+        "replace": "Math.min(y1, pb)"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-margin-zoom",
+    "why": "A clip margin is not zoomed",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "Math.min(x1, pr + mr * qx)",
+        "replace": "Math.min(x1, pr + mr)"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-root-gone-throws",
+    "why": "One root gone fails the measure",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "share(id).catch(() => {})",
+        "replace": "share(id)"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-too-deep-throws",
+    "why": "A page too deep for the protocol fails the measure",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "  } catch {\n    // The page is measured without them.\n  } finally {",
+        "replace": "  } finally {"
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-session-left",
+    "why": "The protocol session is left open",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "await session.detach().catch(() => {});",
+        "replace": ""
+      }
+    ],
+    "test": "tests/smoke/measure.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1933-no-protocol-throws",
+    "why": "A browser with no protocol fails the measure",
+    "edits": [
+      {
+        "file": "src/smoke/measure.ts",
+        "find": "newCDPSession?.(page).catch(() => null)",
+        "replace": "newCDPSession?.(page)"
       }
     ],
     "test": "tests/smoke/measure.test.ts",

@@ -16,11 +16,13 @@
  *
  * Only text that straddles an edge counts: text wholly past it is a closed
  * menu or a carousel slide parked off-screen, not a cut. Text the browser does
- * not paint (hidden, or opacity 0), text in an inert box that itself crosses an
- * edge (a carousel's peeking slide), and a line the ancestors that clip it
+ * not paint (hidden, or opacity 0), inert text in a box that itself crosses an
+ * edge (a carousel's peeking slide, a marquee's track), and a line the ancestors that clip it
  * leave nothing of (the sr-only pattern, a slider's parked slides) are skipped.
  * A box the visitor can scroll (overflow auto or scroll) hides nothing they can
- * scroll to, so its text is cut only where the box itself crosses the edge. A
+ * scroll to, so its text is cut only where the box itself crosses the edge. Not
+ * the box the page itself scrolls in (an app shell's `<main>`), which computes
+ * the same: text past its edge is as cut as on any page. A
  * line a box cuts inside the screen still counts when the line runs past the
  * edge: the visitor sees it cut mid-word.
  *
@@ -352,12 +354,21 @@ export function measureInPage(): OverflowMeasure {
         const [leftBefore, xBefore] = [x0, x1];
         if (scrolls(cs.overflowX)) {
           // scrollLeft runs from 0 down to a negative number in a right-to-left box.
-          const rtl = cs.direction === "rtl";
-          const l = rtl ? pr - (a.scrollWidth + a.scrollLeft) * qx : pl - a.scrollLeft * qx;
+          // So does a reversed row's.
+          const reversed = /flex/.test(cs.display) && cs.flexDirection === "row-reverse";
+          const fromRight = (cs.direction === "rtl") !== reversed;
+          const l = fromRight ? pr - (a.scrollWidth + a.scrollLeft) * qx : pl - a.scrollLeft * qx;
           const r = l + a.scrollWidth * qx;
           if (Math.min(x1, r) - Math.max(x0, l) <= 1) return null;
-          if (x0 >= l - 1) begin = Math.max(begin, pl);
-          if (x1 <= r + 1) end = Math.min(end, pr);
+          // A box as wide as the screen and over half as tall that also scrolls down is
+          // the page's own scroller: its `overflow-x: auto` comes with `overflow-y`.
+          const shell =
+            pl <= 1 &&
+            pr >= vw - 1 &&
+            (pb - pt) * 2 > window.innerHeight &&
+            a.scrollHeight > a.clientHeight + 1;
+          if (!shell && x0 >= l - 1) begin = Math.max(begin, pl);
+          if (!shell && x1 <= r + 1) end = Math.min(end, pr);
           [x0, x1] = [pl, pr];
         } else if (cs.overflowX !== "visible" || paint) {
           [x0, x1] = [Math.max(x0, pl - ml * qx), Math.min(x1, pr + mr * qx)];
@@ -382,8 +393,10 @@ export function measureInPage(): OverflowMeasure {
       if (cs.position === "fixed") escaped = "fixed";
       else if (cs.position === "absolute") escaped = "absolute";
     }
-    // What the ancestors leave of it must also be on the screen.
-    return x0 < vw - 1 && x1 > 1 ? [begin, end] : null;
+    // What the ancestors leave of it must also be on the screen, and not above the top of
+    // the page, where a skip link waits for focus and no scrolling reaches.
+    const above = escaped === "fixed" ? 0 : window.scrollY;
+    return x0 < vw - 1 && x1 > 1 && y1 + above > 1 ? [begin, end] : null;
   };
   // Every text node, inside shadow roots too.
   const texts: Text[] = [];
@@ -416,27 +429,33 @@ export function measureInPage(): OverflowMeasure {
       while (shown && getComputedStyle(shown).display === "contents") shown = up(shown);
       if (!shown || getComputedStyle(start).visibility !== "visible") continue;
       if (!shown.checkVisibility({ opacityProperty: true })) continue;
-      // An inert box that itself crosses an edge is a carousel's peeking next
-      // slide (a designed peek, not a cut) or a parked panel. One inside the
-      // screen is ordinary content behind a dialog, and its text can be cut
-      // (#1933). inert reaches into shadow trees, which closest() does not
+      // Inert text in a box that itself crosses an edge, up to the inert one, is a
+      // carousel's peeking next slide or a marquee's track (a designed peek, not a
+      // cut), or a parked panel. In boxes inside the screen it is ordinary content
+      // behind a dialog, and can be cut (#1933). An inline box is the text itself, so
+      // it does not count. inert reaches into shadow trees, which closest() does not
       // (finding 6).
       let peek = false;
+      let crosses = false;
       for (let a: Element | null = start; a && !peek; a = up(a)) {
-        if (!a.hasAttribute("inert")) continue;
         const b = a.getBoundingClientRect();
-        peek = b.right > vw + 1 || b.left < -1;
+        crosses ||= (b.right > vw + 1 || b.left < -1) && !plainInline(a, getComputedStyle(a));
+        peek = crosses && a.hasAttribute("inert");
       }
       if (peek) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
+      // A line's rect runs past its ink on the left by the first letter's side bearing
+      // (a headline set at -.04em to align it), and across a vertical line by what the
+      // font's box has over its line-height, up to a tenth of the font size.
+      const bearing = Math.max(1, parseFloat(getComputedStyle(el).fontSize) / 10);
       // A line counts when some of it can be seen on the screen and it
       // straddles an edge.
       const cuts = [...range.getClientRects()].some((r) => {
         const edges = seen(start, r);
         if (!edges) return false;
         const [begin, end] = edges;
-        return (end > vw + 1 && r.left < vw - 1) || (begin < -1 && r.right > 1);
+        return (end > vw + 1 && r.left < vw - 1) || (begin < -bearing && r.right > 1);
       });
       if (cuts) cut.push(`<${el.tagName.toLowerCase()}> "${n.textContent.trim().slice(0, 60)}"`);
     }
@@ -462,7 +481,9 @@ type ProtocolSession = {
 };
 
 /** Hand the page's closed shadow roots to `measureInPage`, which page script cannot find by
- *  itself (#1933). Only Chromium has the protocol this needs; elsewhere it does nothing. */
+ *  itself (#1933). Only Chromium has the protocol this needs; elsewhere it does nothing.
+ *  Best effort everywhere: a page too deep for the protocol, or one that replaces its
+ *  roots or reloads meanwhile, is measured without the roots it could not hand over. */
 async function shareClosedRoots(page: EvaluatingPage): Promise<void> {
   const context = page.context?.() as
     { newCDPSession?(page: unknown): Promise<ProtocolSession> } | undefined;
@@ -478,7 +499,7 @@ async function shareClosedRoots(page: EvaluatingPage): Promise<void> {
       for (const child of [...(n.shadowRoots ?? []), ...(n.children ?? [])]) walk(child);
     };
     walk(root);
-    for (const backendNodeId of closed) {
+    const share = async (backendNodeId: number) => {
       const { object } = (await session.send("DOM.resolveNode", { backendNodeId })) as {
         object: { objectId: string };
       };
@@ -489,7 +510,10 @@ async function shareClosedRoots(page: EvaluatingPage): Promise<void> {
           (window[key] ??= new Map()).set(this.host, this);
         }`,
       });
-    }
+    };
+    await Promise.all(closed.map((id) => share(id).catch(() => {})));
+  } catch {
+    // The page is measured without them.
   } finally {
     await session.detach().catch(() => {});
   }
