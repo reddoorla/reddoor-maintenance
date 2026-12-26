@@ -125,7 +125,7 @@ export type RerenderResult =
       gaChange: string | null;
     }
   /** Rendered, but the row was sent or took another due date meanwhile (the
-   *  nightly's re-date), so its newer body was kept (#2222). */
+   *  nightly's re-date), so the stored body was kept (#2222). */
   | { status: "not-stored"; reportId: string }
   /** Already sent: its stored body is the record of what the client received. */
   | { status: "already-sent"; reportId: string }

@@ -76,7 +76,7 @@ describe("report --send-ready: the sent-stamp mirror surfaces the row count", ()
     expect(stamped).toEqual({ sent_at: "2026-09-15T00:00:00.000Z", resend_message_id: "msg_1" });
   });
 
-  it("the stamp never touches Delivery status, and the 409 replay keeps the original message id", async () => {
+  it("the 409 replay keeps the original message id and its delivery status", async () => {
     const db = await realOpenDb({ url: ":memory:" });
     vi.mocked(openDb).mockResolvedValue(db);
     await mirrorReportInsert(db, {
@@ -101,6 +101,31 @@ describe("report --send-ready: the sent-stamp mirror surfaces the row count", ()
       resend_message_id: "msg_original",
       delivery_status: "delivered",
     });
+  });
+});
+
+describe("report --send-ready: a report sent again", () => {
+  it("starts the delivery status again, so the first send's bounce does not stand", async () => {
+    const db = await realOpenDb({ url: ":memory:" });
+    vi.mocked(openDb).mockResolvedValue(db);
+    await mirrorReportInsert(db, {
+      id: "recRESENT",
+      fields: {
+        "Report ID": "R5",
+        "Delivery status": "bounced",
+        "Resend message ID": "msg_first",
+      },
+    });
+
+    await runReportCommand(undefined, { sendReady: true });
+    await captured!.reportSentMirror("recRESENT", new Date("2026-09-16T00:00:00Z"), "msg_second");
+
+    const row = await db
+      .selectFrom("reports")
+      .select(["resend_message_id", "delivery_status"])
+      .where("id", "=", "recRESENT")
+      .executeTakeFirst();
+    expect(row).toEqual({ resend_message_id: "msg_second", delivery_status: "pending" });
   });
 });
 

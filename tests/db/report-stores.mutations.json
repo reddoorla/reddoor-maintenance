@@ -141,5 +141,18 @@
     ],
     "test": "tests/db/fleet-state.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "resend-unwired",
+    "why": "the CLI's stamp writes the columns without starting the delivery status again",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "return stampReportSent(db, reportId, sentAt.toISOString(), messageId);",
+        "replace": "return (\n              (await db\n                .updateTable(\"reports\")\n                .set({ sent_at: sentAt.toISOString(), ...(messageId ? { resend_message_id: messageId } : {}) })\n                .where(\"id\", \"=\", reportId)\n                .executeTakeFirst()).numUpdatedRows > 0n\n            );"
+      }
+    ],
+    "test": "tests/cli/report-send-ready-mirror.test.ts",
+    "expect": "red"
   }
 ]
