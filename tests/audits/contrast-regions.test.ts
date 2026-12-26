@@ -248,7 +248,11 @@ describe("screenEqualNode, in Chromium", () => {
     ],
     [
       "fixed inside a filtered box",
-      `<div style="filter: saturate(2); margin: 90px; height: 50px"><p id="t" style="position: fixed; top: 0; left: 0; margin: 0; color: #fff">Title</p></div>`,
+      `<div style="filter: saturate(2); margin: 90px; height: 50px"><p id="t" style="position: fixed; top: 0; left: 0; width: 5px; margin: 0; color: #fff">Title</p></div>`,
+    ],
+    [
+      "under a filter of its own",
+      `<p id="t" style="filter: brightness(0) invert(1); color: #fff">Title</p>`,
     ],
     ["spilling, below the fold", `<div style="height: 2000px"></div>${text()}`],
     [
@@ -266,6 +270,31 @@ describe("screenEqualNode, in Chromium", () => {
         () => document.querySelectorAll('[style*="isola"], [style*="opacity"]').length,
       ),
     ).toBe(0);
+  });
+
+  it("passes text a clipped background draws from round its slot, and puts that box back", async () => {
+    const clipped = `<div><template><div style="background: #123; background-clip: text"><slot></slot></div></template><p id="t" style="margin: 0; color: transparent">Title</p></div>`;
+    expect(await verdict(clipped)).toBe("drawn");
+    const blended = clipped.replace(
+      "background: #123; background-clip: text",
+      "mix-blend-mode: screen",
+    );
+    expect(await verdict(blended.replace("transparent", "#fff"))).toBe("invisible");
+    const style = () =>
+      document.querySelector("body > div")!.shadowRoot!.querySelector("div")!.getAttribute("style");
+    expect(await page.evaluate(style)).toBe("mix-blend-mode: screen");
+  });
+
+  it("leaves alone a box the page blends or filters during the check", async () => {
+    // The class lands as the text is hidden, before it is painted black.
+    const during = `new MutationObserver((_, seen) => { seen.disconnect(); document.querySelector("main").className = "b"; }).observe(document.getElementById("t"), { attributes: true, attributeFilter: ["style"] })`;
+    await verdict(
+      `<style>.b { filter: blur(4px); mix-blend-mode: multiply }</style><main><p id="t" style="color: #fff">Title</p></main>`,
+      during,
+    );
+    expect(await page.evaluate(() => document.querySelector("main")!.outerHTML)).toMatch(
+      /^<main class="b"><p/,
+    );
   });
 
   it("names, unjudged, text that runs off the left or the top of a page scrolled to it", async () => {

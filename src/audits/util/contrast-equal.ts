@@ -135,10 +135,12 @@ export function hideTextPaint(el: Element): SavedPaint {
     ) {
       props.push(...unclip);
     }
-    // A blended or filtered box is saved even when nothing of it is hidden:
-    // forceTextPaint turns both off.
-    const recoloured = computed.mixBlendMode !== "normal" || computed.filter !== "none";
-    if (props.length > 0 || recoloured) plan.push([e, props]);
+    // A blended or filtered box is saved too, and marked, for forceTextPaint to
+    // turn both off. The mark changes no pixel: such a box is already isolated.
+    if (computed.mixBlendMode !== "normal" || computed.filter !== "none") {
+      props.push(["isolation", "isolate"]);
+    }
+    if (props.length > 0) plan.push([e, props]);
   }
   for (const [e, props] of plan) {
     const styled = e as ElementCSSInlineStyle & Element;
@@ -501,7 +503,9 @@ export function describeEqualUnchecked(records: Array<{ route: string; reason: s
  * mode and filter round it off: `overlay` or `screen` on white turns black text
  * white, and so does `brightness(0) invert(1)`. Each keeps what else it does: a
  * blended box stays a stacking context (without one, text drops behind a
- * positioned background), and a filtered one a containing block.
+ * positioned background), and a filtered one a containing block. Only on the
+ * boxes hideTextPaint marked `isolation: isolate`: one the page blends or
+ * filters since is not saved, so it would never be put back.
  */
 export function forceTextPaint(el: Element, colour: string): void {
   const { style } = el as ElementCSSInlineStyle & Element;
@@ -510,11 +514,10 @@ export function forceTextPaint(el: Element, colour: string): void {
   for (let e: Element | null = el; e;) {
     const computed = window.getComputedStyle(e);
     const own = (e as ElementCSSInlineStyle & Element).style;
-    if (computed.mixBlendMode !== "normal") {
-      own.setProperty("isolation", "isolate", "important");
+    if (own?.getPropertyPriority("isolation") === "important") {
       own.setProperty("mix-blend-mode", "normal", "important");
+      if (computed.filter !== "none") own.setProperty("filter", "opacity(1)", "important");
     }
-    if (computed.filter !== "none") own.setProperty("filter", "opacity(1)", "important");
     const root: Node = e.getRootNode();
     e = e.assignedSlot ?? e.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   }
