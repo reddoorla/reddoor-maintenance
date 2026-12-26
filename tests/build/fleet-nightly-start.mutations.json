@@ -1,0 +1,80 @@
+[
+  {
+    "id": "87-workflow-trigger-completed",
+    "why": "The start is watched on the run's completion, not its start, so the watch sees the first dispatch only after the run has ended",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-nightly-start.yml",
+        "find": "types: [in_progress]",
+        "replace": "types: [completed]"
+      }
+    ],
+    "test": "tests/build/fleet-nightly-start-workflow.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-turso-on-install-step",
+    "why": "The Turso token reaches the install step, which runs untrusted dependency scripts before the write",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-nightly-start.yml",
+        "find": "      - run: pnpm install --frozen-lockfile",
+        "replace": "      - run: pnpm install --frozen-lockfile\n        env:\n          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}"
+      }
+    ],
+    "test": "tests/build/fleet-nightly-start-workflow.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-event-value-inline",
+    "why": "A workflow_run value is interpolated into the run block, so a branch name with shell syntax reaches the shell",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-nightly-start.yml",
+        "find": "          pnpm tsx scripts/nightly-start.mts",
+        "replace": "          pnpm tsx scripts/nightly-start.mts ${{ github.event.workflow_run.id }}"
+      }
+    ],
+    "test": "tests/build/fleet-nightly-start-workflow.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-workflow-actions-write",
+    "why": "The start workflow is given actions: write, more than the one read it needs",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-nightly-start.yml",
+        "find": "  actions: read # the conductor run's record and its dispatched runs",
+        "replace": "  actions: write # the conductor run's record and its dispatched runs"
+      }
+    ],
+    "test": "tests/build/fleet-nightly-start-workflow.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-any-actor-counts",
+    "why": "A person's manual run of the first nightly counts as the conductor's dispatch, so a run the conductor skipped reads as started",
+    "edits": [
+      {
+        "file": "scripts/nightly-start.mts",
+        "find": "return body.workflow_runs.some((r) => r.actor?.login === DISPATCHER);",
+        "replace": "return body.workflow_runs.some((r) => r.actor?.login !== undefined);"
+      }
+    ],
+    "test": "tests/fleet-daily/start.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-non-main-recorded",
+    "why": "A run on a branch records its start, so a branch's guard run can move the bar's start for main's night",
+    "edits": [
+      {
+        "file": "scripts/nightly-start.mts",
+        "find": "return (env.RUN_HEAD_BRANCH ?? \"\") === \"main\";",
+        "replace": "return true;"
+      }
+    ],
+    "test": "tests/fleet-daily/start.test.ts",
+    "expect": "red"
+  }
+]
