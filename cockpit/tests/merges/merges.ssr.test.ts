@@ -80,6 +80,9 @@ describe("the Merges board", () => {
     );
     expect(text(partial.querySelector('[role="alert"]'))).toContain("beta: 403");
     expect(partial.text).not.toContain("No pull request is waiting");
+    expect(text(partial.querySelector(".meta"))).toBe(
+      "0 pull requests found, but not everything could be read. Read from GitHub 2 minutes ago.",
+    );
     expect(partial.text).not.toContain("Every site with commits");
   });
 

@@ -1,0 +1,158 @@
+[
+  {
+    "id": "1-pending-reads-green",
+    "why": "A check still running counts as passed",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "...live.filter((r) => r.status !== \"completed\").map((r) => r.name),",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts", "tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2-ci-read-on-base",
+    "why": "CI is read on the base branch, not the PR's head commit",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "readCommit(gh, repo, headSha),",
+        "replace": "readCommit(gh, repo, pr.baseRef),"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "3-open-promotion-still-ahead",
+    "why": "A site with a promotion open is listed as staging ahead too",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "site === null || prs.some(isPromotion)",
+        "replace": "site === null"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "4-silent-required-check",
+    "why": "A required check that never reported is ignored",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "...missing.map((q) => q.context),",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "5-behind-reads-ready",
+    "why": "A PR behind its base sorts as ready",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "r.behindBy === null || r.behindBy > 0",
+        "replace": "r.behindBy === null"
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "6-failure-reads-empty",
+    "why": "No repository could be read, and the board says nothing waits",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "if (listed === 0) {",
+        "replace": "if (false) {"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "7-fork-gets-in",
+    "why": "A fork's PR with the hold words is listed",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "if (!pr.sameRepo) return null;",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts", "tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "8-bot-body-holds",
+    "why": "A bot's quoted release notes count as a hold",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "pr.byBot ? null : holdLine(pr.body)",
+        "replace": "holdLine(pr.body)"
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "9-no-staging-is-error",
+    "why": "A repo with no staging branch is reported as a failed read",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "if (err instanceof GitHubReadError && err.status === 404) return null;",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "10-failure-cached-long",
+    "why": "A troubled board is kept as long as a clean one",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "(clean ? BOARD_TTL_MS : TROUBLED_TTL_MS)",
+        "replace": "BOARD_TTL_MS"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "11-badge-silent-on-error",
+    "why": "The site page shows nothing when the board is unavailable",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/merges/view.ts",
+        "find": "return { text: `Merges not known. ${board.reason}`, quiet: true };",
+        "replace": "return null;"
+      }
+    ],
+    "test": ["cockpit/tests/merges/merges.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "12-partial-reads-as-zero",
+    "why": "A partial read with no rows still says nothing is waiting",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/merges/view.ts",
+        "find": "clean ? \"waiting on you\" : \"found, but not everything could be read\"",
+        "replace": "\"waiting on you\""
+      }
+    ],
+    "test": ["cockpit/tests/merges/merges.ssr.test.ts"],
+    "expect": "red"
+  }
+]

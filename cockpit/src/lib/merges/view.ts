@@ -154,7 +154,7 @@ export function buildMergesView(board: MergesBoard, now: Date): MergesView {
   const ago = agoInWords(board.readAt, now) ?? "at an unknown time";
   return {
     kind: "ok",
-    meta: `${plural(board.rows.length, "pull request")} waiting on you. Read from GitHub ${ago}.`,
+    meta: `${plural(board.rows.length, "pull request")} ${clean ? "waiting on you" : "found, but not everything could be read"}. Read from GitHub ${ago}.`,
     problems: board.problems.map((p) => p.text),
     groups: GROUPS.map((g) => ({
       ...g,
