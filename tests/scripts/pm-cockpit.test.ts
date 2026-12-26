@@ -177,8 +177,8 @@ describe("pm-cockpit — what the cockpit's own feed leaves out is still listed"
     const since = new Date(NOW.getTime() - 86_400_000).toISOString();
     const out = formatPmCockpit(buildPmCockpit({ ...base, prior }, NOW, since));
     expect(out).toContain("- NEW Reno Co · attention · /s/reno-co");
-    // The rise is midnight UTC on 10-07, which reads as the Pacific day before (#1798).
-    expect(out).toContain("1 Renovate PR failing CI (escalated 2026-10-06)");
+    const today = NOW.toISOString().slice(0, 10);
+    expect(out).toContain(`1 Renovate PR failing CI (escalated ${today})`);
   });
 
   it("a Watch item new since yesterday does not make an Attention row NEW (P1-78b)", () => {
@@ -573,8 +573,7 @@ describe("pm-cockpit --since", () => {
       ),
     );
     expect(out).toContain("- NEW Late Co · attention · /s/late-co");
-    // The escalation instant is 00:00Z on 10-06, which is 5pm Pacific on 10-05 (#1798).
-    expect(out).toContain("(escalated 2026-10-05)");
+    expect(out).toContain("(escalated 2026-10-06)");
   });
   it("compares a known instant as an instant: earlier on the since day, it is not NEW (#1798)", () => {
     const late = site({
@@ -619,7 +618,13 @@ describe("pm-cockpit --since", () => {
       "vuln:recWAIT": { metric: 1, firstFlaggedAt: "2026-10-06" },
       ...(day === null
         ? {}
-        : { "lighthouse:recBROKEN:performance": { metric: 40, firstFlaggedAt: day } }),
+        : {
+            "lighthouse:recBROKEN:performance": {
+              metric: 40,
+              firstFlaggedAt: day,
+              firstFlaggedTs: `${day}T07:40:00.000Z`,
+            },
+          }),
     });
     const morning1 = formatPmCockpit(
       buildPmCockpit(
@@ -640,6 +645,31 @@ describe("pm-cockpit --since", () => {
     expect(morning2).toContain("- Broken Co · attention · /s/broken-co");
     expect(morning2).not.toContain("NEW Broken Co");
     expect(morning2.split("\n")[0]).toContain(" new=0 ");
+  });
+
+  it("an item the digest first flagged after that day's pass is NEW on the next (#1798)", () => {
+    // 2026-12-16: the pass ran at 12:58Z and the late digest at 15:00Z.
+    const at = (firstFlaggedTs?: string) =>
+      formatPmCockpit(
+        buildPmCockpit(
+          inputs({
+            prior: {
+              ...PRIOR,
+              "lighthouse:recBROKEN:performance": {
+                metric: 40,
+                firstFlaggedAt: "2026-12-16",
+                ...(firstFlaggedTs === undefined ? {} : { firstFlaggedTs }),
+              },
+            },
+          }),
+          new Date("2026-12-17T12:50:00Z"),
+          "2026-12-16T12:58:11Z",
+        ),
+      );
+    expect(at("2026-12-16T15:00:00.000Z")).toContain("- NEW Broken Co");
+    expect(at("2026-12-16T07:40:00.000Z")).not.toContain("NEW Broken Co");
+    // Flagged before the instant was kept: shown again rather than never.
+    expect(at()).toContain("- NEW Broken Co");
   });
 
   it("marks an item first flagged on or after the since day, and not an older one", () => {
@@ -692,7 +722,7 @@ describe("pm-cockpit --since", () => {
     expect(out).toContain("Watch Co · /s/watch-co · Performance 80 (undated)");
   });
 
-  it("footnotes an undated cockpit-only Watch row, and says the other days are UTC (#1799)", () => {
+  it("footnotes an undated cockpit-only Watch row (#1799)", () => {
     const dw = site({ id: "recDW", name: "Deps Watch Co", url: "https://dw.example.com" });
     const out = formatPmCockpit(
       buildPmCockpit(
@@ -717,7 +747,7 @@ describe("pm-cockpit --since", () => {
     expect(out).toContain("Deps Watch Co · /s/deps-watch-co · ");
     expect(out).toContain("(undated)");
     expect(out).toContain(
-      "(undated): the digest never collects this kind, so it has no first-flagged day. Other first-flagged days are UTC dates.",
+      "(undated): the digest never collects this kind, so it has no first-flagged day.",
     );
   });
   it("prints no Watch footnote when every undated Watch row is an ordinary reason (#1799)", () => {
@@ -732,6 +762,15 @@ describe("pm-cockpit --since", () => {
     );
     expect(out).toContain("Watch Two · /s/watch-two · Performance 80 (undated)");
     expect(out).not.toContain("(undated): the digest never collects");
+    // Broken Co's row is not here, so nothing is dated and no line explains the days.
+    expect(out).not.toContain("Days are UTC dates");
+  });
+  it("says which calendar the days are on whenever a dated row prints (#1798)", () => {
+    const out = formatPmCockpit(buildPmCockpit(inputs(), NOW, "2026-10-05T00:00:00Z"));
+    expect(out).toContain("(first flagged ");
+    expect(out).toContain(
+      "Days are UTC dates, except a dead letter's escalation and a transitive vuln's, which are Pacific.",
+    );
   });
   it("lists a Setup-only site under Setup, never counted as watch (#672 step 2)", () => {
     const gaps = site({

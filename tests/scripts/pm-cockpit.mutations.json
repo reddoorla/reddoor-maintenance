@@ -31,8 +31,8 @@
     "edits": [
       {
         "file": "scripts/pm-cockpit.mts",
-        "find": "        r.rose !== false &&",
-        "replace": "        true &&"
+        "find": " || r.rose === false) return false;",
+        "replace": ") return false;"
       }
     ],
     "test": "tests/scripts/pm-cockpit.test.ts",
@@ -52,13 +52,13 @@
     "expect": "red"
   },
   {
-    "id": "5-first-morning-day-not-recorded",
-    "why": "#1798: a day on the since day reads NEW whatever the snapshot holds, so it is NEW again the next morning",
+    "id": "5-digest-instant-ignored",
+    "why": "#1798: the digest's own instant is dropped, so an item flagged before that day's pass is NEW again the next morning",
     "edits": [
       {
         "file": "scripts/pm-cockpit.mts",
-        "find": "    return r.day > sinceDay || (r.day === sinceDay && r.recorded !== true);",
-        "replace": "    return r.day >= sinceDay;"
+        "find": "...(Number.isFinite(flagged.getTime()) ? { at: flagged } : {}),",
+        "replace": ""
       }
     ],
     "test": "tests/scripts/pm-cockpit.test.ts",
@@ -66,7 +66,7 @@
   },
   {
     "id": "6-instant-printed-utc",
-    "why": "#1798: an instant prints as its UTC day, so a 00:00Z escalation reads a day late in Pacific terms",
+    "why": "#1798: a dead letter's or a transitive vuln's instant prints as its UTC day",
     "edits": [
       {
         "file": "scripts/pm-cockpit.mts",
@@ -101,6 +101,58 @@
       }
     ],
     "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "9-utc-day-printed-pacific",
+    "why": "a direct vuln's or Renovate PR's escalation prints a day short of its rule",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "return { ...escalatedAt(text, at), day: at.toISOString().slice(0, 10) };",
+        "replace": "return escalatedAt(text, at);"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "10-since-day-not-new",
+    "why": "a key flagged before the instant was kept is NEW on no morning when the digest ran after the pass",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "return r.day >= sinceDay;",
+        "replace": "return r.day > sinceDay;"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "11-no-days-line",
+    "why": "the two calendars go unexplained",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "out.push(\"\", DAYS_NOTE);",
+        "replace": "out.push();"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "12-digest-stamps-no-instant",
+    "why": "the stored snapshot never carries the instant",
+    "edits": [
+      {
+        "file": "src/reports/digest.ts",
+        "find": "dayKey, today.toISOString());",
+        "replace": "dayKey);"
+      }
+    ],
+    "test": "tests/reports/digest-run.test.ts",
     "expect": "red"
   }
 ]

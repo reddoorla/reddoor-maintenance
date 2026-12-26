@@ -526,6 +526,59 @@ describe("Mon 10-26, replayed", () => {
   });
 });
 
+describe("a Renovate PR's rise to Attention (#1774)", () => {
+  const statusOn = (days: number, metric = 1) =>
+    model([site({ renovateFailingCis: 1 })], {
+      prior: { "renovate:recS": { metric, firstFlaggedAt: daysAgo(days) } },
+    }).cards[0]!.items.find((i) => i.key === "renovate:recS")!.status;
+  it("is marked worse on the 7th day only", () => {
+    expect([6, 7, 8].map((d) => statusOn(d))).toEqual(["standing", "worse", "standing"]);
+  });
+  it("shows the WORSE badge that day", () => {
+    const m = model([site({ renovateFailingCis: 1 })], {
+      prior: { "renovate:recS": { metric: 1, firstFlaggedAt: daysAgo(7) } },
+    });
+    const chips = buildSitesView(m, NOW).cards[siteSlugOf("Solo")]!.chips;
+    expect(JSON.stringify(chips)).toContain("WORSE");
+  });
+});
+
+describe("critical-first never reads a Watch item (#1773)", () => {
+  it("a critical Watch item does not lift its Attention row above an older one", () => {
+    const transitive = {
+      module: "a",
+      severity: "critical" as const,
+      title: "",
+      cves: [],
+      url: null,
+      relationship: "transitive" as const,
+    };
+    const m = model(
+      [
+        site({
+          id: "recM",
+          name: "Mixed",
+          pScore: 60,
+          securityVulnsCritical: 1,
+          securityAdvisories: [transitive],
+        }),
+        site({ id: "recO", name: "Old", securityVulnsHigh: 1 }),
+      ],
+      {
+        prior: {
+          "vuln:recM": { metric: 1, firstFlaggedAt: daysAgo(12) },
+          "vuln:recO": { metric: 1, firstFlaggedAt: daysAgo(20) },
+        },
+      },
+    );
+    const rows = buildNeedsYouFeed(m).filter((r) => r.group === "attention");
+    expect(rows.map((r) => [r.siteName, r.hasCritical])).toEqual([
+      ["Old", false],
+      ["Mixed", false],
+    ]);
+  });
+});
+
 describe("review round 1 (P1-78b)", () => {
   it("a Watch-level item is one chip on the Sites row and one item on the site page, with no accept hint", () => {
     const m = model([site({ renovateFailingCis: 1 })]);

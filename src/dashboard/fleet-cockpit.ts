@@ -52,7 +52,15 @@ import {
 } from "../alerts/production-signals.js";
 import { diffAttention, type DigestSnapshot } from "../alerts/digest-state.js";
 import { markWaiting } from "../alerts/waiting.js";
-import { LEVEL_RANK, levelOf, withLevels, worstLevel, type Level } from "../alerts/ladder.js";
+import {
+  daysFlagged,
+  LEVEL_RANK,
+  levelOf,
+  RENOVATE_ATTENTION_DAYS,
+  withLevels,
+  worstLevel,
+  type Level,
+} from "../alerts/ladder.js";
 import { relativeTimeFromNow } from "./relative-time.js";
 import { isNetlifyAppUrl } from "../util/url.js";
 import {
@@ -661,7 +669,9 @@ export function buildNeedsYouFeed(model: CockpitModel): NeedsYouItem[] {
       );
       for (const it of worstFirst) {
         a.reasons.push(it.title);
-        if (it.severity === "critical") a.hasCritical = true;
+        // Never from a Watch item: a critical vuln Renovate is still fixing must not lift
+        // an Attention row above an older one (#1773).
+        if (it.severity === "critical" && itemLevel(it) !== "watch") a.hasCritical = true;
       }
       raise(a, card.tier);
       // The age of each level's oldest item: a Broken row is as old as its oldest
@@ -902,12 +912,9 @@ export function buildSiteAlarmContext(
       it.key !== GITHUB_SIGNALS_STALE_KEY &&
       it.key !== REGISTRATION_UNKNOWN_KEY,
   );
-  // #2409: an item that names another site row is not this site's (the same rule as
-  // the cockpit's card grouping).
-  const own = raw.filter((it) => it.siteId === undefined || it.siteId === site.id);
-  const { next } = diffAttention(own, priorSnapshot, now.toISOString().slice(0, 10));
+  const { next } = diffAttention(raw, priorSnapshot, now.toISOString().slice(0, 10));
   const items = withLevels(
-    markWaiting(own, next, now, Object.keys(priorSnapshot).length > 0),
+    markWaiting(raw, next, now, Object.keys(priorSnapshot).length > 0),
     next,
     now,
   )
@@ -922,6 +929,18 @@ export function buildSiteAlarmContext(
     setup,
   } = assignTier(site, items, now);
   return { tier, items, watchReasons, watchAcceptKeys, acceptedReasons, setup };
+}
+
+/** #1774: a red Renovate PR rises from Watch to Attention on its 7th day with no change in
+ *  its count, so the diff calls it standing. The cockpit marks that day "worse", as
+ *  markWaiting does for a vuln whose wait fails. Not in `withLevels`, which the digest shares:
+ *  its badges mean "since the last mail", and the item's first mail is NEW there (P1-78d). */
+function risenToday(it: AttentionItem, now: Date): AttentionItem {
+  return it.kind === "renovate" &&
+    it.status === "standing" &&
+    daysFlagged(it.firstFlaggedAt, now) === RENOVATE_ATTENTION_DAYS
+    ? { ...it, status: "worse" }
+    : it;
 }
 
 /**
@@ -1026,7 +1045,9 @@ export function buildCockpitModel(
     markWaiting(diffed.tagged, diffed.next, now, Object.keys(priorSnapshot).length > 0),
     diffed.next,
     now,
-  ).map(undated);
+  )
+    .map((it) => risenToday(it, now))
+    .map(undated);
 
   // Group by siteName (the collectors set siteName from the row). This relies on the
   // fleet-wide name→slug uniqueness invariant the /s/<slug> lookup already assumes; if
@@ -1035,6 +1056,8 @@ export function buildCockpitModel(
   // to a card that only shares its name; the rest group by name, as before.
   const bySite = new Map<string, AttentionItem[]>();
   const byId = new Map<string, AttentionItem[]>();
+  // Two buckets, one order: a card lists its items as they were collected.
+  const collectedAt = new Map(tagged.map((it, i) => [it, i]));
   for (const it of tagged) {
     if (it.waiting === true) continue;
     const bucket = it.siteId !== undefined ? byId : bySite;
@@ -1046,7 +1069,9 @@ export function buildCockpitModel(
 
   const cards: SiteCard[] = visible.map((site) => {
     const collected = [...(bySite.get(site.name) ?? []), ...(byId.get(site.id) ?? [])].sort(
-      (a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity],
+      (a, b) =>
+        SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+        collectedAt.get(a)! - collectedAt.get(b)!,
     );
     // A launch-period card carries only the piercing alarms: muted pre-launch noise
     // must not ride into the chips or the needs-you feed when a genuine alarm flips

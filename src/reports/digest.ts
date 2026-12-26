@@ -941,7 +941,7 @@ export async function runDigest(
     // #609: the prior snapshot is Turso's digest_state row.
     const prior = await (options.digestState?.read ?? readDigestStateFromDb)();
     const dayKey = digestDateKey(today);
-    const diffed = diffAttention(collected, prior, dayKey);
+    const diffed = diffAttention(collected, prior, dayKey, today.toISOString());
     const next = diffed.next;
     // The operator hears about an item only once waiting on its own fix has failed
     // (markWaiting: a vuln Renovate exhausted, or one that outlived its lock-file

@@ -891,6 +891,22 @@ describe("runDigest", () => {
     expect(snap["vuln:rec_site_acme"]!.exhausted).toBeUndefined();
   });
 
+  it("stores the run's instant on an item it flags for the first time (#1798)", async () => {
+    const { client } = captureClient();
+    const store = memoryDigestState({ "noop:x": { metric: 1, firstFlaggedAt: "2026-10-01" } });
+    await runDigest({
+      digestState: store,
+      ...io({ Reports: [], Websites: [vulnSiteRow({ "Security Auto-Fix Attempts": 1 })] }),
+      resend: client,
+      baseUrl: "https://reddoor-maintenance.netlify.app",
+      now: new Date("2026-10-05T09:23:00Z"),
+    });
+    expect((await store.read())["vuln:rec_site_acme"]).toMatchObject({
+      firstFlaggedAt: "2026-10-05",
+      firstFlaggedTs: "2026-10-05T09:23:00.000Z",
+    });
+  });
+
   async function digestWithDirectVuln(firstFlaggedAt: string) {
     const { client, captured } = captureClient();
     await runDigest({
