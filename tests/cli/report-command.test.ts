@@ -994,7 +994,7 @@ describe("draftDueReports — P1-117 early drafts", () => {
     const { res, calls } = await redateRun(over, [readyRow()]);
     expect(calls).toEqual([]);
     expect(res.output).toContain(
-      `• due date 2026-06-01 → ${to}: Acme Co Maintenance — left as it is: a waiting draft moves one month at most, so it sends on 2026-06-01 once approved`,
+      `• due date 2026-06-01 → ${to}: Acme Co Maintenance — left as it is: a waiting draft moves only to the month before or after, so it sends on 2026-06-01\n`,
     );
     expect(res.code).toBe(0);
   });

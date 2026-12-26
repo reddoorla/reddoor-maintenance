@@ -890,8 +890,8 @@ export async function draftDueReports(
  *    month is not the one before or after the row's, the draft is left as it is and
  *    the run says so: carried months out, a ready Testing report would keep every
  *    Maintenance report for the site from being drafted until it was sent, and an
- *    approval would send this month's numbers then. A send mid-cycle or a Testing push into another month
- *    is not a move of this draft but of the cycle after it.
+ *    approval would send this month's numbers then. A send mid-cycle or a Testing push
+ *    into another month is not a move of this draft but of the cycle after it.
  *
  * The new date may be today or earlier (an anchor moved back): it is taken as
  * it is, as a half-made row's is in the draft loop, and the row is then due as
@@ -936,7 +936,7 @@ function planRedates(
         if (!dueFromReportDay(site, reports, type, next)) continue;
         if (Math.abs(monthsBetween(row.period, period)) > 1) {
           lines.push(
-            `• due date ${row.dueOn} → ${to}: ${site.name} ${type} — left as it is: a waiting draft moves one month at most, so it sends on ${row.dueOn} once approved`,
+            `• due date ${row.dueOn} → ${to}: ${site.name} ${type} — left as it is: a waiting draft moves only to the month before or after, so it sends on ${row.dueOn}${row.approvedToSend ? "" : " once approved"}`,
           );
           continue;
         }
@@ -1035,7 +1035,7 @@ async function redateReadyRow(
   }
   if (ours) row.unapprovedBy = by;
   const after = took ? `${took}, but ` : "";
-  const kept = `its date and preview are unchanged; the next nightly tries again only while it is still held (before ${from}) and not approved again`;
+  const kept = `its date and preview are unchanged; the next nightly tries again only while it is still held (before ${from})${ours ? " and not approved again" : ""}`;
   let result: { status: string; stored: boolean };
   try {
     result = await deps.redate.rerender(row.id, { from, to }, { by, ours });
