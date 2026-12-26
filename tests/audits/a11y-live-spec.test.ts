@@ -22,6 +22,7 @@ import { a11yAudit } from "../../src/audits/a11y.js";
 import { freezeMotion } from "../../src/audits/util/freeze-motion.js";
 import {
   hideTextPaint,
+  forceTextPaint,
   ownTextRegions,
   restoreTextPaint,
 } from "../../src/audits/util/contrast-equal.js";
@@ -950,9 +951,11 @@ const UNSURE = `<p id="gradient-text" style="background-image: linear-gradient(#
  * whose text rects run past the box though nothing paints there; round 4's
  * overflow check named each `overflow` and passed it. And white text in a
  * same-origin frame, which the pixel check does not resolve: it stays
- * reported, never dropped for want of an element.
+ * reported, never dropped for want of an element. #2332's: white text its
+ * PARENT clips, and white text scrolled out of its own box, which a visitor
+ * can scroll back to (each passed as `overflow`).
  */
-const INVISIBLE = `<p><a id="same-text" href="mailto:hello@example.com" style="color: #fff">${T}</a></p><p id="black-band" style="background: #000; color: #000">${T}</p><p id="bare-transparent" style="color: transparent">${T}</p><p id="half-white" style="color: rgba(255, 255, 255, 0.5)">${T}</p><p id="white-fill" style="color: transparent; -webkit-text-fill-color: #fff">${T}</p><p id="no-fill" style="color: #000; -webkit-text-fill-color: transparent">${T}</p><p id="mid-tone" style="background: #777; color: #777">${T}</p><p id="mixed" style="color: #fff">${T} <a href="/more" style="color: #00c">a visible link</a></p><p><a id="icon-link" href="mailto:hello@example.com" style="color: #fff">Email us here <span style="display: inline-block; background: #000; border-radius: 50%"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg></span></a></p><label>Email <input id="empty-field" type="email" style="color: #fff; background: #fff; border: 1px solid #000"></label><div style="width: 300px"><p id="truncated" style="color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100px">A very long ellipsis text that overflows</p><p id="clamped" style="color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; width: 150px">${T} ${T}</p><p id="fixed-height" style="color: #fff; overflow: hidden; height: 40px; width: 150px">${T} ${T}</p></div><iframe id="same-frame" title="Same-origin frame" srcdoc="<p style='color: #fff'>${T}</p>"></iframe><p>Before the host.</p><div id="shadow-host"></div><script>document.getElementById("shadow-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-text" style="color: #fff">${T}</p>';</script>`;
+const INVISIBLE = `<p><a id="same-text" href="mailto:hello@example.com" style="color: #fff">${T}</a></p><p id="black-band" style="background: #000; color: #000">${T}</p><p id="bare-transparent" style="color: transparent">${T}</p><p id="half-white" style="color: rgba(255, 255, 255, 0.5)">${T}</p><p id="white-fill" style="color: transparent; -webkit-text-fill-color: #fff">${T}</p><p id="no-fill" style="color: #000; -webkit-text-fill-color: transparent">${T}</p><p id="mid-tone" style="background: #777; color: #777">${T}</p><p id="mixed" style="color: #fff">${T} <a href="/more" style="color: #00c">a visible link</a></p><p><a id="icon-link" href="mailto:hello@example.com" style="color: #fff">Email us here <span style="display: inline-block; background: #000; border-radius: 50%"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg></span></a></p><label>Email <input id="empty-field" type="email" style="color: #fff; background: #fff; border: 1px solid #000"></label><div style="width: 300px"><p id="truncated" style="color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100px">A very long ellipsis text that overflows</p><p id="clamped" style="color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; width: 150px">${T} ${T}</p><p id="fixed-height" style="color: #fff; overflow: hidden; height: 40px; width: 150px">${T} ${T}</p><div style="overflow: hidden; width: 100px"><p id="ancestor-clip" style="color: #fff; white-space: nowrap; width: 100px">A very long white title that overflows</p></div><div id="scrolled-white" tabindex="0" style="color: #fff; overflow-y: auto; height: 40px; width: 150px">Own text<div style="height: 600px"></div></div></div><script>document.getElementById("scrolled-white").scrollTop = 300;</script><iframe id="same-frame" title="Same-origin frame" srcdoc="<p style='color: #fff'>${T}</p>"></iframe><p>Before the host.</p><div id="shadow-host"></div><script>document.getElementById("shadow-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-text" style="color: #fff">${T}</p>';</script>`;
 const SITE_Q: SiteConfig = {
   pages: {
     "/dev/a11y-fixtures": plainPage("Fixtures"),
@@ -994,11 +997,30 @@ const SITE_Q: SiteConfig = {
  *   - Review round 6: legible white text its own box clips (an ellipsis, a
  *     fixed-height excerpt, `overflow-x: clip` alone, which clips one axis:
  *     judged on what shows, so drawn); and white text scrolled out of a
- *     scrolling row, none of it left in the box to compare (named
- *     `overflow`, not judged: compared over nothing, it read invisible).
+ *     scrolling row, none of it left in the box to compare (compared over
+ *     nothing, it read invisible): scrolled back to and judged (#2332).
  */
-const VISIBLE = `<h2 id="outline-text" style="font-size: 48px; color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><h2 id="stroke-over-color" style="font-size: 48px; color: #000; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><p id="clipped-text" style="background-color: #c00; -webkit-background-clip: text; background-clip: text; color: transparent">${T}</p><div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -10"><div style="position: absolute; top: -10vh; left: -10vw; width: 125vw; height: 125vh"><div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(ellipse 115% 115% at 75% 5%, hsl(210, 100%, 40%) 0%, hsl(230, 100%, 20%) 60%)"></div></div></div><p id="over-gradient" style="color: #fff">${T}</p><p id="own-fill" style="color: #fff; -webkit-text-fill-color: #fff">${T}</p><div id="shadow-visible-host"></div><script>document.getElementById("shadow-visible-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-visible" style="color: #fff">${T}</p>';</script><label id="guests-label" style="color: #fff">Guests <input id="empty-number" type="number" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label><label id="name-label" style="color: #fff">Name <input id="empty-over-gradient" type="text" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label><div style="width: 300px"><p id="truncated-visible" style="color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100px">A very long ellipsis text that overflows</p><p id="fixed-height-visible" style="color: #fff; overflow: hidden; height: 40px; width: 150px">${T} ${T}</p><p id="x-clip-visible" style="color: #fff; white-space: nowrap; overflow-x: clip; width: 100px">A very long clipped text that overflows</p><div id="scrolled-out" tabindex="0" style="color: #fff; overflow-x: auto; white-space: nowrap; width: 150px">Own text<span style="display: inline-block; width: 600px"></span></div></div><script>document.getElementById("scrolled-out").scrollLeft = 400;</script><p id="overflowing" style="color: #fff; height: 2px; margin: 0; line-height: normal">${T}</p>`;
+const VISIBLE = `<h2 id="outline-text" style="font-size: 48px; color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><h2 id="stroke-over-color" style="font-size: 48px; color: #000; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px #000">${T}</h2><p id="clipped-text" style="background-color: #c00; -webkit-background-clip: text; background-clip: text; color: transparent">${T}</p><div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -10"><div style="position: absolute; top: -10vh; left: -10vw; width: 125vw; height: 125vh"><div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(ellipse 115% 115% at 75% 5%, hsl(210, 100%, 40%) 0%, hsl(230, 100%, 20%) 60%)"></div></div></div><p id="over-gradient" style="color: #fff">${T}</p><p id="own-fill" style="color: #fff; -webkit-text-fill-color: #fff">${T}</p><div id="shadow-visible-host"></div><script>document.getElementById("shadow-visible-host").attachShadow({ mode: "open" }).innerHTML = '<p id="shadow-visible" style="color: #fff">${T}</p>';</script><label id="guests-label" style="color: #fff">Guests <input id="empty-number" type="number" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label><label id="name-label" style="color: #fff">Name <input id="empty-over-gradient" type="text" style="color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, 0.3)"></label><div style="width: 300px"><p id="truncated-visible" style="color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100px">A very long ellipsis text that overflows</p><p id="fixed-height-visible" style="color: #fff; overflow: hidden; height: 40px; width: 150px">${T} ${T}</p><p id="x-clip-visible" style="color: #fff; white-space: nowrap; overflow-x: clip; width: 100px">A very long clipped text that overflows</p><div style="overflow: hidden; width: 100px"><p id="ancestor-clip-visible" style="color: #fff; white-space: nowrap; width: 100px">A very long white title that overflows</p></div><div id="scrolled-out" tabindex="0" style="color: #fff; overflow-x: auto; white-space: nowrap; width: 150px">Own text<span style="display: inline-block; width: 600px"></span></div></div><script>document.getElementById("scrolled-out").scrollLeft = 400;</script><p id="overflowing" style="color: #fff; height: 2px; margin: 0; line-height: normal">${T}</p>`;
 const WILLIAMSON_HOME = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home hero</title><style>body { margin: 0; background: #fff; color: #111; font: 16px/1.5 sans-serif; }</style></head><body><header style="pointer-events: none; position: fixed; left: 0; right: 0; top: 0; z-index: 50; height: 120px"><div style="pointer-events: auto; display: flex; justify-content: space-between; max-width: 1280px; margin: 0 auto; padding: 0 10px; transform: translateY(1px)"><nav aria-label="Main" style="padding: 32px 0 32px 32px"><ul style="display: flex; list-style: none; margin: 0; padding: 0"><li><a id="nav-link" href="/projects" style="display: block; margin: 0 8px; padding: 8px; white-space: nowrap; color: #fff">Projects</a></li></ul></nav></div></header><section style="position: relative; height: 45vh"><img alt="" src="/hero.svg" style="position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover"></section><main><h1>Home hero</h1><p>${T}</p><div style="height: 3000px"></div></main></body></html>`;
+/**
+ * #2331: a page whose own script moves it between axe's reading and the pixel
+ * check. White text over Revogen's fixed gradient, legible, and then a timed
+ * popup covers it (`popup`: hiding the text changes nothing, so it read
+ * invisible and failed) or its slider carries it off the track (`slide`). The
+ * move is made when the check scrolls to the top, the first page call after
+ * axe's own script is in the window, so it never races the reading.
+ */
+const movesAfterAxe = (move: string): string =>
+  sitePage(
+    "Moves",
+    `<div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -10"><div style="position: absolute; top: -10vh; left: -10vw; width: 125vw; height: 125vh"><div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(ellipse 115% 115% at 75% 5%, hsl(210, 100%, 40%) 0%, hsl(230, 100%, 20%) 60%)"></div></div></div><div style="overflow: hidden"><p id="moved" style="color: #fff">${T}</p></div><script>const scroll = window.scrollTo.bind(window); let moved = false; window.scrollTo = (...a) => { if (window.axe && !moved) { moved = true; ${move} } scroll(...a); };</script>`,
+  );
+const POPUP = movesAfterAxe(
+  `const d = document.createElement("div"); d.style.cssText = "position: fixed; inset: 0; background: #fff; z-index: 99"; document.body.append(d);`,
+);
+const SLIDE = movesAfterAxe(
+  `document.getElementById("moved").style.transform = "translateX(-3000px)";`,
+);
 const SITE_K: SiteConfig = {
   pages: {
     "/dev/a11y-fixtures": plainPage("Fixtures"),
@@ -1006,11 +1028,13 @@ const SITE_K: SiteConfig = {
     "/": plainPage("Home"),
     "/contact": sitePage("Contact", `<p id="plain-text">${T}</p>${UNSURE}${VISIBLE}`),
     "/home-hero": WILLIAMSON_HOME,
+    "/popup": POPUP,
+    "/slide": SLIDE,
     // The hero photo: a data: URL would be refused by the fixture's img-src
     // 'self', and the nav would then truly sit over white.
     "/hero.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#123456"/></svg>`,
   },
-  a11yRoutes: ["/contact", "/home-hero"],
+  a11yRoutes: ["/contact", "/home-hero", "/popup", "/slide"],
 };
 
 /** A site with nothing to fail and one route whose reveal pass cannot finish. */
@@ -1646,6 +1670,8 @@ describe("audits/a11y — text the same colour as its ground fails, run for real
     "#truncated",
     "#clamped",
     "#fixed-height",
+    "#ancestor-clip",
+    "#scrolled-white",
     "#same-frame p",
     "#shadow-host,#shadow-text",
   ];
@@ -1670,11 +1696,19 @@ describe("audits/a11y — text the same colour as its ground fails, run for real
 
   it("names the count, the colours axe measured at 1:1 and the remedy on the summary line", () => {
     expect(equal?.summary).toContain(
-      `contrast-equal on /contact (${INVISIBLE_TARGETS.length} element(s) the same colour as the background behind them (1:1 contrast: #ffffff on #ffffff, #000000 on #000000`,
+      `contrast-equal on /contact (${INVISIBLE_TARGETS.length - 1} element(s) the same colour as the background behind them (1:1 contrast: #ffffff on #ffffff, #000000 on #000000`,
     );
     expect(equal?.summary).toContain(
-      "so they cannot be seen — give the text a colour that contrasts with that background)",
+      "so they cannot be seen — give the text a colour that contrasts with that background; 1 more element(s) axe measured at 1:1 that the pixel check could not confirm (1 in a frame) — look at each)",
     );
+    // The artifact says which one (#2330).
+    const nodes = violationsOf(equal)[0]?.nodes as Array<{
+      target?: string[];
+      unconfirmed?: string;
+    }>;
+    expect(
+      nodes.filter((n) => n.unconfirmed).map((n) => [n.target?.join(" "), n.unconfirmed]),
+    ).toEqual([["#same-frame p", "unresolved"]]);
   });
 
   it("passes text axe is merely unsure of, and visible text it measured at 1:1", () => {
@@ -1702,9 +1736,12 @@ describe("audits/a11y — text the same colour as its ground fails, run for real
       "/contact #truncated-visible drawn",
       "/contact #fixed-height-visible drawn",
       "/contact #x-clip-visible drawn",
-      "/contact #scrolled-out overflow",
+      "/contact #ancestor-clip-visible drawn",
+      "/contact #scrolled-out drawn",
       "/contact #overflowing overflow",
       "/home-hero #nav-link drawn",
+      "/popup #moved unsettled",
+      "/slide #moved overflow",
     ]);
   });
 });
@@ -1768,7 +1805,7 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
         await page.goto("http://fixture.test/");
       }
       reads[mode] = await page.evaluate(
-        ([hideSrc, restoreSrc, regionsSrc]) => {
+        ([hideSrc, restoreSrc, regionsSrc, forceSrc]) => {
           const regionsOf = new Function(`return (${regionsSrc});`)() as typeof ownTextRegions;
           const node = document.getElementById("node")!;
           const word = document.createRange();
@@ -1804,6 +1841,7 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
           };
           const hide = new Function(`return (${hideSrc});`)() as typeof hideTextPaint;
           const restore = new Function(`return (${restoreSrc});`)() as typeof restoreTextPaint;
+          const force = new Function(`return (${forceSrc});`)() as typeof forceTextPaint;
           const pick = (id: string) => {
             const c = window.getComputedStyle(document.getElementById(id)!);
             return {
@@ -1829,6 +1867,8 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
           const hidden: Record<string, ReturnType<typeof pick>> = {};
           const saved1 = hide(document.getElementById("node")!);
           for (const id of ["node", "child", "clip", "sibling"]) hidden[id] = pick(id);
+          force(document.getElementById("node")!, "rgb(0, 128, 0)");
+          hidden.forced = pick("node");
           restore(saved1);
           const saved2 = hide(document.getElementById("bare")!);
           for (const id of ["bare", "bold", "plain-parent"]) hidden[id] = pick(id);
@@ -1842,7 +1882,12 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
             hidden,
           };
         },
-        [hideTextPaint.toString(), restoreTextPaint.toString(), ownTextRegions.toString()],
+        [
+          hideTextPaint.toString(),
+          restoreTextPaint.toString(),
+          ownTextRegions.toString(),
+          forceTextPaint.toString(),
+        ],
       );
       await page.close();
     }
@@ -1865,6 +1910,10 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
           shadow: "none",
         });
       }
+      expect(read?.hidden.forced).toMatchObject({
+        color: "rgb(0, 128, 0)",
+        fill: "rgb(0, 128, 0)",
+      });
       expect(read?.hidden.clip).toMatchObject({ bgImage: "none", bgColor: clear });
     });
 

@@ -3389,6 +3389,20 @@ describe("audits/a11y — the #2322 detection's pure pieces", () => {
     );
   });
 
+  // #2330: a node the pixels could not judge is not a measured defect, and says so.
+  it("counts the nodes the pixel check could not confirm apart, with why", () => {
+    const framed = { ...same("#f"), target: ["iframe", "p"], unconfirmed: "unresolved" as const };
+    const gone = { ...same("#g"), unconfirmed: "unresolved" as const };
+    const errored = { ...same("#e"), unconfirmed: "error" as const };
+    expect(contrastEqualHelp([same("#a"), framed, gone, errored, errored])).toBe(
+      "1 element(s) the same colour as the background behind them (1:1 contrast: #ffffff on #ffffff), so they cannot be seen — give the text a colour that contrasts with that background; 4 more element(s) axe measured at 1:1 that the pixel check could not confirm (1 in a frame, 1 not found again, 2 its check errored) — look at each",
+    );
+    // None confirmed: nothing says it cannot be seen.
+    expect(contrastEqualHelp([framed])).toBe(
+      "1 element(s) axe measured at 1:1: #ffffff on #ffffff that the pixel check could not confirm (1 in a frame) — look at each",
+    );
+  });
+
   // Injected with toString(), so it must not lean on anything outside itself.
   it("each piece survives serialization into the spec", () => {
     const revivedDetect = new Function(
@@ -3549,7 +3563,8 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
 
   /**
    * A page whose one element's three screenshots are given, recording what
-   * screenEqualNode asked of it. `shots` entries that are Errors throw.
+   * screenEqualNode asked of it. `shots` entries that are Errors throw; one
+   * asked for past the last is `loud`.
    */
   function fakePage(
     shots: Array<Uint8Array | Error>,
@@ -3569,9 +3584,11 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     };
     const node = field ?? { tagName: "P", value: "" };
     const el = {
-      evaluate: async <R>(fn: (e: Element) => R) => fn(node as unknown as Element),
+      evaluate: async <R, A>(fn: (e: Element, arg: A) => R, arg?: A) =>
+        fn(node as unknown as Element, arg as A),
       screenshot: async () => {
-        const s = shots[shot++];
+        // Past the shots given: the text forced to show, every pixel changed.
+        const s = shots[shot++] ?? loud;
         log.push(field ? `shot:${field.value}` : "shot");
         if (s instanceof Error) throw s;
         return s!;
@@ -3580,6 +3597,7 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
         log.push(`hide:${fn.name}`);
         return paint;
       },
+      scrollIntoViewIfNeeded: async () => undefined,
       dispose: async () => void disposed.push("element"),
     };
     const page = {
@@ -3602,22 +3620,30 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     restoreTextPaint: function restoreTextPaint() {},
     samePixels,
     ownTextRegions: () => ({ regions: null, overflows: false }),
+    forceTextPaint: function forceTextPaint() {},
+    scrollToOwnText: () => null,
     inflate,
     tolerance: EQUAL_PIXEL_TOLERANCE,
     timeout: 5000,
   };
   const plain = png(4, pixels(4, 3));
   const text = png(4, pixels(4, 3, 3, { at: 7, by: 40 }));
+  const loud = png(
+    4,
+    pixels(4, 3).map((row) => row.map((v) => 255 - v)),
+  );
 
   it("reports a node whose text changes nothing when hidden: invisible", async () => {
     const f = fakePage([text, text, text]);
     expect(await screenEqualNode(f.page, ["#same"], deps)).toBe("invisible");
-    // Two painted shots before anything is touched; nothing after the restore.
+    // Two painted shots before anything is touched, one hidden, one with the
+    // text forced to show; nothing after the restore.
     expect(f.log).toEqual([
       "top",
       "shot",
       "shot",
       "hide:hideTextPaint",
+      "shot",
       "shot",
       "restore:restoreTextPaint",
     ]);
@@ -3656,9 +3682,34 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     // The change is at (2, 0), outside the text's region: not the text.
     const f = fakePage([text, text, plain]);
     expect(await screenEqualNode(f.page, ["#icon"], spyDeps)).toBe("invisible");
-    expect(regions).toEqual([[[0, 1, 4, 2]], [[0, 1, 4, 2]]]);
-    // Both comparisons, the unsettled one too, at the measured tolerance.
-    expect(tolerances).toEqual([EQUAL_PIXEL_TOLERANCE, EQUAL_PIXEL_TOLERANCE]);
+    expect(regions).toEqual([[[0, 1, 4, 2]], [[0, 1, 4, 2]], [[0, 1, 4, 2]]]);
+    // All three comparisons, the unsettled one too, at the measured tolerance.
+    expect(tolerances).toEqual(Array(3).fill(EQUAL_PIXEL_TOLERANCE));
+  });
+
+  // #2332: text scrolled out of its own scroller is judged where a visitor can read it.
+  it("measures after the scroll to the node's own text, and scrolls it back at the end", async () => {
+    const field = Object.assign(
+      { tagName: "DIV", value: "", at: [400, 0] },
+      { scrollTo: (o: { left: number; top: number }) => void (field.at = [o.left, o.top]) },
+    );
+    const measuredAt: number[][] = [];
+    const scrolling = {
+      ...deps,
+      scrollToOwnText: () => {
+        field.at = [0, 0];
+        return [400, 0] as [number, number];
+      },
+      ownTextRegions: () => {
+        measuredAt.push(field.at);
+        return { regions: null, overflows: false };
+      },
+    };
+    expect(
+      await screenEqualNode(fakePage([text, text, text], { field }).page, ["#row"], scrolling),
+    ).toBe("invisible");
+    expect(measuredAt).toEqual([[0, 0]]);
+    expect(field.at).toEqual([400, 0]);
   });
 
   it("names a node whose text paints outside its own box, without judging it", async () => {
@@ -3675,6 +3726,7 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     const f = fakePage([text, text, text], { field });
     expect(await screenEqualNode(f.page, ["#email"], deps)).toBe("invisible");
     expect(f.log.filter((l) => l.startsWith("shot"))).toEqual([
+      "shot:Mg Wy 0",
       "shot:Mg Wy 0",
       "shot:Mg Wy 0",
       "shot:Mg Wy 0",
@@ -3712,13 +3764,13 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     const number = digitsOnly(/^\d+$/);
     const f = fakePage([text, text, text], { field: number });
     await screenEqualNode(f.page, ["#guests"], deps);
-    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual(["shot:80", "shot:80", "shot:80"]);
+    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual(Array(4).fill("shot:80"));
     expect(number.value).toBe("");
     // A date field takes neither: judged on what it draws, never written.
     const date = digitsOnly(/^\d{4}-\d{2}-\d{2}$/);
     const g = fakePage([text, text, text], { field: date });
     await screenEqualNode(g.page, ["#when"], deps);
-    expect(g.log.filter((l) => l.startsWith("shot"))).toEqual(["shot:", "shot:", "shot:"]);
+    expect(g.log.filter((l) => l.startsWith("shot"))).toEqual(Array(4).fill("shot:"));
   });
 
   it("drops a node whose text changes the pixels: drawn", async () => {
@@ -3732,6 +3784,19 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     expect(await screenEqualNode(f.page, ["#carousel"], deps)).toBe("unsettled");
     // Decided before the paint is touched.
     expect(f.log).toEqual(["top", "shot", "shot"]);
+  });
+
+  // #2331: a popup over the node, or a slider that carried it away.
+  it("names a node whose text cannot be made to show, black or white: unsettled", async () => {
+    const colours: string[] = [];
+    const recording = { ...deps, forceTextPaint: (_: Element, c: string) => void colours.push(c) };
+    const covered = fakePage([text, text, text, text, text]);
+    expect(await screenEqualNode(covered.page, ["#covered"], recording)).toBe("unsettled");
+    expect(colours).toEqual(["#000", "#fff"]);
+    expect(covered.log.at(-1)).toBe("restore:restoreTextPaint");
+    // Black text on black shows nothing until it is white.
+    const onBlack = fakePage([text, text, text, text]);
+    expect(await screenEqualNode(onBlack.page, ["#black"], deps)).toBe("invisible");
   });
 
   it("resolves the target's one entry whole: a shadow path is walked, never joined", async () => {

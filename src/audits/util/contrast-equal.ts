@@ -49,6 +49,8 @@ export type AxeEqualNode = {
   any?: AxeCheck[];
   all?: AxeCheck[];
   none?: AxeCheck[];
+  /** Set by the spec on a node it reports without the pixels' confirmation. */
+  unconfirmed?: "unresolved" | "error";
 };
 
 /**
@@ -278,7 +280,10 @@ export type TextRegion = [number, number, number, number];
  * value fills the box), so the whole box is compared. `overflows` when any of
  * its text paints outside its own box (text spilling from a box 2px tall):
  * the element's screenshot cannot show that text, and compared over what is
- * left, legible text read as invisible (#2322 review, round 4). Also when none
+ * left, legible text read as invisible (#2322 review, round 4). Text an
+ * ancestor clips paints nothing past that ancestor's edge, so only what is
+ * left of it there is asked (#2332: a card with `overflow: hidden` round a
+ * `nowrap` heading, white on white, passed as `overflow`). Also when none
  * of its text is left inside its box (scrolled out of a scrolling row): with
  * nothing to compare, any text read as invisible (#2322 review, round 6).
  *
@@ -307,6 +312,48 @@ export function ownTextRegions(el: Element): {
   // (#2322 review, round 5).
   const clipsX = style.overflowX !== "visible";
   const clipsY = style.overflowY !== "visible";
+  // What the ancestors leave of it, in the viewport's coordinates. A box
+  // positioned out of an ancestor's flow is not clipped by its `overflow`,
+  // only by its clip-path. `<body>` and `<html>` hand their overflow to the
+  // viewport, and an inline or `display: contents` box has none.
+  let clipLeft = -Infinity;
+  let clipTop = -Infinity;
+  let clipRight = Infinity;
+  let clipBottom = Infinity;
+  let position = style.position;
+  for (let below: Element = el; ;) {
+    const root = below.getRootNode();
+    const up: Element | null =
+      below.assignedSlot ?? below.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    if (!up || up === document.body || up === document.documentElement) break;
+    below = up;
+    const s = window.getComputedStyle(up);
+    if (s.display === "contents" || s.display === "inline") continue;
+    const paintContained = /paint|strict|content/.test(s.contain);
+    const holdsFixed =
+      s.transform !== "none" ||
+      s.perspective !== "none" ||
+      s.filter !== "none" ||
+      paintContained ||
+      /transform|perspective|filter/.test(s.willChange);
+    const inFlow =
+      position === "fixed"
+        ? holdsFixed
+        : position === "absolute"
+          ? holdsFixed || s.position !== "static"
+          : true;
+    const all = s.clipPath !== "none" || (inFlow && paintContained);
+    const r = up.getBoundingClientRect();
+    if (all || (inFlow && s.overflowX !== "visible")) {
+      clipLeft = Math.max(clipLeft, r.left);
+      clipRight = Math.min(clipRight, r.right);
+    }
+    if (all || (inFlow && s.overflowY !== "visible")) {
+      clipTop = Math.max(clipTop, r.top);
+      clipBottom = Math.min(clipBottom, r.bottom);
+    }
+    if (inFlow) position = s.position;
+  }
   let ownRects = 0;
   for (const node of Array.from(el.childNodes)) {
     const content = node.textContent ?? "";
@@ -315,8 +362,15 @@ export function ownTextRegions(el: Element): {
     const range = document.createRange();
     range.setStart(node, start);
     range.setEnd(node, content.trimEnd().length);
-    for (const r of Array.from(range.getClientRects())) {
+    for (const whole of Array.from(range.getClientRects())) {
       ownRects++;
+      const r = {
+        left: Math.max(whole.left, clipLeft),
+        top: Math.max(whole.top, clipTop),
+        right: Math.min(whole.right, clipRight),
+        bottom: Math.min(whole.bottom, clipBottom),
+      };
+      if (r.right <= r.left || r.bottom <= r.top) continue;
       if (
         (!clipsX && (r.left < box.left - 1 || r.right > box.right + 1)) ||
         (!clipsY && (r.top < box.top - 1 || r.bottom > box.bottom + 1))
@@ -336,13 +390,46 @@ export function ownTextRegions(el: Element): {
       regions.push([
         (r.left - box.left - pad) * scale,
         (r.top - box.top - pad) * scale,
-        (r.width + 2 * pad) * scale,
-        (r.height + 2 * pad) * scale,
+        (r.right - r.left + 2 * pad) * scale,
+        (r.bottom - r.top + 2 * pad) * scale,
       ]);
     }
   }
   if (ownRects > 0 && regions.length === 0) overflows = true;
   return { regions: regions.length > 0 ? regions : null, overflows };
+}
+
+/**
+ * Scroll an element's own scroller to its own text, in the page, when all of
+ * that text is scrolled out of it: a visitor can scroll back to it, so it is
+ * judged there (#2332). Returns the offsets to put back, or null when it
+ * changed nothing. A box a visitor cannot scroll (`hidden`, `clip`) is left.
+ */
+export function scrollToOwnText(el: Element): [number, number] | null {
+  const style = window.getComputedStyle(el);
+  const scrolls = /auto|scroll/;
+  if (!scrolls.test(style.overflowX) && !scrolls.test(style.overflowY)) return null;
+  const box = el.getBoundingClientRect();
+  let first: DOMRect | null = null;
+  for (const node of Array.from(el.childNodes)) {
+    if (node.nodeType !== 3 || (node.textContent ?? "").trim() === "") continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const r of Array.from(range.getClientRects())) {
+      if (r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom) {
+        return null;
+      }
+      first ??= r;
+    }
+  }
+  if (!first) return null;
+  const before: [number, number] = [el.scrollLeft, el.scrollTop];
+  el.scrollTo({
+    left: before[0] + (scrolls.test(style.overflowX) ? first.left - box.left : 0),
+    top: before[1] + (scrolls.test(style.overflowY) ? first.top - box.top : 0),
+    behavior: "instant",
+  });
+  return before;
 }
 
 /** What the pixel check found for one 1:1 node. Only `invisible`,
@@ -357,7 +444,7 @@ export type EqualVerdict =
 /**
  * How long one run may spend confirming 1:1 nodes by pixels, all routes
  * together. The spec is one Playwright test with a 5-minute timeout for every
- * route, and each node costs about 210 ms (three screenshots; 300 nodes took
+ * route, and each node costs about 210 ms (three screenshots, four or five for one that reads invisible; 300 nodes took
  * 62.4 s on a bare page, #2322 review round 3). Revogen's production pages
  * hold about 500 such nodes. A node past the budget is `unchecked`: named,
  * not failed, and the audit warns, so it is never read as clean.
@@ -377,10 +464,21 @@ export function describeEqualUnchecked(records: Array<{ route: string; reason: s
   return `${n} element(s) measured at 1:1 not checked for visibility — the run's time budget ran out: ${where}`;
 }
 
+/**
+ * Paint an element's own text in a colour given, in the page, over what
+ * hideTextPaint set (and restoreTextPaint puts back, whole).
+ */
+export function forceTextPaint(el: Element, colour: string): void {
+  const { style } = el as ElementCSSInlineStyle & Element;
+  style.setProperty("color", colour, "important");
+  style.setProperty("-webkit-text-fill-color", colour, "important");
+}
+
 /** The parts of Playwright's page and handles screenEqualNode uses. */
 type ShotElement = {
+  scrollIntoViewIfNeeded(opts: object): Promise<void>;
   screenshot(opts: object): Promise<Uint8Array>;
-  evaluate<R>(fn: (el: Element) => R): Promise<R>;
+  evaluate<R, A = undefined>(fn: (el: Element, arg: A) => R, arg?: A): Promise<R>;
   evaluateHandle<R>(fn: (el: Element) => R): Promise<PaintHandle>;
   dispose(): Promise<void>;
 };
@@ -404,7 +502,10 @@ type ShotPage = {
  * when it changed the pixels: axe could not see what is behind or on the text,
  * and a visitor can read it. `unsettled` when the box changed by itself
  * between the two painted shots, so the comparison means nothing; named, not
- * failed. Nothing is compared after the paint is restored: Chromium can
+ * failed. Also when text forced to black, then to white, does not show either:
+ * page scripts run on between axe's reading and these shots, so a timed popup
+ * may have covered the node, or a slider carried it away, and then no text
+ * there could change the pixels (#2331). Nothing is compared after the paint is restored: Chromium can
  * raster a box differently once its styles were touched and put back, with
  * every computed style the same (a white link holding an icon on a dark
  * badge differed by over 40 per channel at the badge's edge, #2322 review
@@ -436,9 +537,11 @@ export async function screenEqualNode(
   deps: {
     resolveTargetElement: (selector: string | string[]) => Element | null;
     hideTextPaint: (el: Element) => SavedPaint;
+    forceTextPaint: (el: Element, colour: string) => void;
     restoreTextPaint: (saved: SavedPaint) => void;
     samePixels: typeof samePixels;
     ownTextRegions: (el: Element) => { regions: TextRegion[] | null; overflows: boolean };
+    scrollToOwnText: (el: Element) => [number, number] | null;
     inflate: (data: Uint8Array) => Uint8Array;
     tolerance: number;
     timeout: number;
@@ -447,6 +550,7 @@ export async function screenEqualNode(
   if (!Array.isArray(target) || target.length !== 1) return "unresolved";
   const handles: Array<{ dispose(): Promise<void> }> = [];
   let filled: ShotElement | null = null;
+  let scrolled: { el: ShotElement; from: [number, number] } | null = null;
   try {
     await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
     const found = await page.evaluateHandle(deps.resolveTargetElement, target[0]);
@@ -467,6 +571,11 @@ export async function screenEqualNode(
       filled = el;
     }
     const opts = { animations: "disabled", caret: "hide", timeout: deps.timeout };
+    const from = await el.evaluate(deps.scrollToOwnText);
+    if (from) scrolled = { el, from };
+    // The screenshot would do this itself, but what an ancestor clips depends
+    // on where that ancestor is scrolled to, so it is done before measuring.
+    await el.scrollIntoViewIfNeeded({ timeout: deps.timeout });
     const { regions, overflows } = await el.evaluate(deps.ownTextRegions);
     if (overflows) return "overflow";
     const first = await el.screenshot(opts);
@@ -476,15 +585,21 @@ export async function screenEqualNode(
     }
     const saved = await el.evaluateHandle(deps.hideTextPaint);
     handles.push(saved);
-    let hidden: Uint8Array;
     try {
-      hidden = await el.screenshot(opts);
+      const hidden = await el.screenshot(opts);
+      if (!deps.samePixels(painted, hidden, deps.inflate, deps.tolerance, regions)) return "drawn";
+      // Black shows on any ground but a black one, and white shows there.
+      for (const colour of ["#000", "#fff"]) {
+        await el.evaluate(deps.forceTextPaint, colour);
+        const forced = await el.screenshot(opts);
+        if (!deps.samePixels(hidden, forced, deps.inflate, deps.tolerance, regions)) {
+          return "invisible";
+        }
+      }
+      return "unsettled";
     } finally {
       await saved.evaluate(deps.restoreTextPaint);
     }
-    return deps.samePixels(painted, hidden, deps.inflate, deps.tolerance, regions)
-      ? "invisible"
-      : "drawn";
   } catch {
     return "error";
   } finally {
@@ -495,6 +610,14 @@ export async function screenEqualNode(
         })
         .catch(() => undefined);
     }
+    if (scrolled) {
+      await scrolled.el
+        .evaluate(
+          (e, [left, top]: [number, number]) => e.scrollTo({ left, top, behavior: "instant" }),
+          scrolled.from,
+        )
+        .catch(() => undefined);
+    }
     for (const h of handles) await h.dispose().catch(() => undefined);
   }
 }
@@ -502,7 +625,8 @@ export async function screenEqualNode(
 /**
  * The `contrast-equal` finding's `help`, which is also its line in the CI
  * summary: the count, up to two of the colour pairs axe measured (what to look
- * for on the page), and the remedy.
+ * for on the page), and the remedy. A node the pixel check could not run on
+ * is counted apart, with why, and never called invisible (#2330).
  */
 export function contrastEqualHelp(nodes: AxeEqualNode[]): string {
   const pairs: string[] = [];
@@ -519,8 +643,30 @@ export function contrastEqualHelp(nodes: AxeEqualNode[]): string {
     pairs.length === 0
       ? ""
       : `: ${pairs.slice(0, 2).join(", ")}${pairs.length > 2 ? `, +${pairs.length - 2} more` : ""}`;
-  return (
-    `${nodes.length} element(s) the same colour as the background behind them (1:1 contrast${named}),` +
-    " so they cannot be seen — give the text a colour that contrasts with that background"
-  );
+  const why: Array<[string, number]> = [
+    ["in a frame", 0],
+    ["not found again", 0],
+    ["its check errored", 0],
+  ];
+  for (const n of nodes) {
+    if (n.unconfirmed === "error") why[2]![1]++;
+    else if (n.unconfirmed) why[Array.isArray(n.target) && n.target.length > 1 ? 0 : 1]![1]++;
+  }
+  const reasons = why.filter(([, k]) => k > 0).map(([reason, k]) => `${k} ${reason}`);
+  const unconfirmed = why.reduce((sum, [, k]) => sum + k, 0);
+  const seen = nodes.length - unconfirmed;
+  const parts: string[] = [];
+  if (seen > 0) {
+    parts.push(
+      `${seen} element(s) the same colour as the background behind them (1:1 contrast${named}),` +
+        " so they cannot be seen — give the text a colour that contrasts with that background",
+    );
+  }
+  if (unconfirmed > 0) {
+    parts.push(
+      `${unconfirmed} ${seen > 0 ? "more " : ""}element(s) axe measured at 1:1${seen > 0 ? "" : named}` +
+        ` that the pixel check could not confirm (${reasons.join(", ")}) — look at each`,
+    );
+  }
+  return parts.join("; ");
 }
