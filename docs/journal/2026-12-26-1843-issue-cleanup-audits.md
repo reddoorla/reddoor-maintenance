@@ -1,6 +1,6 @@
 # 2026-12-26: Issue cleanup, package 9: audits, content and launch checks
 
-Landed in reddoorla/reddoor-maintenance: #2469, #2470, #2471, #2472, #2473, #2475, #2476, #2477, #2478 and #2481. Brief: `briefs/2026-12-26-issue-cleanup/pkg-maint-audits.md` in reddoorla/reddoor-workspace.
+Landed in reddoorla/reddoor-maintenance as one combined PR (this one), made of #2469, #2470, #2471, #2472, #2473, #2475, #2476, #2477, #2478 and #2481, each reviewed on its own. `main` was moving about every 20 minutes and one CI run took as long, so ten separate landings kept losing the race: #2470 passed CI three times without merging. Brief: `briefs/2026-12-26-issue-cleanup/pkg-maint-audits.md` in reddoorla/reddoor-workspace.
 
 Most of the 28 issues were small gaps left by earlier review rounds. What is worth keeping is where a check was wrong in a way its own tests could not show.
 
