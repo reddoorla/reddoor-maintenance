@@ -286,7 +286,8 @@ describe("the overview's stylesheet (T5)", () => {
     expect(block(".ov-seg.ok")).toMatch(/border:\s*0;\s*border-top:\s*2\.25rem solid/);
     expect(block(".ov-seg.watch")).toMatch(/border-style:\s*dashed/);
     expect(block(".ov-seg.attention")).toMatch(/border-style:\s*dotted/);
-    expect(block(".ov-seg.broken")).toMatch(/outline:\s*2px solid;\s*outline-offset:\s*-4px/);
+    expect(block(".ov-seg.broken")).toMatch(/outline:\s*2px solid;\s*outline-offset:\s*-6px/);
+    expect(block(".ov-status-mark")).toMatch(/border:\s*0\.3em solid currentColor/);
     expect(block(".ov-seg.broken")).not.toMatch(/border-width:\s*6px/);
     expect(block(".ov-tier-inside")).toMatch(/display:\s*none/);
     // Review round 4 (tests minor 4): the all-OK counts keep their size under forced colours,
@@ -299,7 +300,7 @@ describe("the overview's stylesheet (T5)", () => {
     expect(hiddenCounts).toMatch(/clip:\s*auto/);
     expect(hiddenCounts).toMatch(/white-space:\s*normal/);
     expect(block(".ov-spark polyline")).toMatch(/stroke:\s*currentColor/);
-    expect(block(".ov-spark circle")).toMatch(/fill:\s*currentColor/);
+    expect(block(".ov-spark .ov-spark-end")).toMatch(/stroke:\s*currentColor/);
   });
 
   it("holds no rule for the sections removed from the page (round 1, item 14)", () => {
@@ -1698,6 +1699,14 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     );
   });
 
+  it("keeps the time column's comment directly above the rule it describes (#2080)", () => {
+    const raw = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    );
+    expect(raw).toMatch(/\(#2080\)\. \*\/\n\.ov-lately time \{/);
+  });
+
   it("pins the panel's own rules: the feed does not stretch its row, and each line is ruled below", () => {
     const css = readFileSync(
       new URL("../../src/lib/overview/overview.css", import.meta.url),
@@ -1707,7 +1716,8 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     // A long name breaks at a word and never widens the panel; from 75rem its column is a full fraction
     // (P1-87 minors, #2074).
     expect(ruleOfCss(".ov-lately li > span")).toMatch(/overflow-wrap:\s*break-word/);
-    expect(ruleOfCss(".ov-lately li > span")).toMatch(/hyphens:\s*auto/);
+    // No hyphens: auto, which split ordinary words across lines (#2074).
+    expect(ruleOfCss(".ov-lately li > span")).not.toMatch(/hyphens:/);
     expect(ruleOfCss(".ov-lately li > span")).toMatch(/min-width:\s*0/);
     expect(css).toMatch(
       /@media \(min-width: 75rem\)\s*\{[^@]*\.ov-first\s*\{\s*grid-template-columns:\s*minmax\(0, 1\.6fr\) minmax\(0, 1fr\) minmax\(0, 1fr\);/,

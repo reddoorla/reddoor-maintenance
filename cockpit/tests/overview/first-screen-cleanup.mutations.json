@@ -44,7 +44,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "  .ov-seg.broken {\n    border-style: solid;\n    outline: 2px solid;\n    outline-offset: -4px;\n  }",
+        "find": "  .ov-seg.broken {\n    border-style: solid;\n    outline: 2px solid;\n    outline-offset: -6px;\n  }",
         "replace": "  .ov-seg.broken {\n    border-width: 6px;\n    border-style: double;\n  }"
       }
     ],
@@ -153,8 +153,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "  overflow-wrap: break-word;\n  hyphens: auto;",
-        "replace": "  overflow-wrap: anywhere;\n  hyphens: auto;"
+        "find": "  min-width: 0;\n  overflow-wrap: break-word;",
+        "replace": "  min-width: 0;\n  overflow-wrap: anywhere;"
       }
     ],
     "test": "cockpit/tests/overview/page.ssr.test.ts",
@@ -340,6 +340,232 @@
       }
     ],
     "test": "tests/dashboard/snapshot-feed-events.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2205-expected-night-back",
+    "why": "The rehearsal is dated by its expected night again, one night early for a 10pm PT run",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "    night = nightOf(ts);",
+        "replace": "    night = expectedNight(new Date(ts));"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2205-threshold-minus-3",
+    "why": "The stale threshold is three nights back, so a rehearsal three nights old reads recent",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "if (night >= shiftNight(expectedNight(now), -2)) return null;",
+        "replace": "if (night >= shiftNight(expectedNight(now), -3)) return null;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2205-threshold-minus-1",
+    "why": "The stale threshold is one night back, so a rehearsal two nights old reads stale",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "if (night >= shiftNight(expectedNight(now), -2)) return null;",
+        "replace": "if (night >= shiftNight(expectedNight(now), -1)) return null;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2079-event-site-by-current-name",
+    "why": "A feed event reads its site's current name, so a blank name shows as spaces",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "(known(e.siteId) ?? stored ?? GONE_SITE)",
+        "replace": "(siteName(e.siteId) ?? stored ?? GONE_SITE)"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2076-separator-space-collapses",
+    "why": "The comma and space before a site lose white-space: pre, so a copy reads merged,Acme",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": ".ov-lately-sep {\n  white-space: pre;\n}",
+        "replace": ".ov-lately-sep {\n}"
+      }
+    ],
+    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2111-spam-string",
+    "why": "The spam figure is String() rather than en-US, so 12345678 has no break points",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": ": WHOLE.format(latestScreen.value.honeypot + latestScreen.value.tooFast),",
+        "replace": ": String(latestScreen.value.honeypot + latestScreen.value.tooFast),"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2111-checks-string",
+    "why": "The checks figure is String() rather than en-US",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "          ? WHOLE.format(lastValue)",
+        "replace": "          ? String(lastValue)"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2111-checks-context-unformatted",
+    "why": "The checks context total is unformatted",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "`${WHOLE.format(total)} over the last",
+        "replace": "`${total} over the last"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2111-screened-context-unformatted",
+    "why": "The screened clause on the spam tile is unformatted",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "`${WHOLE.format(leads.allTime.screened)} more screened after arriving`",
+        "replace": "`${leads.allTime.screened} more screened after arriving`"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2111-spam-old-regex",
+    "why": "The spam tile's measured test is the old digits-only regex, so a comma figure is not measured",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const stoppedMeasured = /^[\\d,]+$/.test(stopped);",
+        "replace": "const stoppedMeasured = /^\\d+$/.test(stopped);"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2112-old-comma-markup",
+    "why": "The comma is written before each break point, so the figure is five text nodes, not three",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "{#if i > 0}<wbr",
+        "replace": "{#if i > 0},<wbr"
+      }
+    ],
+    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2061-bullet-border-dropped",
+    "why": "Under forced colours the bullet has no border, so its forced background hides it",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "    border: 0.3em solid currentColor;\n    background: none;",
+        "replace": "    background: none;"
+      }
+    ],
+    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2064-outline-offset-4",
+    "why": "The broken outline is 4px inside, so it touches the 2px border and reads as one thick line",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "    outline-offset: -6px;",
+        "replace": "    outline-offset: -4px;"
+      }
+    ],
+    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2062-end-dot-not-non-scaling",
+    "why": "The end dot loses non-scaling-stroke, so a stretched chart squashes it to an oval",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "  stroke-linecap: round;\n  vector-effect: non-scaling-stroke;",
+        "replace": "  stroke-linecap: round;"
+      }
+    ],
+    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2074-hyphens-back",
+    "why": "Lately text hyphenates again, splitting ordinary words",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "  min-width: 0;\n  overflow-wrap: break-word;",
+        "replace": "  min-width: 0;\n  overflow-wrap: break-word;\n  hyphens: auto;"
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2080-comment-above-the-wrong-rule",
+    "why": "The time-column comment sits above the site dot's rule, not the time column's",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "/* The time is a fixed column that wraps after the date; the clock stays whole. A column that may\n   not shrink holds its 6rem, so dated and undated lines start their text at one x (#2080). */\n.ov-lately time {",
+        "replace": ".ov-lately time {"
+      },
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": ".ov-lately-site::before {",
+        "replace": "/* The time is a fixed column that wraps after the date; the clock stays whole. A column that may\n   not shrink holds its 6rem, so dated and undated lines start their text at one x (#2080). */\n.ov-lately-site::before {"
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "status-right-padding-dropped",
+    "why": "The status line has no right padding, so a long sentence runs to the panel edge (review item 11; no issue number)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": ".ov-status {\n  background: var(--surface);\n  border-left: 4px solid var(--rule);\n  padding: 0.5rem 1rem;",
+        "replace": ".ov-status {\n  background: var(--surface);\n  border-left: 4px solid var(--rule);\n  padding: 0.5rem 0 0.5rem 1rem;"
+      }
+    ],
+    "test": "tests/cockpit/snapshot-navigation.test.ts",
     "expect": "red"
   }
 ]

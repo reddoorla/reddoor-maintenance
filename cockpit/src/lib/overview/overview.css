@@ -23,7 +23,7 @@ section {
 .ov-status {
   background: var(--surface);
   border-left: 4px solid var(--rule);
-  padding: 0.5rem 0 0.5rem 1rem;
+  padding: 0.5rem 1rem;
 }
 .ov-status.ok {
   border-left-color: var(--ink);
@@ -275,10 +275,7 @@ section {
 .ov-lately li > span {
   min-width: 0;
   overflow-wrap: break-word;
-  hyphens: auto;
 }
-/* The time is a fixed column that wraps after the date; the clock stays whole. A column that may
-   not shrink holds its 6rem, so dated and undated lines start their text at one x (#2080). */
 /* The visible dot before a site comes from CSS, so the copied text reads "text, Site" (the hidden
    comma) and not "text · , Site" (#2076). The second `content` is its alt text, empty for speech;
    the first is the fallback for a browser that reads no alt text. */
@@ -286,6 +283,12 @@ section {
   content: " · ";
   content: " · " / "";
 }
+/* The comma and space before a site stay on a copy: a collapsed trailing space reads "merged,Acme" (#2076). */
+.ov-lately-sep {
+  white-space: pre;
+}
+/* The time is a fixed column that wraps after the date; the clock stays whole. A column that may
+   not shrink holds its 6rem, so dated and undated lines start their text at one x (#2080). */
 .ov-lately time {
   flex: 0 0 6rem;
   min-width: 0;
@@ -507,7 +510,7 @@ a.ov-check-link:focus-visible {
     stroke-dasharray: 1;
     animation: ov-spark-draw var(--spark-ms) ease-out both;
   }
-  .ov-tiles[data-intro] .ov-spark circle {
+  .ov-tiles[data-intro] .ov-spark .ov-spark-end {
     transform-box: fill-box;
     transform-origin: center;
     animation: ov-spark-dot 200ms ease-out var(--spark-ms) both;
@@ -659,8 +662,14 @@ a.ov-check-link:focus-visible {
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
-.ov-spark circle {
-  fill: var(--ink);
+/* The end dot is a zero-length stroke with round caps, not a circle: the chart is stretched to its
+   box, which squashes a circle into an oval, but a non-scaling stroke stays round (#2062). */
+.ov-spark .ov-spark-end {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
 }
 .ov-closing {
   margin: 2rem 0 0;
@@ -699,13 +708,21 @@ a.ov-check-link:focus-visible {
   .ov-seg.attention {
     border-style: dotted;
   }
+  /* Forced colours drop the disc's background, so the bullet is a zero-size box with a border
+     of the text colour: the same 0.6em disc as at rest (P1-87 minors, #2061). */
+  .ov-status-mark {
+    width: 0;
+    height: 0;
+    border: 0.3em solid currentColor;
+    background: none;
+  }
   /* A 2px double border cannot show, and a border thicker than 2px skews the widths: broken
-     keeps the segment's 2px solid border and marks itself with an inner outline, which takes
-     no room (P1-87 minors, #2064). */
+     keeps the segment's 2px solid border and marks itself with an outline 6px inside the edge,
+     which takes no room and sits 2px in from the border (P1-87 minors, #2064). */
   .ov-seg.broken {
     border-style: solid;
     outline: 2px solid;
-    outline-offset: -4px;
+    outline-offset: -6px;
   }
   /* All OK prints its counts under the bar, in text, not inside the now-solid segment. */
   .ov-tier-inside {
@@ -722,8 +739,8 @@ a.ov-check-link:focus-visible {
   .ov-spark polyline {
     stroke: currentColor;
   }
-  .ov-spark circle {
-    fill: currentColor;
+  .ov-spark .ov-spark-end {
+    stroke: currentColor;
   }
   /* The pressed pause button loses its ink fill here, so its border is what shows it is pressed.
      Its 3px border is 2px more on each side than the 1px base, so the padding gives those 2px

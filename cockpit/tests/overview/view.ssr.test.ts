@@ -4410,58 +4410,33 @@ describe("the first screen's cleanup (P1-87 minors)", () => {
     expect(text(1500, 2)).toBe("Backup restored in rehearsal: 1,500 tables, 2 rows");
   });
 
-  it("says when no backup rehearsal is recorded lately, and not while one is (#2205)", () => {
-    // NOW's expected night is Oct 25; a night more than two before it (Oct 22 or older) is stale.
-    const stale = overviewFromSnapshot(
-      snapshot({
-        feedEvents: [
-          event({
-            id: "b1",
-            type: "backup_verified",
-            ts: "2026-10-22T12:00:00.000Z",
-            siteId: null,
-            siteName: null,
-            data: { tables: 1, rows: 1 },
-          }),
-        ],
-      }),
-      NOW,
-    );
-    expect(stale.lately.backupNote).toBe("No backup rehearsal recorded since Oct 20.");
-    // A panel with no rehearsal in the window says so in words, and the feed has the blank-name case
-    // of the leads panel too (#2079).
-    const blankLeads = overviewFromSnapshot(
-      snapshot({
-        sites: [healthy({ id: "recA", name: " " })],
-        submissions: [
-          makeSubmissionRow({
-            siteId: "recA",
-            formType: "contact",
-            status: "new",
-            notifyStatus: "sent",
-            submittedAt: FRESH,
-          }),
-        ],
-      }),
-      NOW,
-    );
-    expect(blankLeads.leads.perSite.map((x) => x.siteName)).toEqual(["A site no longer listed"]);
-    // latelyView alone: a name of spaces from its caller is no name either (#2079).
-    const direct = latelyView(
-      snapshot({
-        reports: [
-          report({
-            id: "rB2",
-            reportId: "REP-7",
-            siteId: "recA",
-            sentAt: "2026-10-27T10:00:00.000Z",
-          }),
-        ],
-      }),
-      () => "  ",
-      NOW,
-    );
-    expect(direct.lines.map((l) => l.site)).toEqual(["A site no longer listed"]);
+  it("dates a backup rehearsal by its night, so a real one is not stale a night early (#2205)", () => {
+    // At 10am PT on Dec 26 the expected night is Dec 25; a night before Dec 23 is stale.
+    const noteFor = (ts: string) =>
+      overviewFromSnapshot(
+        snapshot({
+          feedEvents: [
+            event({
+              id: "b",
+              type: "backup_verified",
+              ts,
+              siteId: null,
+              siteName: null,
+              data: { tables: 1, rows: 1 },
+            }),
+          ],
+        }),
+        new Date("2026-12-26T18:00:00.000Z"),
+      ).lately.backupNote;
+    // 06:11Z is 10:11pm PT the evening before, so this one is night Dec 23: two nights back, not stale.
+    expect(noteFor("2026-12-24T06:11:00.000Z")).toBeNull();
+    // Night Dec 22 is three nights back.
+    expect(noteFor("2026-12-23T06:11:00.000Z")).toBe("No backup rehearsal recorded since Dec 22.");
+    // A time that cannot be read is no rehearsal recorded.
+    expect(noteFor("not a time")).toBe("No backup rehearsal recorded in the last 7 days.");
+    // A panel with no rehearsal in the window says so in words.
+    const stale = overviewFromSnapshot(snapshot(), NOW);
+    expect(stale.lately.backupNote).toBe("No backup rehearsal recorded in the last 7 days.");
     const fresh = overviewFromSnapshot(
       snapshot({
         feedEvents: [
@@ -4480,6 +4455,50 @@ describe("the first screen's cleanup (P1-87 minors)", () => {
     expect(fresh.lately.backupNote).toBeNull();
   });
 
+  it("falls back to 'A site no longer listed' for a blank name in Lately and the leads panel (#2079)", () => {
+    const blankLeads = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: " " })],
+        submissions: [
+          makeSubmissionRow({
+            siteId: "recA",
+            formType: "contact",
+            status: "new",
+            notifyStatus: "sent",
+            submittedAt: FRESH,
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(blankLeads.leads.perSite.map((x) => x.siteName)).toEqual(["A site no longer listed"]);
+    // latelyView alone: a name of spaces from its caller is no name either.
+    const direct = latelyView(
+      snapshot({
+        reports: [
+          report({
+            id: "rB2",
+            reportId: "REP-7",
+            siteId: "recA",
+            sentAt: "2026-10-27T10:00:00.000Z",
+          }),
+        ],
+      }),
+      () => "  ",
+      NOW,
+    );
+    expect(direct.lines.map((l) => l.site)).toEqual(["A site no longer listed"]);
+    // A feed event of a site whose stored name is blank and whose current name is spaces.
+    const feed = latelyView(
+      snapshot({
+        feedEvents: [event({ id: "bl", type: "pr_automerged", siteId: "recA", siteName: null })],
+      }),
+      () => "  ",
+      NOW,
+    );
+    expect(feed.lines.map((l) => l.site)).toEqual(["A site no longer listed"]);
+  });
+
   it("gives an unmeasured leads count the whole en-US format, with its breaks in the tile (#2111)", () => {
     const v = overviewFromSnapshot(snapshot(), NOW);
     const model = numbersView(
@@ -4494,6 +4513,30 @@ describe("the first screen's cleanup (P1-87 minors)", () => {
     expect(model.find((n) => n.key === "reports")!.context).toBe(
       "1,000 approved by one of us first",
     );
+  });
+
+  it("writes a spam, checks or screened figure of 1,000 or more with the en-US separators (#2111)", () => {
+    // The newest night (Oct 26 is expected at NOW): 12,345,678 spam stopped, and checks summed to 1,000,000.
+    const big = night("2026-10-26", {
+      screenouts: { value: { honeypot: 12000000, tooFast: 345678 } },
+      coverage: { value: { a: { value: 600000 }, b: { value: 400000 } } },
+    });
+    // Two nights of checks, so the checks context names a total: 1,000,000 + 1,500 over two nights.
+    const before = night("2026-10-25", { coverage: { value: { a: { value: 1500 } } } });
+    const nights = [big, before];
+    const v = overviewFromSnapshot(snapshot({ nights }), NOW);
+    const screened = { ...v.leads, allTime: { ...v.leads.allTime!, screened: 1234567 } };
+    const model = numbersView(snapshot({ nights }), screened as never, v.reports, NOW);
+    const tile = (key: string) => model.find((n) => n.key === key)!;
+    expect(tile("spam").value).toBe("12,345,678");
+    expect(tile("spam").context).toBe("as of Oct 26; 1,234,567 more screened after arriving");
+    expect(tile("checks").value).toBe("1,000,000");
+    expect(tile("checks").context).toBe("1,001,500 over the last 2 nights");
+    // With no count for the expected night, the newest counted night's figure is said in full.
+    const late = numbersView(snapshot({ nights: [before] }), v.leads, v.reports, NOW).find(
+      (n) => n.key === "checks",
+    )!;
+    expect(late.context).toBe("1,500 on the night of Oct 25");
   });
 
   it("names an unmeasured Lighthouse median as not measured, so the page can set it small (#2077)", () => {

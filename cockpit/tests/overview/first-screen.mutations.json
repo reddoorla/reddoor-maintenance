@@ -973,8 +973,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "  .ov-spark circle {\n    fill: currentColor;\n  }",
-        "replace": "  .ov-spark circle {\n    fill: var(--ink);\n  }"
+        "find": "  .ov-spark .ov-spark-end {\n    stroke: currentColor;\n  }",
+        "replace": "  .ov-spark .ov-spark-end {\n    stroke: var(--ink);\n  }"
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],

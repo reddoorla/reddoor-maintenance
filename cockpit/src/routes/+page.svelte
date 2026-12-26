@@ -521,7 +521,10 @@
               {#each g.lines as l, li (li)}<polyline
                   points={l}
                   pathLength="1"
-                />{/each}{#each g.dots as d, di (di)}<circle cx={d.x} cy={d.y} r="1.5" />{/each}
+                />{/each}{#each g.dots as d, di (di)}<path
+                  class="ov-spark-end"
+                  d={`M${d.x} ${d.y}h0`}
+                />{/each}
             </svg>
           {/if}
         </div>
@@ -543,9 +546,9 @@
           <li data-new={fresh.has(l.key) ? "" : undefined}>
             <time datetime={l.atIso}><span>{l.whenDate}</span> <span>{l.whenTime}</span></time>
             <span>
-              {l.text}{#if l.site !== null}<span class="visually-hidden">{", "}</span><span
-                  class="ov-lately-site"
-                >
+              {l.text}{#if l.site !== null}<span class="visually-hidden ov-lately-sep">
+                  {", "}
+                </span><span class="ov-lately-site">
                   {l.site}
                 </span>{/if}
             </span>

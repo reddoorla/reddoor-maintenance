@@ -51,6 +51,7 @@ import { isLeadFormType } from "../../../../src/forms/types.js";
 import type { WebsiteRow } from "../../../../src/fleet/site-row.js";
 import { siteSlug } from "../../../../src/fleet/site-row.js";
 import type { OverviewNight } from "../../../../src/fleet-daily/read.js";
+import { nightOf } from "../../../../src/fleet-daily/core.js";
 import type { StepResult } from "../../../../src/fleet-daily/types.js";
 import { tickerView, type TickerEntry } from "./ticker.js";
 import { TRIAGE_PATH } from "../../../../src/dashboard/home-path.js";
@@ -2651,7 +2652,14 @@ const GONE_SITE = "A site no longer listed";
  *  two nights before the expected night; null while it is recent enough. */
 function backupRehearsalNote(ts: string | null, now: Date): string | null {
   if (ts === null) return "No backup rehearsal recorded in the last 7 days.";
-  const night = expectedNight(new Date(ts));
+  // The night the writer dates the rehearsal by (nightOf), not the expected night of its
+  // time: a real one at 10pm PT is that night, not the one before (#2205).
+  let night: string;
+  try {
+    night = nightOf(ts);
+  } catch {
+    return "No backup rehearsal recorded in the last 7 days.";
+  }
   if (night >= shiftNight(expectedNight(now), -2)) return null;
   return `No backup rehearsal recorded since ${nightLabel(night)}.`;
 }
