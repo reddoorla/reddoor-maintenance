@@ -10,7 +10,7 @@ import { trafficNight, trafficReaders, trafficSites } from "../src/fleet-daily/t
 import { writeFleetDaily, type GitHubReads } from "../src/fleet-daily/write.js";
 import { readGaConfig } from "../src/reports/ga/config.js";
 import { loadCredentialsIntoEnv } from "../src/util/credentials.js";
-import { isMain } from "./lib/cli.mjs";
+import { exitWhenSettled, isMain } from "./lib/cli.mjs";
 import { NIGHTLIES } from "./nightly-conductor.mjs";
 import { nightCockpit } from "./pm-cockpit.mjs";
 
@@ -171,17 +171,9 @@ async function main(): Promise<void> {
 }
 
 if (isMain(import.meta.url)) {
-  // The outcome is process.exitCode. A normal run exits on its own once the event loop
-  // empties, so every write flushes (a pipe's stdout is asynchronous past 64 KB, and an exit
-  // called at once cut a long stack trace short). The timer exits only a run that a stalled
-  // handle (google-auth-library's token POST has no timeout) holds open after main settles
-  // (P1-87 PR 6 review r3, Group C).
-  main()
-    .catch((e) => {
-      process.stderr.write(`fleet-daily: ${(e as Error)?.stack ?? String(e)}\n`);
-      process.exitCode = 1;
-    })
-    .finally(() => {
-      setTimeout(() => process.exit(process.exitCode ?? 0), 10_000).unref();
-    });
+  // The outcome is process.exitCode; see exitWhenSettled for why the exit waits (#2100).
+  exitWhenSettled(main(), {
+    fallbackMs: 10_000,
+    onError: (e) => process.stderr.write(`fleet-daily: ${(e as Error)?.stack ?? String(e)}\n`),
+  });
 }

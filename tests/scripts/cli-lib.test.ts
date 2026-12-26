@@ -4,7 +4,14 @@ import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { flagValue, isMain, proxyReexecEnv, realOrSelf, sleep } from "../../scripts/lib/cli.mjs";
+import {
+  exitWhenSettled,
+  flagValue,
+  isMain,
+  proxyReexecEnv,
+  realOrSelf,
+  sleep,
+} from "../../scripts/lib/cli.mjs";
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), "../../scripts");
 const LIB = join(SCRIPTS, "lib/cli.mjs");
@@ -62,6 +69,52 @@ describe("sleep", () => {
     const t = Date.now();
     await sleep(20);
     expect(Date.now() - t).toBeGreaterThanOrEqual(15);
+  });
+});
+
+// #2100: a script's exit waits for its output to flush, and a held handle cannot keep it
+// alive past the fallback. Each case is a child process, so the real exit is what is measured.
+describe("exitWhenSettled", () => {
+  const child = (body: string) =>
+    spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { writeSync } from "node:fs";\nimport { exitWhenSettled, sleep } from ${JSON.stringify(libUrl)};\nconst t0 = Date.now();\n${body}`,
+      ],
+      { encoding: "utf-8", maxBuffer: 16 * 1024 * 1024, env: { PATH: process.env.PATH ?? "" } },
+    );
+  const ON_ERROR = `onError: (e) => process.stderr.write(\`\${e.message}\\n\`)`;
+
+  it("a 200 KB stderr write then a failure delivers every byte and exits 1", () => {
+    const r = child(
+      `exitWhenSettled((async () => { process.stderr.write("x".repeat(200_000)); throw new Error("boom"); })(), { fallbackMs: 10_000, ${ON_ERROR} });`,
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe(`${"x".repeat(200_000)}boom\n`);
+  });
+
+  it("a normal run delivers 200 KB of stdout and exits 0 before the fallback", () => {
+    const r = child(
+      `exitWhenSettled((async () => { await sleep(100); process.stdout.write("y".repeat(200_000)); })(), { fallbackMs: 10_000, ${ON_ERROR} });`,
+    );
+    expect(r.status).toBe(0);
+    expect(r.stdout).toHaveLength(200_000);
+  });
+
+  it("a held setInterval exits with the run's code within the fallback plus 1 s", () => {
+    const ok = child(
+      `process.on("exit", (c) => { writeSync(2, \`EXIT \${c} \${Date.now() - t0}\\n\`); });\nsetInterval(() => {}, 1000);\nexitWhenSettled(Promise.resolve(), { fallbackMs: 300, ${ON_ERROR} });`,
+    );
+    expect(ok.status).toBe(0);
+    const bad = child(
+      `process.on("exit", (c) => { writeSync(2, \`EXIT \${c} \${Date.now() - t0}\\n\`); });\nsetInterval(() => {}, 1000);\nexitWhenSettled(Promise.reject(new Error("boom")), { fallbackMs: 300, ${ON_ERROR} });`,
+    );
+    expect(bad.status).toBe(1);
+    const ms = Number(/EXIT 1 (\d+)/.exec(bad.stderr)?.[1]);
+    expect(ms).toBeGreaterThanOrEqual(300);
+    expect(ms).toBeLessThan(300 + 1000);
   });
 });
 
