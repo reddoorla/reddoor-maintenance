@@ -75,40 +75,234 @@ describe("the CI workflow and `pnpm verify` are one gate", () => {
  * that would have caught it, and it is deliberately derived (glob the
  * workflows, look for the run) rather than a hand-kept list of two filenames.
  */
-describe("a workflow that runs the suite installs the browser it needs", () => {
-  it("holds for every workflow, not just the two we know about", () => {
-    const dir = resolve(root, ".github/workflows");
-    const offenders = readdirSync(dir)
-      .filter((f) => f.endsWith(".yml"))
-      .map((f) => ({ f, body: readFileSync(resolve(dir, f), "utf-8") }))
-      // `- run: pnpm test` AND `run: pnpm test` under a `- name:` step. The
-      // first form alone let time-travel.yml (a named step, so it could carry
-      // an `id:` and an `env:`) run the suite with no browser for three weeks
-      // (#775) while this test stayed green — a guard that only sees one
-      // spelling of the step is a guard the next workflow will write around.
-      .filter(({ body }) => /^\s*(- )?run: pnpm (test|test:coverage)\b/m.test(body))
-      .filter(({ body }) => !body.includes("playwright install"))
-      .map(({ f }) => f);
-    expect(offenders).toEqual([]);
+/** The browser engines the suite launches, and that a suite job must install first. */
+const ENGINES = ["chromium", "firefox", "webkit"];
+
+/** A `pnpm` form that runs the vitest suite. `test:dist` and `test:smoke` do not. */
+const SUITE_CMD =
+  /^(?:\w+=\S*\s+)*(?:timeout\s+\S+\s+)?pnpm\s+(?:run\s+)?(?:test|test:coverage|test:time-travel|verify)(?=\s|$)|^(?:\w+=\S*\s+)*(?:timeout\s+\S+\s+)?pnpm\s+vitest\s+run(?=\s|$)/;
+
+/** A `playwright install`, bare or with engines; `install-deps` is not one. The rest of the line is its arguments. */
+const INSTALL_CMD =
+  /^(?:\w+=\S*\s+)*(?:timeout\s+\S+\s+)?(?:pnpm\s+(?:exec\s+)?|npx\s+)?playwright\s+install(?=\s|$)(.*)$/;
+
+/**
+ * The commands one `run:` string gives a shell: backslash-continued lines joined, `#`
+ * comments and `echo` lines dropped, split on newlines, `;`, `&&` and `||`.
+ */
+function shellCommands(run: string): string[] {
+  return run
+    .replace(/\\\r?\n/g, " ")
+    .split(/\r?\n/)
+    .map((line) => line.replace(/(^|\s)#.*$/, "$1"))
+    .flatMap((line) => line.split(/;|&&|\|\|/))
+    .map((cmd) => cmd.trim())
+    .filter((cmd) => cmd !== "" && !/^echo\b/.test(cmd));
+}
+
+/**
+ * The jobs of one workflow (YAML text) that run the suite, each with the browser engines
+ * it does not install before its first suite command. Only that job's own steps count: an
+ * install in another job, a comment, or an `echo` does not install anything.
+ */
+function browserCheck(text: string): { job: string; missing: string[] }[] {
+  const doc = yaml.load(text) as { jobs?: Record<string, { steps?: { run?: unknown }[] }> };
+  return Object.entries(doc.jobs ?? {}).flatMap(([job, j]) => {
+    const installed = new Set<string>();
+    for (const step of j.steps ?? []) {
+      if (typeof step.run !== "string") continue;
+      for (const cmd of shellCommands(step.run)) {
+        if (SUITE_CMD.test(cmd))
+          return [{ job, missing: ENGINES.filter((e) => !installed.has(e)) }];
+        const install = INSTALL_CMD.exec(cmd);
+        if (!install) continue;
+        const named = install[1]!.split(/\s+/).filter((t) => t && !t.startsWith("-"));
+        for (const e of named.length === 0 ? ENGINES : named) installed.add(e);
+      }
+    }
+    return [];
   });
+}
+
+describe("a workflow that runs the suite installs the browser it needs", () => {
+  const workflows = () => {
+    const dir = resolve(root, ".github/workflows");
+    return readdirSync(dir)
+      .filter((f) => f.endsWith(".yml"))
+      .map((f) => ({ f, text: readFileSync(resolve(dir, f), "utf-8") }));
+  };
 
   // P1-108: tests/audits/browser.test.ts launches real Firefox and WebKit too, and the review
   // found time-travel.yml still installing Chromium alone: the check above only asked for an
   // install, so it stayed green while the weekly run would have failed on "Executable doesn't
   // exist". Every engine the suite launches must be on a suite-running workflow's install line.
+  it("holds for every workflow, not just the two we know about", () => {
+    const offenders = workflows().flatMap(({ f, text }) =>
+      browserCheck(text)
+        .filter(({ missing }) => missing.length === ENGINES.length)
+        .map(({ job }) => `${f}:${job}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+
   it("installs chromium, firefox and webkit wherever the suite runs", () => {
-    const dir = resolve(root, ".github/workflows");
-    const missing = readdirSync(dir)
-      .filter((f) => f.endsWith(".yml"))
-      .map((f) => ({ f, body: readFileSync(resolve(dir, f), "utf-8") }))
-      .filter(({ body }) => /^\s*(- )?run: pnpm (test|test:coverage)\b/m.test(body))
-      .flatMap(({ f, body }) => {
-        const installs = body.match(/playwright install\b[^\n&]*/g) ?? [];
-        return ["chromium", "firefox", "webkit"]
-          .filter((engine) => !installs.some((line) => new RegExp(`\\b${engine}\\b`).test(line)))
-          .map((engine) => `${f}: ${engine}`);
-      });
+    const missing = workflows().flatMap(({ f, text }) =>
+      browserCheck(text)
+        .filter(({ missing }) => missing.length > 0)
+        .map(({ job, missing: engines }) => `${f}:${job}: ${engines.join(", ")}`),
+    );
     expect(missing).toEqual([]);
+  });
+
+  it("finds the jobs it is meant to police", () => {
+    const found = workflows().flatMap(({ f, text }) =>
+      browserCheck(text).map(({ job }) => `${f}:${job}`),
+    );
+    expect(found).toEqual(
+      expect.arrayContaining([
+        "ci.yml:build",
+        "release.yml:release",
+        "time-travel.yml:time-travel",
+      ]),
+    );
+  });
+
+  describe("the parse, on fixture workflows", () => {
+    const fixture = (jobs: Record<string, string[]>) =>
+      JSON.stringify({
+        jobs: Object.fromEntries(
+          Object.entries(jobs).map(([job, runs]) => [job, { steps: runs.map((run) => ({ run })) }]),
+        ),
+      });
+    const ALL = ["chromium", "firefox", "webkit"];
+
+    it("refuses an install that sits only in a comment", () => {
+      expect(
+        browserCheck(
+          fixture({ test: ["# pnpm exec playwright install chromium firefox webkit\npnpm test"] }),
+        ),
+      ).toEqual([{ job: "test", missing: ALL }]);
+    });
+
+    it("refuses an install that only an echo prints", () => {
+      expect(
+        browserCheck(
+          fixture({
+            test: ['echo "pnpm exec playwright install chromium firefox webkit"\npnpm test'],
+          }),
+        ),
+      ).toEqual([{ job: "test", missing: ALL }]);
+    });
+
+    it("refuses an install that is in a different job", () => {
+      expect(
+        browserCheck(
+          fixture({
+            install: ["pnpm exec playwright install chromium firefox webkit"],
+            test: ["pnpm test"],
+          }),
+        ),
+      ).toEqual([{ job: "test", missing: ALL }]);
+    });
+
+    it("refuses an install that runs after the suite", () => {
+      expect(
+        browserCheck(
+          fixture({ test: ["pnpm test", "pnpm exec playwright install chromium firefox webkit"] }),
+        ),
+      ).toEqual([{ job: "test", missing: ALL }]);
+    });
+
+    it("refuses an install that names fewer than every engine", () => {
+      expect(
+        browserCheck(fixture({ test: ["pnpm exec playwright install chromium\npnpm test"] })),
+      ).toEqual([{ job: "test", missing: ["firefox", "webkit"] }]);
+    });
+
+    it("sees a suite command on a later line of a run block", () => {
+      expect(browserCheck(fixture({ test: ["pnpm typecheck\npnpm test:coverage"] }))).toEqual([
+        { job: "test", missing: ALL },
+      ]);
+      expect(browserCheck(fixture({ gate: ["pnpm lint\npnpm verify"] }))).toEqual([
+        { job: "gate", missing: ALL },
+      ]);
+    });
+
+    it("sees every suite form, bare or under run", () => {
+      for (const cmd of [
+        "pnpm test",
+        "pnpm test:coverage",
+        "pnpm test:time-travel",
+        "pnpm verify",
+        "pnpm vitest run",
+        "pnpm run test",
+        "pnpm run verify",
+      ])
+        expect(browserCheck(fixture({ test: [cmd] })), cmd).toEqual([
+          { job: "test", missing: ALL },
+        ]);
+    });
+
+    it("does not take test:dist, test:smoke or a commented suite command for the suite", () => {
+      expect(
+        browserCheck(
+          fixture({
+            dist: ["pnpm test:dist"],
+            smoke: ["pnpm test:smoke"],
+            lint: ["# pnpm test\npnpm lint"],
+            tidy: ["pnpm lint # && pnpm test:coverage"],
+          }),
+        ),
+      ).toEqual([]);
+    });
+
+    it("takes a bare playwright install as every engine", () => {
+      expect(browserCheck(fixture({ test: ["pnpm exec playwright install\npnpm test"] }))).toEqual([
+        { job: "test", missing: [] },
+      ]);
+    });
+
+    it("takes an install split over lines with a backslash", () => {
+      expect(
+        browserCheck(
+          fixture({
+            test: [
+              "pnpm exec playwright install \\\n  --with-deps chromium \\\n  firefox webkit\npnpm test",
+            ],
+          }),
+        ),
+      ).toEqual([{ job: "test", missing: [] }]);
+    });
+
+    it("takes each install joined by && for the engines it names", () => {
+      expect(
+        browserCheck(
+          fixture({
+            test: [
+              "pnpm exec playwright install chromium && pnpm exec playwright install firefox webkit\npnpm test",
+            ],
+          }),
+        ),
+      ).toEqual([{ job: "test", missing: [] }]);
+    });
+
+    it("takes the install inside a retry loop with a timeout and && exit 0", () => {
+      expect(
+        browserCheck(
+          fixture({
+            test: [
+              "for attempt in 1 2 3; do\n  timeout 300 pnpm exec playwright install --with-deps chromium firefox webkit && exit 0\ndone\npnpm test",
+            ],
+          }),
+        ),
+      ).toEqual([{ job: "test", missing: [] }]);
+    });
+
+    it("does not take playwright install-deps for an install", () => {
+      expect(
+        browserCheck(fixture({ test: ["pnpm exec playwright install-deps\npnpm test"] })),
+      ).toEqual([{ job: "test", missing: ALL }]);
+    });
   });
 });
 
