@@ -48,7 +48,7 @@
     Lighthouse failing audits: <code>{v.failingAudits}</code>
   </div>{/if}
 <div class="setup-line">
-  Setup {v.setup.score}/{v.setup.total} — {#if v.setup.missing.length === 0 && v.setupGaps.length === 0}<span
+  Onboarding {v.setup.score}/{v.setup.total} — {#if v.setup.missing.length === 0 && v.setupGaps.length === 0}<span
       class="setup-ok"
     >
       complete

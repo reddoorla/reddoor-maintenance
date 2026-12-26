@@ -402,7 +402,7 @@ function setupTitle(missing: string[], gaps: number): string {
   const parts: string[] = [];
   if (missing.length > 0) parts.push(`Missing: ${missing.join(", ")}`);
   if (gaps > 0) parts.push(`${gaps} roster gap${gaps === 1 ? "" : "s"} open`);
-  return parts.length === 0 ? "Setup complete" : parts.join("; ");
+  return parts.length === 0 ? "Onboarding complete" : parts.join("; ");
 }
 
 function setupGaps(c: SiteCard): SetupGapView[] {

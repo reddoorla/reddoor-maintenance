@@ -308,7 +308,7 @@ describe("renderCockpitHtml — setup chip tooltip", () => {
 
   it("says the setup is complete in the title when fully onboarded", () => {
     const html = renderSitesHtml(model([siteRow()]));
-    expect(html).toContain('title="Setup complete"');
+    expect(html).toContain('title="Onboarding complete"');
   });
 
   it("escapes the setup title text", () => {
