@@ -1,0 +1,158 @@
+[
+  {
+    "id": "1914-no-whitespace",
+    "why": "whitespace is not folded",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "    .replace(/\\s+/g, \" \")\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1914-no-run",
+    "why": "each character folds alone, so a run stays a run",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": ".replace(/\\s+/g, \" \")",
+        "replace": ".replace(/\\s/g, \" \")"
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1914-no-dash",
+    "why": "dashes are not folded",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "(run.length === 1 ? \" \" : \"|\")",
+        "replace": "(run.length === 1 ? run : \"|\")"
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1914-phrases-unfolded",
+    "why": "countPhraseHits stops folding",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "  const lower = foldForPhrases(text);\n  return phrases",
+        "replace": "  const lower = text.toLowerCase();\n  return phrases"
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1914-keywords-unfolded",
+    "why": "countKeywordHits stops folding",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "  const lower = foldForPhrases(text);\n  return keywords",
+        "replace": "  const lower = text.toLowerCase();\n  return keywords"
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1916-tag-counted",
+    "why": "the plus tag counts again",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": ".split(\"+\");",
+        "replace": ".split(\"\\u0000\");"
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2466-no-boundary",
+    "why": "a phrase joins across list items again",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": ".replace(NEW_LINE_RE, \"|\")",
+        "replace": ""
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2466-every-break",
+    "why": "no phrase crosses any line break",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "(?=[^\\S\\n]*(?:\\n|[^\\s\\p{Ll}]))",
+        "replace": ""
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2466-dash-joins",
+    "why": "a dash used as punctuation joins two phrases",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "(run.length === 1 ? \" \" : \"|\")",
+        "replace": "\" \""
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1915-buyer-weight",
+    "why": "a lone buyer phrase no longer tops a pair up",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "score += Math.min(buyer, 2) * 10;",
+        "replace": "score += Math.min(buyer, 2) * 4;"
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1915-caps-weight",
+    "why": "all caps no longer completes the mashed pair",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "score += 15;",
+        "replace": "score += 10;"
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1915-bare-weight",
+    "why": "a bare domain cut to 15",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "    score += 20;\n    reasons.push(\"bare-domain\");",
+        "replace": "    score += 15;\n    reasons.push(\"bare-domain\");"
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  }
+]
