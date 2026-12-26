@@ -1072,8 +1072,7 @@ function overNights(
   pick: (c: Counts) => number | null | undefined,
   now: Date,
 ): string {
-  // The page's windows are unbounded: /how counts back from the newest night (review round
-  // 4, M2), as the first screen's tiles do not.
+  // The nights end at the one expected by now (`nightsToExpected`), so no bound is given.
   const f = windowFigure(nights, pick, now);
   if (f.context === null) return f.value;
   return f.value === NOT_YET ? f.context : `${f.value} ${f.context}`;
@@ -1085,7 +1084,7 @@ function overNights(
  *  the context dates the window by its newest night and says the nights since.
  *  `lastNight`, when given, bounds the nights: the first screen passes the night
  *  expected by now, so a row written before 6am is outside its tiles (review round 3,
- *  M1; round 4, M2). Without it, the window counts back from the newest row. */
+ *  M1; round 4, M2). `nightsToExpected` leaves that row out for every reader (#2066). */
 function windowFigure(
   nights: OverviewNight[] | null,
   pick: (c: Counts) => number | null | undefined,
@@ -2493,8 +2492,7 @@ function againstBefore(current: number, previous: number): string {
   return `${current > previous ? "up" : "down"} ${WHOLE.format(p)}% on the 30 days before`;
 }
 
-/** The night a traffic series is as of, said only when it is older than the expected night
- *  (a series on a newer, pre-6am row counts with no clause, as the trend axis does). */
+/** The night a traffic series is as of, said only when it is older than the expected night. */
 const asOfClause = (night: string, expected: string): string =>
   night < expected ? `; as of the night of ${nightLabel(night)}` : "";
 
@@ -2903,36 +2901,50 @@ export function latelyView(
   };
   const named = new Set(events.map(eventReportId).filter((x): x is string => x !== null));
   // A launch (#2071): a site_launched event and the Launch report sent for the same site on the
-  // same Pacific day are one line, at the later of the two. The report is then named by that
-  // line, as an override's report is named by its event, so the reports below skip it.
+  // same Pacific day are one line, at the later of the two. With two such reports, the launch's
+  // own is the one sent nearest to it. The line then says the report, so the report's own
+  // line and its override event's are both skipped.
   const launchReports = (s.reports ?? []).filter(
     (r) =>
       r.reportType === "Launch" &&
       r.sentAt !== null &&
       isTime(r.sentAt) &&
       r.withdrawnAt === null &&
-      !isTestSend(r) &&
-      !named.has(r.reportId),
+      !isTestSend(r),
+  );
+  const overridden = new Set(
+    events.filter((e) => e.type === "report_sent_with_override").map(eventReportId),
   );
   const launchWords = (r: ReportRow): string => {
-    const how = r.sendOverride ? "sent with an override" : "sent";
+    const how = r.sendOverride || overridden.has(r.reportId) ? "sent with an override" : "sent";
     return `${r.reportType.toLowerCase()} report ${how}${r.deliveryStatus === "bounced" ? ", then bounced" : ""}`;
   };
+  const launchOf = new Map<FleetEvent, ReportRow>();
+  const folded = new Set<string>();
   for (const e of events) {
-    const launch =
-      e.type === "site_launched" && e.siteId !== null && isTime(e.ts)
-        ? launchReports.find(
-            (r) =>
-              !named.has(r.reportId) &&
-              r.siteId === e.siteId &&
-              pacificYmd(new Date(r.sentAt!)) === pacificYmd(new Date(e.ts)),
-          )
-        : undefined;
+    if (e.type !== "site_launched" || e.siteId === null || !isTime(e.ts)) continue;
+    const away = (r: ReportRow) => Math.abs(Date.parse(r.sentAt!) - Date.parse(e.ts));
+    const launch = launchReports
+      .filter(
+        (r) =>
+          !folded.has(r.reportId) &&
+          r.siteId === e.siteId &&
+          pacificYmd(new Date(r.sentAt!)) === pacificYmd(new Date(e.ts)),
+      )
+      .sort((a, b) => away(a) - away(b))[0];
+    if (launch === undefined) continue;
+    launchOf.set(e, launch);
+    folded.add(launch.reportId);
+    named.add(launch.reportId);
+  }
+  for (const e of events) {
+    const launch = launchOf.get(e);
     if (launch === undefined) {
+      const reportId = e.type === "report_sent_with_override" ? eventReportId(e) : null;
+      if (reportId !== null && folded.has(reportId)) continue;
       push(e.ts, eventText(e), eventSite(e), 0);
       continue;
     }
-    named.add(launch.reportId);
     const later = Date.parse(launch.sentAt!) > Date.parse(e.ts) ? launch.sentAt! : e.ts;
     push(later, `${eventText(e)}; ${launchWords(launch)}`, eventSite(e), 0);
   }
@@ -3058,7 +3070,7 @@ export type OverviewView = {
 /** The snapshot with its nightly rows only up to the night expected by now (#2066). A row
  *  for a later night (before 6am Pacific, the night after the expected one) is left out
  *  until 6am, so every reader on the page names the same newest night. */
-function nightsToExpected(snapshot: CockpitSnapshot, now: Date): CockpitSnapshot {
+export function nightsToExpected(snapshot: CockpitSnapshot, now: Date): CockpitSnapshot {
   if (snapshot.nights === null) return snapshot;
   const expected = expectedNight(now);
   return { ...snapshot, nights: snapshot.nights.filter((n) => n.night <= expected) };
@@ -3096,13 +3108,14 @@ export function overviewFromSnapshot(snapshot: CockpitSnapshot, now: Date): Over
     // The bar reads its own run's night, which can be the newest row before 6am (the run
     // is written at 6:07am UTC), so it takes the snapshot as it is, not the filtered nights.
     cycle: cycleView(snapshot, now, NIGHTLY_STEPS, outcomeText),
-    // The reader takes the newest OVERVIEW_NIGHTS rows, so a full read is a floor.
+    // Every night written, tonight's too: a count of rows, not a reading of the newest one. The
+    // reader takes the newest OVERVIEW_NIGHTS rows, so a full read is a floor.
     nightsCollected:
-      s.nights === null
+      snapshot.nights === null
         ? null
-        : s.nights.length >= OVERVIEW_NIGHTS
+        : snapshot.nights.length >= OVERVIEW_NIGHTS
           ? `at least ${OVERVIEW_NIGHTS} nights`
-          : count(s.nights.length, "night", "nights"),
+          : count(snapshot.nights.length, "night", "nights"),
   };
 }
 
@@ -3243,7 +3256,7 @@ export const HOW_WE_COUNT: ReadonlyArray<{ term: string; text: string }> = [
   },
   {
     term: "Runs completed",
-    text: `Of the nightly steps that finished on the nights we have counted within the last ${WINDOW_NIGHTS}, how many ran to the end. A step that runs to the end can still find problems; what it found is in the overview's tables. "The last K nights" counts calendar nights back from the newest, here and in every window on these pages; a night with no count, or a row with no step result, is said as not recorded, and a night written while every step was still running is said as such. Last night's count is expected from 6am Pacific: when the newest count is older than that, this line counts the nights since as not recorded, and each window is dated by the night it ends on. The first screen's tiles end on the night expected by now, so before 6am Pacific they leave out last night's row if it is already written; the windows on this page count it, so the two can differ until 6am.`,
+    text: `Of the nightly steps that finished on the nights we have counted within the last ${WINDOW_NIGHTS}, how many ran to the end. A step that runs to the end can still find problems; what it found is in the overview's tables. "The last K nights" counts calendar nights back from the newest, here and in every window on these pages; a night with no count, or a row with no step result, is said as not recorded, and a night written while every step was still running is said as such. Last night's count is expected from 6am Pacific: when the newest count is older than that, this line counts the nights since as not recorded, and each window is dated by the night it ends on. Every count ends on the night expected by now, so before 6am Pacific last night's row is left out even if it is already written; only the nightly audit's bar shows that run before then.`,
   },
   {
     term: "Dependency updates merged",

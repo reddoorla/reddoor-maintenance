@@ -1296,16 +1296,16 @@ describe("review round 2", () => {
     ]);
   });
 
-  it("past the reader's 31 rows, the nights counted are a floor (C2)", () => {
+  it("at the reader's 33 rows, the nights counted are a floor (C2)", () => {
     const days = (n: number) =>
       Array.from({ length: n }, (_, i) =>
         night(new Date(Date.UTC(2026, 9, 26) - i * 86_400_000).toISOString().slice(0, 10)),
       );
-    expect(overviewFromSnapshot(snapshot({ nights: days(31) }), NOW).nightsCollected).toBe(
-      "31 nights",
-    );
     expect(overviewFromSnapshot(snapshot({ nights: days(32) }), NOW).nightsCollected).toBe(
-      "at least 32 nights",
+      "32 nights",
+    );
+    expect(overviewFromSnapshot(snapshot({ nights: days(33) }), NOW).nightsCollected).toBe(
+      "at least 33 nights",
     );
     expect(
       overviewFromSnapshot(snapshot({ nights: [night("2026-10-26")] }), NOW).nightsCollected,
@@ -3211,10 +3211,10 @@ describe("review round 4: How we count names both windows and keeps the column's
     expect(text).not.toContain("paler");
   });
 
-  it("says the first screen's tiles stop at the night expected by 6am, where /how's windows do not (round 5, correctness minor 1)", () => {
+  it("says every count stops at the night expected by 6am, and the bar does not (#2066)", () => {
     const text = HOW_WE_COUNT.find((h) => h.term === "Runs completed")!.text;
     expect(text).toContain(
-      "The first screen's tiles end on the night expected by now, so before 6am Pacific they leave out last night's row if it is already written; the windows on this page count it, so the two can differ until 6am.",
+      "Every count ends on the night expected by now, so before 6am Pacific last night's row is left out even if it is already written; only the nightly audit's bar shows that run before then.",
     );
   });
 

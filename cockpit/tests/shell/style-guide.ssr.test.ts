@@ -332,6 +332,20 @@ describe("the gate's own cases (#1835)", () => {
     ).toEqual([]);
   });
 
+  it("a .verdict.broken rule that needs a further ancestor, or a child, does not override it", () => {
+    for (const o of [".verdict.broken .fleet-actions b", ".verdict.broken > b"])
+      expect(
+        verdictOffences(`${o} { color: var(--on-broken); }\n.rf-sub b { color: var(--ink); }`),
+      ).toEqual([".rf-sub b"]);
+  });
+
+  it("a fixed-height button is held to the partner, since it carries a label", () => {
+    for (const d of ["line-height: 2rem", "text-align: center", "display: inline-flex"])
+      expect(
+        partnerOffences([["x.css", `.btn { height: 2rem; ${d}; background: var(--ink); }`]]),
+      ).toHaveLength(1);
+  });
+
   it("a .verdict.broken rule for another element does not override it", () => {
     expect(
       verdictOffences(
@@ -438,11 +452,14 @@ const PARTNER: Record<string, string> = { "--broken-fill": "--on-broken", "--ink
 const FILL_OF = /(?:^|;|\s)background(?:-color)?\s*:\s*var\((--[\w-]+)\)/;
 const TEXT_OF = /(?:^|;|\s)color\s*:\s*var\((--[\w-]+)\)/;
 
-/** A rule with no text: a bar, rule line or track (it sets a height, and no font or
- *  padding that a label would need). Such a rule fills with ink and has no text to tint. */
+/** A rule with no text: a bar, rule line or track (it sets a height, and none of the
+ *  declarations a label would need). Such a rule fills with ink and has no text to tint. */
 const carriesText = (body: string) =>
   !/(?:^|;|\s)height\s*:/.test(body) ||
-  /(?:^|;|\s)(?:font|font-[\w-]+|padding|padding-[\w-]+)\s*:/.test(body);
+  /(?:^|;|\s)(?:font|font-[\w-]+|padding|padding-[\w-]+|line-height|text-align|color)\s*:/.test(
+    body,
+  ) ||
+  /(?:^|;|\s)display\s*:\s*(?:inline-)?flex\b/.test(body);
 
 function partnerOffences(sheets: Array<[string, string]>): string[] {
   return sheets.flatMap(([file, css]) =>
@@ -506,11 +523,15 @@ function verdictOffences(css: string): string[] {
     .map((x) => x.trim())
     .filter((x) => !x.startsWith(".verdict"));
   // Overridden by the same selector, or by a verdict rule on the same element that wins on
-  // specificity: `.verdict.broken a` (0,2,1) beats `.rf-row a` (0,1,1) on the band.
+  // specificity: `.verdict.broken a` (0,2,1) beats `.rf-row a` (0,1,1) on the band. That rule
+  // must be one compound under the verdict: a longer one may not reach the same element.
   const overridden = (c: string) =>
     overrides.some(
       (o) =>
-        o === `.verdict.broken ${c}` || (lastCompound(o) === lastCompound(c) && moreSpecific(o, c)),
+        o === `.verdict.broken ${c}` ||
+        (/^\.verdict\.broken [^\s>+~]+$/.test(o) &&
+          lastCompound(o) === lastCompound(c) &&
+          moreSpecific(o, c)),
     );
   return coloured.filter((c) => !overridden(c));
 }
@@ -1237,7 +1258,7 @@ describe("the sign-in page follows the tokens and the stored theme (#1829)", () 
   });
 
   it("every colour its rules declare is a token", () => {
-    const hits = [...stripComments(pageRules()).matchAll(/([a-z-]+)\s*:\s*([^;{}]+);/g)]
+    const hits = [...stripComments(pageRules()).matchAll(/([a-z-]+)\s*:\s*([^;{}]+)[;}]/g)]
       .filter((m) => COLOUR_DECL.test(m[1]!))
       .filter((m) =>
         m[2]!
