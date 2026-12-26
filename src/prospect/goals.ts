@@ -7,7 +7,6 @@ import {
   sitePathKey,
   toSameOrigin,
 } from "./crawl.js";
-import { homePageOf } from "./pages.js";
 
 /**
  * Can a visitor do the one thing this site needs them to do?
@@ -494,33 +493,38 @@ const OUTCOME_CONTEXT =
  * answers a different question — and a buyer reading it learns nothing about
  * what the actual service costs.
  *
- * A penalty word cancels only the amount it governs (`penaltyAmounts`). It used
- * to cancel every amount near it, so "Haircuts from $45, and we waive the
- * cancellation fee" was read as publishing no price (#2277).
+ * Tested against the WINDOW the amount was found in rather than the whole
+ * sentence, so a rate card that happens to end with a cancellation note still
+ * scores the rates. An amount its own words state as a price (`statedPrice`) is
+ * not cancelled by a penalty beside it (#2277).
  */
 const PENALTY_CONTEXT =
   /\b(?:cancellation|no[- ]shows?|missed (?:appointments?|visits?)|late (?:fees?|payments?|cancellations?)|reschedul(?:e|ing)|returned (?:check|cheque)|bounced|overdue|penalt(?:y|ies)|interest charge|restocking|fined|a fine of)\b/i;
 
-/** Where one statement ends and another subject begins, inside a sentence: "$45
- *  a visit; a late fee of $10", "$45, and we waive the fee". */
-const STATEMENT_SPLIT = /;|,\s+(?:and|but|while|so)\b|\b(?:but|while)\b/i;
+/** Where the words that lead up to an amount begin: at the last of these, or at
+ *  the amount before it. */
+const LEAD_BREAK = /[,;()–—]|\b(?:but|while)\b/gi;
+/** "haircuts from", "exams start at", and the lead then names what is sold. */
+const STATED =
+  /\w.*\b(?:from|(?:start|begin)(?:s|ing|ning)? (?:at|from)|as (?:low|little) as)\s*$/is;
+/** Words that say the amount is a charge, not what something is sold for, or
+ *  that point back at one ("cancellation fees, which start at $50"). */
+const CHARGE =
+  /\b(?:fees?|fine[sd]?|charg\w*|billed|penalt\w*|cancel\w*|no[- ]?shows?|missed|late|resched\w*|overdue|returned|bounced|forfeit\w*|restocking|interest|deposits?|which|these|those|they|it)\b/i;
 
-/** Words that end a penalty's reach back to an amount before it: in "$45 with a
- *  late fee" and "$45 and late fees" the amount belongs to something else. */
-const REACH_BACK_ENDS = /,|:|[–—]|\b(?:and|or|with|plus)\b/i;
-
-/** The words right before a penalty that say it is not charged: "no", "we waive
- *  the", "never pay a", "no charge for". */
-const NEGATED_BEFORE =
-  /\b(?:no|without|never|not|don['’]t|waiv(?:e|es|ed|ing))\s+(?:(?:pay|charge|charges|fees?|have|a|an|any|the|our|your|hidden|extra|additional|for)\s+){0,4}$/i;
-/** The same, after it: "cancellation fee waived", "late fees are waived". */
-const NEGATED_AFTER = /^\s+(?:(?:fees?|charges?|is|are)\s+){0,2}waived\b/i;
+/** "Haircuts from $45": the words leading up to the amount state a price, and
+ *  none of them is a charge. A penalty elsewhere in the sentence is then about
+ *  some other amount, or none ("…, and we waive the cancellation fee"). */
+function statedPrice(lead: string): boolean {
+  return STATED.test(lead) && !CHARGE.test(lead);
+}
 
 /** A sentence that recites a law: every amount after these words is a penalty,
  *  however far on ("Penalties include civil suits for no less than $1,000 and
- *  fines ranging from $5,000", #2276). */
+ *  fines ranging from $5,000", #2276), unless its lead says it is our own. */
 const STATUTE =
-  /\b(?:penalt(?:y|ies)\s+(?:(?:may|can|shall|will)\s+)?(?:includes?|ranges?)|punishable by|subject to (?:a |an )?(?:(?:civil|criminal|monetary)\s+)?(?:penalt(?:y|ies)|fines?))\b/i;
+  /\b(?:penalt(?:y|ies)\s+(?:(?:may|can|shall|will)\s+)?(?:includes?|ranges? (?:from|between|up))|punishable by|subject to (?:a |an )?(?:(?:civil|criminal|monetary)\s+)?(?:penalt(?:y|ies)|fines?))\b/i;
+const OURS = /\b(?:our|we|my|flat|consultations?)\b/i;
 /** Extracted text can run on for pages with no full stop, so a statute's reach
  *  has an end. A recited penalty clause is well inside it. */
 const STATUTE_REACH = 300;
@@ -531,7 +535,7 @@ const STATUTE_REACH = 300;
 const OFFENCE =
   /\b(?:violat(?:e|es|ed|ing|ions?|ors?)|penalt(?:y|ies)|misdemeanou?rs?|felon(?:y|ies)|unlawful|convict(?:ed|ions?)|statut(?:es?|ory))\b/i;
 const FINES_OF =
-  /\bfines?\s+(?:(?:of|ranging|range|starting|start|from|at|up|to|between|not|no|less|more|than|exceeding|over|as|high|can|may|be|reach)\s+)*$/i;
+  /\bfines?\s+(?:(?:of|ranging|range|starting|start|from|at|up|to|between|not|no|less|more|than|exceeding|over|as|high|can|may|be|reach|[$£€]\s?[\d,.]+)\s+)*$/i;
 
 type Span = { start: number; end: number };
 
@@ -542,50 +546,6 @@ function spansOf(re: RegExp, text: string): Span[] {
   }));
 }
 
-/**
- * Which of a sentence's amounts are penalties, by index into `amounts`.
- *
- * Each penalty word governs one amount: the nearer of the one it reaches back to
- * ("$50 cancellation fee") and the one it introduces ("a late fee of $10"),
- * inside its own statement and within `PRICE_WINDOW`. The amounts after a
- * penalty in the same statement are penalties too ("$25 to $50", "$5 a day,
- * from $5 per item"). A penalty that is waived or denied governs nothing.
- */
-function penaltyAmounts(sentence: string, amounts: Span[]): Set<number> {
-  const out = new Set<number>();
-  const between = (a: number, b: number): string => sentence.slice(a, b);
-
-  for (const term of spansOf(PENALTY_CONTEXT, sentence)) {
-    if (NEGATED_BEFORE.test(sentence.slice(Math.max(0, term.start - PRICE_WINDOW), term.start)))
-      continue;
-    if (NEGATED_AFTER.test(sentence.slice(term.end, term.end + PRICE_WINDOW))) continue;
-    const next = amounts.findIndex((m) => m.start >= term.end);
-    const prev = (next === -1 ? amounts.length : next) - 1;
-    const ahead = next === -1 ? null : between(term.end, amounts[next]!.start);
-    const behind = prev < 0 ? null : between(amounts[prev]!.end, term.start);
-    const introduces =
-      ahead !== null && ahead.length <= PRICE_WINDOW && !STATEMENT_SPLIT.test(ahead);
-    const reachesBack =
-      behind !== null &&
-      behind.length <= PRICE_WINDOW &&
-      !STATEMENT_SPLIT.test(behind) &&
-      !REACH_BACK_ENDS.test(behind);
-    if (reachesBack && !(introduces && ahead!.length < behind!.length)) out.add(prev);
-    else if (introduces) out.add(next);
-  }
-
-  const offence = OFFENCE.test(sentence);
-  const statute = STATUTE.exec(sentence);
-  amounts.forEach((m, i) => {
-    if (statute && m.start > statute.index && m.start - statute.index <= STATUTE_REACH) out.add(i);
-    if (offence && FINES_OF.test(sentence.slice(Math.max(0, m.start - PRICE_WINDOW), m.start)))
-      out.add(i);
-    if (i > 0 && out.has(i - 1) && !STATEMENT_SPLIT.test(between(amounts[i - 1]!.end, m.start)))
-      out.add(i);
-  });
-  return out;
-}
-
 function priceSignal(text: string): string | null {
   let offset = 0;
   for (const sentence of text.split(SENTENCE_SPLIT)) {
@@ -593,23 +553,43 @@ function priceSignal(text: string): string | null {
     offset += sentence.length + 1;
     if (OUTCOME_CONTEXT.test(sentence)) continue;
 
-    const amounts = spansOf(MONEY, sentence);
-    if (amounts.length === 0) continue;
-    const penalties = penaltyAmounts(sentence, amounts);
-    for (const word of spansOf(PRICE_WORDS, sentence)) {
-      const price = amounts.find(
-        (m, i) =>
-          !penalties.has(i) &&
-          m.start >= word.start - PRICE_WINDOW &&
-          m.end <= word.end + PRICE_WINDOW,
-      );
+    const words = spansOf(PRICE_WORDS, sentence);
+    if (words.length === 0) continue;
+    const offence = OFFENCE.test(sentence);
+    const statute = STATUTE.exec(sentence)?.index ?? null;
+    let firstWord = 0;
+    let previousEnd = 0;
+    for (const m of spansOf(MONEY, sentence)) {
+      const before = sentence.slice(Math.max(previousEnd, m.start - PRICE_WINDOW), m.start);
+      const lead = before.split(LEAD_BREAK).at(-1)!;
+      previousEnd = m.end;
+      while (firstWord < words.length && words[firstWord]!.end + PRICE_WINDOW < m.end) firstWord++;
+
+      if (offence && FINES_OF.test(sentence.slice(Math.max(0, m.start - PRICE_WINDOW), m.start)))
+        continue;
+      const recited = statute !== null && m.start > statute && m.start - statute <= STATUTE_REACH;
+      if (recited && !OURS.test(lead)) continue;
+
+      // Every price word with this amount in its window; one whose window holds
+      // no penalty is enough.
+      const stated = statedPrice(lead);
+      let price = false;
+      for (let i = firstWord; !price && i < words.length; i++) {
+        const w = words[i]!;
+        if (w.start - PRICE_WINDOW > m.start) break;
+        price =
+          stated ||
+          !PENALTY_CONTEXT.test(
+            sentence.slice(Math.max(0, w.start - PRICE_WINDOW), w.end + PRICE_WINDOW),
+          );
+      }
       if (!price) continue;
       // Centre the receipt on the AMOUNT, not on the word that led us to it. The
       // client reads this quote as the proof, and a quote containing "packages"
       // but no number does not look like evidence of a price. Quoted from the
       // full text so the sentence split does not clip the receipt.
-      const at = base + price.start;
-      const quoted = text.slice(Math.max(0, at - 70), base + price.end + 70);
+      const at = base + m.start;
+      const quoted = text.slice(Math.max(0, at - 70), base + m.end + 70);
       return `…${quoted.replace(/\s+/g, " ").trim()}…`;
     }
   }
@@ -648,7 +628,10 @@ function contactPageUnread(crawl: CrawlResult): string | null {
   // Only the links a visitor is shown first, which are the home page's own (its
   // menu included). A link deep in a post is not what the site asks us to read,
   // and counting it made "unread" a claim about the whole site.
-  const home = homePageOf(crawl, crawl.pages);
+  // Page one is the home page whenever the home page was read. When robots.txt
+  // disallows it, page one still carries the site's menu, and reading no links at
+  // all would call the form missing while a contact page went unread (#2271).
+  const home = crawl.pages[0];
   const anchors = home ? (extractOf(home)?.anchors ?? []) : [];
   for (const a of anchors) {
     let onSite: string | null;

@@ -359,8 +359,8 @@ export function readStack(crawl: CrawlResult): StackReadout {
       "hosting",
       sig.name,
       // The product, never the build (LGL-05): "Apache/2.4.18 (Ubuntu)" is
-      // stored as "Apache (Ubuntu)", and so is a version with no slash ("nginx
-      // 1.20.1", "(CentOS 6.10)"). The raw header stays in `homeHeaders`.
+      // stored as "Apache (Ubuntu)", and so is a dotted version with no slash
+      // ("nginx 1.20.1", "(CentOS 6.10)"). The raw header stays in `homeHeaders`.
       sig.value
         ? `${sig.header}: ${receipt(value.replace(/\/\S+/g, "").replace(/\s+v?\d+(?:\.\d+)+[\w.-]*/gi, ""))}`
         : `${sig.header} header`,

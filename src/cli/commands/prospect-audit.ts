@@ -104,8 +104,8 @@ function scoreLine(label: string, value: number | null): string {
  *  (--no-probes, the checks→analyze cascade) into the same `ok: false` — both
  *  mean the report has a "not measured" section, so both count as partial
  *  here too, and so does a `--technical` run, whose paid stages were never
- *  meant to run: accepted as it is (the operator, 2026-12-26, #2262). Only
- *  `analyze.error === TECHNICAL_SKIPPED` tells that run apart. */
+ *  meant to run: accepted as it is (the operator, 2026-12-26, #2262). Its
+ *  skipped stages say so in their `error` (`TECHNICAL_SKIPPED`). */
 export function auditStatus(result: ProspectAuditResult): FinishedProspectAuditStatus {
   // Lighthouse is left out (TEC-07): nothing it measures reaches the
   // prospect's page, so a run that lost only Lighthouse has no "not measured"

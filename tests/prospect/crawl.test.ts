@@ -2481,6 +2481,61 @@ describe("#2271 — the address the home page redirected from is the home page",
   });
 });
 
+describe("#2271 — review round 1: the entry address", () => {
+  const ABOUT = "https://acme.example/about";
+  const SITEMAP = "https://acme.example/sitemap.xml";
+
+  it("is the home page when only the address it redirected to is disallowed", async () => {
+    const asked: string[] = [];
+    const base = stubDeps({
+      [HOME]: { body: NO_MENU_HOME, url: `${HOME}?lang=en` },
+      "https://acme.example/robots.txt": { body: "User-agent: *\nDisallow: /*?" },
+      [ABOUT]: { body: NO_MENU_HOME },
+      [SITEMAP]: { body: urlset([HOME, ABOUT]) },
+    });
+    const result = await crawlSite(HOME, {
+      ...base,
+      fetchUrl: (url) => (asked.push(url), base.fetchUrl(url)),
+    });
+    expect(result.homeUrl).toBe(HOME);
+    expect(result.pages.map((p) => p.url)).toEqual([HOME, ABOUT]);
+    expect(asked.filter((u) => u === HOME)).toHaveLength(1);
+  });
+
+  it("does not take the bare home page's seat when its own keys were the difference", async () => {
+    const result = await crawlSite(
+      `${HOME}?ref=flyer`,
+      stubDeps({
+        [`${HOME}?ref=flyer`]: { body: NO_MENU_HOME, url: "https://acme.example/flyer" },
+        [HOME]: { body: NO_MENU_HOME },
+        [SITEMAP]: { body: urlset([HOME]) },
+      }),
+    );
+    expect(result.pages.map((p) => p.url)).toEqual(["https://acme.example/flyer", HOME]);
+  });
+
+  it("ranks a post late when its sitemap address carries a fragment", async () => {
+    const result = await crawlSite(HOME, {
+      ...stubDeps({
+        [HOME]: { body: NO_MENU_HOME },
+        [SITEMAP]: {
+          body: `<sitemapindex><sitemap><loc>https://acme.example/post-sitemap.xml</loc></sitemap><sitemap><loc>https://acme.example/page-sitemap.xml</loc></sitemap></sitemapindex>`,
+        },
+        "https://acme.example/post-sitemap.xml": {
+          body: urlset(["https://acme.example/my-post#content"]),
+        },
+        "https://acme.example/page-sitemap.xml": {
+          body: urlset(["https://acme.example/services"]),
+        },
+        "https://acme.example/my-post": { body: NO_MENU_HOME },
+        "https://acme.example/services": { body: NO_MENU_HOME },
+      }),
+      maxPages: 2,
+    });
+    expect(result.pages.map((p) => p.url)).toEqual([HOME, "https://acme.example/services"]);
+  });
+});
+
 describe("#2274 — spellings of one address", () => {
   const ORIGIN = "https://acme.example";
   const P = "https://acme.example/p";

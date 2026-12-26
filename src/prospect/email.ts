@@ -137,7 +137,7 @@ function linkHtml(link: string | null, partial: boolean): string {
 
 /** This sheet is for us, and it says so. It carries the real reasons a stage did
  *  not run — useful internally, wrong in front of a prospect — so it has to be
- *  obvious that the shareable artefact is the attachment and the link, not this
+ *  obvious that the shareable artefact is the link, not this
  *  body. Without the label, the natural thing to do with a useful email is
  *  forward it. */
 const INTERNAL_NOTE = `<p style="margin:24px 0 0;padding:12px 14px;background:#f4f2ef;border-left:3px solid #d71920;color:#57544f;font-size:14px;">
@@ -228,9 +228,7 @@ export type SendAuditEmailResult =
   { sent: true; messageId: string; recipients: string[] } | { sent: false; reason: string };
 
 /**
- * Send the audit sheet with the full rendered report attached as an `.html`
- * file (base64), so the sheet survives independently of the link and of
- * Turso. Empty `recipients` is a legitimate, non-exceptional outcome (no
+ * Send the audit sheet, with the link to the report. Empty `recipients` is a legitimate, non-exceptional outcome (no
  * `PROSPECT_AUDIT_RECIPIENTS` configured) — returns `{sent:false}` rather
  * than throwing, so a caller can report it as a warning; a genuine send
  * failure (a throwing `client.send`) still propagates as a real exception.

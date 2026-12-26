@@ -2515,6 +2515,7 @@ describe("package 23 — W4 minors and the home page's address", () => {
     ["frame-ancestors https://*.acme.example:443", "pass"],
     ["frame-ancestors;", "pass"],
     ["default-src 'self'; frame-ancestors", "pass"],
+    ["frame-ancestors *; frame-ancestors 'none'", "fail"],
   ])("#2267: %s is a %s", (csp, status) => {
     const c = byKey(
       run({ homeHeaders: { ...noXfo, "content-security-policy": csp } }),

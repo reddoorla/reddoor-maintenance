@@ -153,8 +153,9 @@ function txtText(data: string): string {
   if (!/^"(?:[^"\\]|\\.)*"(?:\s*"(?:[^"\\]|\\.)*")*$/s.test(s)) return data;
   return [...s.matchAll(/"((?:[^"\\]|\\.)*)"/gs)]
     .map((m) =>
-      m[1]!.replace(/\\(\d{3}|.)/gs, (_, e: string) =>
-        e.length === 3 ? String.fromCharCode(Number(e)) : e,
+      // Decimal escapes are bytes, so a run of them is decoded as UTF-8.
+      m[1]!.replace(/((?:\\\d{3})+)|\\(.)/gs, (_, bytes?: string, char?: string) =>
+        bytes ? Buffer.from(bytes.slice(1).split("\\").map(Number)).toString("utf8") : char!,
       ),
     )
     .join("");

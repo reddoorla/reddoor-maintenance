@@ -619,6 +619,9 @@ describe("a null MX takes no mail (RFC 7505, #1960)", () => {
       expect(r.contactMx).toEqual({ domain: "other.example", hasMx: false });
       const status = (key: string) => dnsChecks(r).find((c) => c.key === key)?.status;
       expect(status("dns-mx")).toBe("fail");
+      expect(dnsChecks(r).find((c) => c.key === "dns-mx")?.evidence).toBe(
+        "no MX record on acme.com names a mail server",
+      );
       expect(status("dns-contact-mx")).toBe("fail");
     },
   );
@@ -634,6 +637,7 @@ describe("dohDnsBackend — TXT answers in zone-file form (#1961)", () => {
   it.each([
     ["an escaped quote", String.raw`"say \"hi\""`, 'say "hi"'],
     ["a decimal escape", String.raw`"v=DMARC1\059 p=reject"`, "v=DMARC1; p=reject"],
+    ["a two-byte character", String.raw`"caf\195\169"`, "café"],
     ["an escaped backslash", String.raw`"a\\b"`, String.raw`a\b`],
     ["an escaped quote at a chunk's end", String.raw`"a\"" "b"`, 'a"b'],
   ])("decodes %s", async (_label, data, text) => {

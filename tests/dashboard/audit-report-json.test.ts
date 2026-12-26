@@ -514,6 +514,11 @@ describe("audit-report-json — W1 drafts, withdrawn and superseded reports", ()
       },
     });
     expect(await reportFor(asEditor())).toEqual(JSON.parse(stored));
+    // The header is not a credential: the website sends it for any edit cookie.
+    const headerOnly = new Request("https://ops.reddoor.test/api/audit-report/x", {
+      headers: { "x-reddoor-edit-session": "1" },
+    });
+    expect(await reportFor(headerOnly)).toEqual(await reportFor(req()));
     expect((await getProspectAuditByToken(db, token))!.result_json).toBe(stored);
   });
 

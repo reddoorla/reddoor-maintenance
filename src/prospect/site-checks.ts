@@ -1279,18 +1279,19 @@ const VERSIONED = /\d+\.\d+/;
  *  header carrying two policies joined by "," is read policy by policy. */
 export function restrictsFraming(csp: string | undefined): boolean {
   if (!csp) return false;
-  return csp.split(",").some((policy) =>
-    policy.split(";").some((d) => {
-      const [name, ...sources] = d.trim().split(/\s+/);
-      if (name?.toLowerCase() !== "frame-ancestors") return false;
-      // No source at all means 'none': every frame is refused (CSP).
-      // `*`, a bare scheme, or a host wildcard like `https://*`, with or without
-      // a port, allows every site.
-      return !sources.some((s) =>
-        /^(?:\*|https?:|(?:https?:\/\/)?\*(?::(?:\*|\d+))?\/?)$/i.test(s),
-      );
-    }),
-  );
+  return csp.split(",").some((policy) => {
+    // A directive written twice counts once, as first written.
+    const directive = policy
+      .split(";")
+      .map((d) => d.trim().split(/\s+/))
+      .find(([name]) => name?.toLowerCase() === "frame-ancestors");
+    if (!directive) return false;
+    const sources = directive.slice(1);
+    // No source at all means 'none': every frame is refused (CSP).
+    // `*`, a bare scheme, or a host wildcard like `https://*`, with or without
+    // a port, allows every site.
+    return !sources.some((s) => /^(?:\*|https?:|(?:https?:\/\/)?\*(?::(?:\*|\d+))?\/?)$/i.test(s));
+  });
 }
 
 /** "Apache/2.4.18 (Ubuntu)" → "Apache". The product, never the build. */
@@ -3158,7 +3159,9 @@ export function dnsChecks(dns: DnsFindings | null): SiteCheck[] {
           WHY_MX,
           "structural",
           dns.mx.length > 0,
-          dns.mx.length > 0 ? dns.mx.slice(0, 2).join(", ") : `no MX record on ${dns.domain}`,
+          dns.mx.length > 0
+            ? dns.mx.slice(0, 2).join(", ")
+            : `no MX record on ${dns.domain} names a mail server`,
         ),
   );
 

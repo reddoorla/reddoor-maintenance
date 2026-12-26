@@ -986,10 +986,13 @@ describe("price-signal — a penalty cancels only the amount it governs (#2277)"
     "Cancellation takes 24 hours' notice; haircuts from $45.",
     "Haircuts from $45 a visit; cancellation needs a day's notice.",
     "Haircuts from $45 a visit (late fee $10).",
+    "Late fee $10 Haircuts from $45",
+    "24-hour cancellation policy, massage packages from $90.",
+    "Our missed appointment fee is $40, new patient exams start at $79.",
   ])("a price: %s", (text) => {
     const r = priced(text);
     expect(r?.status).toBe("met");
-    expect(r?.evidence).toMatch(/\$(?:45|150)/);
+    expect(r?.evidence).toMatch(/\$(?:45|79|90|150)/);
   });
 
   it.each([
@@ -998,8 +1001,28 @@ describe("price-signal — a penalty cancels only the amount it governs (#2277)"
     "For late cancellations, fees start at $50.",
     "Rescheduling fees start at $25, or $40 on the day.",
     "No-show fees start at $25.",
+    "There is a $35 fee for late or missed appointments.",
+    "A $25 fee applies to same-day changes, cancellations and no-shows.",
+    "Fees of $25 to $50 apply to late cancellations.",
+    "A fee of $50, charged to your card on file, applies to no-shows.",
+    "Late cancellation fees: $25 for cuts, $50 for colour, and $75 for bridal.",
+    "We do not waive the cancellation fee of $50.",
+    "We never waive cancellation fees, which start at $50.",
   ])("a penalty: %s", (text) => {
     expect(priced(text)?.status).toBe("missing");
+  });
+
+  it("does not lose a price list to the no-show fee above it, with no full stop between", () => {
+    const text =
+      "Cancellation Policy No-show fee $50 Services Swedish massage 60 min $95 Deep tissue 60 min $110 Hot stone 90 min $150 Packages from $400";
+    expect(priced(text)?.status).toBe("met");
+  });
+
+  it("reads a long text with no full stop in one pass", () => {
+    const text = `late fee ${"$1 ".repeat(48_000)}${"fee ".repeat(39_000)}`;
+    const started = performance.now();
+    priced(text);
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 
   it("quotes the price as the receipt, not the penalty beside it", () => {
@@ -1027,7 +1050,7 @@ describe("price-signal — a penalty is read off the sentence, not the word fine
   });
 
   it("a statute's reach ends: text with no full stop does not lose every later price", () => {
-    const filler = "our crew keeps every job site tidy ".repeat(10);
+    const filler = "the crew keeps every job site tidy ".repeat(10);
     expect(status(`Penalties include civil suits ${filler} haircuts from $45`)).toBe("met");
   });
 
@@ -1043,22 +1066,23 @@ describe("price-signal — a penalty is read off the sentence, not the word fine
     "Limestone fines of 1/4 inch minus, from $42 per ton.",
     "Traffic violation defense from $299.",
     "Avoid fines for code violations: inspections from $199.",
+    "Penalties can include license suspension, and our flat fee for a first DUI starts at $1,750.",
+    "Misdemeanor charges are punishable by up to a year in jail; our flat fees start at $1,500.",
+    "We defend clients accused of violations subject to a fine, and our flat fees start at $750.",
   ])("a price: %s", (text) => {
     expect(status(text)).toBe("met");
   });
 });
 
-describe("checkGoal — the home page is found by address, not position (#2271)", () => {
-  it("does not read another page's links as the home page's when the home was disallowed", () => {
+describe("checkGoal — a disallowed home page (#2271)", () => {
+  it("still reads the menu off the first page we could read, so an unread form is unmeasured", () => {
     const other = crawl("", [{ href: "/contact", text: "Contact", rel: "" }], []);
     other.pages[0]!.url = "https://example.com/services";
-    const status = (over: Partial<CrawlResult>) =>
-      checkGoal("enquire", "inferred", { ...other, ...over }, null).requirements.find(
+    other.homeUrl = null;
+    expect(
+      checkGoal("enquire", "inferred", other, null).requirements.find(
         (r) => r.key === "qualifying-form",
-      )?.status;
-    // The first page of an older report is its home page, whose unread contact
-    // link makes the form unmeasured; a page known not to be home does not.
-    expect(status({})).toBe("unmeasured");
-    expect(status({ homeUrl: null })).toBe("missing");
+      )?.status,
+    ).toBe("unmeasured");
   });
 });

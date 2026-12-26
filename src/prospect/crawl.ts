@@ -1042,6 +1042,14 @@ function hasTrackingQuery(u: URL): boolean {
   return [...u.searchParams.keys()].some((key) => isTrackingKey(key));
 }
 
+/** An address as we request it: with no tracking key, which names no content and
+ *  would file our own visit under the prospect's campaign (#2274). One with none
+ *  is returned exactly as given. */
+export function untrackedUrl(raw: string): string {
+  const u = new URL(raw);
+  return hasTrackingQuery(u) ? withoutTracking(u).toString() : raw;
+}
+
 /** The URL with its tracking keys stripped. */
 function withoutTracking(u: URL): URL {
   const copy = new URL(u.toString());
@@ -1127,13 +1135,15 @@ export function normalizeCandidates(
   const seen = new Set<string>();
   const pages: string[] = [];
   const placed = new Set<string>();
+  const asked = entry === null ? null : fetchableOnSite(entry, origin, robotsTxt);
   if (home !== null) {
     seen.add(identityKey(home));
     pages.push(home.toString());
     if (!hasContentQuery(home)) placed.add(sitePathKey(home));
-    // `/` that redirected to `/?lang=en` is the page already seated (#2271).
-    const asked = entry === null ? null : fetchableOnSite(entry, origin, robotsTxt);
-    if (asked !== null) seen.add(identityKey(asked));
+    // `/` that redirected to `/?lang=en` is the page already seated (#2271). Only
+    // an address with no key to strip: `/?ref=flyer` that went to `/flyer` says
+    // nothing about `/`.
+    if (asked !== null && !hasNonContentQuery(asked)) seen.add(identityKey(asked));
   }
   // Of the addresses that are one page, the clean one is the one fetched when
   // the sitemap or a link lists it; otherwise the first one, with its tracking
@@ -1180,10 +1190,14 @@ export function normalizeCandidates(
   for (const u of uniq) {
     if (hasContentQuery(u) && !isDatedOrPaginated(u.toString())) pages.push(u.toString());
   }
+  const chosen = pages.slice(0, max);
+  // The address it redirected to may be disallowed while the one we asked for is
+  // not: then that one, when the site lists it, is the home page we read.
+  const homeUrl = home ?? asked;
   return {
-    chosen: pages.slice(0, max),
+    chosen,
     considered: pages.length,
-    home: home === null ? null : home.toString(),
+    home: homeUrl !== null && chosen.includes(homeUrl.toString()) ? homeUrl.toString() : null,
   };
 }
 
@@ -1229,6 +1243,12 @@ export const MAX_ROBOTS_SITEMAPS = 5;
  *  silently claiming a complete read. */
 function sitemapTruncatedOf(s: Sidecars): boolean {
   return s.sitemapTruncated;
+}
+
+/** A sitemap's `<loc>` on this site's origin. A fragment names a place on a page,
+ *  not a page: `/x#a` and `/x#b` are one address (#2274). */
+function listedAddress(loc: string, origin: string): string {
+  return (toSameOrigin(loc, origin) ?? loc).replace(/#.*$/s, "");
 }
 
 /** robots.txt, llms.txt and sitemap.xml — every one degrades instead of
@@ -1388,7 +1408,7 @@ async function fetchSidecars(
           const locs = parseSitemapLocs(nested.res.body);
           listed.push(...locs);
           if (isPostSitemap(child)) {
-            for (const loc of locs) sitemapPostUrls.add(toSameOrigin(loc, origin) ?? loc);
+            for (const loc of locs) sitemapPostUrls.add(listedAddress(loc, origin));
           }
         } else sitemapTruncated = true;
       }
@@ -1419,13 +1439,9 @@ async function fetchSidecars(
   // review round 8, finding 1).
   const worst = new Map<string, { verdict: SitemapAddressVerdict; example: string }>();
   const rank = (v: SitemapAddressVerdict): number => (v === "off" ? 2 : v === "unsettled" ? 1 : 0);
-  // A fragment names a place on a page, not a page: `/x#a` and `/x#b` are one
-  // address (#2274).
-  const listedAddress = (loc: string): string =>
-    (toSameOrigin(loc, origin) ?? loc).replace(/#.*$/s, "");
   for (const loc of listed) {
     const verdict = sitemapAddressVerdict(loc, origin, redirectedFrom);
-    const key = listedAddress(loc);
+    const key = listedAddress(loc, origin);
     const seen = worst.get(key);
     if (seen === undefined || rank(verdict) > rank(seen.verdict)) {
       worst.set(key, { verdict, example: loc });
@@ -1440,7 +1456,7 @@ async function fetchSidecars(
     }
   }
   for (const loc of listed) {
-    const onSite = listedAddress(loc);
+    const onSite = listedAddress(loc, origin);
     if (listedOnce.has(onSite)) continue;
     listedOnce.add(onSite);
     sitemapUrls.push(onSite);
