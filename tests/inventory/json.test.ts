@@ -68,7 +68,7 @@ describe("inventory/fromJsonFile", () => {
       {
         name: "caltex",
         path: "/abs/caltex",
-        gitRepo: "reddoorla/caltex",
+        gitRepo: " reddoorla/caltex ",
         deployedUrl: "https://caltex.example.com",
       },
     ]);

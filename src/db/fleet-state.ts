@@ -129,7 +129,8 @@ function rowFromJoined(r: JoinedRow): WebsiteRow {
     searchQuery: str(r.search_query),
     searchConsoleProperty: str(r.search_console_property),
     analyticsSoftFailAt: str(r.analytics_soft_fail_at),
-    gitRepo: str(r.git_repo),
+    // Trimmed for every reader at once (#2364): the sweeps refuse a padded `owner/repo`.
+    gitRepo: trimToNull(r.git_repo),
     reportRecipientsTo: str(r.report_recipients_to),
     reportRecipientsCc: str(r.report_recipients_cc),
     reddoorContact: str(r.reddoor_contact),

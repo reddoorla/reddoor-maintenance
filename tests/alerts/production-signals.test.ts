@@ -127,6 +127,9 @@ describe("the writer stores null when nothing was sampled", () => {
     expect(cells["Uptime Reachable"]).toBeNull();
     expect(cells["Titles & Meta OK"]).toBeNull();
     expect(cells["Links OK"]).toBeNull();
+    // #1815: nor any render verdict, so it never reads "pages fail to render".
+    expect(cells["Crossbrowser OK"]).toBeNull();
+    expect(cells["Mobile OK"]).toBeNull();
   });
 
   it("a stored false is still a fail", () => {
@@ -135,9 +138,18 @@ describe("the writer stores null when nothing was sampled", () => {
       site: "sonder",
       status: "warn",
       summary: "",
-      details: { reachableOk: false, linksOk: false, titleMetaOk: false, checkedAt: FRESH },
+      details: {
+        desktopOk: false,
+        mobileOk: false,
+        reachableOk: false,
+        linksOk: false,
+        titleMetaOk: false,
+        checkedAt: FRESH,
+      },
     });
     const cells = auditFields({ browser: fields });
+    expect(cells["Crossbrowser OK"]).toBe(false);
+    expect(cells["Mobile OK"]).toBe(false);
     expect(cells["Uptime Reachable"]).toBe("fail");
     expect(cells["Links OK"]).toBe(false);
   });
@@ -425,6 +437,7 @@ describe("accessibility coverage lost (#910, Attention)", () => {
     expect(rest).toEqual([]);
     expect(it!.key).toBe("a11y-coverage:recS");
     expect(level(it!)).toBe("attention");
+    expect(it!.severity).toBe("warning");
     expect(it!.title).toBe("accessibility scan reached only 1 of 2 routes");
     expect(it!.metric).toBe(1);
   });
@@ -469,6 +482,7 @@ describe("accessibility coverage lost (#910, Attention)", () => {
     const findings = items[1]!;
     expect(findings.title).toBe("4 accessibility findings from a partial scan");
     expect(findings.metric).toBe(4);
+    expect(findings.severity).toBe("warning");
     expect(level(findings)).toBe("attention");
     const one = collectA11yCoverageAlerts(
       [
