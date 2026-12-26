@@ -350,19 +350,41 @@ describe("staging-sync prepare", () => {
     expect(git(dir, "branch", "--list", "staging-sync/*")).toBe("");
   });
 
-  it("a file that is a folder on staging is named the same whatever main's sha is", async () => {
-    const dir = site({ b: "main\n" }, {});
+  // git quotes the second name, so there the sha is not at the end
+  it.each([
+    ["b", "b"],
+    ["café", String.raw`"caf\303\251"`],
+  ])("a file %s that is a folder on staging is named without main's sha", async (name, shown) => {
+    const dir = site({ [name]: "main\n" }, {});
     git(dir, "checkout", "-q", "staging");
-    mkdirSync(join(dir, "b"));
-    writeFileSync(join(dir, "b", "index.txt"), "staging\n");
+    mkdirSync(join(dir, name));
+    writeFileSync(join(dir, name, "index.txt"), "staging\n");
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "a folder");
     git(dir, "update-ref", "refs/remotes/origin/staging", "staging");
     git(dir, "checkout", "-q", "main");
     expect(await prep(dir)).toEqual({
       outcome: "conflict",
-      detail: "main and staging conflict in: b",
+      detail: `main and staging conflict in: ${shown}`,
     });
+  });
+
+  it("a conflict's list does not depend on the order or the shas git gives", async () => {
+    const [a, b] = ["a", "f"].map((c) => c.repeat(40));
+    const list = async (files: string[]) =>
+      (
+        await prepare({
+          dir: "/site",
+          branch: "b",
+          bringMain: () => ({ status: "conflict", files }),
+        })
+      ).detail;
+    expect(await list([`s~${a}`, "s~HEAD", "t"])).toBe(
+      "main and staging conflict in: s, s~HEAD, t",
+    );
+    expect(await list(["s~HEAD", `s~${b}_0`, "s", "t"])).toBe(
+      await list([`s~${a}`, "s~HEAD", "t"]),
+    );
   });
 
   it("a lockfile that went backwards is a person's, like a conflict", async () => {

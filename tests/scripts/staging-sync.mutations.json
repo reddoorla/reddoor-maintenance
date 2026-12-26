@@ -356,8 +356,34 @@
     "edits": [
       {
         "file": "scripts/staging-sync.mjs",
-        "find": "f.replace(/~[0-9a-f]{40}$/, \"\")",
+        "find": "f.replace(/~[0-9a-f]{40}(_\\d+)?/, \"\")",
         "replace": "f"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M32-sha-in-a-quoted-path",
+    "why": "round 6: a file/folder conflict on a quoted name is a new reason on every push",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "(_\\d+)?/",
+        "replace": "(_\\d+)?$/"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M33-git-order",
+    "why": "round 6: a conflict's list changes when git lists it in another order",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "[...files].sort()",
+        "replace": "[...files]"
       }
     ],
     "test": "tests/scripts/staging-sync.test.ts",

@@ -61,11 +61,12 @@ export async function prepare({ dir, branch, bringMain }) {
     case "made":
       return { outcome: "made", branch, sha: r.sha, main: r.main, staging: r.staging };
     case "conflict": {
-      // Where one side has a folder of the same name, git calls main's file `<path>~<main's sha>`.
-      const files = r.files.map((f) => f.replace(/~[0-9a-f]{40}$/, ""));
+      // The same conflict must read the same on every push. Where the two sides have different
+      // things at one path (a file and a folder, say), git calls main's `<path>~<main's sha>`.
+      const files = new Set(r.files.map((f) => f.replace(/~[0-9a-f]{40}(_\d+)?/, "")));
       return {
         outcome: "conflict",
-        detail: `main and staging conflict in: ${files.join(", ")}`,
+        detail: `main and staging conflict in: ${[...files].sort().join(", ")}`,
       };
     }
     case "regressed":
