@@ -80,7 +80,7 @@ and never inside it: the arms are told `<run>/input` and `<run>/work/<id>`, so a
 or a Grep over the run does not reach the truth file (#1492). `score` reads it there, and refuses
 a run prepared before the move, whose `truth.json` is still inside it. Copy or move the two
 together. A file outside the run is still readable by an arm that goes looking; for a task that
-lists it in `secrets` (below; refute-repo does), `score` reports a read that names it. For the
+lists it in `secrets` (below; explore-questions, refute-repo and pnpm-update do), `score` reports a read that names it. For the
 same reason `collect` writes the agents it read to `<run>.runs.json`, and `score` writes the
 referee's args to `<run>.referee-args.json` and its result to `<run>.result.json`, all beside the
 run: they hold the gold's output, every disagreement's REFERENCE value, and each arm's errors with
@@ -265,8 +265,8 @@ reports a missing item, and then scores the arm on `assemble` of the outputs it 
 and requests summed over its items. `task.prompt(dir)` is then what the referee is shown as
 the task.
 
-`args.only` (a list of arm ids, `gold` included) runs a subset of the arms. A workflow runs at
-most `min(16, CPUs - 2)` agents at once, two in a 4-CPU cloud container, so a large item run is
+`args.only` (a list of arm ids, `gold` included) runs a subset of the arms. How many agents a
+workflow runs at once is not fixed: a 4-CPU cloud container ran all 8 on 2026-12-26. So a large item run is
 launched as one workflow per arm with `only`, and `collect` is run once per transcript
 directory: it merges into the run's `<run>.runs.json`.
 
@@ -616,8 +616,8 @@ The truth runs alone during `prepare`, so its verdicts are uncontended (the work
 agents concurrently; on 2026-10-19 they started in pairs about three minutes apart on 4 cores), and its offline install
 is the proof that the shared store held every tarball. `snapshot.json` records the pnpm version
 and store path. The truth's files (`<run>.truth.json` beside the run, its temp dir) are still
-readable by an agent that goes looking, as in every task; `collect` lists each agent's Bash
-commands, so check them for a read of either.
+readable by an agent that goes looking, as in every task. `score` reports a read that names
+either one; a glob over the temp dir is not reported, so look for one in the commands `collect` lists.
 
 `<run>.result.json` gives each arm a `byCollection` score (`correct/total` per collection) beside the
 total, because 104 of this task's 117 checks (packages and disk) follow from the one `pnpm update`.

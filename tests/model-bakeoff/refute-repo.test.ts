@@ -957,7 +957,7 @@ describe("score on an item run", () => {
             quote: "q",
             quoteSource: c.decides[0]!.at,
           },
-          models: ["claude-opus-5-5"],
+          models: ["claude-opus-5-6"],
           efforts: ["xhigh"],
           requests: 1,
           repeats: 0,
@@ -1159,7 +1159,7 @@ describe("score on an item run", () => {
     const r = score(run);
     const why = r.decision.reasons.join("\n");
     expect(why).toMatch(
-      /referee:r1-1: asked for claude-opus-5-5, transcripts show claude-haiku-5-5/,
+      /referee:r1-1: asked for claude-opus-5-6, transcripts show claude-haiku-5-5/,
     );
     expect(why).toMatch(/referee:r1-1: wrote outside/);
     expect(r.decision.canRank).toBe(false);

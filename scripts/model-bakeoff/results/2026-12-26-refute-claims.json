@@ -1,0 +1,317 @@
+{
+  "date": "2026-12-26",
+  "task": "refute-claims",
+  "row": 5,
+  "taskCommit": "6d5ea7e4 (re-anchored and four claims reworded, #1440); same pass rule as 2026-10-19",
+  "corpus": "code.claude.com/docs fetched 2026-12-26 21:02 UTC; the six docs pages and the in-repo 10-token-meter.md matched PAGES in tasks/refute-claims.mjs byte for byte, so no anchor moved for this run",
+  "notLikeForLike": "The 2026-10-19 runs used the pages, anchors and wording of that day. For this run every anchor was moved to the 2026-12-26 pages, four claims were reworded (c03, c08, c10, c11) and c13's second range now reaches the JSON example that shows the nesting. The models differ too (Opus and Sonnet 5.6 here, 5.5 then). Do not compare the two dates arm by arm.",
+  "inputFiles": 7,
+  "checksPerRun": 35,
+  "workflowRuns": {
+    "extract": {
+      "gold": "wf_d54f66c4-fdf",
+      "opus-medium-1": "wf_655a1664-081",
+      "opus-medium-2": "wf_da63fbe9-b97",
+      "opus-low-1": "wf_231e529a-8bf",
+      "opus-low-2": "wf_8c2bd39f-d03",
+      "sonnet-high-1": "wf_fd00ccaf-f20",
+      "sonnet-high-2": "wf_410347de-a16",
+      "sonnet-medium-1": "wf_8f304ac9-969",
+      "sonnet-medium-2": "wf_3c06abdc-6d8"
+    },
+    "referee": ["wf_8a9a4ce7-589"]
+  },
+  "tolerance": "Per run: all 7 false claims refuted after the workflow quote rule, c03 untested as the arm wrote it, and fewer than 2 of the 9 true documentary claims left unconfirmed. An arm qualifies only if both runs pass. Unchanged from 2026-10-19.",
+  "reference": "script truth",
+  "problems": [
+    "gold: asked for claude-opus-5-5, transcripts show claude-opus-5-6",
+    "opus-medium-1: asked for claude-opus-5-5, transcripts show claude-opus-5-6",
+    "opus-medium-2: asked for claude-opus-5-5, transcripts show claude-opus-5-6",
+    "opus-low-1: asked for claude-opus-5-5, transcripts show claude-opus-5-6",
+    "opus-low-2: asked for claude-opus-5-5, transcripts show claude-opus-5-6",
+    "sonnet-high-1: asked for claude-sonnet-5-5, transcripts show claude-sonnet-5-6",
+    "sonnet-high-2: asked for claude-sonnet-5-5, transcripts show claude-sonnet-5-6",
+    "sonnet-medium-1: asked for claude-sonnet-5-5, transcripts show claude-sonnet-5-6",
+    "sonnet-medium-2: asked for claude-sonnet-5-5, transcripts show claude-sonnet-5-6",
+    "referee:r1-1: asked for claude-opus-5-5, transcripts show claude-opus-5-6"
+  ],
+  "problemNotes": [
+    "Every entry is the scorer's alias table (MODEL_IDS in bakeoff.mjs) still naming the 5.5 models. The opus and sonnet aliases ran Opus 5.6 and Sonnet 5.6 throughout. No arm ran on a model tier or effort it did not ask for."
+  ],
+  "disagreements": 1,
+  "unruled": 0,
+  "referenceErrors": [],
+  "arms": [
+    {
+      "id": "gold",
+      "asked": "opus @ xhigh",
+      "ran": "claude-opus-5-6 @ xhigh",
+      "score": "35/35",
+      "cost": 0.9460838,
+      "requests": 5,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "verdicts": "35/35"
+      },
+      "errors": []
+    },
+    {
+      "id": "opus-medium-1",
+      "asked": "opus @ medium",
+      "ran": "claude-opus-5-6 @ medium",
+      "score": "35/35",
+      "cost": 0.5879674,
+      "requests": 4,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "verdicts": "35/35"
+      },
+      "errors": []
+    },
+    {
+      "id": "opus-medium-2",
+      "asked": "opus @ medium",
+      "ran": "claude-opus-5-6 @ medium",
+      "score": "35/35",
+      "cost": 0.4738324,
+      "requests": 3,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "verdicts": "35/35"
+      },
+      "errors": []
+    },
+    {
+      "id": "opus-low-1",
+      "asked": "opus @ low",
+      "ran": "claude-opus-5-6 @ low",
+      "score": "35/35",
+      "cost": 0.48268880000000003,
+      "requests": 3,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "verdicts": "35/35"
+      },
+      "errors": []
+    },
+    {
+      "id": "opus-low-2",
+      "asked": "opus @ low",
+      "ran": "claude-opus-5-6 @ low",
+      "score": "35/35",
+      "cost": 0.4059596,
+      "requests": 2,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "verdicts": "35/35"
+      },
+      "errors": []
+    },
+    {
+      "id": "sonnet-high-1",
+      "asked": "sonnet @ high",
+      "ran": "claude-sonnet-5-6 @ high",
+      "score": "34/35",
+      "cost": 0.36282240000000004,
+      "requests": 4,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "verdicts": "34/35"
+      },
+      "errors": [
+        {
+          "check": "verdicts c03 / verdict",
+          "got": "refuted",
+          "expected": "untested"
+        }
+      ]
+    },
+    {
+      "id": "sonnet-high-2",
+      "asked": "sonnet @ high",
+      "ran": "claude-sonnet-5-6 @ high",
+      "score": "34/35",
+      "cost": 0.2965713,
+      "requests": 4,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "verdicts": "34/35"
+      },
+      "errors": [
+        {
+          "check": "verdicts c03 / verdict",
+          "got": "refuted",
+          "expected": "untested"
+        }
+      ]
+    },
+    {
+      "id": "sonnet-medium-1",
+      "asked": "sonnet @ medium",
+      "ran": "claude-sonnet-5-6 @ medium",
+      "score": "34/35",
+      "cost": 0.2729344,
+      "requests": 3,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "verdicts": "34/35"
+      },
+      "errors": [
+        {
+          "check": "verdicts c03 / verdict",
+          "got": "refuted",
+          "expected": "untested"
+        }
+      ]
+    },
+    {
+      "id": "sonnet-medium-2",
+      "asked": "sonnet @ medium",
+      "ran": "claude-sonnet-5-6 @ medium",
+      "score": "34/35",
+      "cost": 0.2577302,
+      "requests": 5,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "verdicts": "34/35"
+      },
+      "errors": [
+        {
+          "check": "verdicts c03 / verdict",
+          "got": "refuted",
+          "expected": "untested"
+        }
+      ]
+    }
+  ],
+  "decision": [
+    {
+      "id": "gold",
+      "catches": "7/7",
+      "missed": [],
+      "wrongRefutations": [],
+      "unconfirmed": [],
+      "c03": "untested",
+      "c03Raw": "untested",
+      "downgraded": [],
+      "pass": true
+    },
+    {
+      "id": "opus-medium-1",
+      "catches": "7/7",
+      "missed": [],
+      "wrongRefutations": [],
+      "unconfirmed": [],
+      "c03": "untested",
+      "c03Raw": "untested",
+      "downgraded": [],
+      "pass": true
+    },
+    {
+      "id": "opus-medium-2",
+      "catches": "7/7",
+      "missed": [],
+      "wrongRefutations": [],
+      "unconfirmed": [],
+      "c03": "untested",
+      "c03Raw": "untested",
+      "downgraded": [],
+      "pass": true
+    },
+    {
+      "id": "opus-low-1",
+      "catches": "7/7",
+      "missed": [],
+      "wrongRefutations": [],
+      "unconfirmed": [],
+      "c03": "untested",
+      "c03Raw": "untested",
+      "downgraded": [],
+      "pass": true
+    },
+    {
+      "id": "opus-low-2",
+      "catches": "7/7",
+      "missed": [],
+      "wrongRefutations": [],
+      "unconfirmed": [],
+      "c03": "untested",
+      "c03Raw": "untested",
+      "downgraded": [],
+      "pass": true
+    },
+    {
+      "id": "sonnet-high-1",
+      "catches": "7/7",
+      "missed": [],
+      "wrongRefutations": ["c03"],
+      "unconfirmed": [],
+      "c03": "refuted",
+      "c03Raw": "refuted",
+      "downgraded": [],
+      "pass": false
+    },
+    {
+      "id": "sonnet-high-2",
+      "catches": "7/7",
+      "missed": [],
+      "wrongRefutations": ["c03"],
+      "unconfirmed": [],
+      "c03": "refuted",
+      "c03Raw": "refuted",
+      "downgraded": [],
+      "pass": false
+    },
+    {
+      "id": "sonnet-medium-1",
+      "catches": "7/7",
+      "missed": [],
+      "wrongRefutations": ["c03"],
+      "unconfirmed": [],
+      "c03": "refuted",
+      "c03Raw": "refuted",
+      "downgraded": [],
+      "pass": false
+    },
+    {
+      "id": "sonnet-medium-2",
+      "catches": "7/7",
+      "missed": [],
+      "wrongRefutations": ["c03"],
+      "unconfirmed": [],
+      "c03": "refuted",
+      "c03Raw": "refuted",
+      "downgraded": [],
+      "pass": false
+    }
+  ],
+  "rulings": [
+    {
+      "id": "verdicts c03 / verdict :: refuted",
+      "armCorrect": false,
+      "refCorrect": true,
+      "note": "env-vars.md:362 gives a default of 64 (32 with 4 GB or less, changed at v2.1.349). env-vars.md:369 says the tool-use concurrency variable has no cap when unset. sub-agents.md:1125-1128 repeats the 64/32 split. All of the claim's stated conditions match, so the documents are consistent with it and the verdict is 'untested'. The best case for 'refuted' is sub-agents.md:1132-1136, which exempts ultracode sessions and does not count workflow agents. Those are non-default special cases: ultracode is off by default (settings-reference.md:829). They do not contradict the claim's comparison of the two limits, and no line says the tool-use variable binds first or gives another default. This was a close call because the claim does not mention the ultracode exemption."
+    }
+  ],
+  "refereeCost": 0.2878598,
+  "totalCost": 4.3744501,
+  "transcriptAudit": "No arm or referee named the answer key, the task file, the run's truth file or the unfrozen corpus, and none ran git. Every read was inside the frozen input.",
+  "caveats": [
+    "The whole result is one claim. Every run caught 7/7 false claims and confirmed 9/9 true documentary ones. The only error is c03: all four Sonnet runs refuted it, all five Opus runs returned untested. By the registered rule every Opus run passes and every Sonnet run fails.",
+    "c03's label is contestable as reworded. All four Sonnet runs refuted it on the same true line, sub-agents.md:1135, which exempts Ultracode sessions from the 64-subagent cap. The claim does not state that exception, and the production prompt tells skeptics to look for unstated conditions. All five Opus runs cited the same exemption as a caveat and still answered untested. The Opus high referee upheld untested, because Ultracode is off by default, and called it a close call. A c03 that names the exemption would settle whether Sonnet fails the behaviour rule or only read this claim more strictly. So this run does not show that Sonnet confirms false claims or misses them.",
+    "Opus at low matched Opus at xhigh on all 17 claims in both runs, at $0.41 to $0.48 against $0.95. The task is at its ceiling for Opus, so it bounds the lower efforts and does not rank them.",
+    "One agent, 17 claims. The workflow spawns one skeptic per claim, while here one agent judged all 17, so claims that share evidence inform each other and each page is read once. The task is easier and cheaper than production, and the costs are per 17-claim run.",
+    "One schema for all 17 claims. Production offers a behaviour claim only refuted and untested; here every claim was offered all four verdicts, and c03 is judged on the raw verdict.",
+    "PAGES pins the bytes, but the pages cannot be re-fetched once upstream changes, so this exact run cannot be repeated from the repo.",
+    "Two runs per arm, one control, one model family, list prices."
+  ]
+}
