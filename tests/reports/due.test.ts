@@ -599,6 +599,7 @@ describe("a Testing report sent within a month of Maintenance pushes Maintenance
       approvedAt: null,
       dueOn: to,
       unapprovedBy: redatedBy(from, to),
+      unapprovedAt: "2026-09-25T13:00:00.000Z",
       ...over,
     });
 
@@ -609,6 +610,14 @@ describe("a Testing report sent within a month of Maintenance pushes Maintenance
     expect(
       findDueReports([monthly], reports, on("2026-09-26")).map((d) => d.reportType),
     ).not.toContain("Maintenance");
+  });
+
+  it("a re-dated Testing row nobody ever approved covers nothing (#2225)", () => {
+    const reports = [
+      maint("2026-09-01"),
+      retaken("2026-10-01", "2026-10-03", { unapprovedAt: null }),
+    ];
+    expect(ymd(nextDueDate(monthly, reports, "Maintenance", on("2026-09-26")))).toBe("2026-10-01");
   });
 
   it("so does one whose move did not finish, dated by the old date it is still on (#2157)", () => {

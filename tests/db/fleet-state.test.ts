@@ -10,6 +10,7 @@
  *  record's attachment is deliberately not imported), so equivalence with
  *  mapRow is not the contract — "null until the Phase 3 writer lands" is.
  */
+import { storeHeaderImage } from "../../src/db/header-images.js";
 import { describe, it, expect } from "vitest";
 import { openDb } from "../../src/db/client.js";
 import type { RawRecord } from "../../src/db/field-map.js";
@@ -1069,7 +1070,10 @@ describe("storeRenderedHtml", () => {
   it("stores the header beside the body, and the preview read returns both with the site", async () => {
     const db = await seeded([RICH]);
     await insert(db, "recRPT_P");
-    await storeRenderedHtml(db, "recRPT_P", "<html>b</html>", new Uint8Array([7, 7, 7]));
+    await storeRenderedHtml(db, "recRPT_P", "<html>b</html>", {
+      bytes: new Uint8Array([7, 7, 7]),
+      plateAt: null,
+    });
     const p = await getReportPreview(db, "recRPT_P");
     expect(p?.html).toBe("<html>b</html>");
     expect(p?.siteId).toBe("recRICH");
@@ -1079,9 +1083,42 @@ describe("storeRenderedHtml", () => {
   it("a body stored without a header clears the old one, so no stale image sits beside it", async () => {
     const db = await seeded([RICH]);
     await insert(db, "recRPT_P2");
-    await storeRenderedHtml(db, "recRPT_P2", "<html>1</html>", new Uint8Array([7]));
+    await storeRenderedHtml(db, "recRPT_P2", "<html>1</html>", {
+      bytes: new Uint8Array([7]),
+      plateAt: null,
+    });
     await storeRenderedHtml(db, "recRPT_P2", "<html>2</html>");
     expect((await getReportPreview(db, "recRPT_P2"))?.previewHeader).toBeNull();
+  });
+
+  it("a header made from a plate the site no longer holds is not stored; the body is (#2407)", async () => {
+    const db = await seeded([RICH]);
+    await insert(db, "recRPT_P5");
+    const plate = (generatedAt: string) =>
+      storeHeaderImage(db, "recRICH", {
+        bytes: new Uint8Array([1]),
+        filename: "h.png",
+        contentType: "image/png",
+        generatedAt,
+      });
+    const render = (plateAt: string | null, html: string) =>
+      storeRenderedHtml(db, "recRPT_P5", html, { bytes: new Uint8Array([9]), plateAt });
+    const P1 = "2026-10-01T00:00:00.000Z";
+    const P2 = "2026-10-02T00:00:00.000Z";
+    const shown = async () => {
+      const p = await getReportPreview(db, "recRPT_P5");
+      return [p?.html, p?.previewHeader && [...p.previewHeader]];
+    };
+    await plate(P1);
+    await render(P1, "from P1");
+    expect(await shown()).toEqual(["from P1", [9]]);
+    await plate(P2);
+    await render(P1, "started on P1");
+    expect(await shown()).toEqual(["started on P1", null]);
+    await render(null, "started with none");
+    expect(await shown()).toEqual(["started with none", null]);
+    await render(P2, "from P2");
+    expect(await shown()).toEqual(["from P2", [9]]);
   });
 
   it("the preview read is null for a report with no body, and for an unknown id", async () => {
@@ -1094,7 +1131,10 @@ describe("storeRenderedHtml", () => {
   it("a re-mirror of the row keeps the stored header", async () => {
     const db = await seeded([RICH]);
     await insert(db, "recRPT_P4");
-    await storeRenderedHtml(db, "recRPT_P4", "<html>b</html>", new Uint8Array([5]));
+    await storeRenderedHtml(db, "recRPT_P4", "<html>b</html>", {
+      bytes: new Uint8Array([5]),
+      plateAt: null,
+    });
     await mirrorReportInsert(db, { id: "recRPT_P4", fields: { "Report ID": "RH" } });
     expect([...((await getReportPreview(db, "recRPT_P4"))?.previewHeader ?? [])]).toEqual([5]);
   });

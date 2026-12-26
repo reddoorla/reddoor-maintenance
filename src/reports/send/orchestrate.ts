@@ -52,7 +52,14 @@ export type OrchestrateOptions = {
    *  thing that removes a row from the send queue. The console's already-sent guards (approve, the commentary lock,
    *  re-render) read `sent_at` from Turso. Injected like siteMirror; the CLI wires it
    *  through `mirrorWrite`, so a failed stamp throws. */
-  reportSentMirror: (reportId: string, sentAt: Date, messageId: string | null) => Promise<void>;
+  reportSentMirror: (
+    reportId: string,
+    sentAt: Date,
+    messageId: string | null,
+    /** The header image the email carried (#2407); null on the 409 replay, whose
+     *  email an earlier run rendered. */
+    sentHeader: Uint8Array | null,
+  ) => Promise<void>;
   /** #1262 (Operator decisions 100): the claim taken right before Resend is
    *  called, conditioned on the row still being sendable under the approval the
    *  queue read (`approvedAt`). `false` means the row was unapproved, withdrawn
@@ -171,7 +178,7 @@ export async function sendApprovedReports(
       // flip below — but it reds the run (`anyFailed`), because nothing else
       // converges the miss.
       try {
-        await options.reportSentMirror(report.id, sent.sentAt, sent.messageId);
+        await options.reportSentMirror(report.id, sent.sentAt, sent.messageId, sent.header);
       } catch (e) {
         lines.push(`  ✗ sent-stamp mirror failed for ${report.reportId}: ${(e as Error).message}`);
         anyFailed = true;
@@ -256,7 +263,12 @@ async function headerPlateFor(
 
 /** What the caller stamps (`messageId` null on the 409 path), plus the display
  *  string for the ✓ line. */
-type SentStamp = { display: string; sentAt: Date; messageId: string | null };
+type SentStamp = {
+  display: string;
+  sentAt: Date;
+  messageId: string | null;
+  header: Uint8Array | null;
+};
 
 async function sendOne(
   client: ResendClient,
@@ -319,7 +331,11 @@ async function sendOne(
   // ONE render path, shared with the console's on-demand re-render — so a
   // preview cannot drift from what the client actually receives. The assembly
   // that used to live here moved into renderReportFromRow unchanged.
-  const { html, attachments, subject } = await renderReportFromRow(site, report, header.bytes);
+  const { html, attachments, subject, previewHeader } = await renderReportFromRow(
+    site,
+    report,
+    header.bytes,
+  );
 
   const payload: Parameters<ResendClient["send"]>[0] = {
     from: FROM_ADDRESS,
@@ -368,7 +384,7 @@ async function sendOne(
       // Still return the sentinel string so the caller logs the already-sent path
       // and runs the Launch flip.
       console.log(`↻ already sent (idempotency conflict): ${report.reportId}`);
-      return { display: "idempotent-conflict", sentAt: new Date(), messageId: null };
+      return { display: "idempotent-conflict", sentAt: new Date(), messageId: null, header: null };
     }
     // Resend refused the send, so no email went out: drop the claim, or the row
     // stays un-unapprovable for as long as the refusal repeats. An ambiguous
@@ -382,5 +398,10 @@ async function sendOne(
     }
     throw err;
   }
-  return { display: result.messageId, sentAt: new Date(), messageId: result.messageId };
+  return {
+    display: result.messageId,
+    sentAt: new Date(),
+    messageId: result.messageId,
+    header: previewHeader,
+  };
 }

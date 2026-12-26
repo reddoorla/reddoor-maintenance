@@ -1,3 +1,4 @@
+import type { PreviewHeader } from "../../db/fleet-state.js";
 import type { WebsiteRow } from "../../fleet/site-row.js";
 import type { ReportRow } from "../report-fields.js";
 import type { AutoTickSignals, EvidenceRecord } from "../auto-tick.js";
@@ -28,7 +29,9 @@ export type RerenderDeps = {
   getReport: (reportId: string) => Promise<ReportRow | null>;
   getSite: (siteId: string) => Promise<WebsiteRow | null>;
   /** The clean header plate from Turso (design D5), or null when unstored. */
-  loadHeaderPlate: (siteId: string) => Promise<Uint8Array | null>;
+  loadHeaderPlate: (
+    siteId: string,
+  ) => Promise<{ bytes: Uint8Array; generatedAt: string | null } | null>;
   render: (
     site: WebsiteRow,
     report: ReportRow,
@@ -41,7 +44,7 @@ export type RerenderDeps = {
   store: (
     reportId: string,
     html: string,
-    previewHeader: Uint8Array | null,
+    previewHeader: PreviewHeader | null,
     dueOn: string | null,
   ) => Promise<boolean>;
   storeEvidence: (
@@ -225,8 +228,9 @@ export async function rerenderReport(
     };
   }
 
-  const { html, previewHeader } = await deps.render(site, current, plate);
-  if (!(await deps.store(reportId, html, previewHeader ?? null, current.dueOn))) {
+  const { html, previewHeader } = await deps.render(site, current, plate.bytes);
+  const header = previewHeader ? { bytes: previewHeader, plateAt: plate.generatedAt } : null;
+  if (!(await deps.store(reportId, html, header, current.dueOn))) {
     return { status: "not-stored", reportId };
   }
   return {
@@ -258,7 +262,11 @@ export async function rerenderReport(
 export function redatedRerenderDeps(
   base: RerenderDeps,
   dueOn: string,
-  storeBody: (reportId: string, html: string, previewHeader: Uint8Array | null) => Promise<boolean>,
+  storeBody: (
+    reportId: string,
+    html: string,
+    previewHeader: PreviewHeader | null,
+  ) => Promise<boolean>,
 ): { deps: RerenderDeps; stored: () => boolean } {
   let stored = false;
   return {

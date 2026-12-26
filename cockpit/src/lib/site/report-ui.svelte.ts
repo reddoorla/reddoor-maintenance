@@ -1,5 +1,11 @@
 import { getContext, setContext } from "svelte";
 
+/** What an approval refused as "changed" says (#1725): the button has room for the
+ *  label, and the whole sentence is its title and the send-anyway status. */
+export const CHANGED_LABEL = "Changed: reload";
+export const CHANGED_TEXT =
+  "This report changed after you opened this page. Reload the page and check it again before you approve it.";
+
 /**
  * The client state one report's controls share (#582).
  *

@@ -25,6 +25,7 @@ import {
   listReportsForSite,
   mirrorReportPatch,
   storeRenderedHtml,
+  type PreviewHeader,
   type ReportMirrorPatch,
 } from "../db/fleet-state.js";
 import type { ReportRow } from "./report-row.js";
@@ -58,13 +59,13 @@ export type ReportMirror = {
   /** A freshly rendered body for an existing row, with the header the send
    *  would attach stored beside it for the dashboard preview (null or absent:
    *  none, and the preview shows the site's plate). */
-  body: (reportId: string, html: string, previewHeader?: Uint8Array | null) => Promise<void>;
+  body: (reportId: string, html: string, previewHeader?: PreviewHeader | null) => Promise<void>;
   /** 2026-12-16: the header the send would attach for this site and report
    *  type (`prepareSentHeader` over the stored plate), or null when the site
    *  has no plate or it could not be prepared. Best-effort: never throws, since
    *  the preview falls back to the plate. Optional so a fake mirror need not
    *  answer it; absent, the draft stores no header. */
-  previewHeader?: (siteId: string, reportType: string) => Promise<Uint8Array | null>;
+  previewHeader?: (siteId: string, reportType: string) => Promise<PreviewHeader | null>;
   /** Columns just written to an existing row. */
   patch: (reportId: string, patch: ReportMirrorPatch) => Promise<void>;
   /** P1-127: when each of one site's leads arrived, for the report's LEADS block.
@@ -135,7 +136,8 @@ export async function makeReportMirror(
         // Imported here, not at the top: sharp is loaded only by a draft that
         // gets this far.
         const { prepareSentHeader } = await import("./send/render-from-row.js");
-        return (await prepareSentHeader(plate.bytes, reportType)).bytes;
+        const { bytes } = await prepareSentHeader(plate.bytes, reportType);
+        return { bytes, plateAt: plate.generatedAt };
       } catch (e) {
         console.warn(
           `⚠ preview header not stored for site ${siteId}: ${(e as Error).message} — the preview shows the plate`,

@@ -42,6 +42,7 @@ import {
   type ReportRow,
   type DeliveryStatus,
 } from "../reports/report-row.js";
+import { reportVersion } from "../reports/report-version.js";
 import { MAINTENANCE_CHECKLIST, TESTING_CHECKLIST } from "../reports/checklist.js";
 import type { EvidenceRecord } from "../reports/auto-tick.js";
 import type { LighthouseScores } from "../reports/types.js";
@@ -904,15 +905,21 @@ export async function mirrorReportPatch(
  *  a report sent again after a bounce would otherwise read "bounced" for good,
  *  because the webhook never lowers a bounce to delivered. The same message stamped
  *  again (Resend replays a repeated key with the first id, or answers 409 and
- *  `messageId` is null) keeps the status its webhook wrote. Returns whether the
+ *  `messageId` is null) keeps the status its webhook wrote.
+ *
+ *  `sentHeader` is the header image the email carried, kept as the report's preview
+ *  header so a later plate does not change what a sent report shows (#2407). Null
+ *  (that same 409: an earlier run's email went out) leaves the stored one. Returns whether the
  *  UPDATE matched a row, as `mirrorReportPatch` does. */
 export async function stampReportSent(
   db: Db,
   reportId: string,
   sentAt: string,
   messageId: string | null,
+  sentHeader: Uint8Array | null = null,
 ): Promise<boolean> {
   let q = db.updateTable("reports").set({ sent_at: sentAt }).where("id", "=", reportId);
+  if (sentHeader !== null) q = q.set({ preview_header: sentHeader });
   if (messageId !== null) {
     q = q.set((eb) => ({
       resend_message_id: messageId,
@@ -928,6 +935,17 @@ export async function stampReportSent(
   return res.numUpdatedRows > 0n;
 }
 
+/** An update that matches only a ready, unsent, unwithdrawn report. */
+function openReportUpdate(db: Db, reportId: string, patch: ReportMirrorPatch) {
+  return db
+    .updateTable("reports")
+    .set(patch)
+    .where("id", "=", reportId)
+    .where("sent_at", "is", null)
+    .where("withdrawn_at", "is", null)
+    .where("draft_ready", "=", 1);
+}
+
 /** P1-28: the approve and withdraw writes, conditioned on the state their
  *  handler decided on. Both require the row ready, unsent and unwithdrawn (ready
  *  so a supersede between the read and the write wins); a withdraw also
@@ -939,14 +957,50 @@ export async function patchReportIfOpen(
   patch: ReportMirrorPatch,
   guard: "approvable" | "withdrawable",
 ): Promise<boolean> {
-  let q = db
-    .updateTable("reports")
-    .set(patch)
-    .where("id", "=", reportId)
-    .where("sent_at", "is", null)
-    .where("withdrawn_at", "is", null)
-    .where("draft_ready", "=", 1);
+  let q = openReportUpdate(db, reportId, patch);
   if (guard === "withdrawable") q = q.where("approved_to_send", "=", 0);
+  const res = await q.executeTakeFirst();
+  return res.numUpdatedRows > 0n;
+}
+
+/** The columns {@link reportVersion} is made of. */
+const VERSION_COLUMNS = [
+  "due_on",
+  "completed_on",
+  "lighthouse_performance",
+  "lighthouse_accessibility",
+  "lighthouse_best_practices",
+  "lighthouse_seo",
+  "ga_users_current",
+  "ga_users_previous",
+  "leads_current",
+  "leads_previous",
+  "work_done",
+  "search_found_page1",
+  "search_position",
+  "last_tested_date",
+  "checklist_auto_evidence",
+] as const;
+
+/** The approve write, and only on the row the operator saw (#1725, #2225): the row
+ *  is read again and its {@link reportVersion} compared, and the UPDATE requires
+ *  every column that version is made of to be as this read found it, so a refresh
+ *  or a re-date landing in between matches nothing. Not a transaction: the cockpit's
+ *  shared Db may not open one. Returns whether a row was written. */
+export async function approveReportAsSeen(
+  db: Db,
+  reportId: string,
+  patch: ReportMirrorPatch,
+  seen: string,
+): Promise<boolean> {
+  const r = await db
+    .selectFrom("reports")
+    .select(REPORT_LIST_COLUMNS)
+    .where("id", "=", reportId)
+    .executeTakeFirst();
+  if (!r || reportVersion(reportRowFromDb(r, false)) !== seen) return false;
+  let q = openReportUpdate(db, reportId, patch);
+  for (const c of VERSION_COLUMNS) q = q.where(c, "is", r[c]);
   const res = await q.executeTakeFirst();
   return res.numUpdatedRows > 0n;
 }
@@ -1059,6 +1113,22 @@ export async function remarkRedatedReport(
   return res.numUpdatedRows > 0n;
 }
 
+/** The header a render attached, and the stamp of the site plate it was made from. */
+export type PreviewHeader = {
+  bytes: Uint8Array;
+  /** `sites.header_image_generated_at` as the render read it. */
+  plateAt: string | null;
+};
+
+/** The header to store on a report: its bytes while the site still holds the plate
+ *  they were made from, else null. A plate stored while the report rendered has
+ *  already cleared the old headers (`storeHeaderImage`), and this write must not put
+ *  one back (#2407). In the UPDATE itself, so nothing can land in between. */
+function headerOfCurrentPlate(header: PreviewHeader | null) {
+  if (header === null) return null;
+  return sql<Uint8Array | null>`(CASE WHEN EXISTS (SELECT 1 FROM sites WHERE sites.id = reports.site_id AND sites.header_image_generated_at IS ${header.plateAt}) THEN ${header.bytes} END)`;
+}
+
 /** #2157: the nightly's re-date, in one write: the re-rendered body, the cycle's
  *  new due date and its period land together, conditioned on the row being
  *  draft-ready, unapproved, unsent, unwithdrawn, unclaimed and still due on
@@ -1066,7 +1136,10 @@ export async function remarkRedatedReport(
  *  (the write matches nothing), and a run killed before this write leaves the date
  *  and body as they were, so the next nightly sees the move again.
  *
- *  The mark is never written here, only checked. Where this run wrote it
+ *  A row nobody ever approved has no mark, and takes the nightly's here, so the
+ *  digest can say why its date is not the one he may have seen (#2225). Its
+ *  `unapproved_at` stays null, which is how a reader tells it from a row whose
+ *  approval was taken back. Any mark already there is kept, and checked. Where this run wrote it
  *  (`mark.ours`), it must still read so: an approve and unapprove by the operator
  *  meanwhile replaces it, and the row is left alone. Otherwise the write is refused
  *  only when the mark is the nightly's for another move: another run took the
@@ -1079,16 +1152,17 @@ export async function storeRedatedBody(
   move: { from: string; to: string },
   html: string,
   mark: RedatedMark,
-  previewHeader: Uint8Array | null = null,
+  previewHeader: PreviewHeader | null = null,
 ): Promise<boolean> {
   const res = await db
     .updateTable("reports")
-    .set({
+    .set((eb) => ({
       rendered_html: html,
-      preview_header: previewHeader,
+      preview_header: headerOfCurrentPlate(previewHeader),
       due_on: move.to,
       period: move.to.slice(0, 7),
-    })
+      unapproved_by: eb.fn.coalesce("unapproved_by", eb.val(mark.by)),
+    }))
     .where("id", "=", reportId)
     .where("due_on", "=", move.from)
     .where("draft_ready", "=", 1)
@@ -1217,7 +1291,7 @@ export async function storeRenderedHtml(
   db: Db,
   reportId: string,
   html: string,
-  previewHeader: Uint8Array | null = null,
+  previewHeader: PreviewHeader | null = null,
   renderedFor?: { dueOn: string | null },
 ): Promise<boolean> {
   // The header is written with the body, always: a body stored without one
@@ -1225,7 +1299,7 @@ export async function storeRenderedHtml(
   // beside it, and the preview then falls back to the site's current plate.
   let q = db
     .updateTable("reports")
-    .set({ rendered_html: html, preview_header: previewHeader })
+    .set({ rendered_html: html, preview_header: headerOfCurrentPlate(previewHeader) })
     .where("id", "=", reportId);
   if (renderedFor) {
     const { dueOn } = renderedFor;

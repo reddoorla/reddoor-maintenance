@@ -1,3 +1,4 @@
+import type { PreviewHeader } from "../../../src/db/fleet-state.js";
 import { describe, it, expect } from "vitest";
 import {
   rerenderReport,
@@ -78,7 +79,7 @@ function deps(over: Partial<RerenderDeps> = {}): RerenderDeps {
   return {
     getReport: async () => report(),
     getSite: async () => SITE,
-    loadHeaderPlate: async () => new Uint8Array([9, 9, 9]),
+    loadHeaderPlate: async () => ({ bytes: new Uint8Array([9, 9, 9]), generatedAt: "G1" }),
     render: async () => ({ html: "<html>rendered</html>" }),
     store: async () => true,
     storeEvidence: async () => true,
@@ -1103,7 +1104,7 @@ describe("redatedRerenderDeps (#2157)", () => {
 
   it("passes the rendered header through to the conditional write (2026-12-16)", async () => {
     const HEADER = new Uint8Array([9, 8, 7]);
-    const headers: Array<Uint8Array | null> = [];
+    const headers: Array<PreviewHeader | null> = [];
     const bound = redatedRerenderDeps(
       deps({ render: async () => ({ html: "<p>x</p>", previewHeader: HEADER }) }),
       "2026-06-02",
@@ -1113,11 +1114,11 @@ describe("redatedRerenderDeps (#2157)", () => {
       },
     );
     await rerenderReport(bound.deps, "recREP");
-    expect(headers).toEqual([HEADER]);
+    expect(headers).toEqual([{ bytes: HEADER, plateAt: "G1" }]);
   });
 
   it("stores null for the header when the renderer gave none", async () => {
-    const headers: Array<Uint8Array | null> = [];
+    const headers: Array<PreviewHeader | null> = [];
     const bound = redatedRerenderDeps(
       deps({ render: async () => ({ html: "<p>x</p>" }) }),
       "2026-06-02",

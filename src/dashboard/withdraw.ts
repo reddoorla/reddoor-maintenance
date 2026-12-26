@@ -34,10 +34,13 @@ export type WithdrawDeps = {
 export async function withdrawReport(
   deps: WithdrawDeps,
   reportId: string,
+  /** The signed-in operator's email, from the session, never the request body
+   *  (#1584). Null under the shared-password fallback, which stamps APPROVED_BY. */
+  by: string | null = null,
 ): Promise<WithdrawResult> {
   const refusal = refuse(await deps.getReportById(reportId), reportId);
   if (refusal) return refusal;
-  if ((await deps.withdrawReportRow(reportId, deps.now(), APPROVED_BY)) === false) {
+  if ((await deps.withdrawReportRow(reportId, deps.now(), by?.trim() || APPROVED_BY)) === false) {
     const lost = refuse(await deps.getReportById(reportId), reportId);
     if (lost) return lost;
     throw new Error(`withdraw ${reportId}: the write matched no row, and a re-read cannot say why`);

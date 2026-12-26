@@ -94,7 +94,7 @@ describe("report --rerender stores the rendered header with the body (2026-12-16
     const call = vi.mocked(storeRenderedHtml).mock.calls.at(-1)!;
     expect(call[1]).toBe("report_X");
     expect(call[2]).toBe("<html></html>");
-    expect([...(call[3] as Uint8Array)]).toEqual([0xff, 0xd8, 7]);
+    expect([...call[3]!.bytes]).toEqual([0xff, 0xd8, 7]);
   });
 
   it("stores only against the due date it rendered with, and fails the run when that moved (#2222)", async () => {

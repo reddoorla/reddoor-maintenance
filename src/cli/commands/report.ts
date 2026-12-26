@@ -233,10 +233,10 @@ export async function runReportCommand(
         // replay path has no message id, so the stamp omits it there. The row
         // count is handed through (#647): a stamp for a report row Turso never
         // held is `missed`, not a green no-op.
-        reportSentMirror: (reportId, sentAt, messageId) =>
+        reportSentMirror: (reportId, sentAt, messageId, sentHeader) =>
           mirrorWrite(`stamp-sent ${reportId}`, async () => {
             const db = await openDb(readDbConfig());
-            return stampReportSent(db, reportId, sentAt.toISOString(), messageId);
+            return stampReportSent(db, reportId, sentAt.toISOString(), messageId, sentHeader);
           }),
         claimForSend: async (reportId, approvedAt, at) =>
           claimReportForSend(await getFleetDb(), reportId, approvedAt, at),
@@ -418,7 +418,7 @@ async function bindRerender(db: Db): Promise<RerenderDeps> {
   return {
     getReport: (id) => getReportById(db, id),
     getSite: (id) => getSiteById(db, id),
-    loadHeaderPlate: async (id) => (await loadHeaderImage(db, id))?.bytes ?? null,
+    loadHeaderPlate: (id) => loadHeaderImage(db, id),
     render: (site, report, plate) => renderReportFromRow(site, report, plate),
     store: (id, html, previewHeader, dueOn) =>
       storeRenderedHtml(db, id, html, previewHeader, { dueOn }),
@@ -1064,6 +1064,7 @@ async function redateReadyRow(
   }
   row.dueOn = to;
   row.period = to.slice(0, 7);
+  row.unapprovedBy ??= by; // storeRedatedBody marked a row that had none
   return took
     ? `• ${moved} — ${took}, preview re-rendered; approve again`
     : `• ${moved} — preview re-rendered`;

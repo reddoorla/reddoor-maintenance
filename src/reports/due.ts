@@ -190,9 +190,11 @@ const APPROVED_UNSENT_GRACE_DAYS = 3;
  *  covers Maintenance, dated by the later of the take-back and its due date,
  *  under the grace an approved row has: the take-back was the nightly's, not
  *  the operator's, and without this a nightly would draft a Maintenance report
- *  that his re-approval of the Testing one then orphans. */
+ *  that his re-approval of the Testing one then orphans. A re-dated row nobody ever
+ *  approved carries the same mark and no `unapprovedAt` (#2225), and covers nothing. */
 function nightlyRedated(r: ReportRow): boolean {
-  if (!r.draftReady || r.approvedToSend || r.dueOn === null) return false;
+  if (!r.draftReady || r.approvedToSend || r.dueOn === null || r.unapprovedAt === null)
+    return false;
   const move = redatedMove(r);
   return move !== null && (move.to === r.dueOn || move.from === r.dueOn);
 }

@@ -79,6 +79,22 @@ describe("loadHeaderImage", () => {
     expect(got!.contentType).toBe("image/jpeg");
   });
 
+  it.each([
+    ["image/png", [0x89, 0x50, 0x4e, 0x47, 0x0d]],
+    ["image/jpeg", [0xff, 0xd8, 0xff, 0xe0]],
+    ["image/gif", [0x47, 0x49, 0x46, 0x38, 0x39]],
+    ["image/webp", [0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50]],
+    ["application/octet-stream", [0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x41, 0x56, 0x45]],
+  ])("an image stored with no type is read as %s from its first bytes (#2407)", async (type, b) => {
+    const db = await seeded(site("recA", "Acme"));
+    await db
+      .updateTable("sites")
+      .set({ header_image: new Uint8Array(b), header_image_type: null })
+      .where("id", "=", "recA")
+      .execute();
+    expect((await loadHeaderImage(db, "recA"))?.contentType).toBe(type);
+  });
+
   it("returns null for a site with no stored image", async () => {
     const db = await seeded(site("recA", "Acme"));
     expect(await loadHeaderImage(db, "recA")).toBeNull();

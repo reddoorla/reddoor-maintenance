@@ -30,7 +30,13 @@ import approveReportHandler from "../../cockpit/src/lib/server/endpoints/approve
 import { openDb, type Db } from "../../src/db/client.js";
 import { getReportById, storeLighthouseScores } from "../../src/db/fleet-state.js";
 import { isPendingApproval } from "../../src/reports/report-row.js";
+import { reportVersion } from "../../src/reports/report-version.js";
+import { mintSession, SESSION_COOKIE } from "../../src/dashboard/auth/session.js";
 import { gatingFields } from "../../src/reports/checklist.js";
+
+const { getReportById: readRow } = await vi.importActual<
+  typeof import("../../src/db/fleet-state.js")
+>("../../src/db/fleet-state.js");
 
 const CLEAN_EVIDENCE = JSON.stringify(
   Object.fromEntries(
@@ -58,6 +64,9 @@ async function post(
   const action = opts.action ?? "unapprove";
   const req = new Request(`https://x/api/reports/${id}/${action}`, {
     method: "POST",
+    ...(action === "approve"
+      ? { body: JSON.stringify({ seen: reportVersion((await readRow(db, id))!) }) }
+      : {}),
     headers: { "content-type": "application/json", ...(opts.headers ?? { authorization: AUTH }) },
   });
   const handler = action === "unapprove" ? unapproveReportHandler : approveReportHandler;
@@ -124,6 +133,18 @@ afterEach(async () => {
 });
 
 describe("unapprove-report writes to Turso", () => {
+  it("a signed-in unapprove records the operator's email (#1584)", async () => {
+    const secret = "test-session-secret-0123456789abcdef";
+    process.env.DASHBOARD_SESSION_SECRET = secret;
+    process.env.DASHBOARD_ALLOWED_EMAILS = "op@example.com";
+    process.env.GOOGLE_OAUTH_CLIENT_ID = "id";
+    process.env.GOOGLE_OAUTH_CLIENT_SECRET = "secret";
+    const cookie = `${SESSION_COOKIE}=${encodeURIComponent(mintSession("op@example.com", secret, new Date()))}`;
+    await seedReport("recREPE");
+    expect((await post("recREPE", { headers: { cookie } })).status).toBe(200);
+    expect((await row("recREPE"))?.unapproved_by).toBe("op@example.com");
+  });
+
   it("clears the approval and stamps who took it back and when — 200", async () => {
     await seedReport("recREP1");
     const res = await post("recREP1");

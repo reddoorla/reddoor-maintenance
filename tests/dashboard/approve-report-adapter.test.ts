@@ -113,7 +113,13 @@ describe("approve-report adapter — env + method gating", () => {
       params: { id: "recREP1" },
     });
     expect(res.status).toBe(200);
-    expect(approveMock).toHaveBeenCalledWith(expect.anything(), "recREP1", undefined, null);
+    expect(approveMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "recREP1",
+      undefined,
+      null,
+      "",
+    );
     expect(((await res.json()) as { status: string }).status).toBe("approved");
   });
 
@@ -164,9 +170,15 @@ describe("approve-report adapter — the approver is the session's email", () =>
   const session = () =>
     `${SESSION_COOKIE}=${encodeURIComponent(mintSession("op@example.com", SECRET, new Date()))}`;
 
-  it("passes the signed-in email to approveReport", async () => {
+  const SEEN = "1a2b3c";
+
+  it("passes the signed-in email and the version the page showed to approveReport", async () => {
     const res = await approveReportFn(
-      post("recREP1", { cookie: session() }),
+      new Request("https://x/api/reports/recREP1/approve", {
+        method: "POST",
+        headers: { cookie: session(), "content-type": "application/json" },
+        body: JSON.stringify({ seen: SEEN }),
+      }),
       // @ts-expect-error — minimal Context
       { params: { id: "recREP1" } },
     );
@@ -176,6 +188,7 @@ describe("approve-report adapter — the approver is the session's email", () =>
       "recREP1",
       undefined,
       "op@example.com",
+      SEEN,
     );
   });
 
@@ -185,6 +198,7 @@ describe("approve-report adapter — the approver is the session's email", () =>
       headers: { cookie: session(), "content-type": "application/json" },
       body: JSON.stringify({
         reason: "client asked",
+        seen: SEEN,
         approvedBy: "mallory@evil.example",
         email: "mallory@evil.example",
       }),
@@ -196,6 +210,7 @@ describe("approve-report adapter — the approver is the session's email", () =>
       "recREP1",
       { reason: "client asked" },
       "op@example.com",
+      SEEN,
     );
   });
 });
