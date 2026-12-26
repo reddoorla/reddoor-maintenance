@@ -239,7 +239,7 @@
     "edits": [
       {
         "file": "src/alerts/digest-send.ts",
-        "find": "f.metric <= mailed.metric && ",
+        "find": "      f.metric <= mailed.metric &&\n",
         "replace": ""
       }
     ],
@@ -252,7 +252,7 @@
     "edits": [
       {
         "file": "src/alerts/digest-send.ts",
-        "find": " && (mailed.critical || !f.critical)",
+        "find": "      (mailed.critical || !f.critical) &&\n",
         "replace": ""
       }
     ],
@@ -265,7 +265,7 @@
     "edits": [
       {
         "file": "src/alerts/digest-send.ts",
-        "find": " && (mailed.exhausted || !f.exhausted)",
+        "find": " &&\n      (mailed.exhausted || !f.exhausted)",
         "replace": ""
       }
     ],
