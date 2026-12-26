@@ -1008,16 +1008,93 @@ describe("the dependency lists", () => {
 });
 
 describe("first-parent merges", () => {
+  const UNTIL = "2026-10-27T00:00:00.000Z";
+  const AT = "2026-10-26T00:00:00Z";
   it("counts the PR commits on main's first-parent line, not a merged branch's own commits", () => {
     const c = new Map([
-      ["h", { parents: ["g", "x2"], message: "Merge pull request #12 from a/b" }],
-      ["x2", { parents: ["x1"], message: "wip (#999)" }],
-      ["g", { parents: ["f"], message: "feat: thing (#11)\n\nbody" }],
-      ["f", { parents: ["e"], message: "chore: direct push" }],
-      ["e", { parents: ["d"], message: "fix: other (#10)" }],
+      [
+        "h",
+        {
+          parents: ["g", "x2"],
+          message: "Merge pull request #12 from a/b",
+          committer: "web-flow",
+          committedAt: AT,
+        },
+      ],
+      ["x2", { parents: ["x1"], message: "wip (#999)", committer: "web-flow", committedAt: AT }],
+      [
+        "g",
+        {
+          parents: ["f"],
+          message: "feat: thing (#11)\n\nbody",
+          committer: "web-flow",
+          committedAt: AT,
+        },
+      ],
+      [
+        "f",
+        { parents: ["e"], message: "chore: direct push", committer: "web-flow", committedAt: AT },
+      ],
+      [
+        "e",
+        { parents: ["d"], message: "fix: other (#10)", committer: "web-flow", committedAt: AT },
+      ],
     ]);
-    expect(countFirstParentMerges("h", c)).toBe(3);
-    expect(countFirstParentMerges(null, c)).toBe(0);
+    expect(countFirstParentMerges("h", c, UNTIL)).toBe(3);
+    expect(countFirstParentMerges(null, c, UNTIL)).toBe(0);
+  });
+
+  it("counts a squash only when GitHub's web-flow committed it, never a direct push citing a PR", () => {
+    const c = new Map([
+      [
+        "h",
+        {
+          parents: ["g"],
+          message: "fix: direct push (#20)",
+          committer: "tucksravin",
+          committedAt: AT,
+        },
+      ],
+      [
+        "g",
+        { parents: ["f"], message: "feat: squash (#11)", committer: "web-flow", committedAt: AT },
+      ],
+      [
+        "f",
+        {
+          parents: [],
+          message: "Merge pull request #9 from a/b",
+          committer: "tucksravin",
+          committedAt: AT,
+        },
+      ],
+    ]);
+    expect(countFirstParentMerges("h", c, UNTIL)).toBe(2);
+  });
+
+  it("counts only commits committed by the cut-off, and walks past newer ones to reach them", () => {
+    const c = new Map([
+      [
+        "h",
+        {
+          parents: ["g"],
+          message: "feat: after (#30)",
+          committer: "web-flow",
+          committedAt: "2026-10-27T01:00:00Z",
+        },
+      ],
+      ["g", { parents: ["f"], message: "feat: in (#11)", committer: "web-flow", committedAt: AT }],
+      [
+        "f",
+        {
+          parents: [],
+          message: "Merge pull request #9 from a/b",
+          committer: "web-flow",
+          committedAt: AT,
+        },
+      ],
+    ]);
+    expect(countFirstParentMerges("h", c, UNTIL)).toBe(2);
   });
 });
 
@@ -1036,6 +1113,44 @@ describe("the GitHub reads", () => {
       "https://api.github.com/repos/o/r/actions/runs/9001/attempts/2/jobs?per_page=10",
       "https://api.github.com/repos/o/r/actions/jobs/77/logs",
     ]);
+  });
+});
+
+describe("the merge count's GitHub read", () => {
+  it("lists main with no until, and counts the web-flow squashes committed by the cut-off", async () => {
+    const urls: string[] = [];
+    const list = [
+      {
+        sha: "h",
+        parents: [{ sha: "g" }],
+        commit: { message: "feat: later (#30)", committer: { date: "2026-10-27T01:00:00Z" } },
+        committer: { login: "web-flow" },
+      },
+      {
+        sha: "g",
+        parents: [{ sha: "f" }],
+        commit: { message: "feat: squash (#11)", committer: { date: "2026-10-26T12:00:00Z" } },
+        committer: { login: "web-flow" },
+      },
+      {
+        sha: "f",
+        parents: [],
+        commit: { message: "fix: direct (#10)", committer: { date: "2026-10-26T10:00:00Z" } },
+        committer: { login: "tucksravin" },
+      },
+    ];
+    const fetch = (async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify(list));
+    }) as unknown as typeof globalThis.fetch;
+    const n = await githubReads(fetch, "t", "o/r").mergesSince(
+      "2026-10-26T00:00:00Z",
+      "2026-10-27T00:00:00.000Z",
+    );
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain("since=");
+    expect(urls[0]).not.toContain("until=");
+    expect(n).toBe(1);
   });
 });
 

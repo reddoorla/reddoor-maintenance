@@ -453,5 +453,31 @@
     ],
     "test": "tests/fleet-daily/write.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "10-no-web-flow-check",
+    "why": "#1769 item 4: any subject ending (#N) counts, so a direct push citing a PR is counted",
+    "edits": [
+      {
+        "file": "scripts/fleet-daily.mts",
+        "find": "const squash = c.committer === \"web-flow\" && /\\(#\\d+\\)\\s*$/.test(subject);",
+        "replace": "const squash = /\\(#\\d+\\)\\s*$/.test(subject);"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "11-no-committed-by-until",
+    "why": "#1769 item 7: commits committed after the row's cut-off are counted",
+    "edits": [
+      {
+        "file": "scripts/fleet-daily.mts",
+        "find": "    if ((squash || merge) && Date.parse(c.committedAt) <= until) n++;",
+        "replace": "    if (squash || merge) n++;"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
   }
 ]

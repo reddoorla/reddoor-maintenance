@@ -54,39 +54,58 @@ export function githubReads(fetch: Fetch, token: string, repo: string): GitHubRe
       return run.status === "completed" ? (run.conclusion ?? "unknown") : null;
     },
     async mergesSince(sinceIso, untilIso) {
-      // First-parent walk from main's head: a squash merge is one first-parent commit,
-      // and a merge commit's second parent brings commits that are not merges of their own.
-      const bySha = new Map<string, { parents: string[]; message: string }>();
+      // First-parent walk from main's head, which is the first commit listed only without an
+      // until: a commit after the cut-off is walked past, not counted. A squash merge is one
+      // first-parent commit, and a merge commit's second parent brings commits that are not
+      // merges of their own.
+      const bySha = new Map<string, FirstParentCommit>();
       let head: string | null = null;
       for (let page = 1; page <= 10; page++) {
         const list = (await (
           await get(
-            `commits?sha=main&since=${encodeURIComponent(sinceIso)}&until=${encodeURIComponent(untilIso)}&per_page=100&page=${page}`,
+            `commits?sha=main&since=${encodeURIComponent(sinceIso)}&per_page=100&page=${page}`,
           )
         ).json()) as Array<{
           sha: string;
           parents: Array<{ sha: string }>;
-          commit: { message: string };
+          commit: { message: string; committer: { date: string } };
+          committer: { login: string } | null;
         }>;
         if (!Array.isArray(list)) throw new Error("commits listing was not an array");
         if (list.length === 0) break;
         head ??= list[0]!.sha;
         for (const c of list)
-          bySha.set(c.sha, { parents: c.parents.map((p) => p.sha), message: c.commit.message });
+          bySha.set(c.sha, {
+            parents: c.parents.map((p) => p.sha),
+            message: c.commit.message,
+            committer: c.committer?.login ?? null,
+            committedAt: c.commit.committer.date,
+          });
         if (list.length < 100) break;
         if (page === 10) throw new Error("more than 1000 commits since the last row");
       }
-      return countFirstParentMerges(head, bySha);
+      return countFirstParentMerges(head, bySha, untilIso);
     },
   };
 }
 
-/** Walk first parents from `head` through the commits fetched, counting the ones a
- *  PR landed: `… (#123)` (squash) or `Merge pull request #123` (merge commit). */
+export type FirstParentCommit = {
+  parents: string[];
+  message: string;
+  /** The committer's login: GitHub's `web-flow` made a squash or a merge button commit. */
+  committer: string | null;
+  committedAt: string;
+};
+
+/** Walk first parents from `head` through the commits fetched, counting the ones a PR
+ *  landed up to `untilIso`: a squash `… (#123)` that GitHub's web-flow committed, or a
+ *  `Merge pull request #123` (merge commit). A direct push that cites a PR is not one. */
 export function countFirstParentMerges(
   head: string | null,
-  bySha: ReadonlyMap<string, { parents: string[]; message: string }>,
+  bySha: ReadonlyMap<string, FirstParentCommit>,
+  untilIso: string,
 ): number {
+  const until = Date.parse(untilIso);
   let n = 0;
   let at = head;
   const seen = new Set<string>();
@@ -94,7 +113,9 @@ export function countFirstParentMerges(
     seen.add(at);
     const c = bySha.get(at)!;
     const subject = c.message.split("\n")[0] ?? "";
-    if (/\(#\d+\)\s*$/.test(subject) || /^Merge pull request #\d+/.test(subject)) n++;
+    const squash = c.committer === "web-flow" && /\(#\d+\)\s*$/.test(subject);
+    const merge = /^Merge pull request #\d+/.test(subject);
+    if ((squash || merge) && Date.parse(c.committedAt) <= until) n++;
     at = c.parents[0] ?? null;
   }
   return n;
