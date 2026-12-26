@@ -87,9 +87,9 @@ jobs:
           why="npm could not supply @reddoorla/maintenance@${version}, so nothing was checked"
           case "$GITHUB_HEAD_REF" in renovate/*) gated=false ;; *) gated=true ;; esac
           [ -f src/lib/site-config.json ] || gated=false
-          [ -n "$(find src/routes -path '*/privacy/+page*.svelte' 2>/dev/null)" ] || gated=false
+          [ -n "$(find -L src/routes -path '*/privacy/+page*.svelte' 2>/dev/null)" ] || gated=false
           if { [ "$GITHUB_BASE_REF" = main ] && [ "$gated" = true ]; } ||
-            cat content-check.json 2>/dev/null | tr '\\n' ' ' | grep -Eiq '"mode"[[:space:]]*:[[:space:]]*"[[:space:]]*fail[[:space:]]*"'; then
+            cat content-check.json 2>/dev/null | tr '\\n' ' ' | grep -Eiq "\\bmode[\\"']?[[:space:]]*:[[:space:]]*[\\"']?[[:space:]]*fail\\b"; then
             echo "::error title=content-check did not run::$why; re-run this job"
             exit 1
           fi

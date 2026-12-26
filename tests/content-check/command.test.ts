@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  symlinkSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -236,6 +237,8 @@ describe("the workflow when npm is down", () => {
     config?: string;
     /** The files the privacy gate reads, unless a case leaves some out. */
     files?: string[];
+    /** Symlinks to make, each to its target. */
+    links?: Record<string, string>;
   }) {
     const dir = mkdtempSync(join(tmpdir(), "content-check-fetch-"));
     temps.push(dir);
@@ -260,6 +263,10 @@ describe("the workflow when npm is down", () => {
     for (const f of o.files ?? GATE_FILES) {
       mkdirSync(join(dir, f, ".."), { recursive: true });
       writeFileSync(join(dir, f), "");
+    }
+    for (const [link, target] of Object.entries(o.links ?? {})) {
+      mkdirSync(join(dir, link, ".."), { recursive: true });
+      symlinkSync(target, join(dir, link));
     }
     if (o.config !== undefined) writeFileSync(join(dir, "content-check.json"), o.config);
     const out = join(dir, "output");
@@ -342,10 +349,19 @@ describe("the workflow when npm is down", () => {
     },
   );
 
+  it("npm down into main: a page that resets its layout, behind a linked folder, is gated", () => {
+    const files = ["src/lib/site-config.json", "app/legal/+page@.svelte"];
+    const links = { "src/routes/privacy": "../../app/legal" };
+    const r = fetchStep({ down: 99, env: INTO_MAIN, config: WARN, files, links });
+    expect(r).toMatchObject({ code: 1, skipped: false });
+  });
+
   it.each([
     ["fail mode", {}, FAIL],
     ["fail mode in another case and padded", {}, '{ "mode" : " Fail " }'],
     ["fail mode across two lines, with a stray comma", {}, '{\n"mode":\n"fail",\n}'],
+    ["fail mode with its quotes missing", {}, "{mode: fail}"],
+    ["fail mode in single quotes", {}, "{'mode': 'fail'}"],
     ["a branch only named like Renovate's", { ...INTO_MAIN, GITHUB_HEAD_REF: "renovated" }, WARN],
     ["a pull request into main, which the privacy gate reads", INTO_MAIN, WARN],
   ])("npm down where the check can block (%s): red", (_l, env, config) => {
@@ -390,6 +406,8 @@ describe("a broken settings or baseline file", () => {
     ["fail in another case", { mode: " Fail " }, undefined],
     ["a broken baseline", { mode: "fail" }, "{"],
     ["a stray comma", '{ "mode": "fail", }', undefined],
+    ["missing quotes", '{ "mode": fail, "x": {mode: 1} }', undefined],
+    ["single quotes", "{ 'mode': 'fail' }", undefined],
     ["a comment", '{ // strict\n "mode": "fail" }', undefined],
     ["a byte-order mark and an unknown key", '\uFEFF{"mode":"fail","mdoe":1}', undefined],
   ])("a site that asked for fail mode still gets exit 2: %s", async (_l, config, baseline) => {

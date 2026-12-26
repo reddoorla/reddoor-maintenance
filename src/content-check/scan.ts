@@ -1998,6 +1998,7 @@ export function scanParsed(parsed: Parsed, opts: ScanOptions = {}): FileScan {
       case "AssignmentExpression":
         onAssignment(node, chain);
         break;
+      case "TSModuleDeclaration": // `declare global`, `declare module "x"`
       case "TSEnumDeclaration":
         if (node.declare) return; // a type: it names values made elsewhere
         break;

@@ -1579,6 +1579,7 @@ describe("a TypeScript enum's values (#2233)", () => {
     expect(ts(`enum E { title = "Hello world there" } ${use}`)).toEqual([]);
     expect(ts(`const E = { title: "Hello world there" }; ${use}`)).toEqual([]);
     expect(ts(`declare enum E { title = "Hello world there" }`)).toEqual([]);
+    expect(ts(`declare namespace N { enum E { title = "Hello world there" } }`)).toEqual([]);
     // One plain read, and it is.
     expect(ts(`enum E { title = "Hello world there" } ${use} export const t = E.title;`)).toEqual([
       ["heading", "Hello world there"],

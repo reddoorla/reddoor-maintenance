@@ -2848,8 +2848,8 @@
     "edits": [
       {
         "file": "src/content-check/check.ts",
-        "find": "/\"mode\"\\s*:\\s*\"\\s*fail\\s*\"/i.test(",
-        "replace": "/\"mode\"\\s*:\\s*\"\\s*fail\\s*\"/.test("
+        "find": "fail\\b/i.test(",
+        "replace": "fail\\b/.test("
       }
     ],
     "test": ["tests/content-check/command.test.ts"],
@@ -2900,8 +2900,8 @@
     "edits": [
       {
         "file": "src/content-check/workflow.ts",
-        "find": "grep -Eiq '",
-        "replace": "grep -Eiq 'NEVER"
+        "find": "grep -Eiq \"",
+        "replace": "grep -Eiq \"NEVER"
       }
     ],
     "test": ["tests/content-check/command.test.ts"],
@@ -2966,8 +2966,8 @@
     "edits": [
       {
         "file": "src/content-check/check.ts",
-        "find": "/\"mode\"\\s*:\\s*\"\\s*fail\\s*\"/i.test(",
-        "replace": "/\"mode\"\\s*:\\s*[^,]*fail/i.test("
+        "find": "/\\bmode[\"']?\\s*:\\s*[\"']?\\s*fail\\b/i.test(",
+        "replace": "/fail/i.test("
       }
     ],
     "test": "tests/content-check/command.test.ts",
@@ -2979,8 +2979,8 @@
     "edits": [
       {
         "file": "src/content-check/workflow.ts",
-        "find": "grep -Eiq '",
-        "replace": "grep -Eq '"
+        "find": "grep -Eiq \"",
+        "replace": "grep -Eq \""
       }
     ],
     "test": "tests/content-check/command.test.ts",
@@ -3005,7 +3005,7 @@
     "edits": [
       {
         "file": "src/content-check/workflow.ts",
-        "find": "\"mode\"[[:space:]]*:[[:space:]]*\"[[:space:]]*fail[[:space:]]*\"",
+        "find": "\\\\bmode[\\\\\"']?[[:space:]]*:[[:space:]]*[\\\\\"']?[[:space:]]*fail\\\\b",
         "replace": "fail"
       }
     ],
@@ -3044,7 +3044,7 @@
     "edits": [
       {
         "file": "src/content-check/workflow.ts",
-        "find": "          [ -n \"$(find src/routes -path '*/privacy/+page*.svelte' 2>/dev/null)\" ] || gated=false\n",
+        "find": "          [ -n \"$(find -L src/routes -path '*/privacy/+page*.svelte' 2>/dev/null)\" ] || gated=false\n",
         "replace": ""
       }
     ],
@@ -3163,6 +3163,71 @@
         "file": "src/content-check/scan.ts",
         "find": "if (node.declare) return;",
         "replace": ""
+      }
+    ],
+    "test": "tests/content-check/scan.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-down-find-links",
+    "why": "A privacy page behind a linked folder is not seen",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "find -L src/routes",
+        "replace": "find src/routes"
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-down-find-reset",
+    "why": "A privacy page that resets its layout is not seen",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "/privacy/+page*.svelte'",
+        "replace": "/privacy/+page.svelte'"
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-down-grep-quotes",
+    "why": "Only a quoted mode asks for fail",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "[[:space:]]*[\\\\\"']?[[:space:]]*fail",
+        "replace": "[[:space:]]*[\\\\\"'][[:space:]]*fail"
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "fail-mode-needs-quotes",
+    "why": "A missing quote turns a fail-mode site green",
+    "edits": [
+      {
+        "file": "src/content-check/check.ts",
+        "find": "[\"']?\\s*fail\\b/i",
+        "replace": "[\"']\\s*fail\\b/i"
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "enum-in-declared-namespace",
+    "why": "An enum inside declare namespace is content",
+    "edits": [
+      {
+        "file": "src/content-check/scan.ts",
+        "find": "      case \"TSModuleDeclaration\":",
+        "replace": "      case \"TSModuleNever\":"
       }
     ],
     "test": "tests/content-check/scan.test.ts",
