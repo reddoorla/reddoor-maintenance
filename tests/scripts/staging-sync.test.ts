@@ -60,6 +60,8 @@ class GitHub {
   prs: FakePr[] = [];
   issues: FakeIssue[] = [];
   tip = STAGING;
+  /** What `main` has that `staging` lacks, for a PR merged by something else. */
+  missing = 1;
   /** `ci / ci` on the head, one answer per read; the last repeats. */
   ci: string[] = ["success"];
   /** Runs when the checks are read, for what happens while CI runs. */
@@ -71,6 +73,8 @@ class GitHub {
   /** the most bring-main PRs of this job's ever open at once */
   mostOpen = 0;
   calls: string[] = [];
+  /** Runs after each call, for what happens between two of them. */
+  after = (_line: string) => {};
   /** Calls that fail: the pattern, how often, and with what stderr. */
   fail: { re: RegExp; times: number; stderr: string }[] = [];
   #next = 100;
@@ -103,6 +107,9 @@ class GitHub {
     if (cmd === "git") {
       expect(args).toContain("push");
       this.pushes.push(args.at(-1)!);
+      // the checkout keeps no credentials, so `origin` could not be pushed to
+      expect(args).toContain("credential.helper=!gh auth git-credential");
+      expect(args).toContain(`https://github.com/${REPO}.git`);
       return { code: 0, stdout: "", stderr: "" };
     }
     const [, path, ...rest] = args;
@@ -121,7 +128,9 @@ class GitHub {
       this.mostOpen,
       this.open().filter((p) => p.ref.startsWith("staging-sync/")).length,
     );
-    return { code: 0, stdout: out === null ? "" : JSON.stringify(out), stderr: "" };
+    const stdout = out === null ? "" : JSON.stringify(out);
+    this.after(line);
+    return { code: 0, stdout, stderr: "" };
   };
 
   #view = (p: FakePr) => ({
@@ -175,6 +184,7 @@ class GitHub {
     }
     if (/^GET compare\/main\.\.\./.test(at))
       return { status: "ahead", merge_base_commit: { sha: MAIN } };
+    if (at === `GET compare/staging...${MAIN}`) return { ahead_by: this.missing };
     if (/^GET compare\/staging\.\.\./.test(at)) return { status: "ahead" };
     if (/^GET commits\/\w+\/check-runs/.test(at)) {
       this.onChecks();
@@ -321,6 +331,12 @@ describe("staging-sync prepare", () => {
     );
   });
 
+  it("reads the branches, not a tag of the same short name", async () => {
+    const dir = site({ "a.txt": "main\n" }, {});
+    git(dir, "tag", "origin/main", "staging");
+    expect(await prep(dir)).toMatchObject({ outcome: "made" });
+  });
+
   it("a real conflict makes nothing, names the file, and exits 2 through the CLI", () => {
     const dir = site({ "page.txt": "main's\n" }, { "page.txt": "staging's\n" });
     const state = join(dir, "..", "state.json");
@@ -381,6 +397,8 @@ describe("staging-sync land", () => {
     gh.onChecks = () => void (mergedEarly ||= gh.merges.length > 0);
     expect(await landOn(gh)).toMatchObject({ outcome: "landed" });
     expect(gh.pushes).toEqual([`${HEAD}:refs/heads/staging-sync/7-1`]);
+    // the runbook sends a person here for --base-tip
+    expect(gh.prs[0]!.body).toContain(STAGING);
     expect(mergedEarly).toBe(false);
     expect(gh.ci).toEqual(["success"]);
     expect(gh.merges).toEqual([{ merge_method: "merge", sha: HEAD }]);
@@ -418,14 +436,28 @@ describe("staging-sync land", () => {
     expect(gh.deleted).toEqual([]);
   });
 
-  it("a PR merged by something else is checked by another run, not taken as level", async () => {
+  it("a fix pushed while the PR is being closed keeps its branch", async () => {
     const gh = new GitHub();
+    gh.onChecks = () => void (gh.tip = MOVED);
+    gh.after = (line) => {
+      if (/state=closed/.test(line)) gh.prs[0]!.sha = "9".repeat(40);
+    };
+    expect(await landOn(gh)).toMatchObject({ outcome: "moved" });
+    expect(gh.deleted).toEqual([]);
+  });
+
+  it.each([
+    ["with main in it is level", 0, "landed"],
+    ["without main (a squash) is brought again by another run", 1, "moved"],
+  ])("a PR merged by something else %s", async (_, missing, outcome) => {
+    const gh = new GitHub();
+    gh.missing = missing;
     gh.ci = ["pending", "success"];
     gh.onChecks = () => {
       Object.assign(gh.prs[0]!, { state: "closed", merged: true });
       gh.tip = MOVED;
     };
-    expect(await landOn(gh)).toMatchObject({ outcome: "moved" });
+    expect(await landOn(gh)).toMatchObject({ outcome });
     expect(gh.calls.filter((c) => /comments/.test(c))).toEqual([]);
   });
 
@@ -508,6 +540,16 @@ describe("staging-sync report", () => {
     expect(gh.issues).toHaveLength(1);
     expect(gh.issues[0]!.comments).toHaveLength(1);
     expect(gh.issues[0]!.body).toContain("#9 did not merge");
+  });
+
+  it("a conflict that shrinks is a new reason; the same failing call on another PR is not", async () => {
+    const gh = new GitHub();
+    await reportOn(gh, { ...CONFLICT, detail: `${CONFLICT.detail}, z.txt` });
+    await reportOn(gh, CONFLICT);
+    expect(gh.issues[0]!.comments).toHaveLength(1);
+    for (const n of [141, 142, 143])
+      await reportOn(gh, { outcome: "error", detail: `gh api pulls/${n}: HTTP 500` });
+    expect(gh.issues[0]!.comments).toHaveLength(2);
   });
 
   it("the same red check on a new PR each time is one reason", async () => {
@@ -710,6 +752,13 @@ describe("the staging-sync workflows", () => {
     // GITHUB_TOKEN's PR would start no CI; the app's token covers this repo alone
     expect(step(/ land /).env).toEqual({ GH_TOKEN: "${{ steps.app-token.outputs.token }}" });
     const mint = job.steps[index((s) => s.id === "app-token")]!.with!;
+    expect(mint).toMatchObject({
+      "permission-contents": "write",
+      "permission-pull-requests": "write",
+      "permission-workflows": "write",
+      "permission-checks": "read",
+      "permission-statuses": "read",
+    });
     expect(Object.keys(mint)).not.toContain("owner");
     expect(Object.keys(mint)).not.toContain("repositories");
     expect(step(/report/).env).toEqual({
@@ -732,6 +781,7 @@ describe("the staging-sync workflows", () => {
       join(import.meta.dirname, "../../docs/runbooks/staging-flow/staging-sync.yml"),
     );
     const caller = site.jobs["staging-sync"]!;
+    expect(Object.keys(site.on)).toEqual(["push", "workflow_dispatch"]);
     expect(site.on.push).toEqual({ branches: ["main"] });
     expect(caller.uses).toBe(
       "reddoorla/reddoor-maintenance/.github/workflows/staging-sync.yml@main",

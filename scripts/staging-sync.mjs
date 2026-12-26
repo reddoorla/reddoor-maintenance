@@ -49,18 +49,12 @@ const BY_HAND = /^main$|main-into-staging|bring-main/;
 // ── prepare ──────────────────────────────────────────────────────────────────────────
 
 /** Merge `main` into `staging` locally, as staging-bring-main.mjs does. Changes nothing on GitHub. */
-export async function prepare({
-  dir,
-  branch,
-  pnpm,
-  main = "origin/main",
-  staging = "origin/staging",
-  bringMain,
-}) {
+export async function prepare({ dir, branch, bringMain }) {
   // Loaded here, not at the top: it needs js-yaml, and `report` must run without an install.
   const script = await import("./staging-bring-main.mjs");
-  const o = { dir, main, staging, branch, fetch: false, pnpm };
-  const r = (bringMain ?? script.bringMain)(o);
+  // Full names: a tag called `origin/main` would win over the short one.
+  const [main, staging] = ["refs/remotes/origin/main", "refs/remotes/origin/staging"];
+  const r = (bringMain ?? script.bringMain)({ dir, main, staging, branch, fetch: false });
   switch (r.status) {
     case "up-to-date":
       return { outcome: "synced" };
@@ -96,11 +90,14 @@ const comment = (ctx, n, body) => api(ctx, `issues/${n}/comments`, ["-f", `body=
 /** Still the commit this job pushed: its PR's body names it. A fix, or an amend, moves the head. */
 const untouched = (pr) => pr.body?.includes(pr.head.sha);
 
+/** Close a PR of this job's and delete its branch, unless a commit arrived since `pr` was read. */
 async function closePr(ctx, pr, why) {
   await comment(ctx, pr.number, why);
   await api(ctx, `pulls/${pr.number}`, ["--method", "PATCH", "-f", "state=closed"]);
   ctx.log(`closed #${pr.number}: ${why}`);
   try {
+    if ((await api(ctx, `pulls/${pr.number}`)).head.sha !== pr.head.sha)
+      return ctx.log(`kept ${pr.head.ref}: somebody pushed to it`);
     await api(ctx, `git/refs/heads/${pr.head.ref}`, ["--method", "DELETE"]);
   } catch (e) {
     ctx.log(`note: ${e.message}`);
@@ -181,8 +178,12 @@ export async function land({
 
   const now = await api(ctx, `pulls/${pr.number}`);
   // Merged, but not by a merge this run saw succeed: by hand, perhaps as a squash, which leaves
-  // main out. A fresh run finds staging level, or brings main again.
-  if (now.merged) return { outcome: "moved", detail: `#${pr.number} was merged by something else` };
+  // main out. Then a fresh run brings it again.
+  if (now.merged) {
+    const { ahead_by } = await api(ctx, `compare/staging...${main}`);
+    if (ahead_by === 0) return { outcome: "landed" };
+    return { outcome: "moved", detail: `#${pr.number} was merged by something else, without main` };
+  }
   if (now.state === "open" && untouched(now)) {
     const tip = (await api(ctx, "branches/staging")).commit.sha;
     if (tip !== staging) {
@@ -203,9 +204,11 @@ const HEAD = {
   error: "The sync job failed before it could bring `main` into `staging`.",
 };
 
-/** The reason without what differs on every run: PR numbers, shas, the script's temp folder. */
-const sameReason = (text) =>
-  text.replace(/#\d+|\b[0-9a-f]{7,40}\b/g, "").replace(/bring-main-\w+/g, "");
+/** The reason in its code block, whole, so that part of a longer one never matches it. */
+const block = (detail) => `\`\`\`\n${detail}\n\`\`\``;
+/** A text without what differs on every run: PR numbers, shas, the script's temp folder. */
+const lasting = (text) =>
+  text.replace(/[#/]\d+\b|\b[0-9a-f]{7,40}\b/g, "").replace(/bring-main-\w+/g, "");
 
 /** Ask for a retry, or keep exactly one open issue while `main` is not reaching `staging`. */
 export async function report({
@@ -249,7 +252,7 @@ export async function report({
   const body = [
     HEAD[outcome] ?? HEAD.error,
     ...(state.pr ? [`PR: #${state.pr}`] : []),
-    `\`\`\`\n${detail}\n\`\`\``,
+    block(detail),
     `Until this is fixed, \`staging\` lacks commits that \`main\` has, and an open promotion PR stays out of date. What to do: ${RUNBOOK}`,
     `Latest run: ${runUrl}`,
     `_Filed by the staging sync job. After fixing it by hand, run the \`staging-sync\` workflow once from the Actions tab: it closes this when \`staging\` has everything on \`main\`._`,
@@ -263,7 +266,7 @@ export async function report({
   } else {
     // Always the latest run in the body; a comment (which notifies) only for a new reason.
     await api(ctx, `issues/${issue.number}`, ["--method", "PATCH", "-f", `body=${body}`]);
-    if (!sameReason(issue.body ?? "").includes(sameReason(detail))) {
+    if (!lasting(issue.body ?? "").includes(lasting(block(detail)))) {
       await comment(ctx, issue.number, body);
     }
     log(`updated #${issue.number}`);

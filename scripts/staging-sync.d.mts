@@ -22,9 +22,6 @@ export const MAX_TRIES: number;
 export function prepare(o: {
   dir: string;
   branch: string;
-  pnpm?: string;
-  main?: string;
-  staging?: string;
   /** a test's stand-in for staging-bring-main.mjs */
   bringMain?: (o: Options) => Result;
 }): Promise<State>;

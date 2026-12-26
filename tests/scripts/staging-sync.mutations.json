@@ -187,7 +187,7 @@
     "edits": [
       {
         "file": "scripts/staging-sync.mjs",
-        "find": "!sameReason(issue.body ?? \"\").includes(sameReason(detail))",
+        "find": "!lasting(issue.body ?? \"\").includes(lasting(block(detail)))",
         "replace": "!issue.body.includes(detail)"
       }
     ],
@@ -200,8 +200,8 @@
     "edits": [
       {
         "file": "scripts/staging-sync.mjs",
-        "find": "if (now.merged) return { outcome: \"moved\"",
-        "replace": "if (now.merged) return { outcome: \"landed\""
+        "find": "if (ahead_by === 0) return",
+        "replace": "return"
       }
     ],
     "test": "tests/scripts/staging-sync.test.ts",
@@ -254,6 +254,84 @@
         "file": ".github/workflows/staging-sync.yml",
         "find": "GH_TOKEN: ${{ steps.app-token.outputs.token }}",
         "replace": "GH_TOKEN: ${{ github.token }}"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M20-level-by-hand",
+    "why": "round 2: a merge by hand that brought main is flagged on the last try",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "if (ahead_by === 0) return",
+        "replace": "if (false) return"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M21-part-of-a-reason",
+    "why": "round 2: a conflict that shrinks is not a new reason",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "lasting(block(detail))",
+        "replace": "lasting(detail)"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M22-pr-number-in-a-path",
+    "why": "round 2: the same failing call on a new PR is a comment",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "[#/]\\d+\\b",
+        "replace": "#\\d+\\b"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M23-delete-over-a-fix",
+    "why": "round 2: a fix pushed while the PR is closed loses its branch",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": ".head.sha !== pr.head.sha)",
+        "replace": ".head.sha === null)"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M24-tag-shadows-main",
+    "why": "round 2: a tag named origin/main is read as main",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "\"refs/remotes/origin/main\"",
+        "replace": "\"origin/main\""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M25-no-workflows-permission",
+    "why": "round 2: the token cannot push a workflow change",
+    "edits": [
+      {
+        "file": ".github/workflows/staging-sync.yml",
+        "find": "          permission-workflows: write\n",
+        "replace": ""
       }
     ],
     "test": "tests/scripts/staging-sync.test.ts",

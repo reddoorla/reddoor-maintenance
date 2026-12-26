@@ -21,7 +21,7 @@ permissions: {}
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 50 # longer than `land`'s 30-minute wait for CI
     permissions:
       contents: read
       issues: write # the one flag issue

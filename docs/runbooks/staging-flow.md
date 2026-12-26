@@ -243,13 +243,12 @@ operator.
 - **What.** It runs `staging-bring-main.mjs`, opens a PR into `staging` from a
   `staging-sync/…` branch, waits for `ci / ci`, and merges it as a merge commit
   through `land-prs.mjs --base-tip`. When `main` is already in `staging` it does
-  nothing. An open promotion PR follows,
-  because its head is `staging`.
+  nothing. An open promotion PR follows, because its head is `staging`.
 - **As whom.** The `reddoor-renovate` app, with a token for that one repo, minted
   only after the site's pnpm has run.
 - **If `staging` moves while CI runs**, it closes its PR and starts again from
   the new tip, three tries in all. It does the same when someone merges its PR
-  by hand, in case that was a squash.
+  as a squash, which leaves `main` out.
 - **When it cannot finish**, the run is red and one issue in the site's repo,
   "Staging sync: main is not reaching staging", is assigned to the operator.
   Later runs rewrite that issue and comment only when the reason changes. The
@@ -264,17 +263,20 @@ A person acts when that issue is open:
 staging --base-tip <the staging sha in the PR's body>`. If that stops because
   `staging` moved, close the PR and run the job again. The job leaves its PR
   alone once someone has pushed to it. An untouched one is replaced the next
-  time the job has a merge to land.
+  time the job has a merge to land, so a PR whose body you edited (a "Test
+  changes:" section, say) is landed with `land-prs.mjs` too, not by running the
+  job again.
 - **Another bring-main PR is open**: land or close it. The job opens none while a
   branch of this repo named `main`, or with `main-into-staging` or `bring-main`
   in its name, has a PR open into `staging`, so give a bring-main branch made by
   hand such a name.
-- **It failed before that**: run it again from the Actions tab.
+- **Anything else** (it failed, or `staging` kept moving): run it again from the
+  Actions tab.
 
 After fixing it by hand, run the workflow once from the Actions tab: that closes
 the issue. Close any `staging-sync/…` PR still open. A red run with no issue
-means the runner could not fetch the job's own scripts, or GitHub refused the
-issue; run it again.
+means a checkout failed, GitHub refused the issue, or the workflow could not
+start. Run it again; if it is red again, read the run's page.
 
 **Adding it to a site** (after the operator's yes for that site): copy the file,
 and add this to the site's `renovate.json`. It calls the shared workflow at
