@@ -191,7 +191,7 @@ export function cycleView(
 ): CycleView {
   const nowMs = now.getTime();
   const nextStart = nextStartAfter(now);
-  // The cron's start: the run's start when the cron's clock missed (#2087) is recorded below.
+  // The scheduled start. It stands in when the run's real one, below, is not recorded.
   const lastStartMs = nextStart.getTime() - DAY_MS;
   const runNight = pacificDate(new Date(lastStartMs));
   // The run's real start, when its record is for this night and falls between the cron and
