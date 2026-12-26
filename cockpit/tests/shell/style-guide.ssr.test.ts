@@ -7,6 +7,8 @@ import HomePage from "../../src/routes/triage/+page.svelte";
 import FleetPage from "../../src/routes/fleet/+page.svelte";
 import SitePage from "../../src/routes/s/[slug]/+page.svelte";
 import SubmissionsPage from "../../src/routes/submissions/+page.svelte";
+import HowPage from "../../src/routes/how/+page.svelte";
+import { howFromSnapshot } from "../../src/lib/how/view.js";
 import AuditsPage from "../../src/routes/audits/+page.svelte";
 import { buildCockpitView, buildSitesView, chipClass } from "../../src/lib/cockpit/view.js";
 import type { AttentionItem } from "../../../src/alerts/attention.js";
@@ -18,6 +20,7 @@ import { cases, NOW } from "../home/fixtures.js";
 import { CASES as SITE_CASES } from "../site/fixtures.js";
 import { model as submissionsModel } from "../submissions/fixtures.js";
 import { AUDITS, NOW as AUDITS_NOW } from "../audits/fixtures.js";
+import { healthy, snapshot, NOW as HOW_NOW } from "../overview/fixtures.js";
 
 /**
  * P1-78e: the Reddoor style guide across the cockpit (workspace
@@ -715,6 +718,11 @@ describe("no emoji in any rendered page", () => {
       const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
       expect(glyphs(canonical(renderPage(SitePage, { data: { view } })))).toEqual([]);
     }
+  });
+
+  it("/how", () => {
+    const view = howFromSnapshot(snapshot({ sites: [healthy()] }), HOW_NOW);
+    expect(glyphs(canonical(renderPage(HowPage, { data: { view } })))).toEqual([]);
   });
 
   it("/submissions and /audits", () => {
