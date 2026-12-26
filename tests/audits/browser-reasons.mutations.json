@@ -96,7 +96,7 @@
     "edits": [
       {
         "file": "src/audits/browser.ts",
-        "find": "const raw = RAW_TEXT_ELEMENT.exec(found[1]);",
+        "find": "const raw = found.index < svgEnd ? null : RAW_TEXT_ELEMENT.exec(found[1]);",
         "replace": "const raw = null as RegExpExecArray | null;"
       }
     ],
