@@ -4,14 +4,7 @@ import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import {
-  exitWhenSettled,
-  flagValue,
-  isMain,
-  proxyReexecEnv,
-  realOrSelf,
-  sleep,
-} from "../../scripts/lib/cli.mjs";
+import { flagValue, isMain, proxyReexecEnv, realOrSelf, sleep } from "../../scripts/lib/cli.mjs";
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), "../../scripts");
 const LIB = join(SCRIPTS, "lib/cli.mjs");
