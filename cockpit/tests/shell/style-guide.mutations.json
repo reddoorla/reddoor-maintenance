@@ -140,7 +140,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/cockpit/view.ts",
-        "find": "itemLevel(it) === \"broken\" ? \"broken\" : null",
+        "find": "level === \"broken\" ? \"broken\" : null",
         "replace": "it.severity === \"critical\" ? \"broken\" : null"
       }
     ],
