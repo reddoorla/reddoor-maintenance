@@ -29,7 +29,9 @@ export type DesignRulesDeps = {
 const defaultDeps: DesignRulesDeps = {
   launch: async () => launchBrowser((await import("@playwright/test")).chromium),
   run: runDesignRules,
-  readRoutes: async (cwd) => (await readSiteConfig(cwd)).a11yRoutes ?? [],
+  // Paths alone: these rules read the page as a first-time visitor gets it.
+  readRoutes: async (cwd) =>
+    ((await readSiteConfig(cwd)).a11yRoutes ?? []).map((r) => (typeof r === "string" ? r : r.path)),
 };
 
 const usage = (message: string) => Object.assign(new Error(message), { exitCode: 64 });
