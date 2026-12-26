@@ -811,6 +811,7 @@ describe("fetchSearchDaily", () => {
     ).rejects.toThrow("timed out");
     expect(request).toHaveBeenCalledTimes(2); // sites.list and the first candidate only
 
+    // With no recorded property, the next subject would list its sites first.
     request.mockClear();
     const refused = new AbortController();
     request.mockImplementationOnce(async () => {
@@ -819,7 +820,7 @@ describe("fetchSearchDaily", () => {
     });
     await expect(
       fetchSearchDaily(
-        { keyPath, subjects: ["a@x.com", "b@x.com"], property: "sc-domain:x.com", host: "x.com" },
+        { keyPath, subjects: ["a@x.com", "b@x.com"], host: "x.com" },
         range,
         refused.signal,
       ),
