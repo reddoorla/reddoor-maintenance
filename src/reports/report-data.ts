@@ -2,7 +2,7 @@ import type { WebsiteRow } from "../fleet/site-row.js";
 import { siteSlug } from "../fleet/site-row.js";
 import type { LighthouseScores, ReportData, ReportType } from "./types.js";
 import { resolveCopy } from "./copy.js";
-import { fetchGaVisits, fetchSearch } from "./draft.js";
+import { fetchGaVisits, fetchSearch, measureLeads } from "./draft.js";
 import { REPORT_WINDOW_DAYS } from "./ga/window.js";
 import { announcementSiteExtras } from "./announcement-email/template.js";
 import type { PreparedHeader } from "./send/render-email.js";
@@ -36,12 +36,18 @@ export function scoresFromRow(site: WebsiteRow): LighthouseScores | null {
  * same enrichment helpers as the real drafts (`fetchGaVisits`/`fetchSearch`, `resolveCopy`,
  * `announcementSiteExtras`). GA counts the same fixed 30 complete days as every report (P1-73);
  * the search window is 30 days to now (a no-write preview can't read the real recurrence anchor). `Launch` skips GA entirely — the launch email shows no analytics.
+ * With `leadsForSite` (a read-only reader), Maintenance and Testing get the LEADS block a
+ * draft would give; a failed read leaves it out (`measureLeads` soft-fails).
  */
 export async function buildReportDataForSite(
   site: WebsiteRow,
   type: ReportType,
   now: Date,
-  opts: { scores: LighthouseScores; header: PreparedHeader },
+  opts: {
+    scores: LighthouseScores;
+    header: PreparedHeader;
+    leadsForSite?: (site: { id: string; url: string }) => Promise<readonly string[]>;
+  },
 ): Promise<ReportData> {
   const { scores, header } = opts;
   const cidName = `${siteSlug(site.name)}-header`;
@@ -72,9 +78,17 @@ export async function buildReportDataForSite(
   const searchResult = await fetchSearch(site, periodStart, now);
   const search = searchResult.value;
 
+  // P1-127: the same two lead windows a draft counts, for the same two types.
+  const leadsReader = opts.leadsForSite;
+  const leads =
+    leadsReader && (type === "Maintenance" || type === "Testing")
+      ? await measureLeads(site, () => leadsReader(site), now)
+      : null;
+
   const withAnalytics: ReportData = {
     ...base,
     ...(gaUsers ? { gaUsersCurrent: gaUsers.current, gaUsersPrevious: gaUsers.previous } : {}),
+    ...(leads ? { leadsCurrent: leads.current, leadsPrevious: leads.previous } : {}),
     gaPeriodDays: REPORT_WINDOW_DAYS,
     ...(search?.foundOnPage1 && search.position !== null
       ? { searchPosition: search.position }

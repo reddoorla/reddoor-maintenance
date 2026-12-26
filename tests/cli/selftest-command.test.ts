@@ -43,6 +43,22 @@ describe("runSelftestCommand", () => {
     );
   });
 
+  // #2287: the preview reads the real store's leads when Turso is configured. With no
+  // credentials it goes out without a reader (no LEADS block) and does not fail.
+  it("runs without a lead reader when Turso credentials are missing", async () => {
+    const saved = process.env.TURSO_DATABASE_URL;
+    delete process.env.TURSO_DATABASE_URL;
+    try {
+      vi.mocked(selftestEmail).mockResolvedValue({ results: [] });
+      const res = await runSelftestCommand("email", undefined, { all: true });
+      expect(res.code).toBe(0);
+      const deps = vi.mocked(selftestEmail).mock.lastCall![0];
+      expect(deps).not.toHaveProperty("leadsForSite");
+    } finally {
+      if (saved !== undefined) process.env.TURSO_DATABASE_URL = saved;
+    }
+  });
+
   it("returns exit 1 when any site errored", async () => {
     vi.mocked(selftestEmail).mockResolvedValue({
       results: [{ site: "Bad Co", status: "error", message: "boom" }],

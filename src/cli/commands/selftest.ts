@@ -47,6 +47,10 @@ export async function runSelftestCommand(
     };
   }
 
+  // The real store's leads, read-only, so the preview's LEADS block matches a draft's.
+  // Without Turso credentials the reader is null and the preview has no LEADS block.
+  const { openLeadReader } = await import("../../db/submissions.js");
+  const leads = await openLeadReader();
   try {
     const { results } = await selftestEmail({
       ...(site ? { site } : {}),
@@ -54,6 +58,7 @@ export async function runSelftestCommand(
       type,
       ...(opts.to ? { to: opts.to } : {}),
       ...(opts.dryRun ? { dryRun: true } : {}),
+      ...(leads ? { leadsForSite: leads.read } : {}),
     });
     const output =
       results.length === 0 ? "No matching sites." : results.map(formatResult).join("\n");
@@ -62,5 +67,7 @@ export async function runSelftestCommand(
   } catch (err) {
     const e = err as { message?: string; exitCode?: number };
     return { output: e.message ?? String(err), code: e.exitCode ?? 1 };
+  } finally {
+    await leads?.close();
   }
 }

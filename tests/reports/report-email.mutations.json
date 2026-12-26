@@ -1,0 +1,93 @@
+[
+  {
+    "id": "blank-name-fallback-removed",
+    "why": "a blank site name reads 'How does  show up on Google'",
+    "edits": [
+      {
+        "file": "src/reports/maintenance-email/template.ts",
+        "find": "  const name = siteName.trim() ? siteName : \"your site\";",
+        "replace": "  const name = siteName;"
+      }
+    ],
+    "test": "tests/reports/maintenance-automated-testing.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "cid-ref-unanchored",
+    "why": "commentary that names cid:rd-check-png is rewritten into a data: string",
+    "edits": [
+      {
+        "file": "src/reports/preview-images.ts",
+        "find": "const CID_REF = /(\\b[sS][rR][cC]\\s*=\\s*[\"']?|\\burl\\(\\s*[\"']?)cid:([^\"'\\s()<>]+)/g;",
+        "replace": "const CID_REF = /()cid:([^\"'\\s()<>]+)/g;"
+      }
+    ],
+    "test": "tests/reports/preview-images.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "attach-gate-back-to-includes",
+    "why": "commentary that names the cid attaches the check",
+    "edits": [
+      {
+        "file": "src/reports/send/render-email.ts",
+        "find": "    if (referencesCid(html, img.cid)) {",
+        "replace": "    if (html.includes(`cid:${img.cid}`)) {"
+      }
+    ],
+    "test": "tests/reports/send/render-email-commentary.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "leads-current-line-removed",
+    "why": "a LEADS block loses its count in the email render",
+    "edits": [
+      {
+        "file": "src/reports/send/render-from-row.ts",
+        "find": "    leadsCurrent: report.leadsCurrent ?? undefined,",
+        "replace": "    leadsCurrent: undefined,"
+      }
+    ],
+    "test": "tests/reports/send/render-from-row.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "leads-previous-line-removed",
+    "why": "a LEADS block loses its comparison, so no block at all",
+    "edits": [
+      {
+        "file": "src/reports/send/render-from-row.ts",
+        "find": "    leadsPrevious: report.leadsPrevious ?? undefined,",
+        "replace": "    leadsPrevious: undefined,"
+      }
+    ],
+    "test": "tests/reports/send/render-from-row.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "leads-change-not-printed",
+    "why": "the rerender line stops naming the leads move",
+    "edits": [
+      {
+        "file": "src/reports/send/rerender.ts",
+        "find": "(r.leadsChange ? ` leads_change=${r.leadsChange}` : \"\")",
+        "replace": "\"\""
+      }
+    ],
+    "test": "tests/reports/send/rerender.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "report-data-drops-leads",
+    "why": "the selftest and preview data carry no LEADS block",
+    "edits": [
+      {
+        "file": "src/reports/report-data.ts",
+        "find": "    ...(leads ? { leadsCurrent: leads.current, leadsPrevious: leads.previous } : {}),",
+        "replace": "    ...{},"
+      }
+    ],
+    "test": "tests/reports/report-data.test.ts",
+    "expect": "red"
+  }
+]

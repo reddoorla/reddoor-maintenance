@@ -25,10 +25,13 @@ export function dataUri(contentType: string, bytes: Uint8Array): string {
   return `data:${contentType};base64,${Buffer.from(bytes).toString("base64")}`;
 }
 
-/** A `cid:` reference: the scheme, then the id up to the attribute's end. An
- *  id is matched whole, so `cid:a-header` never matches inside
- *  `cid:a-header2`. */
-const CID_REF = /cid:([^"'\s()<>]+)/g;
+/** A `cid:` a browser loads: the `src` of an image (any case of the attribute
+ *  name, quoted or not), or a CSS `url()`. Group 1 is the text before the scheme,
+ *  kept as it is; group 2 is the id, matched whole up to the attribute's end, so
+ *  `cid:a-header` never matches inside `cid:a-header2`. Anchoring to the load
+ *  keeps commentary that only names a cid (`cid:rd-check-png`, or `src="cid:…"`
+ *  as escaped text, `&quot;`) out of the rewrite and out of the attach gate. */
+const CID_REF = /(\b[sS][rR][cC]\s*=\s*["']?|\burl\(\s*["']?)cid:([^"'\s()<>]+)/g;
 
 /**
  * The header ids a stored body references: each `cid:` id ending in `-header`
@@ -39,7 +42,7 @@ const CID_REF = /cid:([^"'\s()<>]+)/g;
 export function headerCidsIn(html: string): string[] {
   const ids = new Set<string>();
   for (const m of html.matchAll(CID_REF)) {
-    const id = m[1]!;
+    const id = m[2]!;
     if (id.endsWith("-header")) ids.add(id);
   }
   return [...ids];
@@ -51,5 +54,20 @@ export function headerCidsIn(html: string): string[] {
  * dropped or failed.
  */
 export function resolvePreviewImages(html: string, sources: ReadonlyMap<string, string>): string {
-  return html.replace(CID_REF, (ref, id: string) => sources.get(id) ?? ref);
+  return html.replace(CID_REF, (ref, prefix: string, id: string) => {
+    const url = sources.get(id);
+    return url === undefined ? ref : `${prefix}${url}`;
+  });
+}
+
+/**
+ * True when the HTML loads the cid `id` (an image `src` or a CSS `url()`). The
+ * send attaches an inline image only when this is true, so a bundled image is
+ * never attached for text that merely names its cid.
+ */
+export function referencesCid(html: string, id: string): boolean {
+  for (const m of html.matchAll(CID_REF)) {
+    if (m[2] === id) return true;
+  }
+  return false;
 }

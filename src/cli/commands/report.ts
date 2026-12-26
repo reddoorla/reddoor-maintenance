@@ -1022,22 +1022,33 @@ async function runSingleSiteDraft(
   if (!site) {
     throw Object.assign(new Error(`No site matched slug "${slug}"`), { exitCode: 2 });
   }
-  // Only the path that actually creates a row opens a store: `report --preview`
-  // is the one draft path that deliberately does no store IO at all.
+  // Only the path that actually creates a row opens a store. `report --preview`
+  // does no store IO at all; with `--enrich` it adds one read of the lead
+  // timestamps, through its own reader, and writes nothing.
+  const leads =
+    opts.previewOnly && opts.enrich
+      ? await (await import("../../db/submissions.js")).openLeadReader()
+      : null;
   const reportMirror = opts.previewOnly
     ? null
     : await (await import("../../reports/report-mirror.js")).makeReportMirror();
   const siteMirror = opts.previewOnly
     ? null
     : await (await import("../../db/site-mirror.js")).makeSiteMirror();
-  const result = await draftReportForSite(site, opts.reportType, {
-    previewOnly: opts.previewOnly,
-    // Only forced on. Left undefined, draftReportForSite keeps its default
-    // (enrich iff not a preview), so the real drafting path is untouched.
-    ...(opts.enrich ? { enrich: true } : {}),
-    ...(reportMirror ? { reportMirror } : {}),
-    ...(siteMirror ? { siteMirror } : {}),
-  });
+  let result: Awaited<ReturnType<typeof draftReportForSite>>;
+  try {
+    result = await draftReportForSite(site, opts.reportType, {
+      previewOnly: opts.previewOnly,
+      // Only forced on. Left undefined, draftReportForSite keeps its default
+      // (enrich iff not a preview), so the real drafting path is untouched.
+      ...(opts.enrich ? { enrich: true } : {}),
+      ...(reportMirror ? { reportMirror } : {}),
+      ...(siteMirror ? { siteMirror } : {}),
+      ...(leads ? { leadsForSite: leads.read } : {}),
+    });
+  } finally {
+    await leads?.close();
+  }
   if (opts.previewOnly) {
     return { output: `Preview written to ${result.htmlPath}`, code: 0 };
   }
