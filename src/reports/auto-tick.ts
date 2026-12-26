@@ -199,17 +199,19 @@ function googleEvidence(
     const property = site.searchConsoleProperty?.trim();
     return unknown(
       property && site.url && !propertyCovers(property, site.url)
-        ? `${refused}, and ${property} does not cover ${site.url}: set the site's Search Console property to one that does, and add the account to it as a user`
+        ? `${refused}, and ${property} does not cover ${site.url}: set the site's Search Console property to one that does, and add the account to it as a user, then ${ASK_AGAIN}`
         : `${refused}: add it there as a user, then ${ASK_AGAIN}`,
     );
   }
   if (search.softFailed) return unknown(`Search Console unavailable this run: ${ASK_AGAIN}`);
   if (search.notConfigured) {
-    return unknown("Search Console not configured in the environment that drafted this report");
+    return unknown(
+      `Search Console not configured in the environment that drafted this report: ${ASK_AGAIN}`,
+    );
   }
   if (search.value === null) {
     return unknown(
-      "This site has no search settings: set its Search Console property, or accept `no search console`",
+      `This site has no search settings: set its Search Console property, then ${ASK_AGAIN}, or accept \`no search console\``,
     );
   }
   if (search.value.propertyFound === false) {

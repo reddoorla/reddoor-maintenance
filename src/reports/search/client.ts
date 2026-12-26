@@ -191,10 +191,10 @@ async function inspectPage(
     });
     return { indexing: readIndexing(res.data, inspectionUrl) };
   } catch (e) {
-    return {
-      indexing: { state: "unknown", detail: `URL Inspection failed: ${(e as Error).message}` },
-      ...(isAuthShapedError(e) ? { refused: e } : {}),
-    };
+    const detail = `URL Inspection failed: ${(e as Error).message}`;
+    if (!isAuthShapedError(e)) return { indexing: { state: "unknown", detail } };
+    const fix = "give the reports account access to the property as a user";
+    return { indexing: { state: "unknown", detail: `${detail}: ${fix}` }, refused: e };
   }
 }
 

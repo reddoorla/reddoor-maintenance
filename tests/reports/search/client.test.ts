@@ -853,7 +853,8 @@ describe("URL Inspection: is the home page in the index (R18)", () => {
     expect(out.position).toBe(2);
     expect(out.indexing).toEqual({
       state: "unknown",
-      detail: "URL Inspection failed: You do not own this site",
+      detail:
+        "URL Inspection failed: You do not own this site: give the reports account access to the property as a user",
     });
   });
 

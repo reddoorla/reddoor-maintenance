@@ -702,7 +702,7 @@ async function checkSearchConsole(
     return line(
       "search-console",
       "missing",
-      `search_console_property ${recorded} is not for ${hostOf(row.url) || row.url}`,
+      `search_console_property ${recorded} does not cover ${row.url}`,
     );
   }
   if (subjects === null) {

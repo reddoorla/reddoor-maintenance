@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "src/reports/search/client.ts",
-        "find": "indexing: { state: \"unknown\", detail: `URL Inspection failed",
-        "replace": "indexing: { state: \"indexed\", detail: `URL Inspection failed"
+        "find": "indexing: { state: \"unknown\", detail }, refused: e",
+        "replace": "indexing: { state: \"indexed\", detail }, refused: e"
       }
     ],
     "test": "tests/reports/search/client.test.ts",
