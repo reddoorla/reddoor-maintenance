@@ -28,8 +28,9 @@ export type StepResult =
   /** The conductor stopped waiting (`still … after N min`). The next night's
    *  write fills in the conclusion on this row. */
   | { outcome: "running"; runId: number; conclusion: null }
-  /** The 12-hour guard found the conductor had already dispatched it. */
-  | { outcome: "skipped"; runId: number | null; conclusion: null }
+  /** The guard found the conductor had already dispatched it this night. Its run's
+   *  conclusion is filled in by the next night's write, as a `running` step's is. */
+  | { outcome: "skipped"; runId: number | null; conclusion: string | null }
   /** The dispatch itself failed, so no run exists. Recorded, never dropped. */
   | { outcome: "failed"; runId: null; conclusion: "dispatch-failed"; error: string };
 
