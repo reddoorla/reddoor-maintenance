@@ -12,7 +12,7 @@ import { makeWebsiteRow } from "../../../tests/_helpers/website-row.js";
  * P1-78f: the triage start page moves to /triage (workspace
  * briefs/2026-10-26-p1-78f-triage-route.md), and the digest's fallbacks name it.
  * P1-78g (briefs/2026-10-26-p1-78g-overview.md): the overview takes /, the nav
- * reads Overview · Triage · Sites · Inbox · Audits, and sign-in lands on / again.
+ * reads Overview · Triage · Merges · Sites · Inbox · Audits, and sign-in lands on / again.
  */
 
 async function thrownBy(run: () => unknown): Promise<unknown> {
@@ -67,6 +67,7 @@ describe("the nav", () => {
       // P1-87: How this works sits beside the overview.
       ["How this works", "/how"],
       ["Triage", "/triage"],
+      ["Merges", "/merges"],
       ["Sites", "/fleet"],
       ["Inbox", "/submissions"],
       ["Audits", "/audits"],

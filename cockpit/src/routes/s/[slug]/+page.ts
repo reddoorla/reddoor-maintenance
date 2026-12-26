@@ -22,5 +22,7 @@ export const load: PageLoad = ({ parent, params }) =>
         params.slug,
       ),
       leads: data.leads ? leadsView(data.leads) : null,
+      // The page asks for the Merges board once it is on screen.
+      merges: { source: "/api/merges", slug: params.slug },
     };
   });

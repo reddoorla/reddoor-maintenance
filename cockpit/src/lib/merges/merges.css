@@ -1,0 +1,67 @@
+/* The Merges page: the backlog section's panel and rows, per group. */
+body {
+  max-width: 960px;
+}
+.meta {
+  color: var(--ink-muted);
+  margin-bottom: 1.25rem;
+}
+.merges-group {
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1.25rem;
+}
+.merges-group h2 {
+  font-size: 1.05rem;
+  margin: 0 0 0.25rem;
+}
+.merges-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.merges-row {
+  padding: 0.6rem 0;
+  border-bottom: 1px dashed var(--rule);
+}
+.merges-row:last-child {
+  border-bottom: 0;
+}
+.merges-head,
+.merges-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.75rem;
+  align-items: baseline;
+}
+.merges-title {
+  margin: 0.15rem 0 0;
+  overflow-wrap: anywhere;
+}
+.merges-held,
+.merges-facts {
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+/* An unknown is boxed and first, so a failed read is never taken for an empty list. */
+.merges-unavailable {
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.merges-unavailable ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}
+.empty {
+  color: var(--ink-muted);
+  padding: 0.5rem 0;
+  margin-bottom: 1rem;
+}
+.merges-group .empty {
+  margin-bottom: 0;
+}

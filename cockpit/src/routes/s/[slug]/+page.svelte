@@ -11,12 +11,21 @@
   import SiteRetest from "../../../lib/SiteRetest.svelte";
   import SetupChecklist from "../../../lib/SetupChecklist.svelte";
   import DetailField from "../../../lib/site/DetailField.svelte";
+  import SiteMerges from "../../../lib/merges/SiteMerges.svelte";
   import SubmissionRowInner from "../../../lib/submission/SubmissionRowInner.svelte";
   import PageStyles from "../../../lib/PageStyles.svelte";
   import siteCss from "./site.css?inline";
   import submissionCss from "../../../lib/submission/submission.css?inline";
 
-  let { data }: { data: { view: SiteView; leads?: LeadsView | null } } = $props();
+  let {
+    data,
+  }: {
+    data: {
+      view: SiteView;
+      leads?: LeadsView | null;
+      merges?: { source: string; slug: string };
+    };
+  } = $props();
   const v = $derived(data.view);
   provideReportUis();
 </script>
@@ -42,7 +51,7 @@
 <div class="meta"><a href={v.urlHref}>{v.url}</a></div>
 <!-- Consecutive optional blocks are glued together: each one Svelte leaves
      empty still emits the whitespace beside it. -->
-{#if v.audited !== null}<div class="audited">
+{#if data.merges}<SiteMerges {...data.merges} />{/if}{#if v.audited !== null}<div class="audited">
     Last audited {v.audited}
   </div>{/if}{#if v.failingAudits !== null}<div class="audited">
     Lighthouse failing audits: <code>{v.failingAudits}</code>

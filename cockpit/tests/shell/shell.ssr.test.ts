@@ -30,6 +30,7 @@ describe("the shell", () => {
       // P1-87: How this works sits beside the overview.
       ["How this works", "/how"],
       ["Triage", "/triage"],
+      ["Merges", "/merges"],
       ["Sites", "/fleet"],
       ["Inbox", "/submissions"],
       ["Audits", "/audits"],
@@ -42,6 +43,7 @@ describe("the shell", () => {
     ["/", "Overview"],
     ["/how", "How this works"],
     ["/triage", "Triage"],
+    ["/merges", "Merges"],
     ["/fleet", "Sites"],
     ["/s/acme-co", "Sites"],
     ["/submissions", "Inbox"],
