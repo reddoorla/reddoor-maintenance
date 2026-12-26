@@ -53,7 +53,7 @@ function dueDeps(reports: RawRow[] = [], over: Record<string, unknown> = {}) {
  *  answers `status` and `stored` (false = the conditioned write matched
  *  nothing). `remarked` false = the mark changed first. `ats` records each
  *  take-back's time; `now` is the clock read before each row.
- *  `unapproveThrows` / `rerenderThrows` make that call throw the value given. */
+ *  `unapproveThrows` / `remarkThrows` / `rerenderThrows` make that call throw the value given. */
 function fakeRedate(
   opts: {
     took?: boolean;
@@ -62,6 +62,7 @@ function fakeRedate(
     status?: string;
     stored?: boolean;
     unapproveThrows?: unknown;
+    remarkThrows?: unknown;
     rerenderThrows?: unknown;
   } = {},
 ) {
@@ -77,6 +78,7 @@ function fakeRedate(
     now: () => opts.now ?? TODAY,
     remark: async (id: string, dueOn: string, was: string, now: string) => {
       calls.push(`remark ${id} on ${dueOn}: ${was} => ${now}`);
+      if (opts.remarkThrows !== undefined) throw opts.remarkThrows;
       return opts.remarked ?? true;
     },
     unapprove: async (id: string, at: Date, by: string, dueOn: string) => {
@@ -980,6 +982,33 @@ describe("draftDueReports — P1-117 early drafts", () => {
     expect(res.code).toBe(0);
   });
 
+  it.each([
+    ["a report day edited months ahead", { maintenanceDay: "2026-08-02" }, "2026-09-02"],
+    ["a report day edited a year back", { maintenanceDay: "2025-05-02" }, "2025-06-02"],
+    [
+      "a frequency edited from Monthly to Yearly",
+      { maintenanceDay: "2026-05-01", maintenanceFreq: "Yearly" as const },
+      "2027-05-01",
+    ],
+  ])("leaves the draft alone, and says so, after %s (#2221)", async (_name, over, to) => {
+    const { res, calls } = await redateRun(over, [readyRow()]);
+    expect(calls).toEqual([]);
+    expect(res.output).toContain(
+      `• due date 2026-06-01 → ${to}: Acme Co Maintenance — left as it is: a waiting draft moves one month at most, so it sends on 2026-06-01 once approved`,
+    );
+    expect(res.code).toBe(0);
+  });
+
+  it("a move over the year's end is into the next month (#2221)", async () => {
+    rosterRows = [siteRow({ maintenanceDay: "2026-12-02" })];
+    const redate = fakeRedate({ now: new Date("2026-12-25T13:00:00Z") });
+    await draftDueReports(
+      new Date("2026-12-25T13:00:00Z"),
+      dueDeps([readyRow({ Period: "2026-12", "Due on": "2026-12-28" })], { redate }),
+    );
+    expect(redate.calls).toContain("rerender rec_drafted 2026-12-28 to 2027-01-02");
+  });
+
   it("moves only one of two held drafts into the same new month (#2221)", async () => {
     const other: RawRow = {
       id: "rec_other",
@@ -1175,6 +1204,22 @@ describe("draftDueReports — P1-117 early drafts", () => {
     expect(markers[0]!.ours).toBe(false);
   });
 
+  it("a mark that could not be rewritten re-dates nothing, and says so (#2226)", async () => {
+    const { res, calls } = await redateRun(
+      { maintenanceDay: "2026-05-02" },
+      [
+        readyRow({
+          ...unapproved,
+          "Unapproved by": "nightly: due date moved 2026-05-30 → 2026-06-01",
+        }),
+      ],
+      fakeRedate({ remarkThrows: new Error("libSQL is down") }),
+    );
+    expect(calls.filter((c) => c.startsWith("rerender"))).toEqual([]);
+    expect(res.output).toContain(`✗ ${MOVED} — not re-dated: Error: libSQL is down`);
+    expect(res.code).toBe(1);
+  });
+
   it("names every cause a marked row's store can be refused for, when this run took nothing back (#2230)", async () => {
     const { res } = await redateRun(
       { maintenanceDay: "2026-05-02" },
@@ -1334,7 +1379,7 @@ describe("draftDueReports — P1-117 early drafts", () => {
       "rerender rec_drafted 2026-06-01 to 2026-06-02",
     ]);
     expect(res.output).toContain(
-      `✗ ${MOVED} — approval taken back, but preview not re-rendered (no-header); its date and preview are unchanged; the next nightly tries again only while it is still held (before 2026-06-01)`,
+      `✗ ${MOVED} — approval taken back, but preview not re-rendered (no-header); its date and preview are unchanged; the next nightly tries again only while it is still held (before 2026-06-01) and not approved again`,
     );
     expect(res.code).toBe(1);
   });
@@ -1357,7 +1402,7 @@ describe("draftDueReports — P1-117 early drafts", () => {
     expect(r2.res.code).toBe(1);
   });
 
-  it("plans every move from the rows as read: the result is the same in either row order", async () => {
+  it("plans the moves of one type from the rows as read: the result is the same in either row order", async () => {
     // Maintenance monthly, anchored 05-01 (due 06-01); Quarterly Testing
     // anchored 03-03 (due 06-03). The held, approved Testing row on 06-01 covers
     // Maintenance (pushing it to 07-01, another period), so the held Maintenance

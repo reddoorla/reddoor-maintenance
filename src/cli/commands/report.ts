@@ -886,8 +886,11 @@ export async function draftDueReports(
  *    the cycle says "due today", which moves every day;
  *  - the new date is in the row's month, or (#2221, the operator, 2026-12-26) the
  *    site's report day or frequency was edited, the only thing that moved it, and no
- *    other report of its type has the new month. Where one has, the draft is left as
- *    it is and the run says so. A send mid-cycle or a Testing push into another month
+ *    other report of its type has the new month. Where one has, or where the new
+ *    month is not the one before or after the row's, the draft is left as it is and
+ *    the run says so: carried months out, a ready Testing report would keep every
+ *    Maintenance report for the site from being drafted until it was sent, and an
+ *    approval would send this month's numbers then. A send mid-cycle or a Testing push into another month
  *    is not a move of this draft but of the cycle after it.
  *
  * The new date may be today or earlier (an anchor moved back): it is taken as
@@ -898,6 +901,11 @@ export async function draftDueReports(
  * date weeks out is caught too.
  */
 type PlannedRedate = { row: ReportRow; from: string; to: string; site: WebsiteRow };
+
+function monthsBetween(a: string, b: string): number {
+  const count = (period: string) => Number(period.slice(0, 4)) * 12 + Number(period.slice(5, 7));
+  return count(b) - count(a);
+}
 
 function planRedates(
   websites: WebsiteRow[],
@@ -926,6 +934,12 @@ function planRedates(
       const period = reportPeriodKey(next);
       if (period !== row.period) {
         if (!dueFromReportDay(site, reports, type, next)) continue;
+        if (Math.abs(monthsBetween(row.period, period)) > 1) {
+          lines.push(
+            `• due date ${row.dueOn} → ${to}: ${site.name} ${type} — left as it is: a waiting draft moves one month at most, so it sends on ${row.dueOn} once approved`,
+          );
+          continue;
+        }
         const taken =
           findExistingForPeriod(reports, site.id, type, period) !== undefined ||
           plan.some((p) => p.site.id === site.id && p.to.startsWith(period));
@@ -992,7 +1006,7 @@ async function redateReadyRow(
 ): Promise<string> {
   const moved = `due date ${from} → ${to}: ${site.name} ${row.reportType}`;
   if (!heldUntilDue(row, deps.redate.now())) {
-    return `• ${moved} — left as it is: its due date came while this run worked, so it sends on ${from} once approved`;
+    return `• ${moved} — left as it is: its due date came while this run worked, so it sends on ${from}${row.approvedToSend ? "" : " once approved"}`;
   }
   const by = redatedBy(from, to);
   const earlier = redatedMove(row) === null ? null : row.unapprovedBy;
@@ -1021,7 +1035,7 @@ async function redateReadyRow(
   }
   if (ours) row.unapprovedBy = by;
   const after = took ? `${took}, but ` : "";
-  const kept = `its date and preview are unchanged; the next nightly tries again only while it is still held (before ${from})`;
+  const kept = `its date and preview are unchanged; the next nightly tries again only while it is still held (before ${from}) and not approved again`;
   let result: { status: string; stored: boolean };
   try {
     result = await deps.redate.rerender(row.id, { from, to }, { by, ours });
