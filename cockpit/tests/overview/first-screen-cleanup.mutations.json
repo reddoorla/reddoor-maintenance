@@ -205,11 +205,24 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "measured: m !== null };",
-        "replace": "measured: true };"
+        "find": "return { label, median: NOT_YET, measured: false };",
+        "replace": "return { label, median: NOT_YET, measured: true };"
       }
     ],
     "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2077-stale-median-measured",
+    "why": "A median with only stale audits counts as measured, so \"Not checked lately\" prints at the figures' size",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "median: m === null ? \"Not checked lately\" : String(m), measured: m !== null",
+        "replace": "median: m === null ? \"Not checked lately\" : String(m), measured: true"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
     "expect": "red"
   },
   {
