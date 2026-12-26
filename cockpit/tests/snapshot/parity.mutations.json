@@ -1,0 +1,26 @@
+[
+  {
+    "id": "model-links-use-snapshot-base",
+    "edits": [
+      {
+        "file": "src/dashboard/snapshot-views.ts",
+        "find": "    IN_APP_BASE,\n    now,\n  );",
+        "replace": "    s.baseUrl,\n    now,\n  );"
+      }
+    ],
+    "test": "cockpit/tests/snapshot/parity.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "site-alarm-uses-snapshot-base",
+    "edits": [
+      {
+        "file": "src/dashboard/snapshot-views.ts",
+        "find": "buildSiteAlarm(site, reports, IN_APP_BASE, now, inputs)",
+        "replace": "buildSiteAlarm(site, reports, s.baseUrl, now, inputs)"
+      }
+    ],
+    "test": "cockpit/tests/snapshot/parity.ssr.test.ts",
+    "expect": "red"
+  }
+]

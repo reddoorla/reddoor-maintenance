@@ -46,6 +46,9 @@ import { buildSubmissionRowView } from "../../src/lib/submission/view.js";
 const NOW = new Date("2026-10-20T12:00:00.000Z");
 const LATER = new Date("2026-11-05T09:30:00.000Z");
 const BASE = "https://dash.example";
+/** The base the page views link from: the snapshot links in-app, so the loaders it is
+ *  compared with take none (#2242). */
+const IN_APP_BASE = "";
 
 let dir: string;
 let db: Db;
@@ -402,7 +405,7 @@ for (const [label, now] of [
   describe(`every page, derived from the snapshot, equals its loader (${label})`, () => {
     it("/", async () => {
       const s = await snapshotAt(now);
-      const loaded = await loadCockpitModel(db, now, BASE);
+      const loaded = await loadCockpitModel(db, now, IN_APP_BASE);
       expect(withKeys(cockpitModelFromSnapshot(s, now))).toEqual(loaded);
       expect(buildCockpitView(cockpitModelFromSnapshot(s, now), now)).toEqual(
         buildCockpitView(loaded, now),
@@ -418,7 +421,7 @@ for (const [label, now] of [
           await loadFleetTableModel(db, params),
         );
         expect(buildSitesView(cockpitModelFromSnapshot(s, now), now)).toEqual(
-          buildSitesView(await loadCockpitModel(db, now, BASE), now),
+          buildSitesView(await loadCockpitModel(db, now, IN_APP_BASE), now),
         );
       });
     }
@@ -426,7 +429,7 @@ for (const [label, now] of [
     for (const site of [...SITES.map((x) => x.slug), "nope", "cedar-&-co"]) {
       it(`/s/${site}`, async () => {
         const s = await snapshotAt(now);
-        const loaded = await loadSiteDashboard(db, site, now, BASE);
+        const loaded = await loadSiteDashboard(db, site, now, IN_APP_BASE);
         const derived = siteDashboardFromSnapshot(s, site, now);
         if (loaded === null) {
           expect(derived).toBeNull();
@@ -476,13 +479,13 @@ for (const days of [1, 5]) {
     it("/ equals the loader then", async () => {
       const s = await snapshotAt(NOW);
       expect(withKeys(cockpitModelFromSnapshot(s, ON))).toEqual(
-        await loadCockpitModel(db, ON, BASE),
+        await loadCockpitModel(db, ON, IN_APP_BASE),
       );
     });
     for (const site of SITES.map((x) => x.slug)) {
       it(`/s/${site} equals the loader then`, async () => {
         const s = await snapshotAt(NOW);
-        const loaded = await loadSiteDashboard(db, site, ON, BASE);
+        const loaded = await loadSiteDashboard(db, site, ON, IN_APP_BASE);
         const derived = siteDashboardFromSnapshot(s, site, ON);
         expect(derived && loaded && unredacted(derived, loaded.site.mailchimpApiKey)).toEqual(
           loaded,
@@ -547,6 +550,34 @@ describe("what the snapshot holds", () => {
       expect(card?.items.map((i) => i.key)).not.toContain("prismic-drift:recB");
       expect(card?.items.length).toBeGreaterThan(0);
     }
+  });
+
+  it("the cockpit's links are in-app paths, not the dashboard's absolute URL (#2242)", async () => {
+    // A dead letter for the archived site "Dormant" has no card, so its link is the item's own.
+    await createDeadLetter(db, {
+      siteSlug: "dormant",
+      payload: { name: "Late" },
+      turnstile: null,
+      error: "store down",
+      receivedAt: new Date("2026-10-01T09:00:00.000Z"),
+    } as never);
+    const s = await snapshotAt(NOW);
+    const home = buildCockpitView(cockpitModelFromSnapshot(s, NOW), NOW);
+    expect(home.cardless.map((c) => c.href)).toContain("/s/dormant");
+    expect(JSON.stringify(home)).toContain('"/s/acme"');
+    expect(JSON.stringify(home)).not.toContain(BASE);
+    const site = siteDashboardFromSnapshot(s, "acme", NOW);
+    expect(site).not.toBeNull();
+    const siteView = buildSiteView(
+      site!.site,
+      site!.reports,
+      site!.submissions,
+      site!.spamTotals,
+      NOW,
+      site!.alarm,
+      "acme",
+    );
+    expect(JSON.stringify(siteView)).not.toContain(BASE);
   });
 
   it("never a Mailchimp key, only whether one is set", async () => {
