@@ -9,9 +9,6 @@ The lead count used the same function as the dashboard's lead panel. The report'
 analytics, so both cover the same days; the panel keeps ending yesterday, so its window is now the
 default of `leadPeriods` and the report passes its own.
 
-The first report drafted after this counts one day that the previous report counted too, because its
-window moved back by a day. Nothing compares the two.
-
 **#2097.** The traffic block gave a site 30 seconds, then freed its slot while the abandoned read went
 on to the next account. The timeout now fires a signal that both reads check before each account,
 and the search read before each property. A request already sent is not cut off: it keeps its own

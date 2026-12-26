@@ -39,13 +39,7 @@ const site = (id: string, extra: Partial<TrafficSiteInput> = {}): TrafficSiteInp
 });
 
 /** Readers that answer every site the same way, unless `per` says otherwise. */
-function readers(opts: {
-  visits?: (s: TrafficSiteInput, r: TrafficWindow) => Promise<Map<string, number>>;
-  search?: (
-    s: TrafficSiteInput,
-    r: TrafficWindow,
-  ) => Promise<Map<string, { clicks: number; impressions: number }>>;
-}): TrafficReaders {
+function readers(opts: Partial<TrafficReaders>): TrafficReaders {
   return {
     visits: opts.visits ?? (async (_s, r) => flat(r, 2)),
     search:

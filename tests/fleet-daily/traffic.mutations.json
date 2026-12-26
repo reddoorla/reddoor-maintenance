@@ -226,7 +226,7 @@
     "edits": [
       {
         "file": "src/fleet-daily/traffic.ts",
-        "find": "(msg.trim().replace(/\\S+@\\S+/g, \"<account>\") || \"read failed\")",
+        "find": "(maskAddresses(msg.trim()) || \"read failed\")",
         "replace": "(msg.trim() || \"read failed\")"
       }
     ],
@@ -516,7 +516,7 @@
     "why": "The address mask masks only the first address in a message (X5)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
+        "file": "src/reports/ga/failover.ts",
         "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
         "replace": ".replace(/\\S+@\\S+/, \"<account>\")"
       }
@@ -529,7 +529,7 @@
     "why": "The address mask leaves the domain after the @ (X6)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
+        "file": "src/reports/ga/failover.ts",
         "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
         "replace": ".replace(/\\S+@(?=\\S)/g, \"<account>\")"
       }
@@ -659,7 +659,7 @@
     "why": "The address mask is /@\\S+/g, so the mailbox name survives as john.smith<account> and the exact reason fails (x13)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
+        "file": "src/reports/ga/failover.ts",
         "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
         "replace": ".replace(/@\\S+/g, \"<account>\")"
       }
@@ -672,7 +672,7 @@
     "why": "The address mask is /\\S+@[^\\s.]+/g, so the host's tail (.com) is left behind as <account>.com (x12)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
+        "file": "src/reports/ga/failover.ts",
         "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
         "replace": ".replace(/\\S+@[^\\s.]+/g, \"<account>\")"
       }
@@ -685,7 +685,7 @@
     "why": "The address mask is /\\S+@\\S+|\\S+\\.\\S+/g, so any dotted word (the host name b.com) is masked too (x14)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
+        "file": "src/reports/ga/failover.ts",
         "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
         "replace": ".replace(/\\S+@\\S+|\\S+\\.\\S+/g, \"<account>\")"
       }
