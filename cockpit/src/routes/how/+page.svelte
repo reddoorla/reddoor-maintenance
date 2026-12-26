@@ -284,6 +284,11 @@
     <p class="how-kicker">Every night</p>
     <h2 id="how-night">While everyone sleeps, every site gets a full check-up</h2>
   </hgroup>
+  {#if v.nightly.noNight}
+    <p>
+      The nightly has not recorded a night yet, so its results for each step are not collected yet.
+    </p>
+  {/if}
   <ol
     class="how-steps"
     role="list"
@@ -301,14 +306,20 @@
           </span>
         </strong>
         <span class="how-step-what">{s.label}</span>
-        <span class="how-step-last">
-          {v.nightly.nightOf}: {s.outcome}. Last finished: {s.lastFinished}. Reached: {s.sites}.
+        <span class={v.nightly.noNight ? "how-step-last unknown" : "how-step-last"}>
+          {[
+            s.outcome && `${v.nightly.nightOf}: ${s.outcome}.`,
+            s.lastFinished && `Last finished: ${s.lastFinished}.`,
+            s.sites && `Reached: ${s.sites}.`,
+          ]
+            .filter(Boolean)
+            .join(" ")}
         </span>
       </li>
     {/each}
   </ol>
   <p>
-    <span data-term="Times">
+    <span data-term="When the nightly runs">
       The run starts at {v.nightly.startsAt}, and reports go out at {v.nightly.sendsAt}: the ones a
       person has approved, and most Maintenance reports with nothing wrong, on their due date.
     </span>
@@ -491,7 +502,9 @@
     {#each v.reports.lighthouse as l, i (l.label)}{#if i > 0}<span aria-hidden="true">
           {" ·"}
         </span>{" "}{/if}{l.label}
-      {l.median}{/each}{#if v.reports.lighthouseAsOf}<span class="muted">
+      {l.median === "Not checked lately"
+        ? "not checked lately"
+        : l.median}{/each}{#if v.reports.lighthouseAsOf}<span class="muted">
         , from audits as old as {v.reports.lighthouseAsOf}
       </span>{/if}.
   </p>

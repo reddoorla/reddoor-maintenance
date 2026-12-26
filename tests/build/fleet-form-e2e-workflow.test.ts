@@ -29,8 +29,9 @@ const execFileAsync = promisify(execFile);
  *
  *  1. A sweep that attempted NOTHING (`total=0`) exited 0. The pre-existing
  *     mass-flake gate is `failed * 4 > total`, which is `0 > 0` — false — so a
- *     run that swept an empty fleet reported success. fleet-lighthouse.yml:109
- *     has carried `if [ "$wrote" -eq 0 ]` against exactly this for months.
+ *     run that swept an empty fleet reported success. fleet-lighthouse.yml
+ *     carried `if [ "$wrote" -eq 0 ]` against exactly this for months, until
+ *     #1813 replaced it with the FLEET_WRITE_SUMMARY gate.
  *  2. COVERAGE. A site whose /health does not declare `forms.testMode`
  *     self-skips, and a self-skip is written back like any other result — so
  *     "13 of 13 probed and green" and "13 of 13 refused to probe" produce a

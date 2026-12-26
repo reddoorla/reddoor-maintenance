@@ -63,7 +63,7 @@ export const LISTS = [
   ["src-dirs", "List the directories directly under `src/` (names only)."],
   [
     "observe-tasks",
-    "List every file directly in `scripts/model-bakeoff/tasks/` that exports a function named `observe`.",
+    "List every file directly in `scripts/model-bakeoff/tasks/` that exports a function named `observe` (its implementation, not a `.d.ts` or `.d.mts` declaration).",
   ],
 ];
 

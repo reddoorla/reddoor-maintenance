@@ -1,6 +1,8 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   COLUMNS,
@@ -8,11 +10,13 @@ import {
   assistantEventRows,
   ccrPayload,
   cmpTime,
+  eventRecords,
   harvestSessions,
   historyComplete,
   ingest,
   listedSessions,
   mcpCalls,
+  mergeEvents,
   resultRecords,
   mergeRows,
   mergeSessions,
@@ -223,11 +227,12 @@ const getSession = (sid: string, cost: number, updated_at = T(9), extra: object 
   file: "f",
   at: "",
 });
-type Store = { results: object[]; rows: LedgerRow[]; sessions: LedgerRow[] };
+type Store = { results: object[]; events?: object[]; rows: LedgerRow[]; sessions: LedgerRow[] };
 const empty: Store = { results: [], rows: [], sessions: [] };
 // Through CSV and JSON on every step, as the CLI stores it.
 const roundTrip = (st: Store): Store => ({
   results: JSON.parse(JSON.stringify(st.results)),
+  events: JSON.parse(JSON.stringify(st.events ?? [])),
   rows: parseCsv(toCsv(st.rows, COLUMNS)),
   sessions: parseCsv(toCsv(st.sessions, SESSION_COLUMNS)),
 });
@@ -720,7 +725,7 @@ describe("assistantEventRows", () => {
     // Two tool calls of one agent (a resumed agent) still make one agent's row.
     const rows = assistantEventRows(S, [ev("m1", "a1", "toolu_x"), ev("m2", "a1", "toolu_y")]);
     expect(rows.map((r) => [r.agent_id, r.agent_type, r.requests])).toEqual([
-      ["a1", "general-purpose", 2],
+      ["agent-a1", "general-purpose", 2],
     ]);
   });
 
@@ -1315,5 +1320,632 @@ describe("staleSessions", () => {
       { session_id: "s3", read_updated_at: "" },
     ];
     expect(staleSessions(listed, stored)).toEqual(["s1", "s3"]);
+  });
+});
+
+// A list_events page of assistant events and results, as mcpCalls returns it.
+const eventsCall = (sid: string, data: object[], payload: object = {}, input: object = {}) => ({
+  tool: "list_events",
+  input: { session_id: sid, kinds: ["assistant", "result"], limit: 100, ...input },
+  payload: { data, ...payload },
+  file: "f",
+  at: "",
+});
+// A server `assistant` event: the message as it arrives, with the agent fields beside it.
+const serverEvent = (
+  id: string,
+  model: string,
+  out: number,
+  agent: Record<string, unknown> = {},
+  content: object[] = [],
+  at = T(1),
+) => ({
+  created_at: at,
+  assistant: {
+    internal_anthropic_catchall: {
+      ...agent,
+      message: {
+        id,
+        model,
+        role: "assistant",
+        stop_reason: null,
+        content,
+        usage: { input_tokens: 1, output_tokens: out, cache_read_input_tokens: 0 },
+      },
+    },
+  },
+});
+const OPUS = "claude-opus-5-5";
+const HAIKU = "claude-haiku-5-5";
+
+describe("eventRecords", () => {
+  it("keeps one record per message, with no message text, and no synthetic model", () => {
+    const recs = eventRecords([
+      eventsCall(S.id, [
+        serverEvent("m1", OPUS, 8, { agent_id: "ac41", subagent_type: "Explore" }, [
+          { type: "text", text: "private words" },
+        ]),
+        serverEvent("m2", "<synthetic>", 0, {}),
+      ]),
+    ]);
+    expect(recs.map((r) => r.message_id)).toEqual(["m1"]);
+    expect(JSON.stringify(recs)).not.toContain("private words");
+    expect(Object.keys(recs[0]!).sort()).toEqual([
+      "agent_id",
+      "agent_type",
+      "message_id",
+      "model",
+      "parent_tool_use_id",
+      "session_id",
+      "thinking",
+      "timestamp",
+      "usage",
+      "webSearch",
+    ]);
+  });
+
+  it("keeps each event's agent_id, parent_tool_use_id and type as the server gave them, unresolved", () => {
+    const recs = eventRecords([
+      eventsCall(S.id, [
+        serverEvent("m1", OPUS, 8, {
+          agent_id: "ac41",
+          subagent_type: "Explore",
+          parent_tool_use_id: "toolu_1",
+        }),
+        serverEvent("m2", OPUS, 1, { parent_tool_use_id: "toolu_1" }),
+        serverEvent("m3", OPUS, 1, {}),
+      ]),
+    ]);
+    expect(
+      Object.fromEntries(
+        recs.map((r) => [r.message_id, [r.agent_id, r.parent_tool_use_id, r.agent_type]]),
+      ),
+    ).toEqual({
+      m1: ["ac41", "toolu_1", "Explore"],
+      m2: ["", "toolu_1", ""],
+      m3: ["", "", ""],
+    });
+  });
+
+  it("reads no event from a call whose payload did not parse, or is missing", () => {
+    const call = (payload: object | null) => ({
+      tool: "list_events",
+      input: { session_id: S.id },
+      payload,
+      file: "f",
+      at: "",
+    });
+    expect(eventRecords([call({ error: "unparsed" }), call(null)] as never)).toEqual([]);
+  });
+});
+
+describe("assistantEventRows: agents named when rows are built", () => {
+  it("names each agent: a bare id gets agent-, main stays main, a parent_tool_use_id joins its agent", () => {
+    const rows = assistantEventRows(S, [
+      serverEvent("m1", OPUS, 1, {
+        agent_id: "ac41",
+        subagent_type: "Explore",
+        parent_tool_use_id: "toolu_1",
+      }),
+      serverEvent("m2", OPUS, 1, { parent_tool_use_id: "toolu_1" }),
+      serverEvent("m3", OPUS, 1, {}),
+      serverEvent("m4", OPUS, 1, { parent_tool_use_id: "toolu_9" }),
+    ]);
+    expect(Object.fromEntries(rows.map((r) => [r.agent_id, [r.agent_type, r.requests]]))).toEqual({
+      "agent-ac41": ["Explore", 2],
+      main: ["main", 1],
+      toolu_9: ["(unknown)", 1],
+    });
+  });
+
+  it("gives each event row its session's created_at and environment", () => {
+    const rows = assistantEventRows(S, [
+      serverEvent("m1", OPUS, 1, { agent_id: "ac41", subagent_type: "Explore" }),
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      session_id: S.id,
+      session_created_at: S.created_at,
+      environment: S.environment,
+    });
+  });
+});
+
+type EventRecords = ReturnType<typeof mergeEvents>;
+
+describe("mergeEvents", () => {
+  const rec = (id: string, out: number, agent = "agent-a") => ({
+    message_id: id,
+    session_id: S.id,
+    agent_id: agent,
+    parent_tool_use_id: "",
+    agent_type: "Explore",
+    model: OPUS,
+    timestamp: T(1),
+    usage: { in: 1, out, cr: 0, cw5m: 0, cw1h: 0 },
+    thinking: 0,
+    webSearch: 0,
+  });
+  // Every order of a list, so a merge is checked against each order of the readings.
+  const permutations = <X>(xs: X[]): X[][] =>
+    xs.length <= 1
+      ? [xs]
+      : xs.flatMap((x, i) =>
+          permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]),
+        );
+
+  it("keeps the larger output of a message, whichever harvest read it first", () => {
+    expect(mergeEvents([rec("m1", 4)], [rec("m1", 50)])).toEqual([rec("m1", 50)]);
+    expect(mergeEvents([rec("m1", 50)], [rec("m1", 4)])).toEqual([rec("m1", 50)]);
+  });
+
+  it("keeps the non-empty agent_id, parent_tool_use_id and agent_type, in either order", () => {
+    const bare = { ...rec("m1", 7, ""), parent_tool_use_id: "toolu_1", agent_type: "" };
+    const named = { ...rec("m1", 7, "ac41"), parent_tool_use_id: "", agent_type: "Plan" };
+    const want = { ...rec("m1", 7, "ac41"), parent_tool_use_id: "toolu_1", agent_type: "Plan" };
+    expect(mergeEvents([bare], [named])).toEqual([want]);
+    expect(mergeEvents([named], [bare])).toEqual([want]);
+  });
+
+  it("keeps the key order of a single reading when the same reading is merged again", () => {
+    const [one] = eventRecords([
+      eventsCall(S.id, [
+        serverEvent("m1", OPUS, 8, { agent_id: "ac41", subagent_type: "Explore" }, [], T(1)),
+      ]),
+    ]);
+    const [again] = mergeEvents([one!], [one!]);
+    expect(JSON.stringify(again)).toBe(JSON.stringify(one));
+  });
+
+  it("keeps the later timestamp, in either order, when two readings differ only in time", () => {
+    const early = { ...rec("m1", 5), timestamp: T(2) };
+    const late = { ...rec("m1", 5), timestamp: T(3) };
+    expect(mergeEvents([early], [late])).toEqual([late]);
+    expect(mergeEvents([late], [early])).toEqual([late]);
+  });
+
+  it("gives one record for every order of several readings of one message", () => {
+    const readings = [
+      { ...rec("m1", 4, ""), parent_tool_use_id: "toolu_1", agent_type: "" },
+      { ...rec("m1", 50, "ac41"), timestamp: T(3) },
+      { ...rec("m1", 50, "ac42"), timestamp: T(2), agent_type: "Plan" },
+      { ...rec("m1", 9, ""), agent_type: "", timestamp: T(5) },
+    ];
+    const outs = permutations(readings).map((p) =>
+      JSON.stringify(p.reduce<EventRecords>((acc, r) => mergeEvents(acc, [r]), [])),
+    );
+    expect(new Set(outs).size).toBe(1);
+    expect(JSON.parse(outs[0]!)).toEqual([
+      {
+        ...rec("m1", 50, "ac42"),
+        parent_tool_use_id: "toolu_1",
+        agent_type: "Plan",
+        timestamp: T(5),
+      },
+    ]);
+  });
+
+  it("keeps the larger model and session_id of a message, in either order of readings", () => {
+    const small = { ...rec("m1", 5), model: HAIKU, session_id: "session_test0000" };
+    const big = { ...rec("m1", 5), model: OPUS, session_id: S.id };
+    expect(mergeEvents([small], [big])).toEqual([big]);
+    expect(mergeEvents([big], [small])).toEqual([big]);
+  });
+
+  it("keeps the later of two timestamps that are one instant written two ways, in either order", () => {
+    const bare = { ...rec("m1", 5), timestamp: "2026-01-02T01:00:00Z" };
+    const fraction = { ...rec("m1", 5), timestamp: "2026-01-02T01:00:00.000Z" };
+    expect(mergeEvents([bare], [fraction])).toEqual([bare]);
+    expect(mergeEvents([fraction], [bare])).toEqual([bare]);
+  });
+
+  it("keeps the reading with more input when the outputs are equal, in either order", () => {
+    const usage = { out: 5, cr: 0, cw5m: 0, cw1h: 0 };
+    const small = { ...rec("m1", 5), usage: { ...usage, in: 1 } };
+    const big = { ...rec("m1", 5), usage: { ...usage, in: 9 } };
+    expect(mergeEvents([small], [big])).toEqual([big]);
+    expect(mergeEvents([big], [small])).toEqual([big]);
+  });
+
+  it("keeps the reading with more thinking or web searches when the usage is equal, in either order", () => {
+    const quiet = rec("m1", 5);
+    const busy = { ...rec("m1", 5), thinking: 3, webSearch: 2 };
+    expect(mergeEvents([quiet], [busy])).toEqual([busy]);
+    expect(mergeEvents([busy], [quiet])).toEqual([busy]);
+  });
+});
+
+describe("ingest: assistant events", () => {
+  it("writes per-agent rows for a session with no transcript, with output as a floor", () => {
+    const st = ingest(empty as never, {
+      calls: [
+        eventsCall(S.id, [
+          serverEvent("m1", OPUS, 8, { agent_id: "ac41", subagent_type: "Explore" }),
+          serverEvent("m2", HAIKU, 3, { agent_id: "ac41", subagent_type: "Explore" }),
+        ]),
+      ] as never,
+    });
+    expect(
+      st.rows.map((r) => [
+        r.source,
+        r.agent_id,
+        r.agent_type,
+        r.model,
+        r.requests,
+        r.output_tokens,
+        r.unfinished_requests,
+      ]),
+    ).toEqual([
+      ["assistant-events", "agent-ac41", "Explore", HAIKU, 1, 3, 1],
+      ["assistant-events", "agent-ac41", "Explore", OPUS, 1, 8, 1],
+    ]);
+    expect(st.events).toHaveLength(2);
+  });
+
+  it("leaves a message the transcript holds to the transcript's row", () => {
+    const messages = transcriptMessages(S, {
+      main: "",
+      agents: [
+        {
+          id: "agent-ac41",
+          meta: { agentType: "Explore" },
+          text: tline("m1", OPUS, 100),
+        },
+      ],
+    });
+    const st = ingest(empty as never, {
+      messages,
+      calls: [
+        eventsCall(S.id, [
+          serverEvent("m1", OPUS, 8, { agent_id: "ac41", subagent_type: "Explore" }),
+          serverEvent("m2", OPUS, 3, { agent_id: "ac41", subagent_type: "Explore" }),
+        ]),
+      ] as never,
+    });
+    expect(
+      st.rows.filter((r) => r.source === "transcript").map((r) => [r.agent_id, r.output_tokens]),
+    ).toEqual([["agent-ac41", 100]]);
+    expect(
+      st.rows
+        .filter((r) => r.source === "assistant-events")
+        .map((r) => [r.agent_id, r.requests, r.output_tokens]),
+    ).toEqual([["agent-ac41", 1, 3]]);
+    expect(st.events).toHaveLength(2);
+  });
+
+  it("names an untranscribed message's agent from a transcribed message's parent_tool_use_id", () => {
+    const messages = transcriptMessages(S, {
+      main: "",
+      agents: [
+        {
+          id: "agent-ac41",
+          meta: { agentType: "Explore" },
+          text: tline("m1", OPUS, 100),
+        },
+      ],
+    });
+    const st = ingest(empty as never, {
+      messages,
+      calls: [
+        eventsCall(S.id, [
+          serverEvent("m1", OPUS, 8, {
+            agent_id: "ac41",
+            subagent_type: "Explore",
+            parent_tool_use_id: "toolu_1",
+          }),
+          serverEvent("m2", OPUS, 3, { parent_tool_use_id: "toolu_1" }),
+        ]),
+      ] as never,
+    });
+    expect(agentRows(st)).toEqual([["agent-ac41", "Explore", OPUS, 1]]);
+    expect(
+      st.rows.filter((r) => r.source === "assistant-events").map((r) => r.output_tokens),
+    ).toEqual([3]);
+  });
+
+  it("leaves the cloud total and the residual exactly where the results put them", () => {
+    const results = [listEvents(S.id, [rev(T(1), 2, { [OPUS]: mu(2) })]), getSession(S.id, 2.5)];
+    const withEvents = [
+      eventsCall(
+        S.id,
+        [
+          rev(T(1), 2, { [OPUS]: mu(2) }),
+          serverEvent("m1", OPUS, 8, { agent_id: "ac41", subagent_type: "Explore" }),
+        ],
+        {},
+      ),
+      getSession(S.id, 2.5),
+    ];
+    const cloud = (st: Store) =>
+      JSON.stringify(
+        st.rows.filter((r) => r.source === "modelUsage" || r.source === "get_session-residual"),
+      );
+    const plain = ingest(empty as never, { calls: results as never });
+    const both = ingest(empty as never, { calls: withEvents as never });
+    expect(both.rows.some((r) => r.source === "assistant-events")).toBe(true);
+    expect(cloud(both as never)).toBe(cloud(plain as never));
+    expect(both.sessions).toEqual(plain.sessions);
+  });
+
+  it("reads the same rows and events in either order of harvests", () => {
+    const h1 = [
+      eventsCall(S.id, [
+        serverEvent("m1", OPUS, 4, { agent_id: "ac41", subagent_type: "Explore" }),
+        serverEvent("m2", HAIKU, 9, { agent_id: "ac42", subagent_type: "Plan" }),
+      ]),
+    ];
+    const h2 = [
+      eventsCall(S.id, [
+        serverEvent("m1", OPUS, 50, { agent_id: "ac41", subagent_type: "Explore" }),
+        serverEvent("m3", OPUS, 2, { agent_id: "ac41", subagent_type: "Explore" }),
+      ]),
+    ];
+    const ab = harvest(h2, harvest(h1));
+    const ba = harvest(h1, harvest(h2));
+    expect(ab.rows).toEqual(ba.rows);
+    expect(ab.events).toEqual(ba.events);
+    expect(
+      ab.rows
+        .filter((r) => r.agent_id === "agent-ac41" && r.model === OPUS)
+        .map((r) => [r.requests, r.output_tokens]),
+    ).toEqual([[2, 52]]);
+  });
+});
+
+// The agent rows of a store, as [agent, type, model, requests], sorted.
+const agentRows = (st: Store) =>
+  st.rows
+    .filter((r) => r.source === "assistant-events")
+    .map((r) => [r.agent_id, r.agent_type, r.model, r.requests])
+    .sort((a, b) => (String(a) < String(b) ? -1 : 1));
+const permutationsOf = <X>(xs: X[]): X[][] =>
+  xs.length <= 1
+    ? [xs]
+    : xs.flatMap((x, i) =>
+        permutationsOf([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]),
+      );
+
+describe("ingest: a parent_tool_use_id is named by whichever harvest holds its agent", () => {
+  const m1 = serverEvent("m1", OPUS, 4, { parent_tool_use_id: "toolu_1" }, [], T(1));
+  const m2 = serverEvent(
+    "m2",
+    OPUS,
+    6,
+    { agent_id: "a1", subagent_type: "Explore", parent_tool_use_id: "toolu_1" },
+    [],
+    T(2),
+  );
+
+  it("gives agent-a1 with 2 requests in either order of harvests", () => {
+    const ab = harvest([eventsCall(S.id, [m1, m2])], harvest([eventsCall(S.id, [m1])]));
+    const ba = harvest([eventsCall(S.id, [m1])], harvest([eventsCall(S.id, [m1, m2])]));
+    expect(agentRows(ab)).toEqual([["agent-a1", "Explore", OPUS, 2]]);
+    expect(agentRows(ba)).toEqual([["agent-a1", "Explore", OPUS, 2]]);
+    expect(ab.events).toEqual(ba.events);
+  });
+
+  it("heals a parent-only message that is never read again, when a later harvest names its agent", () => {
+    const st = harvest([eventsCall(S.id, [m2])], harvest([eventsCall(S.id, [m1])]));
+    expect(agentRows(st)).toEqual([["agent-a1", "Explore", OPUS, 2]]);
+  });
+});
+
+describe("ingest: a parent_tool_use_id is named within its own session", () => {
+  it("leaves another session's parent-only message to its own tool call", () => {
+    const other = "session_test0002";
+    const st = harvest([
+      eventsCall(S.id, [
+        serverEvent(
+          "m1",
+          OPUS,
+          4,
+          { agent_id: "a1", subagent_type: "Explore", parent_tool_use_id: "toolu_1" },
+          [],
+          T(1),
+        ),
+      ]),
+      eventsCall(other, [serverEvent("m2", OPUS, 6, { parent_tool_use_id: "toolu_1" }, [], T(2))]),
+    ]);
+    expect(
+      st.rows
+        .filter((r) => r.source === "assistant-events")
+        .map((r) => [r.session_id, r.agent_id, r.agent_type, r.requests])
+        .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+    ).toEqual([
+      [S.id, "agent-a1", "Explore", 1],
+      [other, "toolu_1", "(unknown)", 1],
+    ]);
+  });
+});
+
+describe("ingest: an agent's type", () => {
+  it("is its first known type within one harvest; only an agent with no typed event is (unknown)", () => {
+    const st = harvest([
+      eventsCall(S.id, [
+        serverEvent("m1", OPUS, 1, { agent_id: "a1", subagent_type: "Explore" }, [], T(1)),
+        serverEvent("m2", OPUS, 1, { agent_id: "a1" }, [], T(2)),
+        serverEvent("m3", OPUS, 1, { agent_id: "a2" }, [], T(3)),
+      ]),
+    ]);
+    expect(agentRows(st)).toEqual([
+      ["agent-a1", "Explore", OPUS, 2],
+      ["agent-a2", "(unknown)", OPUS, 1],
+    ]);
+  });
+
+  it("is the first type an agent's events name, when a later event names another", () => {
+    const st = harvest([
+      eventsCall(S.id, [
+        serverEvent("m1", OPUS, 1, { agent_id: "a1", subagent_type: "Explore" }, [], T(1)),
+        serverEvent("m2", OPUS, 1, { agent_id: "a1", subagent_type: "Plan" }, [], T(2)),
+      ]),
+    ]);
+    expect(agentRows(st)).toEqual([["agent-a1", "Explore", OPUS, 2]]);
+  });
+
+  it("is not erased by a later harvest's event for the agent that has no type, in either order", () => {
+    // The untyped event is the earlier one, so a row named by its first event would say (unknown).
+    const bare = serverEvent("m1", OPUS, 1, { agent_id: "a1" }, [], T(1));
+    const typed = serverEvent(
+      "m2",
+      OPUS,
+      1,
+      { agent_id: "a1", subagent_type: "Explore" },
+      [],
+      T(2),
+    );
+    const want = [["agent-a1", "Explore", OPUS, 2]];
+    expect(
+      agentRows(harvest([eventsCall(S.id, [bare])], harvest([eventsCall(S.id, [typed])]))),
+    ).toEqual(want);
+    expect(
+      agentRows(harvest([eventsCall(S.id, [typed])], harvest([eventsCall(S.id, [bare])]))),
+    ).toEqual(want);
+  });
+});
+
+describe("ingest: harvest order", () => {
+  const sets: { name: string; pages: object[][] }[] = [
+    {
+      name: "a parent-only message, then its agent",
+      pages: [
+        [serverEvent("m1", OPUS, 4, { parent_tool_use_id: "toolu_1" }, [], T(1))],
+        [
+          serverEvent("m1", OPUS, 4, { parent_tool_use_id: "toolu_1" }, [], T(1)),
+          serverEvent(
+            "m2",
+            OPUS,
+            6,
+            { agent_id: "a1", subagent_type: "Explore", parent_tool_use_id: "toolu_1" },
+            [],
+            T(2),
+          ),
+        ],
+      ],
+    },
+    {
+      name: "types, repeats with larger output, and a main-thread message",
+      pages: [
+        [
+          serverEvent("m5", OPUS, 3, { agent_id: "a2", subagent_type: "Plan" }, [], T(3)),
+          serverEvent("m6", HAIKU, 2, {}, [], T(4)),
+        ],
+        [
+          serverEvent("m5", OPUS, 30, { agent_id: "a2" }, [], T(3)),
+          serverEvent("m7", OPUS, 1, { parent_tool_use_id: "toolu_2" }, [], T(4)),
+        ],
+        [
+          serverEvent("m8", OPUS, 4, { parent_tool_use_id: "toolu_2" }, [], T(5)),
+          serverEvent("m5", OPUS, 30, { agent_id: "a2", subagent_type: "Plan" }, [], T(3)),
+        ],
+      ],
+    },
+    {
+      name: "equal output at two times, and a time that is the same instant as text",
+      pages: [
+        [serverEvent("m9", OPUS, 5, { agent_id: "b1", subagent_type: "Explore" }, [], T(1))],
+        [serverEvent("m9", OPUS, 5, { agent_id: "b1", subagent_type: "Explore" }, [], T(6))],
+        [
+          serverEvent("m9", OPUS, 2, {}, [], T(2)),
+          serverEvent("m10", OPUS, 1, { agent_id: "b2" }, [], T(2)),
+        ],
+      ],
+    },
+  ];
+  for (const { name, pages } of sets)
+    it(`gives byte-identical events and ledger rows in every order of pages: ${name}`, () => {
+      const outs = permutationsOf(pages.map((p) => eventsCall(S.id, p))).map((calls) => {
+        const st = calls.reduce<Store>((stored, call) => harvest([call], stored), empty);
+        return JSON.stringify(st.events) + toCsv(st.rows as never, COLUMNS);
+      });
+      expect(new Set(outs).size).toBe(1);
+      expect(outs[0]).toContain("agent-");
+    });
+});
+
+// One harvest's transcript root: each page is a list_events result, as the harness writes it.
+function harvestRoot(pages: object[][]) {
+  const root = mkdtempSync(join(tmpdir(), "usage-ledger-cli-"));
+  mkdirSync(join(root, "-proj"), { recursive: true });
+  writeFileSync(
+    join(root, "-proj", "sess.jsonl"),
+    pages
+      .map((data, i) => {
+        const id = `toolu_${i}`;
+        const use = {
+          type: "assistant",
+          message: {
+            role: "assistant",
+            content: [
+              {
+                type: "tool_use",
+                id,
+                name: "mcp__claude-code-remote__list_events",
+                input: { session_id: S.id, kinds: ["assistant", "result"], limit: 100 },
+              },
+            ],
+          },
+        };
+        const res = {
+          type: "user",
+          timestamp: T(9),
+          message: {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: id,
+                content: JSON.stringify({ ccr: { data, has_more: false } }),
+              },
+            ],
+          },
+        };
+        return `${JSON.stringify(use)}\n${JSON.stringify(res)}`;
+      })
+      .join("\n") + "\n",
+  );
+  return root;
+}
+
+const CLI = fileURLToPath(new URL("../../scripts/model-bakeoff/usage-ledger.mjs", import.meta.url));
+const OUTPUTS = ["results.jsonl", "events.jsonl", "messages.jsonl", "sessions.csv", "ledger.csv"];
+
+// Runs `mcp` once per harvest into one store, and returns the bytes of every output file.
+function storeAfter(harvests: object[][][]) {
+  const out = mkdtempSync(join(tmpdir(), "usage-ledger-out-"));
+  for (const pages of harvests) {
+    const r = spawnSync(
+      process.execPath,
+      [CLI, "mcp", "--root", harvestRoot(pages), "--out", out],
+      {
+        encoding: "utf8",
+      },
+    );
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+  }
+  return Object.fromEntries(
+    OUTPUTS.map((f) => [f, existsSync(join(out, f)) ? readFileSync(join(out, f), "utf8") : null]),
+  );
+}
+
+describe("usage-ledger CLI: a page harvested again writes the same bytes", () => {
+  const P = [
+    serverEvent("m1", OPUS, 8, { agent_id: "ac41", subagent_type: "Explore" }, [], T(1)),
+    serverEvent("m2", HAIKU, 3, {}, [], T(2)),
+  ];
+  const Q = [
+    serverEvent("m1", OPUS, 50, { agent_id: "ac41", subagent_type: "Explore" }, [], T(1)),
+    serverEvent("m3", OPUS, 2, { agent_id: "ac42", subagent_type: "Plan" }, [], T(3)),
+  ];
+
+  it("harvesting the same page twice gives the bytes of one harvest", () => {
+    expect(storeAfter([[P], [P]])).toEqual(storeAfter([[P]]));
+  });
+
+  it("after a reverse-order harvest, a repeated page changes no byte, and either order agrees", () => {
+    const once = storeAfter([[Q], [P]]);
+    expect(storeAfter([[Q], [P], [P]])).toEqual(once);
+    expect(storeAfter([[P], [Q]])).toEqual(once);
   });
 });

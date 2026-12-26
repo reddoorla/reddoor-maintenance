@@ -43,8 +43,26 @@ export interface TranscriptMessage {
   thinking: number;
   webSearch: number;
 }
+/**
+ * One assistant message from the server's events: no text, and the stream-start usage. `agent_id`,
+ * `parent_tool_use_id` and `agent_type` are the server's own, or "" where it gave none; the owning
+ * agent is resolved when rows are built (`eventRows`).
+ */
+export interface EventRecord {
+  message_id: string;
+  session_id?: string;
+  agent_id: string;
+  parent_tool_use_id: string;
+  agent_type: string;
+  model: string;
+  timestamp: string;
+  usage: Record<string, number | boolean>;
+  thinking: number;
+  webSearch: number;
+}
 export interface Store {
   results: ResultRecord[];
+  events: EventRecord[];
   messages: TranscriptMessage[];
   rows: LedgerRow[];
   sessions: LedgerRow[];
@@ -72,6 +90,14 @@ export function mergeMessages(
   incoming: TranscriptMessage[],
 ): TranscriptMessage[];
 export function messageRows(messages: TranscriptMessage[]): LedgerRow[];
+export function eventMessages(events: unknown[]): Omit<EventRecord, "session_id">[];
+export function eventRecords(calls: McpCall[]): EventRecord[];
+export function mergeEvents(stored: EventRecord[], incoming: EventRecord[]): EventRecord[];
+export function eventRows(
+  events: EventRecord[],
+  sessions: { session_id: string; created_at?: string; environment?: string }[],
+  transcribed?: Set<string>,
+): LedgerRow[];
 export function assistantEventRows(session: SessionRef, events: unknown[]): LedgerRow[];
 export function readSessionTranscripts(dir: string, cliSessionId: string): Transcripts;
 export function transcriptId(
@@ -120,6 +146,8 @@ export interface WeeklyReport {
     subagentTotal: number;
     opusSubagent: number;
     opusSubagentShare: number;
+    /** The event rows' share of the split: output is a floor, so cost and requests are lower bounds. */
+    floor: { cost_usd: number; requests: number };
   };
   opusTokens: {
     input: number;

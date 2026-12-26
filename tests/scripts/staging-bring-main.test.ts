@@ -7,7 +7,7 @@ import { describe, it, expect, afterAll } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import {
   bringMain,
@@ -283,15 +283,40 @@ describe("lockfile regressions", () => {
     ).toEqual([]);
   });
 
-  it("the 2026-11-10 Alamo merge is caught, naming exactly the three packages put back", () => {
+  it("the 2026-11-10 Alamo merge is caught, naming every package put back, under rolldown 1.3.0 too", () => {
     const r = lockfileRegressions(alamo("merged"), {
       main: alamo("main"),
       staging: alamo("staging"),
     });
-    // rolldown's own @rolldown/binding-* 1.3.0 went with it; they hang off rolldown@1.3.0, which
-    // the merged lockfile no longer has, so rolldown's own edge names the regression
+    // rolldown's own edge names the regression; the @rolldown/binding-* 1.3.0 and @oxc-project/types
+    // 0.157.0 hang off rolldown@1.3.0, which the merged lockfile no longer has, so each is held to
+    // the merged rolldown@1.2.16 that replaced it (#2024)
+    const bindings = [
+      "android-arm-eabi",
+      "android-arm64",
+      "darwin-arm64",
+      "darwin-x64",
+      "freebsd-x64",
+      "linux-arm-gnueabihf",
+      "linux-arm64-gnu",
+      "linux-arm64-musl",
+      "linux-ppc64-gnu",
+      "linux-s390x-gnu",
+      "linux-x64-gnu",
+      "linux-x64-musl",
+      "openharmony-arm64",
+      "win32-arm64-msvc",
+      "win32-x64-msvc",
+    ].map((b) => ({
+      name: `@rolldown/binding-${b}`,
+      side: "staging",
+      had: "1.3.0",
+      merged: "1.2.16",
+    }));
     expect(r).toEqual([
       { name: "@netlify/types", side: "staging", had: "3.3.1", merged: "3.3.0" },
+      { name: "@oxc-project/types", side: "staging", had: "0.157.0", merged: "0.156.0" },
+      ...bindings,
       { name: "cookie", side: "staging", had: "2.0.2", merged: "2.0.1" },
       { name: "rolldown", side: "staging", had: "1.3.0", merged: "1.2.16" },
     ]);
@@ -514,13 +539,21 @@ describe("lockfile regressions", () => {
     const staging = doc({ cookie: ["^1.0.0", "1.1.1"] }, ["cookie@1.1.1"]);
     const back = doc({ cookie: ["npm:cookie@^0.7.0", "0.7.2"] }, ["cookie@0.7.2"]);
     expect(lockfileRegressions(back, { staging })).toEqual([]);
-    // an alias of another package (`react: npm:@preact/compat@^17`) says nothing of react itself
+    // an alias of another package (`react: npm:@preact/compat@^17`) is written as pnpm writes it,
+    // `version: @preact/compat@17.1.2` (pnpm 10.28, checked 2026-12-26): the edge is @preact/compat's
     const spec = "npm:@preact/compat@^17.0.0";
-    const reactSide = doc({ react: [spec, "18.3.1"] }, ["react@18.3.1"]);
-    const reactMerged = doc({ react: [spec, "18.3.0"] }, ["react@18.3.0"]);
-    expect(lockfileRegressions(reactMerged, { staging: reactSide })).toEqual([
-      { name: "react", side: "staging", had: "18.3.1", merged: "18.3.0" },
+    const compatSide = doc({ react: [spec, "'@preact/compat@17.1.2'"] }, ["@preact/compat@17.1.2"]);
+    const compatMerged = doc({ react: [spec, "'@preact/compat@17.0.0'"] }, [
+      "@preact/compat@17.0.0",
     ]);
+    expect(lockfileRegressions(compatMerged, { staging: compatSide })).toEqual([
+      { name: "@preact/compat", side: "staging", had: "17.1.2", merged: "17.0.0" },
+    ]);
+    // a rollback that the alias's own range rejects is a downgrade on purpose
+    const rolled = doc({ react: ["npm:@preact/compat@^16.0.0", "'@preact/compat@16.2.0'"] }, [
+      "@preact/compat@16.2.0",
+    ]);
+    expect(lockfileRegressions(rolled, { staging: compatSide })).toEqual([]);
   });
 
   it("an npm: alias of another package is checked as that package, under its alias key (review round 7)", () => {
@@ -599,6 +632,325 @@ describe("lockfile regressions", () => {
     expect(lockfileRegressions(merged("2.0.0"), { staging })).toEqual([]);
   });
 
+  describe("a put-back under a dependent the merge put back is listed beside it, never alone (2026-12-26 review)", () => {
+    it("a deliberate importer rollback (express pinned back) gives no refusal", () => {
+      const merged = doc(
+        { express: ["4.21.0", "4.21.0"] },
+        ["express@4.21.0", "body-parser@1.20.0"],
+        {
+          snaps: { "express@4.21.0": { "body-parser": "1.20.0" } },
+        },
+      );
+      const staging = doc(
+        { express: ["^4.21.1", "4.21.2"] },
+        ["express@4.21.2", "body-parser@1.20.3"],
+        {
+          snaps: { "express@4.21.2": { "body-parser": "1.20.3" } },
+        },
+      );
+      expect(lockfileRegressions(merged, { staging })).toEqual([]);
+    });
+
+    it("an override that pins the dependent lower gives no refusal", () => {
+      const merged =
+        doc({ foo: ["^1.0.0", "1.0.0"] }, ["foo@1.0.0", "bar@2.0.0"], {
+          snaps: { "foo@1.0.0": { bar: "2.0.0" } },
+        }) + "\noverrides:\n  foo: '1.0.0'\n";
+      const staging = doc({ foo: ["^1.0.0", "1.1.0"] }, ["foo@1.1.0", "bar@2.1.0"], {
+        snaps: { "foo@1.1.0": { bar: "2.1.0" } },
+      });
+      expect(lockfileRegressions(merged, { staging })).toEqual([]);
+    });
+
+    it("two copies, the newer one dropped by its parent, give no refusal", () => {
+      const merged = doc(
+        { a: ["^1", "1.0.1"], b: ["^1", "1.0.0"] },
+        ["a@1.0.1", "b@1.0.0", "foo@1.0.0", "bar@2.0.0"],
+        {
+          snaps: {
+            "a@1.0.1": {},
+            "b@1.0.0": { foo: "1.0.0" },
+            "foo@1.0.0": { bar: "2.0.0" },
+          },
+        },
+      );
+      const staging = doc(
+        { a: ["^1", "1.0.0"], b: ["^1", "1.0.0"] },
+        ["a@1.0.0", "b@1.0.0", "foo@1.5.0", "foo@1.0.0", "bar@2.1.0", "bar@2.0.0"],
+        {
+          snaps: {
+            "a@1.0.0": { foo: "1.5.0" },
+            "b@1.0.0": { foo: "1.0.0" },
+            "foo@1.5.0": { bar: "2.1.0" },
+            "foo@1.0.0": { bar: "2.0.0" },
+          },
+        },
+      );
+      expect(lockfileRegressions(merged, { staging })).toEqual([]);
+    });
+
+    it("a dependent the merge put back to a lower copy, whose dependency also went back, is not refused alone", () => {
+      const staging = doc({ rolldown: ["^1", "1.3.0"] }, ["rolldown@1.3.0", "types@0.157.0"], {
+        snaps: { "rolldown@1.3.0": { types: "0.157.0" } },
+      });
+      const merged = doc(
+        { rolldown: ["^1", "1.3.2"] },
+        ["rolldown@1.3.2", "rolldown@1.2.16", "types@0.158.0", "types@0.156.0"],
+        {
+          snaps: {
+            "rolldown@1.3.2": { types: "0.158.0" },
+            "rolldown@1.2.16": { types: "0.156.0" },
+          },
+        },
+      );
+      expect(lockfileRegressions(merged, { staging })).toEqual([]);
+    });
+
+    it("a put-back three levels deep is listed beside each dependent that is listed", () => {
+      const staging = doc({ top: ["^1", "1.3.0"] }, ["top@1.3.0", "mid@2.5.0", "leaf@3.5.0"], {
+        snaps: {
+          "top@1.3.0": { mid: "2.5.0" },
+          "mid@2.5.0": { leaf: "3.5.0" },
+        },
+      });
+      const merged = doc({ top: ["^1", "1.2.0"] }, ["top@1.2.0", "mid@2.0.0", "leaf@3.0.0"], {
+        snaps: {
+          "top@1.2.0": { mid: "2.0.0" },
+          "mid@2.0.0": { leaf: "3.0.0" },
+        },
+      });
+      expect(lockfileRegressions(merged, { staging })).toEqual([
+        { name: "leaf", side: "staging", had: "3.5.0", merged: "3.0.0" },
+        { name: "mid", side: "staging", had: "2.5.0", merged: "2.0.0" },
+        { name: "top", side: "staging", had: "1.3.0", merged: "1.2.0" },
+      ]);
+    });
+
+    it("a dependent whose own version is still in the merge does not stand in for a copy that dropped its dependency", () => {
+      const staging = doc({ dep: ["^1", "1.3.0"] }, ["dep@1.3.0", "lib@2.5.0"], {
+        snaps: { "dep@1.3.0": { lib: "2.5.0" } },
+      });
+      const merged = doc({ dep: ["^1", "1.2.16"] }, ["dep@1.2.16", "dep@1.3.0", "lib@2.0.0"], {
+        snaps: { "dep@1.2.16": { lib: "2.0.0" }, "dep@1.3.0": {} },
+      });
+      expect(lockfileRegressions(merged, { staging })).toEqual([
+        { name: "dep", side: "staging", had: "1.3.0", merged: "1.2.16" },
+      ]);
+    });
+
+    it("the replacement's dependency must share the side's major", () => {
+      const staging = doc({ dep: ["^1", "1.3.0"] }, ["dep@1.3.0", "lib@2.5.0"], {
+        snaps: { "dep@1.3.0": { lib: "2.5.0" } },
+      });
+      const merged = doc({ dep: ["^1", "1.2.16"] }, ["dep@1.2.16", "lib@1.9.0"], {
+        snaps: { "dep@1.2.16": { lib: "1.9.0" } },
+      });
+      expect(lockfileRegressions(merged, { staging })).toEqual([
+        { name: "dep", side: "staging", had: "1.3.0", merged: "1.2.16" },
+      ]);
+    });
+
+    it("the newest copy in the line replaces the dependent, not the oldest", () => {
+      const staging = doc({ dep: ["^1", "1.3.0"] }, ["dep@1.3.0", "lib@2.5.0"], {
+        snaps: { "dep@1.3.0": { lib: "2.5.0" } },
+      });
+      const merged = doc(
+        { dep: ["^1", "1.2.16"] },
+        ["dep@1.2.0", "dep@1.2.16", "lib@2.0.0", "lib@2.4.0"],
+        {
+          snaps: { "dep@1.2.0": { lib: "2.0.0" }, "dep@1.2.16": { lib: "2.4.0" } },
+        },
+      );
+      expect(lockfileRegressions(merged, { staging })).toEqual([
+        { name: "dep", side: "staging", had: "1.3.0", merged: "1.2.16" },
+        { name: "lib", side: "staging", had: "2.5.0", merged: "2.4.0" },
+      ]);
+    });
+
+    it("a three-level put-back whose packages are listed leaf-first is listed in full (the nested listing runs to a fixed point)", () => {
+      // an alphabetical lockfile lists leaf@ before mid@ and mid@ before top@, so the leaf is reached
+      // before its dependent is listed, and only a second pass lists it
+      const staging = doc({ top: ["^1", "1.3.0"] }, ["leaf@3.5.0", "mid@2.5.0", "top@1.3.0"], {
+        snaps: {
+          "top@1.3.0": { mid: "2.5.0" },
+          "mid@2.5.0": { leaf: "3.5.0" },
+        },
+      });
+      const merged = doc({ top: ["^1", "1.2.0"] }, ["leaf@3.0.0", "mid@2.0.0", "top@1.2.0"], {
+        snaps: {
+          "top@1.2.0": { mid: "2.0.0" },
+          "mid@2.0.0": { leaf: "3.0.0" },
+        },
+      });
+      expect(lockfileRegressions(merged, { staging })).toEqual([
+        { name: "leaf", side: "staging", had: "3.5.0", merged: "3.0.0" },
+        { name: "mid", side: "staging", had: "2.5.0", merged: "2.0.0" },
+        { name: "top", side: "staging", had: "1.3.0", merged: "1.2.0" },
+      ]);
+    });
+
+    it("a nested put-back an override pins lower is not listed, and nothing under it is", () => {
+      const staging = doc({ top: ["^1", "1.3.0"] }, ["leaf@3.5.0", "mid@2.5.0", "top@1.3.0"], {
+        snaps: {
+          "top@1.3.0": { mid: "2.5.0" },
+          "mid@2.5.0": { leaf: "3.5.0" },
+        },
+      });
+      const merged =
+        doc({ top: ["^1", "1.2.0"] }, ["leaf@3.0.0", "mid@2.0.0", "top@1.2.0"], {
+          snaps: {
+            "top@1.2.0": { mid: "2.0.0" },
+            "mid@2.0.0": { leaf: "3.0.0" },
+          },
+        }) + "\noverrides:\n  'mid@^2': '2.0.0'\n";
+      expect(lockfileRegressions(merged, { staging })).toEqual([
+        { name: "top", side: "staging", had: "1.3.0", merged: "1.2.0" },
+      ]);
+    });
+
+    it("a package reached through two put-back dependents is listed at the lowest of its merged copies", () => {
+      // mid 2.5.0 sits under top and under ui; the merge put each dependent back to its own copy
+      // of mid, 2.3.0 under ui's and 2.0.0 under top's. ui's snapshot comes first, so 2.3.0 is
+      // recorded first and 2.0.0 must replace it
+      const staging = doc(
+        { top: ["^2", "2.0.1"], ui: ["^2", "2.0.1"] },
+        ["mid@2.5.0", "top@2.0.1", "ui@2.0.1"],
+        {
+          snaps: {
+            "ui@2.0.1": { mid: "2.5.0" },
+            "top@2.0.1": { mid: "2.5.0" },
+          },
+        },
+      );
+      const merged = doc(
+        { top: ["^2", "2.0.0"], ui: ["^2", "2.0.0"] },
+        ["mid@2.0.0", "mid@2.3.0", "top@2.0.0", "ui@2.0.0"],
+        {
+          snaps: {
+            "top@2.0.0": { mid: "2.0.0" },
+            "ui@2.0.0": { mid: "2.3.0" },
+          },
+        },
+      );
+      expect(lockfileRegressions(merged, { staging })).toEqual([
+        { name: "mid", side: "staging", had: "2.5.0", merged: "2.0.0" },
+        { name: "top", side: "staging", had: "2.0.1", merged: "2.0.0" },
+        { name: "ui", side: "staging", had: "2.0.1", merged: "2.0.0" },
+      ]);
+    });
+
+    it("a 0.x minor drop under a bumped dependent is not a major change, so not refused", () => {
+      const staging = doc({ dep: ["^1", "1.0.0"] }, ["dep@1.0.0", "lib@0.157.0"], {
+        snaps: { "dep@1.0.0": { lib: "0.157.0" } },
+      });
+      const merged = doc({ dep: ["^1", "1.0.1"] }, ["dep@1.0.1", "lib@0.156.0"], {
+        snaps: { "dep@1.0.1": { lib: "0.156.0" } },
+      });
+      expect(lockfileRegressions(merged, { staging })).toEqual([]);
+    });
+  });
+
+  describe("a dependent whose range spans two majors (#2025, 2026-12-26)", () => {
+    // dep's range is ^1 || ^2: staging's dep 1.0.0 took lib 2.5.0; the merge bumped dep to 1.0.1,
+    // which takes lib 1.9.0. Nothing in the merge names lib in an override unless the test says so.
+    const spanPair = (lib: string, mergedOverride = "", stagingOverride = "") =>
+      lockfileRegressions(
+        doc({ dep: ["^1.0.0 || ^2.0.0", "1.0.1"] }, ["dep@1.0.1", `${lib}@1.9.0`], {
+          snaps: { "dep@1.0.1": { [lib]: "1.9.0" } },
+        }) + mergedOverride,
+        {
+          staging:
+            doc({ dep: ["^1.0.0 || ^2.0.0", "1.0.0"] }, ["dep@1.0.0", `${lib}@2.5.0`], {
+              snaps: { "dep@1.0.0": { [lib]: "2.5.0" } },
+            }) + stagingOverride,
+        },
+      );
+    const put = (lib: string) => [{ name: lib, side: "staging", had: "2.5.0", merged: "1.9.0" }];
+    const over = (key: string, range = ">=2.5.0") => `\noverrides:\n  '${key}': '${range}'\n`;
+
+    it("a put-back to the lower major, with no override for it, is refused", () => {
+      expect(spanPair("lib")).toEqual(put("lib"));
+      expect(spanPair("@s/lib")).toEqual(put("@s/lib"));
+    });
+
+    it.each([
+      ["lib", "lib"],
+      ["lib", "lib@<3.0.0"],
+      ["lib", "dep>lib"],
+      ["lib", "dep@1>lib@<3"],
+      ["lib", "lib@^2"],
+      ["@s/lib", "@s/lib"],
+      ["@s/lib", "@s/lib@<3.0.0"],
+      ["@s/lib", "dep>@s/lib"],
+      ["@s/lib", "dep@1>@s/lib@<3"],
+      ["@s/lib", "@s/lib@^2"],
+    ])("an override for %s written as `%s` in the merged lockfile exempts it", (lib, key) => {
+      expect(spanPair(lib, over(key))).toEqual([]);
+    });
+
+    it.each([
+      ["lib", "lib@<3.0.0"],
+      ["@s/lib", "dep@1>@s/lib@<3"],
+    ])(
+      "an override for %s written as `%s` in the side's own lockfile exempts it too",
+      (lib, key) => {
+        expect(spanPair(lib, "", over(key))).toEqual([]);
+      },
+    );
+
+    it("an override for another package does not exempt it", () => {
+      expect(spanPair("lib", over("other@<3"))).toEqual(put("lib"));
+      expect(spanPair("lib", over("libx@<3"))).toEqual(put("lib"));
+    });
+
+    it("a dependent bumped to a copy that already resolved the dependency the same way on the side is no put-back (round 2)", () => {
+      // staging held dep 1.0.0 with lib 2.5.0 (under a) and dep 1.0.1 with lib 1.9.0 (under b); the
+      // merge drops dep from a and keeps staging's own dep 1.0.1 > lib 1.9.0
+      const staging = doc(
+        { a: ["^1.0.0", "1.0.0"], b: ["^1.0.0", "1.0.0"] },
+        ["a@1.0.0", "b@1.0.0", "dep@1.0.0", "dep@1.0.1", "lib@1.9.0", "lib@2.5.0"],
+        {
+          snaps: {
+            "a@1.0.0": { dep: "1.0.0" },
+            "b@1.0.0": { dep: "1.0.1" },
+            "dep@1.0.0": { lib: "2.5.0" },
+            "dep@1.0.1": { lib: "1.9.0" },
+          },
+        },
+      );
+      const merged = doc(
+        { a: ["^1.0.1", "1.0.1"], b: ["^1.0.0", "1.0.0"] },
+        ["a@1.0.1", "b@1.0.0", "dep@1.0.1", "lib@1.9.0"],
+        {
+          snaps: {
+            "a@1.0.1": {},
+            "b@1.0.0": { dep: "1.0.1" },
+            "dep@1.0.1": { lib: "1.9.0" },
+          },
+        },
+      );
+      expect(lockfileRegressions(merged, { staging })).toEqual([]);
+    });
+
+    it("an override that names an edge's alias key is seen, not only the package it resolves (round 2)", () => {
+      // dep 1.0.0 reached bar 2.5.0 under the alias `foo`; the merge bumped dep to 1.0.1, which reaches
+      // bar 1.9.0, and its override `foo: npm:bar@^1` names the alias, not bar
+      const staging = doc({ dep: ["^1.0.0 || ^2.0.0", "1.0.0"] }, ["dep@1.0.0", "bar@2.5.0"], {
+        snaps: { "dep@1.0.0": { foo: "bar@2.5.0" } },
+      });
+      const merged = doc({ dep: ["^1.0.0 || ^2.0.0", "1.0.1"] }, ["dep@1.0.1", "bar@1.9.0"], {
+        snaps: { "dep@1.0.1": { foo: "bar@1.9.0" } },
+      });
+      expect(
+        lockfileRegressions(merged + over("foo", "npm:bar@^1"), {
+          staging: staging + over("foo", "npm:bar@^2"),
+        }),
+      ).toEqual([]);
+      // the same bump with no override on either side is still a downgrade of a major: refused
+      expect(lockfileRegressions(merged, { staging })).toEqual(put("bar"));
+    });
+  });
+
   it("a bumped dependent that leaves an override's major is not a put-back (round 8, reddoor-starter 7a95a3fe)", () => {
     // `uuid@<11.1.1: '>=11.1.1'` pushed types-internal 3.11.2's uuid to 14.0.1; 3.17.2 asks for
     // ^11.1.1 itself, so pnpm resolves 11.1.1: another major, not a put-back
@@ -610,6 +962,23 @@ describe("lockfile regressions", () => {
     expect(
       lockfileRegressions(side("3.17.2", "11.1.1"), { staging: side("3.11.2", "14.0.1") }),
     ).toEqual([]);
+  });
+
+  it("a dependent that was itself put back does not hide its dependency's put-back under it (2026-11-10 Alamo)", () => {
+    // staging's rolldown 1.3.0 wanted oxc-types 0.157.0; the merge put rolldown back to 1.2.16, whose
+    // own dependency is 0.156.0. 1.3.0 is gone from the merged lockfile, so its edge is held to 1.2.16.
+    const staging = doc({ rolldown: ["^1", "1.3.0"] }, ["rolldown@1.3.0", "oxc-types@0.157.0"], {
+      snaps: { "rolldown@1.3.0": { "oxc-types": "0.157.0" } },
+    });
+    const merged = doc({ rolldown: ["^1", "1.2.16"] }, ["rolldown@1.2.16", "oxc-types@0.156.0"], {
+      snaps: { "rolldown@1.2.16": { "oxc-types": "0.156.0" } },
+    });
+    expect(lockfileRegressions(merged, { staging })).toEqual([
+      { name: "oxc-types", side: "staging", had: "0.157.0", merged: "0.156.0" },
+      { name: "rolldown", side: "staging", had: "1.3.0", merged: "1.2.16" },
+    ]);
+    // a dependent that is gone with nothing that replaced it stays silent (x left the merge above)
+    expect(lockfileRegressions(doc({}, ["oxc-types@0.156.0"]), { staging })).toEqual([]);
   });
 
   it("a dependent that is not semver (a `file:` tarball) is not compared by line, and does not throw (round 8)", () => {
@@ -696,6 +1065,15 @@ describe("lockfile regressions", () => {
     const parent = ["overrides:", "  'foo@1>baz': 1.0.0", "", doc({}, ["baz@1.0.0"])].join("\n");
     expect(lockfileRegressions(parent, { staging: doc({}, ["baz@1.0.0", "baz@1.9.0"]) })).toEqual([
       { name: "baz", side: "staging", had: "1.9.0", merged: "1.0.0" },
+    ]);
+  });
+
+  it("an alias edge written by pnpm 8 (`version: /bar@1.2.0`) is bar's, with the leading slash stripped (#2025)", () => {
+    const staging = doc({ foo: ["npm:bar@^1.0.0", "/bar@1.2.0"] }, ["bar@1.2.0"]);
+    // merged keeps a newer bar 1.3.0, so only foo's edge (put back to 1.1.0) can show the regression
+    const back = doc({ foo: ["npm:bar@^1.0.0", "/bar@1.1.0"] }, ["bar@1.1.0", "bar@1.3.0"]);
+    expect(lockfileRegressions(back, { staging })).toEqual([
+      { name: "bar", side: "staging", had: "1.2.0", merged: "1.1.0" },
     ]);
   });
 
@@ -789,7 +1167,10 @@ function regressFixture(f: {
   git(dir, "init", "-q", "-b", "main");
   commit("base", f.base, pkg({}));
   git(dir, "branch", "staging");
-  if (f.mainFile) writeFileSync(join(dir, f.mainFile[0]), f.mainFile[1]);
+  if (f.mainFile) {
+    mkdirSync(dirname(join(dir, f.mainFile[0])), { recursive: true });
+    writeFileSync(join(dir, f.mainFile[0]), f.mainFile[1]);
+  }
   commit("main", f.main, pkg({ description: f.mainPkg ? "main moved" : undefined }));
   git(dir, "checkout", "-q", "staging");
   commit("staging", f.staging, pkg({ extra: f.stagingPkg }));
@@ -854,8 +1235,8 @@ describe("staging-bring-main: what pnpm chose", () => {
       regressions: [{ name: "cookie", side: "staging", had: "2.0.2", merged: "2.0.1" }],
       seeds: [],
       skipped: [
-        { side: "staging", reason: expect.stringMatching(/not staging's/) },
-        { side: "main", reason: expect.stringMatching(/not main's/) },
+        { side: "staging", reason: "the merged package.json is not staging's" },
+        { side: "main", reason: "the merged package.json is not main's" },
       ],
     });
     expect(code(f.dir, "rev-parse", "--verify", "-q", "refs/heads/bring")).not.toBe(0);
@@ -920,6 +1301,44 @@ describe("staging-bring-main: what pnpm chose", () => {
       status: "regressed",
       seeds: [{ side: "main", regressions: [{ name: "cookie", side: "staging" }] }],
       skipped: [{ side: "staging", reason: expect.stringMatching(/pnpm-workspace.yaml/) }],
+    });
+  });
+
+  it.each([
+    ["patches/cookie@2.0.1.patch", "diff --git a/index.js b/index.js\n"],
+    [".npmrc", "x=1\n"],
+    [".pnpmfile.cjs", "module.exports = { hooks: {} };\n"],
+    [".pnpmfile.mjs", "export default { hooks: {} };\n"],
+  ])("a %s one side changed keeps the other side's lockfile from seeding", (file, text) => {
+    const f = regressFixture({
+      base: { cookie: "2.0.0" },
+      main: { cookie: "2.0.1" },
+      staging: { cookie: "2.0.2" },
+      bad: { cookie: "2.0.1" },
+      mainFile: [file, text],
+    });
+    const r = bringMain(opts(f.dir, { pnpm: f.pnpm }));
+    expect(r).toMatchObject({
+      status: "regressed",
+      seeds: [{ side: "main", regressions: [{ name: "cookie", side: "staging" }] }],
+      skipped: [{ side: "staging", reason: expect.stringContaining(file) }],
+    });
+  });
+
+  it("a non-ASCII resolution input is named as its own path, not git's quoted form", () => {
+    const f = regressFixture({
+      base: { cookie: "2.0.0" },
+      main: { cookie: "2.0.1" },
+      staging: { cookie: "2.0.2" },
+      bad: { cookie: "2.0.1" },
+      mainFile: ["patches/café@2.0.1.patch", "x\n"],
+    });
+    const r = bringMain(opts(f.dir, { pnpm: f.pnpm }));
+    expect(r).toMatchObject({
+      status: "regressed",
+      skipped: [
+        { side: "staging", reason: "the merged patches/café@2.0.1.patch is not staging's" },
+      ],
     });
   });
 
@@ -998,5 +1417,8 @@ describe("staging-bring-main: what pnpm chose", () => {
     );
     expect(r.status).toBe(2);
     expect(r.stderr).toMatch(/cookie 2\.0\.2 \(staging\) -> 2\.0\.1/);
+    expect(r.stderr).toMatch(/may be a dependent that pins an older patch on purpose/);
+    expect(r.stderr).toMatch(/exit-2 steps/);
+    expect(r.stderr).toMatch(/asking for that major on purpose/);
   });
 });
