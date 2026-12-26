@@ -216,20 +216,15 @@ export function cases(): Array<[string, CockpitModel]> {
         deadLetters: new Map([["ghost-co", 2]]),
       }),
     ],
-    // The name predates #2248: this case now carries no spam or auto-filtered
-    // data. It keeps the name because the snapshots are keyed on it.
     [
-      "inbox with overflow, spam and auto-filtered, and the Recently lane",
+      "submissions past the cap, and the Recently lane",
       built([siteRow({ id: "recSITE", name: "Acme Co" })], [], {
         submissions: subs,
         events,
       }),
     ],
-    // These two fed the fleet spam totals and the auto-filtered count, which left
-    // the model after #2248. Kept as empty models in their places: the DOM tests
-    // pick cases by index, and the snapshots are keyed on these names.
-    ["spam only, no submissions", handModel({})],
-    ["auto-filtered only", handModel({})],
+    ["empty model, first", handModel({})],
+    ["empty model, second", handModel({})],
     [
       "hand-built cards: badges, stuck, accept keys, deploys, submissions, hostile strings",
       handModel({

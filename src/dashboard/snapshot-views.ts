@@ -38,7 +38,7 @@ import { isUnsentLead } from "./submission-rules.js";
  * them at the moment they read.
  */
 
-/** `listNewSubmissions`' default cap: the cockpit's unread strip. */
+/** `listNewSubmissions`' default cap, which the /fleet Sites cards' submission chips read. */
 const NEW_SUBMISSIONS_MAX = 200;
 /** `listSubmissionsForSite`'s default cap. */
 const SITE_SUBMISSIONS_MAX = 200;
