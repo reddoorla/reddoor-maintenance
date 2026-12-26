@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { hasFunctionHealthResult } from "../../src/audits/function-health-fields.js";
 import {
   parseHealthBody,
   functionHealthAudit,
@@ -96,8 +97,24 @@ describe("functionHealthAudit", () => {
       functionHealthDeps: deps({ fetchHealth: async () => ({ present: false }) }),
     });
     expect(r.status).toBe("skip");
-    expect(r.summary).toBe("health endpoint unreachable / not adopted");
+    expect(r.summary).toBe("health endpoint unreachable");
     expect(r.details).toBeUndefined();
+  });
+
+  // #1649: a 404 is an answer. Whether it means "not adopted yet" is the write-back's call.
+  it("says a 404 apart from a site it could not reach", async () => {
+    const r = await functionHealthAudit({
+      site,
+      now: NOW,
+      functionHealthDeps: deps({ fetchHealth: async () => ({ present: false, notFound: true }) }),
+    });
+    expect(r).toMatchObject({
+      status: "skip",
+      summary: "no /health on this site (404)",
+      details: { notFound: true },
+    });
+    expect(r.notApplicable).toBeUndefined();
+    expect(hasFunctionHealthResult(r)).toBe(false);
   });
 
   it("treats a deps throw as a self-skip (never propagates past the audit)", async () => {
@@ -136,7 +153,7 @@ describe("defaultFunctionHealthDeps (real-shape, injected fetch — no network)"
   });
 
   // R2.1: 404 means "not adopted yet" — skip (amber), not fail.
-  it("returns {present:false} on a 404 (not yet adopted)", async () => {
+  it("returns {present:false} on a 404 (not yet adopted), marked as one", async () => {
     const fakeFetch = (async () => ({
       ok: false,
       status: 404,
@@ -144,6 +161,7 @@ describe("defaultFunctionHealthDeps (real-shape, injected fetch — no network)"
     })) as unknown as typeof fetch;
     expect(await defaultFunctionHealthDeps(NOW, fakeFetch).fetchHealth("https://a.com")).toEqual({
       present: false,
+      notFound: true,
     });
   });
 

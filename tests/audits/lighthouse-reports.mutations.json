@@ -1,0 +1,142 @@
+[
+  {
+    "id": "majority-dropped-any-count-kept",
+    "why": "a category on one run of three is averaged as a real score again",
+    "edits": [
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "    if (count * 2 <= entries.length) continue;\n",
+        "replace": "    // majority guard removed\n"
+      }
+    ],
+    "test": "tests/audits/lighthouse.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "majority-loosened-to-half",
+    "why": "a category on exactly half the runs (1 of 2) is kept",
+    "edits": [
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "    if (count * 2 <= entries.length) continue;\n",
+        "replace": "    if (count * 2 < entries.length) continue;\n"
+      }
+    ],
+    "test": "tests/audits/lighthouse.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "checkedAt-dropped-from-normalized",
+    "why": "the result carries no checkedAt, so the write-back stamps write time (typed away: a plain drop fails the build, not the test)",
+    "edits": [
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "    assertionsRead: Array.isArray(assertionFile),\n    checkedAt,\n",
+        "replace": "    assertionsRead: Array.isArray(assertionFile),\n    checkedAt: undefined as unknown as string,\n"
+      }
+    ],
+    "test": "tests/audits/lighthouse.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "checkout-checkedAt-taken-after-spawn",
+    "why": "the checkout stamp lands after lhci has run, so it reads later than the start",
+    "edits": [
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "  await rm(resultsDir, { recursive: true, force: true });\n\n  let raw: SpawnResult;\n  const checkedAt = new Date().toISOString();\n",
+        "replace": "  await rm(resultsDir, { recursive: true, force: true });\n\n  let raw: SpawnResult;\n"
+      },
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "  await rm(configDir, { recursive: true, force: true });\n\n  return { result: await parseLhciResults(resultsDir, label, raw, checkedAt), raw };",
+        "replace": "  await rm(configDir, { recursive: true, force: true });\n  const checkedAt = new Date().toISOString();\n\n  return { result: await parseLhciResults(resultsDir, label, raw, checkedAt), raw };"
+      }
+    ],
+    "test": "tests/audits/lighthouse.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "deployed-checkedAt-taken-after-spawn",
+    "why": "the deployed stamp lands after lhci has run, so it reads later than the start",
+    "edits": [
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "  const resultsDir = join(workDir, \".lighthouseci\");\n\n  let raw: SpawnResult;\n  const checkedAt = new Date().toISOString();\n",
+        "replace": "  const resultsDir = join(workDir, \".lighthouseci\");\n\n  let raw: SpawnResult;\n"
+      },
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "  try {\n    return await parseLhciResults(resultsDir, label, raw, checkedAt);",
+        "replace": "  const checkedAt = new Date().toISOString();\n  try {\n    return await parseLhciResults(resultsDir, label, raw, checkedAt);"
+      }
+    ],
+    "test": "tests/audits/lighthouse.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "checkout-spawns-literal-npx",
+    "why": "the checkout path runs a bare npx fetch instead of the resolved lhci",
+    "edits": [
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "    raw = await spawn(lhci.cmd, lhci.args, {\n      cwd: site.path,",
+        "replace": "    raw = await spawn(\"npx\", [\"--yes\", \"@lhci/cli\", \"autorun\", `--config=${configPath}`], {\n      cwd: site.path,"
+      }
+    ],
+    "test": "tests/audits/lighthouse.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "deployed-spawns-literal-npx",
+    "why": "the deployed path runs a bare npx fetch instead of the resolved lhci",
+    "edits": [
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "    raw = await spawn(lhci.cmd, lhci.args, {\n      cwd: workDir,",
+        "replace": "    raw = await spawn(\"npx\", [\"--yes\", \"@lhci/cli\", \"autorun\", `--config=${configPath}`], {\n      cwd: workDir,"
+      }
+    ],
+    "test": "tests/audits/lighthouse.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "non-caret-throw-removed",
+    "why": "a non-caret pin is accepted, so every run silently goes to npx",
+    "edits": [
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "  if (!/^\\^\\d+\\.\\d+\\.\\d+$/.test(range))",
+        "replace": "  if (range === \"__never__\")"
+      }
+    ],
+    "test": "tests/audits/lighthouse-lhci-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "launch-stores-unmeasured-as-zero",
+    "why": "a launch goes on with a category Lighthouse did not measure, stored as 0",
+    "edits": [
+      {
+        "file": "src/recipes/launch.ts",
+        "find": "  if (missing.length > 0) {",
+        "replace": "  if (missing.length > 4) {"
+      }
+    ],
+    "test": "tests/recipes/launch.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "dropped-category-passes",
+    "why": "a result that dropped a category still says every category passed",
+    "edits": [
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "anyWarn || unasserted || dropped.length > 0",
+        "replace": "anyWarn || unasserted"
+      }
+    ],
+    "test": "tests/audits/lighthouse.test.ts",
+    "expect": "red"
+  }
+]

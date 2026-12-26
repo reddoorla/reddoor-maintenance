@@ -15,6 +15,7 @@ import {
   mirrorSiteInsert,
   storeRedatedBody,
   getReportPreview,
+  remarkRedatedReport,
   unapproveReportIfUnsent,
 } from "../../src/db/fleet-state.js";
 import { redatedBy, redatedMove } from "../../src/reports/report-row.js";
@@ -23,6 +24,9 @@ import { makeWebsiteRow } from "../_helpers/website-row.js";
 
 const SITE = "recREDATESITE";
 const REPORT = "recREDATEREPORT";
+/** A row's move from the date `seed` gives it. */
+const to = (day: string) => ({ from: "2026-06-01", to: day });
+const ANY = { by: redatedBy("2026-06-01", "2026-06-02"), ours: false };
 let dir: string;
 let db: Db;
 
@@ -74,7 +78,7 @@ const stored = async () => {
 describe("storeRedatedBody", () => {
   it("stores the body and the date together on a ready, unapproved, unsent, unwithdrawn, unclaimed row", async () => {
     await seed();
-    expect(await storeRedatedBody(db, REPORT, "2026-06-02", "<p>06-02</p>")).toBe(true);
+    expect(await storeRedatedBody(db, REPORT, to("2026-06-02"), "<p>06-02</p>", ANY)).toBe(true);
     expect(await stored()).toEqual({ dueOn: "2026-06-02", html: "<p>06-02</p>" });
   });
 
@@ -86,7 +90,7 @@ describe("storeRedatedBody", () => {
     ["superseded (not draft-ready)", { draft_ready: 0 }],
   ])("leaves a row that is %s on its date and body", async (_name, over) => {
     await seed(over);
-    expect(await storeRedatedBody(db, REPORT, "2026-06-02", "<p>06-02</p>")).toBe(false);
+    expect(await storeRedatedBody(db, REPORT, to("2026-06-02"), "<p>06-02</p>", ANY)).toBe(false);
     expect(await stored()).toEqual({ dueOn: "2026-06-01", html: "<p>06-01</p>" });
   });
 });
@@ -104,53 +108,78 @@ describe("storeRedatedBody's preview header (2026-12-16)", () => {
   it("replaces the header with the body when the write matches", async () => {
     await seed({ preview_header: new Uint8Array([1, 1]) });
     const NEW = new Uint8Array([2, 2, 2]);
-    expect(await storeRedatedBody(db, REPORT, "2026-06-02", "<p>06-02</p>", null, NEW)).toBe(true);
+    expect(await storeRedatedBody(db, REPORT, to("2026-06-02"), "<p>06-02</p>", ANY, NEW)).toBe(
+      true,
+    );
     expect(await header()).toEqual([2, 2, 2]);
   });
 
   it("leaves the header as it was when the write is refused", async () => {
     await seed({ preview_header: new Uint8Array([1, 1]), approved_to_send: 1 });
     expect(
-      await storeRedatedBody(db, REPORT, "2026-06-02", "<p>06-02</p>", null, new Uint8Array([2])),
+      await storeRedatedBody(
+        db,
+        REPORT,
+        to("2026-06-02"),
+        "<p>06-02</p>",
+        ANY,
+        new Uint8Array([2]),
+      ),
     ).toBe(false);
     expect(await header()).toEqual([1, 1]);
   });
 });
 
-describe("storeRedatedBody's take-back mark", () => {
-  const A = "nightly: due date moved 2026-05-30 → 2026-06-01";
-  const B = "nightly: due date moved 2026-06-01 → 2026-06-02";
-  const mark = async () =>
-    (
-      await db
-        .selectFrom("reports")
-        .select("unapproved_by")
-        .where("id", "=", REPORT)
-        .executeTakeFirstOrThrow()
-    ).unapproved_by;
+describe("storeRedatedBody's move", () => {
+  const read = async () => (await getReportById(db, REPORT))!;
+  const A = redatedBy("2026-06-01", "2026-06-02");
 
-  it("rewrites the mark in the same write when it still reads as expected", async () => {
-    await seed({ unapproved_by: A });
-    expect(
-      await storeRedatedBody(db, REPORT, "2026-06-02", "<p>06-02</p>", { was: A, now: B }),
-    ).toBe(true);
-    expect(await mark()).toBe(B);
-    expect(await stored()).toEqual({ dueOn: "2026-06-02", html: "<p>06-02</p>" });
+  it("the period follows the new date, and an anchor edit's new month with it (#2221)", async () => {
+    await seed({ unapproved_by: redatedBy("2026-06-01", "2026-07-05") });
+    const mark = { by: redatedBy("2026-06-01", "2026-07-05"), ours: true };
+    expect(await storeRedatedBody(db, REPORT, to("2026-07-05"), "<p>07-05</p>", mark)).toBe(true);
+    expect([(await read()).dueOn, (await read()).period]).toEqual(["2026-07-05", "2026-07"]);
   });
 
-  it("leaves the row alone when the mark changed meanwhile (he approved and unapproved it)", async () => {
+  it("refuses a row another run already moved (#2229)", async () => {
+    await seed({ due_on: "2026-06-03" });
+    expect(await storeRedatedBody(db, REPORT, to("2026-06-02"), "<p>06-02</p>", ANY)).toBe(false);
+    expect((await stored()).dueOn).toBe("2026-06-03");
+  });
+
+  it("a mark this run wrote must still be there: he approved and unapproved it meanwhile", async () => {
     await seed({ unapproved_by: "Reddoor" });
-    expect(
-      await storeRedatedBody(db, REPORT, "2026-06-02", "<p>06-02</p>", { was: A, now: B }),
-    ).toBe(false);
-    expect(await mark()).toBe("Reddoor");
+    const mark = { by: A, ours: true };
+    expect(await storeRedatedBody(db, REPORT, to("2026-06-02"), "<p>06-02</p>", mark)).toBe(false);
+    expect((await read()).unapprovedBy).toBe("Reddoor");
     expect(await stored()).toEqual({ dueOn: "2026-06-01", html: "<p>06-01</p>" });
   });
+});
 
-  it("leaves the mark as it is without one", async () => {
-    await seed({ unapproved_by: "Reddoor" });
-    expect(await storeRedatedBody(db, REPORT, "2026-06-02", "<p>06-02</p>")).toBe(true);
-    expect(await mark()).toBe("Reddoor");
+describe("remarkRedatedReport (#2226)", () => {
+  const WAS = redatedBy("2026-05-30", "2026-06-01");
+  const NOW = redatedBy("2026-06-01", "2026-06-02");
+  const remark = () => remarkRedatedReport(db, REPORT, "2026-06-01", WAS, NOW);
+  const back = "2026-05-26T13:00:00.000Z";
+
+  it("names the new move and keeps when the approval came back", async () => {
+    await seed({ unapproved_by: WAS, unapproved_at: back });
+    expect(await remark()).toBe(true);
+    const row = await getReportById(db, REPORT);
+    expect([row?.unapprovedBy, row?.unapprovedAt]).toEqual([NOW, back]);
+  });
+
+  it.each([
+    ["his own mark", { unapproved_by: "Reddoor" }],
+    ["a row moved meanwhile", { due_on: "2026-06-03" }],
+    ["an approved row", { approved_to_send: 1 }],
+    ["a sent row", { sent_at: "2026-05-26T16:07:00.000Z" }],
+    ["a withdrawn row", { withdrawn_at: "2026-05-26T10:00:00.000Z" }],
+  ])("leaves %s alone", async (_name, over) => {
+    await seed({ unapproved_by: WAS, ...over });
+    const before = (await getReportById(db, REPORT))!.unapprovedBy;
+    expect(await remark()).toBe(false);
+    expect((await getReportById(db, REPORT))!.unapprovedBy).toBe(before);
   });
 });
 
@@ -169,10 +198,7 @@ describe("storeRedatedBody after a take-back that missed (another run's, or his 
   it("refuses where another run's nightly mark names another move: that run owns the move", async () => {
     await seed({ unapproved_by: A });
     expect(
-      await storeRedatedBody(db, REPORT, "2026-06-03", "<p>06-03</p>", {
-        nightlyOnly: true,
-        now: B,
-      }),
+      await storeRedatedBody(db, REPORT, to("2026-06-03"), "<p>06-03</p>", { by: B, ours: false }),
     ).toBe(false);
     expect(await mark()).toBe(A);
     expect(await stored()).toEqual({ dueOn: "2026-06-01", html: "<p>06-01</p>" });
@@ -181,10 +207,7 @@ describe("storeRedatedBody after a take-back that missed (another run's, or his 
   it("stores where the mark already names this move (another run took it back for the same one)", async () => {
     await seed({ unapproved_by: B });
     expect(
-      await storeRedatedBody(db, REPORT, "2026-06-03", "<p>06-03</p>", {
-        nightlyOnly: true,
-        now: B,
-      }),
+      await storeRedatedBody(db, REPORT, to("2026-06-03"), "<p>06-03</p>", { by: B, ours: false }),
     ).toBe(true);
     expect(await mark()).toBe(B);
     expect(await stored()).toEqual({ dueOn: "2026-06-03", html: "<p>06-03</p>" });
@@ -193,10 +216,7 @@ describe("storeRedatedBody after a take-back that missed (another run's, or his 
   it("keeps the operator's own mark, and still stores", async () => {
     await seed({ unapproved_by: "dashboard" });
     expect(
-      await storeRedatedBody(db, REPORT, "2026-06-03", "<p>06-03</p>", {
-        nightlyOnly: true,
-        now: B,
-      }),
+      await storeRedatedBody(db, REPORT, to("2026-06-03"), "<p>06-03</p>", { by: B, ours: false }),
     ).toBe(true);
     expect(await mark()).toBe("dashboard");
     expect(await stored()).toEqual({ dueOn: "2026-06-03", html: "<p>06-03</p>" });
@@ -206,10 +226,7 @@ describe("storeRedatedBody after a take-back that missed (another run's, or his 
     // SQL's `NULL NOT LIKE …` is not true, so the null case needs its own term.
     await seed({ unapproved_by: null });
     expect(
-      await storeRedatedBody(db, REPORT, "2026-06-03", "<p>06-03</p>", {
-        nightlyOnly: true,
-        now: B,
-      }),
+      await storeRedatedBody(db, REPORT, to("2026-06-03"), "<p>06-03</p>", { by: B, ours: false }),
     ).toBe(true);
     expect(await mark()).toBeNull();
     expect(await stored()).toEqual({ dueOn: "2026-06-03", html: "<p>06-03</p>" });
@@ -231,10 +248,13 @@ describe("storeRedatedBody after a take-back that missed (another run's, or his 
       for (const who of order) {
         results[who] =
           who === "fresh"
-            ? await storeRedatedBody(db, REPORT, "2026-06-03", "<p>06-03</p>", { was: B, now: B })
-            : await storeRedatedBody(db, REPORT, "2026-06-02", "<p>06-02</p>", {
-                nightlyOnly: true,
-                now: A,
+            ? await storeRedatedBody(db, REPORT, to("2026-06-03"), "<p>06-03</p>", {
+                by: B,
+                ours: true,
+              })
+            : await storeRedatedBody(db, REPORT, to("2026-06-02"), "<p>06-02</p>", {
+                by: A,
+                ours: false,
               });
       }
       expect(results).toEqual({ fresh: true, stale: false });
@@ -283,7 +303,7 @@ describe("bindRedateDeps: the nightly's re-date wiring over Turso", () => {
   it("stores the rendered header with the re-dated body (2026-12-16)", async () => {
     await seed();
     const redate = await bind();
-    expect((await redate.rerender(REPORT, "2026-06-02", null)).stored).toBe(true);
+    expect((await redate.rerender(REPORT, to("2026-06-02"), ANY)).stored).toBe(true);
     const preview = await getReportPreview(db, REPORT);
     expect(preview?.html).toBe("<p>2026-06-02</p>");
     expect([...(preview?.previewHeader ?? [])]).toEqual([0xff, 0xd8, 7]);
@@ -292,30 +312,39 @@ describe("bindRedateDeps: the nightly's re-date wiring over Turso", () => {
   it("takes the approval back with the move's mark, then stores the body and date", async () => {
     await seed({ approved_to_send: 1, approved_at: "2026-05-25T18:00:00.000Z" });
     const redate = await bind();
-    expect(await redate.unapprove(REPORT, AT, by)).toBe(true);
+    expect(await redate.unapprove(REPORT, AT, by, "2026-06-01")).toBe(true);
     const row = await getReportById(db, REPORT);
     expect(row?.unapprovedBy).toBe(by);
     expect(row?.unapprovedAt).toBe(AT.toISOString());
-    expect(await redate.rerender(REPORT, "2026-06-02", { was: by, now: by })).toEqual({
+    expect(await redate.rerender(REPORT, to("2026-06-02"), { by, ours: true })).toEqual({
       status: "rendered",
       stored: true,
     });
     expect(await stored()).toEqual({ dueOn: "2026-06-02", html: "<p>2026-06-02</p>" });
   });
 
-  it("passes the marker through: a second move rewrites the first's mark", async () => {
+  it("a second move rewrites the first's mark, then stores under it", async () => {
     await seed({ unapproved_by: by, due_on: "2026-06-02", rendered_html: "<p>06-02</p>" });
     const next = redatedBy("2026-06-02", "2026-06-03");
     const redate = await bind();
-    expect((await redate.rerender(REPORT, "2026-06-03", { was: by, now: next })).stored).toBe(true);
+    expect(await redate.remark(REPORT, "2026-06-02", by, next)).toBe(true);
+    const move = { from: "2026-06-02", to: "2026-06-03" };
+    expect((await redate.rerender(REPORT, move, { by: next, ours: true })).stored).toBe(true);
     expect((await getReportById(db, REPORT))?.unapprovedBy).toBe(next);
+  });
+
+  it("the take-back misses a row that is no longer on the date the move began from (#2229)", async () => {
+    await seed({ approved_to_send: 1, due_on: "2026-06-03" });
+    const redate = await bind();
+    expect(await redate.unapprove(REPORT, AT, by, "2026-06-01")).toBe(false);
+    expect((await getReportById(db, REPORT))?.approvedToSend).toBe(true);
   });
 
   it("says stored: false when an approval lands while the body renders", async () => {
     await seed();
     approveMidRender = true;
     const redate = await bind();
-    expect(await redate.rerender(REPORT, "2026-06-02", null)).toEqual({
+    expect(await redate.rerender(REPORT, to("2026-06-02"), ANY)).toEqual({
       status: "rendered",
       stored: false,
     });

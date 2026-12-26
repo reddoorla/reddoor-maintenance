@@ -183,6 +183,28 @@ describe("the subject and the order", () => {
   });
 });
 
+describe("an item no one gave a level (#1778)", () => {
+  it("is ranked and named by its kind: a failed deploy is Broken", () => {
+    const ci = item({ key: "ci:a", siteName: "Acme", severity: "critical", level: "attention" });
+    const deploy = item({
+      key: "deploy:b",
+      kind: "deploy",
+      siteName: "Beta",
+      title: "deploy failed",
+    });
+    expect(deploy.level).toBeUndefined();
+    expect(orderAttention([ci, deploy]).map((i) => i.key)).toEqual(["deploy:b", "ci:a"]);
+    const subject = digestSubject({
+      date: "2026-10-08",
+      readyForYourYes: [],
+      needsAttention: [ci, deploy],
+      changes: { added: ["ci:a", "deploy:b"], worse: [] },
+      lastSentOn: "2026-10-01",
+    });
+    expect(subject).toContain("Act: Beta — deploy failed");
+  });
+});
+
 describe("a rise in level is news", () => {
   it("a key mailed at Attention that is now Broken, same count, is worse", () => {
     const log: DigestSendLog = {
@@ -287,29 +309,80 @@ describe("review round 3 (P1-78d)", () => {
 
 describe("the badge from the send log (review round 4)", () => {
   const standing = item({ key: "preflight:r", status: "standing", askParts: ["a", "b"] });
+  const none = new Set<string>();
 
   it("a new ask under a standing key is NEW", () => {
-    const [it] = badgeFromSendLog([standing], { added: ["preflight:r#b"], worse: [] }, true);
+    const [it] = badgeFromSendLog([standing], { added: ["preflight:r#b"], worse: [] }, none, true);
     expect(it!.status).toBe("new");
   });
 
-  it("only a standing item is re-badged: the snapshot's NEW stands though the log says worse", () => {
-    const fresh = item({ key: "ci:a", status: "new" });
-    const [it] = badgeFromSendLog([fresh], { added: [], worse: ["ci:a"] }, true);
-    expect(it!.status).toBe("new");
+  it("the snapshot's badge gives way to what the last mail carried (#1776)", () => {
+    const badge = (status: "new" | "worse", worse: string[]) =>
+      badgeFromSendLog(
+        [item({ key: "ci:a", status })],
+        { added: [], worse },
+        new Set(["ci:a"]),
+        true,
+      )[0]!.status;
+    // Up again since last night, but no higher than it was mailed.
+    expect(badge("worse", [])).toBe("standing");
+    // Back after a night away, and still remembered from the last mail.
+    expect(badge("new", [])).toBe("standing");
+    expect(badge("new", ["ci:a"])).toBe("worse");
+  });
+
+  it("the snapshot's badge stands on an item the last mail did not carry as it is (#1776)", () => {
+    const [it] = badgeFromSendLog(
+      [item({ key: "ci:a", status: "worse" })],
+      { added: [], worse: [] },
+      none,
+      true,
+    );
+    expect(it!.status).toBe("worse");
+  });
+
+  // Each night mails, for its other news, except the ones marked quiet.
+  it.each([
+    ["down on a quiet night and back to the mailed score", [60, 70, 60], [1], ""],
+    [
+      "worse than the last mail said, though a mail before it said the same",
+      [60, 70, 60],
+      [],
+      "WORSE ",
+    ],
+    ["back after a mail that left it out", [60, 90, 60], [], "NEW "],
+  ])("a Lighthouse score %s (#1776)", async (_name, scores, quiet, badge) => {
+    const w = world();
+    for (const [n, score] of scores.entries()) {
+      const news = { ...site(day(n), { "Deploy status": "error" }), id: `rec_beta${n}` };
+      (news.fields as Record<string, unknown>).Name = `Beta ${n}`;
+      await run(
+        w,
+        [site(day(n), { pScore: score }), ...(quiet.includes(n as never) ? [] : [news])],
+        day(n),
+      );
+    }
+    expect(w.captured).toHaveLength(scores.length - quiet.length);
+    const text = w.captured
+      .at(-1)!
+      .html.replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ");
+    expect(text).toMatch(new RegExp(`(NEW |WORSE )?Lighthouse`));
+    expect(text.match(/(NEW |WORSE )?Lighthouse/)![1] ?? "").toBe(badge);
   });
 
   it("NEW wins over WORSE when a key is both", () => {
     const [it] = badgeFromSendLog(
       [standing],
       { added: ["preflight:r#b"], worse: ["preflight:r"] },
+      none,
       true,
     );
     expect(it!.status).toBe("new");
   });
 
   it("an unread log changes no badge", () => {
-    const [it] = badgeFromSendLog([standing], { added: ["preflight:r"], worse: [] }, false);
+    const [it] = badgeFromSendLog([standing], { added: ["preflight:r"], worse: [] }, none, false);
     expect(it!.status).toBe("standing");
   });
 });

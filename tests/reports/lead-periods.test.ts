@@ -1,12 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { leadPeriods, isCountedLead, LEADS_TIME_ZONE } from "../../src/reports/lead-periods.js";
+import { measureLeads } from "../../src/reports/draft.js";
+import { makeWebsiteRow } from "../_helpers/website-row.js";
 
 // 2026-11-24 12:00 PT. Pacific days: "yesterday" is 11-23, so the current 30-day
-// window is 10-25..11-23 and the previous one is 09-25..10-24 (reportWindows).
+// window is 10-25..11-23 and the previous one is 09-25..10-24.
 const NOW = new Date("2026-11-24T20:00:00Z");
 
 describe("leadPeriods: the 30-day windows", () => {
-  it("uses Pacific time, the window the report's analytics block uses", () => {
+  it("uses Pacific days, and ends yesterday", () => {
     expect(LEADS_TIME_ZONE).toBe("America/Los_Angeles");
     const p = leadPeriods([], NOW);
     expect(p.current).toEqual({ startDate: "2026-10-25", endDate: "2026-11-23" });
@@ -39,6 +41,22 @@ describe("leadPeriods: the 30-day windows", () => {
     expect(p.prior30).toBe(1);
     expect(p.last30).toBe(0);
     expect(p.allTime).toBe(2);
+  });
+});
+
+describe("measureLeads: the report's windows (#1724)", () => {
+  it("ends the day before yesterday, a day before the dashboard's", async () => {
+    const at = [
+      "2026-11-24T07:59:59.000Z", // 11-23, yesterday: the dashboard's window only
+      "2026-11-23T07:59:59.000Z", // 11-22, the last second of the report's
+      "2026-10-24T07:00:00.000Z", // 10-24 00:00 PDT, its first minute
+      "2026-10-24T06:59:59.000Z", // 10-23, the previous window's last second
+    ];
+    expect(await measureLeads(makeWebsiteRow(), async () => at, NOW)).toEqual({
+      current: 2,
+      previous: 1,
+    });
+    expect(leadPeriods(at, NOW)).toMatchObject({ last30: 2, prior30: 2 });
   });
 });
 

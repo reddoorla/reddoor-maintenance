@@ -271,10 +271,17 @@ launched as one workflow per arm with `only`, and `collect` is run once per tran
 directory: it merges into the run's `<run>.runs.json`.
 
 A task may also export `secrets` (strings, such as its answer key's file name): `score` reports
-any agent whose Bash commands or Read, Grep or Glob inputs name one. It sees names only: a glob
-or a directory-wide Grep that reaches the file gets past it. And `decision(records,
-dir, ctx)`, whose `lines` `score` prints under the table. `ctx` holds the run's `arms` (gold
-first), the arm ids `score` found a problem in (`invalid`), the referee's `referenceErrors`, the
+any agent whose Bash commands or Read, Grep or Glob inputs name one. It also reads a path, glob or
+folder that reaches the file without naming it: a search of a folder above the file, a glob that
+matches it or such a folder, a word through the directory the command ran in (its cwd, through a
+leading `cd` in the same call), and a recursive search with no path there. It does not read:
+`python -c` or `node -e` with a glob or folder, `$(<glob)`, `cat <glob` with no space, `pushd`,
+`git -C`, `bash -c`, `"$(…)"`, a variable (`$D/..`), `cp -r`, a `cd` in an earlier call, a path
+with a space or a quote in it, or a search with no path but a redirect (`ls 2>/dev/null`). An
+unquoted brace list in a Bash command is cut at the brace: `/w/*.{json,md}` is not read as a glob,
+and `/w/{a,b}/x` is read as `/w/`. A piped `rg` with no path (`echo x | rg x`), run in a folder
+above the file, is flagged although it reads stdin. And `decision(records, dir, ctx)`, whose
+`lines` `score` prints under the table. `ctx` holds the run's `arms` (gold first), the arm ids `score` found a problem in (`invalid`), the referee's `referenceErrors`, the
 `unruled` count, `blockers` (problems that are no one arm's, such as a changed input), and the
 raw `checksByArm` and the referee's `rulings`, so a decision can say where it parts from the
 score column.

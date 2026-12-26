@@ -265,7 +265,7 @@
     "edits": [
       {
         "file": "src/fleet-daily/write.ts",
-        "find": "    coverage: keep(\n      await measure(\"coverage\", async () =>\n        explainCoverage(await readCoverage(i.db, since), steps),\n      ),\n      target.counts.coverage,\n    ),",
+        "find": "    coverage: keep(\n      await measure(\"coverage\", async () => {\n        const fresh = explainCoverage(await readCoverage(i.db, since), steps);\n        return Object.fromEntries(\n          Object.entries(fresh).map(([col, m]) => [col, keep(m, stored[col] ?? m)]),\n        );\n      }),\n      target.counts.coverage,\n    ),",
         "replace": "    coverage: target.counts.coverage,"
       }
     ],
@@ -330,7 +330,7 @@
     "edits": [
       {
         "file": "src/fleet-daily/write.ts",
-        "find": "  if (rows.some((r) => r.night > target.night)) {",
+        "find": "  if (!newest) {",
         "replace": "  if (false) {"
       }
     ],
@@ -384,6 +384,240 @@
         "file": "src/fleet-daily/core.ts",
         "find": ": s?.outcome === \"skipped\"",
         "replace": ": s?.outcome === \"never\""
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-nightof-minus-6h",
+    "why": "#2325: the night is the run's Pacific date less 6 hours, as before the conductor's clock",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "  return PACIFIC_DAY.format(new Date(start));",
+        "replace": "  return PACIFIC_DAY.format(new Date(ms - 6 * 3600_000));"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-only-24h-window",
+    "why": "#1769 item 2: an --only run merges into the newest full run started within 24 hours, not its own night",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "  const night = nightOf(onlyCreatedAt);\n  return rows.find((r) => r.night === night) ?? null;",
+        "replace": "  const at = Date.parse(onlyCreatedAt);\n  const inWindow = rows.filter((r) => { const t = Date.parse(r.counts.run.createdAt); return t <= at && at - t <= 24 * 3600_000; });\n  return inWindow.sort((a, b) => Date.parse(b.counts.run.createdAt) - Date.parse(a.counts.run.createdAt))[0] ?? null;"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "7-skipped-not-filled",
+    "why": "#1769 item 1: a step the guard skipped is left out of the next night's conclusion fill",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "    if (s?.outcome === \"skipped\" && s.runId !== null && s.conclusion === null) return [s.runId];",
+        "replace": "    if (false) return [];"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "8-queue-not-max",
+    "why": "#1769 item 6: without queue: max a third queued run cancels a pending one",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-daily.yml",
+        "find": "  queue: max\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/build/fleet-daily-workflow.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "9-plan-line-branch-removed",
+    "why": "#1769 item 3: a conductor with no summary is refused, not classified by its plan line",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "    if (log.plan === null) return { kind: \"unreadable\" };\n    return { kind: log.plan === fullTotal ? \"full\" : \"only\" };",
+        "replace": "    return { kind: \"unreadable\" };"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "10-no-web-flow-check",
+    "why": "#1769 item 4: any subject ending (#N) counts, so a direct push citing a PR is counted",
+    "edits": [
+      {
+        "file": "scripts/fleet-daily.mts",
+        "find": "const squash = c.committer === \"web-flow\" && /\\(#\\d+\\)\\s*$/.test(subject);",
+        "replace": "const squash = /\\(#\\d+\\)\\s*$/.test(subject);"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "11-no-committed-by-until",
+    "why": "#1769 item 7: commits committed after the row's cut-off are counted",
+    "edits": [
+      {
+        "file": "scripts/fleet-daily.mts",
+        "find": "    if ((squash || merge) && Date.parse(c.committedAt) <= until) n++;",
+        "replace": "    if (squash || merge) n++;"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "12-cut-run-replaces-row",
+    "why": "review r1 item 1: a run cut before its summary replaces the night's row",
+    "edits": [
+      {
+        "file": "src/fleet-daily/write.ts",
+        "find": "    if (same && (skipped > 0 || later || log.summary === null))",
+        "replace": "    if (same && (skipped > 0 || later))"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "13-running-overwrites-completed",
+    "why": "review r1 item 1: a step the cut run only started overwrites a finished one",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "    if (s.outcome === \"running\" && target.steps[f]?.outcome === \"completed\") return false;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "14-none-when-empty-removed",
+    "why": "review r1 item 4: a merge that lands no step reports wrote=yes",
+    "edits": [
+      {
+        "file": "src/fleet-daily/write.ts",
+        "find": "  if (counts.merges[counts.merges.length - 1]!.steps.length === 0)",
+        "replace": "  if (false)"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "15-row-output-call-deleted",
+    "why": "review r1 item 5: the GITHUB_OUTPUT append is not called from main, so the close step reads nothing",
+    "edits": [
+      {
+        "file": "scripts/fleet-daily.mts",
+        "find": "    appendRowOutput(process.env.GITHUB_OUTPUT, out);\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "16-no-summary-skipped-zero",
+    "why": "review r1 item 5: a cut log's skipped count forced to 0",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "    log.summary?.skipped ?? Object.values(log.steps).filter((s) => s.outcome === \"skipped\").length",
+        "replace": "    log.summary?.skipped ?? 0"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "17-merge-pr-no-web-flow",
+    "why": "review r1 item 7: a Merge pull request commit counts whoever committed it",
+    "edits": [
+      {
+        "file": "scripts/fleet-daily.mts",
+        "find": "    const merge = c.committer === \"web-flow\" && /^Merge pull request #\\d+/.test(subject);",
+        "replace": "    const merge = /^Merge pull request #\\d+/.test(subject);"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "44-merge-running-over-completed-without-summary-check",
+    "why": "review r2 item 1: a re-run still running at its wait's end must replace the night's older result; the refusal is for a cut log only",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "if (s.outcome === \"running\" && log.summary === null && target.steps[f]?.outcome === \"completed\")",
+        "replace": "if (s.outcome === \"running\" && target.steps[f]?.outcome === \"completed\")"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "45-merge-drops-cut-log-refusal",
+    "why": "review r2 item 1: a cut log (no summary) with a running step overwrites a completed step",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "    if (s.outcome === \"running\" && log.summary === null && target.steps[f]?.outcome === \"completed\")\n      return false;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "46-merge-running-into-older-night",
+    "why": "review r3 item 1: a running step on an older night is never filled again",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "    if (s.outcome === \"running\" && !newest) return false;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "47-merge-coverage-not-kept-per-column",
+    "why": "review r3 item 2: a slow re-run nulls the columns of its step",
+    "edits": [
+      {
+        "file": "src/fleet-daily/write.ts",
+        "find": "keep(m, stored[col] ?? m)",
+        "replace": "m"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "48-merge-older-night-guards-completed-only",
+    "why": "review r4: an older night takes no running step, whatever it holds",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "if (s.outcome === \"running\" && !newest) return false;",
+        "replace": "if (s.outcome === \"running\" && !newest && target.steps[f]?.outcome === \"completed\") return false;"
       }
     ],
     "test": "tests/fleet-daily/write.test.ts",

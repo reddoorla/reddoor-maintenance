@@ -8,6 +8,7 @@ import {
   FORM_E2E_TESTMODE_UNDECLARED_SUMMARY,
   formE2eDeclaredNoneSummary,
   formE2eHealthUnreadableSummary,
+  formE2eRoutesUnreadSummary,
   formE2eUndeclaredFormSummary,
 } from "../../src/audits/form-e2e.js";
 import { stepRunScript, workflowPath, workflowSteps } from "./_helpers/workflow-source.js";
@@ -28,8 +29,9 @@ const execFileAsync = promisify(execFile);
  *
  *  1. A sweep that attempted NOTHING (`total=0`) exited 0. The pre-existing
  *     mass-flake gate is `failed * 4 > total`, which is `0 > 0` — false — so a
- *     run that swept an empty fleet reported success. fleet-lighthouse.yml:109
- *     has carried `if [ "$wrote" -eq 0 ]` against exactly this for months.
+ *     run that swept an empty fleet reported success. fleet-lighthouse.yml
+ *     carried `if [ "$wrote" -eq 0 ]` against exactly this for months, until
+ *     #1813 replaced it with the FLEET_WRITE_SUMMARY gate.
  *  2. COVERAGE. A site whose /health does not declare `forms.testMode`
  *     self-skips, and a self-skip is written back like any other result — so
  *     "13 of 13 probed and green" and "13 of 13 refused to probe" produce a
@@ -579,6 +581,29 @@ describe("fleet-form-e2e — a form off the declared routes is uncovered, named 
     });
     expect(r.out).toContain("FLEET_FORM_E2E undeclared_form=0");
     expect(r.out).not.toContain("forms.paths");
+  });
+});
+
+describe("fleet-form-e2e — a site whose routes did not load is uncovered (#1997)", () => {
+  it("counts it, lists it as UNCOVERED, and names the site and routes", async () => {
+    const block = resultBlock("skip", "acme", formE2eRoutesUnreadSummary(["/contact", "/join"]));
+    const r = await runGate({
+      stdout: `${probed(SIX_COVERED)}\n${block}\n${writeSummary(6, 0)}\n`,
+      exit: 0,
+    });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("FLEET_FORM_E2E unread_routes=1");
+    expect(r.out).toContain("FLEET_FORM_E2E_UNCOVERED sites=acme");
+    expect(r.out).toContain("tonight: acme (/contact, /join).");
+  });
+
+  it("prints unread_routes=0 and no warning on a sweep without one", async () => {
+    const r = await runGate({
+      stdout: `${probed(SIX_COVERED)}\n${writeSummary(6, 0)}\n`,
+      exit: 0,
+    });
+    expect(r.out).toContain("FLEET_FORM_E2E unread_routes=0");
+    expect(r.out).not.toContain("showed no form");
   });
 });
 

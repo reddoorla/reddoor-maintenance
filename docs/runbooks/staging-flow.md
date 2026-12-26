@@ -62,6 +62,7 @@ that fails on every read, the gate can run about five minutes before it fails.
 | `main-gate` as a required check on `main`                                  | the `jq` edit below                                                                                                         | the operator, **after** the first promotion                              |
 | Renovate preset                                                            | `renovate-staging-flow.json` in `reddoorla/.github` ([the patch](../patches/2026-10-12-github-renovate-staging-flow.patch)) | the operator, once, for the whole fleet                                  |
 | `extends` in the repo's `renovate.json`                                    | `"extends": ["github>reddoorla/.github:renovate-config", "github>reddoorla/.github:renovate-staging-flow"]`                 | a worker, by PR into `staging`, **after** the preset exists              |
+| `staging-sync` workflow (one trial site so far)                            | [`staging-flow/staging-sync.yml`](staging-flow/staging-sync.yml), copied to `.github/workflows/staging-sync.yml`            | a worker, by PR into `staging`; it runs from the next promotion on       |
 
 `sync-configs` can carry the workflow file but not the rulesets, the Netlify
 setting or the order below, so this is a runbook rather than a template there.
@@ -155,10 +156,26 @@ setting or the order below, so this is a runbook rather than a template there.
   new now. A dependent the merged lockfile moved up its own line (`main`'s
   Renovate took `foo` 1.0.0 to 1.0.1) still counts: each newer copy in that line
   must resolve the dependency at least as new within the side's own line of it
-  (a newer copy that resolves another major, as an override's dependent does
-  once its own range catches up, changed its range). An `npm:` alias (`foo: npm:bar@^1`) is checked as the package it names, under its alias. It lets
-  through a dependent the merged lockfile no longer has in that line
-  (nothing depends on that copy now), a downgrade on purpose (the merged
+  (a newer copy that resolves another major changed its range, as an override's
+  dependent does once its own range catches up). The one exception is a lower
+  major: a bumped dependent whose dependency resolves to a lower major is a
+  put-back, unless an `overrides` key in either lockfile names that dependency
+  (the package is the key's last `>` part, with its range cut off, so
+  `parent@1>lib@<3` names `lib`), or the alias key the dependent gave it names
+  it (`foo: npm:bar@^1` is checked as `bar`, under its alias `foo`). A
+  lower-major resolution the side already held under that same copy of the dependent is
+  kept by the merge, so it is not listed. A dependent whose range spans two
+  majors may truly ask for the lower one, and the refusal says so: check that
+  dependent's own range before accepting it. A dependent the merge put back
+  (`rolldown` 1.3.0 became 1.2.16) is held to the merged copy in its line that
+  replaced it, and its own dependencies (`@oxc-project/types` 0.157.0 became
+  0.156.0 under it) are listed beside it, but only when it is itself listed, so
+  they never decide the refusal alone. It lets through a dependent the merged
+  lockfile no longer has when no copy in its line replaced it (nothing depends
+  on that copy now). A deliberate rollback the merge replaced in its line (an
+  `express` pinned back beside a copy of its line) also passes, because the
+  rollback is not listed, so nothing under it is. It lets through a downgrade on
+  purpose (the merged
   `package.json` range, a `catalog:` one read through the lockfile's catalogs,
   rejects the version the side had, or an `overrides`
   pin that is not scoped under a parent), peers (they follow the site's own choice, which
@@ -219,8 +236,9 @@ setting or the order below, so this is a runbook rather than a template there.
   merge commit (before watching any check, or before the merge if a push made
   the head one). It never squashes or rebases one. Any PR into `staging` whose
   head carries such a commit is merged this way, a feature branch cut from
-  `main` included. It
-  does not check `staging`'s live tip for you: read it as above first.
+  `main` included. Add
+  `--base-tip <the staging sha the script printed>` and it reads `staging`'s
+  live tip just before the merge, and stops if it has moved.
 - **Open the promotion PR at once** (head `staging`, base `main`); the
   operator merges it. Say what it carries since the last promotion and what
   was checked on the staging URL. `main` requires an up-to-date branch, so if
@@ -229,6 +247,70 @@ setting or the order below, so this is a runbook rather than a template there.
   `staging`, which only takes PRs. Whenever `main` is no longer an ancestor of
   `staging`, run the script again and land its new bring-main PR the same way,
   closing any earlier bring-main PR it supersedes.
+
+## The sync job
+
+A site with `.github/workflows/staging-sync.yml` does the bring-main steps above
+by itself. alamo-anatomy is the trial site; the rest of the fleet waits for the
+operator.
+
+- **When.** On every push to `main` (a Renovate merge, a promotion), and by hand
+  from the site's Actions tab.
+- **What.** It runs `staging-bring-main.mjs`, opens a PR into `staging` from a
+  `staging-sync/…` branch, waits for `ci / ci`, and merges it as a merge commit
+  through `land-prs.mjs --base-tip`. When `main` is already in `staging` it does
+  nothing. An open promotion PR follows, because its head is `staging`.
+- **As whom.** The `reddoor-renovate` app, with a token for that one repo, minted
+  only after the site's pnpm has run.
+- **If `staging` moves while CI runs**, it closes its PR (the branch stays, in
+  case somebody had just pushed a fix to it) and starts again from
+  the new tip, three tries in all. It does the same when someone merges its PR
+  as a squash, which leaves `main` out.
+- **When it cannot finish**, the run is red and one issue in the site's repo,
+  "Staging sync: main is not reaching staging", is assigned to the operator.
+  Later runs rewrite that issue, and comment only when the kind of failure
+  changes (a conflict, a PR it could not merge, `staging` kept moving, an error)
+  or a conflict's list does. The first run that finds `staging` level with
+  `main` closes it.
+
+A person acts when that issue is open:
+
+- **A conflict**, or a lockfile that went backwards: follow "Promotion, each
+  time" by hand.
+- **Its PR did not merge**: read the reason (usually a red `ci / ci`). Fix it on
+  that PR and land it with `land-prs.mjs <n> --repo reddoorla/<repo> --base
+staging --base-tip <the staging sha in the PR's body>`. If that stops because
+  `staging` moved, close the PR and run the job again. The job leaves its PR
+  alone once someone has pushed to it. An untouched one is replaced the next
+  time the job has a merge to land, so a PR whose body you edited (a "Test
+  changes:" section, say) is landed with `land-prs.mjs` too, not by running the
+  job again.
+- **Another bring-main PR is open**: land or close it. The job opens none while a
+  branch of this repo named `main`, or with `main-into-staging` or `bring-main`
+  in its name, has a PR open into `staging`, so give a bring-main branch made by
+  hand such a name.
+- **Anything else** (it failed, or `staging` kept moving): run it again from the
+  Actions tab.
+
+After fixing it by hand, run the workflow once from the Actions tab: that closes
+the issue. Close any `staging-sync/…` PR still open. A red run with no issue
+means a checkout failed, GitHub refused the issue, or the workflow could not
+start. Run it again; if it is red again, read the run's page.
+
+**Adding it to a site** (after the operator's yes for that site): copy the file,
+and add this to the site's `renovate.json`. It calls the shared workflow at
+`@main` so that a fix here needs no PR per site, and Renovate would otherwise pin
+it to a commit:
+
+```json
+"packageRules": [
+  {
+    "matchManagers": ["github-actions"],
+    "matchPackageNames": ["reddoorla/reddoor-maintenance"],
+    "enabled": false
+  }
+]
+```
 
 ## What the first live Renovate run does
 
