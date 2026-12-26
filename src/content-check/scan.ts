@@ -1431,8 +1431,11 @@ export function scanParsed(parsed: Parsed, opts: ScanOptions = {}): FileScan {
       ) {
         continue;
       }
-      if (parent.type === "Property" && key === "value") {
-        const k = parent.key as Node;
+      if (
+        (parent.type === "Property" && key === "value") ||
+        (parent.type === "TSEnumMember" && key === "initializer")
+      ) {
+        const k = (parent.type === "TSEnumMember" ? parent.id : parent.key) as Node;
         const name = k.type === "Identifier" ? (k.name as string) : literalText(k);
         return { name };
       }
@@ -1626,6 +1629,8 @@ export function scanParsed(parsed: Parsed, opts: ScanOptions = {}): FileScan {
     for (let i = chain.length - 1; i > 0; i--) {
       const parent = chain[i - 1]!.node;
       const key = chain[i]!.key;
+      // An enum member's value is a string the code uses, not a type (#2233).
+      if (parent.type === "TSEnumMember" && key === "initializer") break;
       if (parent.type.startsWith("TS") && !TRANSPARENT.has(parent.type)) return;
       if (
         parent.type === "ImportDeclaration" ||

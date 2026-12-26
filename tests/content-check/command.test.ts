@@ -1,5 +1,6 @@
 // P1-120 phase 2: the CLI face. Warn mode never fails a site's CI; fail mode
 // is the per-site switch; `--init` writes what a site needs.
+import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -12,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { load as parseYaml } from "js-yaml";
 import { annotation, runContentCheckCommand } from "../../src/cli/commands/content-check.js";
 import { FIRST_VERSION, contentCheckWorkflow } from "../../src/content-check/workflow.js";
 
@@ -193,7 +195,10 @@ describe("the workflow", () => {
   });
 
   it("runs on pull requests and on pushes to main and staging, read-only", () => {
-    expect(wf).toContain("  pull_request:\n  push:\n    branches: [main, staging]\n");
+    // `edited` carries a changed base: a pull request retargeted to main is checked again (#2368).
+    expect(wf).toContain(
+      "  pull_request:\n    types: [opened, synchronize, reopened, edited]\n  push:\n    branches: [main, staging]\n",
+    );
     expect(wf).toContain("permissions:\n  contents: read\n");
   });
 
@@ -204,7 +209,158 @@ describe("the workflow", () => {
   });
 });
 
+// #2232: the step that fetches the package, run by bash as Actions runs it, with an npx that
+// fails the first `down` times it is called and a sleep that returns at once.
+describe("the workflow when npm is down", () => {
+  const script = (() => {
+    const steps = (
+      parseYaml(contentCheckWorkflow("0.118.0")) as {
+        jobs: Record<string, { steps: Array<{ id?: string; if?: string; run?: string }> }>;
+      }
+    ).jobs["content-check"]!.steps;
+    const fetch = steps.find((s) => s.id === "fetch")!;
+    const check = steps.at(-1)!;
+    expect(check.if).toBe("steps.fetch.outputs.skipped != 'true'");
+    expect(check.run).toMatch(/ reddoor-maint content-check$/);
+    return fetch.run!;
+  })();
+
+  function fetchStep(o: { down: number; env?: Record<string, string>; config?: string }) {
+    const dir = mkdtempSync(join(tmpdir(), "content-check-fetch-"));
+    temps.push(dir);
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    const calls = join(dir, "calls");
+    writeFileSync(calls, "");
+    writeFileSync(
+      join(bin, "npx"),
+      `#!/bin/bash\necho x >> "${calls}"\n[ "$(wc -l < "${calls}")" -gt ${o.down} ]\n`,
+      { mode: 0o755 },
+    );
+    writeFileSync(join(bin, "sleep"), "#!/bin/bash\n", { mode: 0o755 });
+    if (o.config !== undefined) writeFileSync(join(dir, "content-check.json"), o.config);
+    const out = join(dir, "output");
+    writeFileSync(out, "");
+    const r = spawnSync("bash", ["-e", "-c", script], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        GITHUB_OUTPUT: out,
+        GITHUB_BASE_REF: "",
+        GITHUB_HEAD_REF: "",
+        ...o.env,
+      },
+    });
+    return {
+      code: r.status,
+      stdout: r.stdout,
+      tries: readFileSync(calls, "utf8").trim().split("\n").length,
+      skipped: readFileSync(out, "utf8").includes("skipped=true"),
+    };
+  }
+  const WARN = JSON.stringify({ mode: "warn" });
+  const FAIL = JSON.stringify({ mode: "fail" }, null, 2);
+
+  it("npm up: one try, and the check runs", () => {
+    expect(fetchStep({ down: 0, config: WARN })).toMatchObject({
+      code: 0,
+      tries: 1,
+      skipped: false,
+    });
+  });
+
+  it("two failures, then an answer: the check runs", () => {
+    expect(fetchStep({ down: 2, config: WARN })).toMatchObject({
+      code: 0,
+      tries: 3,
+      skipped: false,
+    });
+  });
+
+  it.each([
+    ["a push", {}, WARN],
+    ["no settings file", {}, undefined],
+    ["a pull request into staging", { GITHUB_BASE_REF: "staging", GITHUB_HEAD_REF: "fix/x" }, WARN],
+    ["Renovate into main", { GITHUB_BASE_REF: "main", GITHUB_HEAD_REF: "renovate/vite-8.x" }, WARN],
+  ])("npm down in warn mode, %s: green, with a warning, and no check", (_l, env, config) => {
+    const r = fetchStep({ down: 99, env, ...(config === undefined ? {} : { config }) });
+    expect(r).toMatchObject({ code: 0, tries: 3, skipped: true });
+    expect(r.stdout).toContain("::warning title=content-check did not run::");
+  });
+
+  it.each([
+    ["fail mode", {}, FAIL],
+    [
+      "a pull request into main, which the privacy gate reads",
+      { GITHUB_BASE_REF: "main", GITHUB_HEAD_REF: "staging" },
+      WARN,
+    ],
+  ])("npm down where the check can block (%s): red", (_l, env, config) => {
+    const r = fetchStep({ down: 99, env, config });
+    expect(r).toMatchObject({ code: 1, tries: 3, skipped: false });
+    expect(r.stdout).toContain("::error title=content-check did not run::");
+  });
+});
+
 describe("a broken settings or baseline file", () => {
+  const ACTIONS = { env: { GITHUB_ACTIONS: "true" } };
+  const broken = (config: unknown, baseline?: string): string => {
+    const dir = copyOf("clean");
+    if (config !== undefined) {
+      writeFileSync(
+        join(dir, "content-check.json"),
+        typeof config === "string" ? config : JSON.stringify(config),
+      );
+    }
+    if (baseline !== undefined) writeFileSync(join(dir, "content-check.baseline.json"), baseline);
+    return dir;
+  };
+
+  // #2232: a warn-mode site's CI never goes red over the literal scan.
+  it.each([
+    ["a mode it does not know", { mode: "Warn" }, undefined],
+    ["a file that is not JSON", "{", undefined],
+    ["an unknown key", { mdoe: "warn" }, undefined],
+    [
+      "a baseline count of 0",
+      { mode: "warn" },
+      JSON.stringify({ version: 1, counts: { "src/a.svelte": { "copy\tHi": 0 } } }),
+    ],
+  ])("in Actions, %s is an error annotation and exit 0", async (_l, config, baseline) => {
+    const r = await run(broken(config, baseline), ACTIONS);
+    expect(r.code).toBe(0);
+    expect(r.output).toMatch(/^::error title=content-check did not run::content-check\./);
+  });
+
+  it.each([
+    ["an unknown key beside fail", { mode: "fail", mdoe: 1 }, undefined],
+    ["fail in another case", { mode: " Fail " }, undefined],
+    ["a broken baseline", { mode: "fail" }, "{"],
+  ])("a site that asked for fail mode still gets exit 2: %s", async (_l, config, baseline) => {
+    await expect(run(broken(config, baseline), ACTIONS)).rejects.toMatchObject({ exitCode: 2 });
+  });
+
+  it.each(["init", "writeBaseline", "all"])("--%s still gets exit 2 in Actions", async (flag) => {
+    await expect(run(broken("{"), { ...ACTIONS, [flag]: true })).rejects.toMatchObject({
+      exitCode: 2,
+    });
+  });
+
+  it("the privacy gate still fails a pull request into main", async () => {
+    const dir = broken({ mode: "Warn" });
+    mkdirSync(join(dir, "src/routes/privacy"), { recursive: true });
+    writeFileSync(join(dir, "src/routes/privacy/+page.svelte"), "<h1>{title}</h1>");
+    mkdirSync(join(dir, "src/lib"), { recursive: true });
+    writeFileSync(join(dir, "src/lib/site-config.json"), "{}");
+    const env = { GITHUB_ACTIONS: "true", GITHUB_BASE_REF: "main", GITHUB_HEAD_REF: "staging" };
+    const r = await run(dir, { env });
+    expect(r.code).toBe(1);
+    expect(r.output).toContain("title=Privacy policy placeholders");
+    writeFileSync(join(dir, "src/lib/site-config.json"), "{");
+    await expect(run(dir, { env })).rejects.toMatchObject({ exitCode: 2 });
+  });
+
   it("fails with exit code 2 instead of guessing", async () => {
     const dir = copyOf("clean");
     writeFileSync(join(dir, "content-check.baseline.json"), "{");

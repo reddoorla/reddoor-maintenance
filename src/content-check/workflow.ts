@@ -40,6 +40,7 @@ export function contentCheckWorkflow(version: string): string {
       `content-check: cannot pin the workflow to version ${version}, which has no content-check command; run --init from @reddoorla/maintenance@${FIRST_VERSION} or later`,
     );
   }
+  const pkg = `npx --yes --package=@reddoorla/maintenance@${version} -- reddoor-maint`;
   return `# Flags NEW hard-coded visitor-facing content (P1-120): words, images, video
 # IDs, links and contact facts written in code instead of coming from Prismic.
 # Managed by @reddoorla/maintenance (\`reddoor-maint content-check --init\`):
@@ -51,7 +52,10 @@ export function contentCheckWorkflow(version: string): string {
 name: content-check
 
 on:
+  # "edited" is the event a changed base branch sends: without it, a pull request
+  # retargeted to main keeps the result it had against staging (#2368).
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main, staging]
 
@@ -69,8 +73,29 @@ jobs:
         with:
           node-version: "24"
 
+      # npm being down says nothing about this site (#2232). Three tries, then a
+      # warning and no check, except where the check can block: in fail mode, and on
+      # a pull request into main, which the privacy gate reads (never Renovate's).
+      - name: Fetch the check
+        id: fetch
+        run: |
+          for wait in 10 30 0; do
+            if ${pkg} --version; then exit 0; fi
+            sleep "$wait"
+          done
+          why="npm could not supply @reddoorla/maintenance@${version}, so nothing was checked"
+          case "$GITHUB_HEAD_REF" in renovate/*) gated=false ;; *) gated=true ;; esac
+          if { [ "$GITHUB_BASE_REF" = main ] && [ "$gated" = true ]; } ||
+            grep -Eiqs '"mode"[[:space:]]*:[[:space:]]*"[[:space:]]*fail[[:space:]]*"' content-check.json; then
+            echo "::error title=content-check did not run::$why; re-run this job"
+            exit 1
+          fi
+          echo "::warning title=content-check did not run::$why"
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
+
       - name: Check for new hard-coded content
-        run: npx --yes --package=@reddoorla/maintenance@${version} -- reddoor-maint content-check
+        if: steps.fetch.outputs.skipped != 'true'
+        run: ${pkg} content-check
 `;
 }
 

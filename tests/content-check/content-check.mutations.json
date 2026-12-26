@@ -2751,5 +2751,214 @@
     "test": ["tests/content-check/privacy-gate.test.ts"],
     "expect": "red",
     "why": "review round 2 nit: the Renovate warning says \"it\" for one field and \"them\" for several"
+  },
+
+  {
+    "id": "config-error-red-in-warn",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "    if (!soft) throw err;",
+        "replace": "    throw err;"
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: a settings typo turns a warn-mode site's CI red"
+  },
+  {
+    "id": "config-error-soft-in-fail",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "      !opts.all &&\n      !asksForFailMode(cwd);",
+        "replace": "      !opts.all;"
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: fail mode stops being strict about a broken file"
+  },
+  {
+    "id": "config-error-soft-locally",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "      env.GITHUB_ACTIONS === \"true\" &&\n      !opts.init",
+        "replace": "      !opts.init"
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: a local run stops exiting 2"
+  },
+  {
+    "id": "config-error-soft-init",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "      !opts.init &&\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: --init passes over a file it could not read"
+  },
+  {
+    "id": "config-error-soft-write-baseline",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "      !opts.writeBaseline &&\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: --write-baseline says it passed and wrote nothing"
+  },
+  {
+    "id": "config-error-soft-all",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "      !opts.all &&\n      !asks",
+        "replace": "      !asks"
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: --all passes over a file it could not read"
+  },
+  {
+    "id": "config-error-drops-gate",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "    const gateFailed = await runPrivacyGate(cwd, env, lines);\n    return",
+        "replace": "    const gateFailed = false;\n    return"
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: a settings typo lets an unfilled privacy page into main"
+  },
+  {
+    "id": "fail-mode-case",
+    "edits": [
+      {
+        "file": "src/content-check/check.ts",
+        "find": "mode.trim().toLowerCase() === \"fail\"",
+        "replace": "mode === \"fail\""
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: \"Fail\" reads as warn"
+  },
+  {
+    "id": "npm-down-red-everywhere",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "          if { [ \"$GITHUB_BASE_REF\" = main ]",
+        "replace": "          if true || { [ \"$GITHUB_BASE_REF\" = main ]"
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: an npm outage reds a warn-mode site"
+  },
+  {
+    "id": "npm-down-green-into-main",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "[ \"$GITHUB_BASE_REF\" = main ] && [ \"$gated\" = true ]",
+        "replace": "false"
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: an npm outage lets a promotion past the privacy gate"
+  },
+  {
+    "id": "npm-down-holds-renovate",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "renovate/*) gated=false",
+        "replace": "renovate/*) gated=true"
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: an npm outage holds Renovate's pull requests"
+  },
+  {
+    "id": "npm-down-green-in-fail-mode",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "grep -Eiqs '",
+        "replace": "false && grep -Eiqs '"
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: an npm outage passes a fail-mode site"
+  },
+  {
+    "id": "npm-one-try",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "for wait in 10 30 0; do",
+        "replace": "for wait in 0; do"
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2232: one failed fetch is an outage"
+  },
+  {
+    "id": "no-edited-trigger",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": ", reopened, edited]",
+        "replace": ", reopened]"
+      }
+    ],
+    "test": ["tests/content-check/command.test.ts"],
+    "expect": "red",
+    "why": "#2368: a pull request retargeted to main keeps its staging result"
+  },
+  {
+    "id": "enum-value-is-a-type",
+    "edits": [
+      {
+        "file": "src/content-check/scan.ts",
+        "find": "      if (parent.type === \"TSEnumMember\" && key === \"initializer\") break;\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/content-check/scan.test.ts"],
+    "expect": "red",
+    "why": "#2233: an enum's strings are skipped as types"
+  },
+  {
+    "id": "enum-value-unnamed",
+    "edits": [
+      {
+        "file": "src/content-check/scan.ts",
+        "find": " ||\n        (parent.type === \"TSEnumMember\" && key === \"initializer\")\n      ) {",
+        "replace": "\n      ) {"
+      }
+    ],
+    "test": ["tests/content-check/scan.test.ts"],
+    "expect": "red",
+    "why": "#2233: an enum value has no name, so its words are never copy"
   }
 ]

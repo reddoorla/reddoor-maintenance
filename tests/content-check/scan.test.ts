@@ -1561,3 +1561,20 @@ export function safeHref(url, fallback) {
     ).toEqual([]);
   });
 });
+
+describe("a TypeScript enum's values (#2233)", () => {
+  it("are judged by the member's name, as an object's are by its key", () => {
+    const members = `title: "Hello world there", "cta": "Book a visit", A: "(208) 724-4034", B: "in-progress"`;
+    const asObject = ts(`const E = { ${members} };`);
+    expect(asObject.map(([, text]) => text)).toEqual([
+      "Hello world there",
+      "Book a visit",
+      "(208) 724-4034",
+    ]);
+    expect(ts(`export enum E { ${members.replaceAll(":", " =")} }`)).toEqual(asObject);
+  });
+
+  it("a type inside the enum's file is still no content", () => {
+    expect(ts(`type T = { title: "Hello world there" };`)).toEqual([]);
+  });
+});

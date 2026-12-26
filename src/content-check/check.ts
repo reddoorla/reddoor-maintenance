@@ -70,6 +70,19 @@ const ROUTE_FILE = /(?:^|\/)\+[^/]+$/;
 const isStringArray = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string");
 
+/** Whether a site asked for fail mode, read as far as a settings file that may not be
+ *  valid allows: `"Fail"` or a file with an unknown key still says so. False when nothing
+ *  can be read, since every site starts in warn mode (#2232). */
+export function asksForFailMode(cwd: string): boolean {
+  try {
+    const raw = JSON.parse(readFileSync(join(cwd, CONFIG_FILE), "utf8").replace(/^\uFEFF/, ""));
+    const mode = (raw as { mode?: unknown } | null)?.mode;
+    return typeof mode === "string" && mode.trim().toLowerCase() === "fail";
+  } catch {
+    return false;
+  }
+}
+
 export function readConfig(cwd: string): ContentCheckConfig {
   const path = join(cwd, CONFIG_FILE);
   const config: ContentCheckConfig = { mode: "warn", exempt: [], ignore: [], fallbackHelpers: [] };
