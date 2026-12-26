@@ -16,6 +16,10 @@ Landed with 25 issues of the cleanup's `maint-nightlies` package and the live-ru
 
 **Not done here.** The waiting-PR note is only in the audit's log when the row is otherwise clean, because the tracking issue copies gap lines. Making it a gap would red the row for a PR pushed a minute ago. #898 (Renovate's schedule) moved to the fleet package.
 
-**Honest accounting of the mutation run.** A first run of the re-pointed mutants ended in seconds with exit 0 at the outer shell: every one had been refused, because linked `node_modules` made the tree dirty. The rerun from a clean worktree is the one in the PR.
+**Two reviews of the hold rule, and one real miss each.** Round 2 found that the hold was still missed when a held branch was also the one failing to start; round 3 ran 568,420 made-up run lists against the last version and found wording only.
+
+**A clean merge was not a working one.** #2501 changed which night a run belongs to and added a list of the vitest commands workflows may run. Neither touched the same lines as this branch, and together they broke five tests here.
+
+**Honest accounting of the mutation run.** A first run of the re-pointed mutants ended in seconds with exit 0 at the outer shell: every one had been refused, because linked `node_modules` made the tree dirty. The rerun from a clean worktree is the one in the PR. It also had one survivor: no test held a night that looks like a date and is none. It has one now.
 
 Usage: see ledger, session_013FT5PC2o3GdUCCpYLM6agR
