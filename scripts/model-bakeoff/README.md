@@ -764,7 +764,7 @@ Around that:
 
 - `sessions.csv` takes listing fields (title, status, `updated_at`) from the newer listing or
   `get_session`, and `get_session` figures from the newer `get_session` reading. An empty field
-  never blanks a stored one. A session's `history` is `complete` while no stored result is newer than its newest complete read (`complete_through`), and the fullest `coverage` sticks. A reading that lacks a group of fields (no title, or no `get_session` cost) leaves that group, and its clock, as stored, so readings give the same table in any order.
+  never blanks a stored one. `tags` holds every tag any reading gave, joined with `;`: a tag taken off later stays. A session's `history` is `complete` while no stored result is newer than its newest complete read (`complete_through`), and the fullest `coverage` sticks. A reading that lacks a group of fields (no title, or no `get_session` cost) leaves that group, and its clock, as stored, so readings give the same table in any order.
 - `usage/events.jsonl` does the same for the `assistant-events` rows: one record per assistant
   message (`message_id`, session, the server's `agent_id`, `parent_tool_use_id` and `subagent_type`,
   model, time, usage, thinking and search counts; no text). A harvest adds to it as a union by
@@ -791,7 +791,9 @@ keeps the rows whose `as_of` falls in `[--since, --until)` (by default the 7 day
 prints, after one summary line with its times in Pacific:
 
 - **Cloud spend by model**: the `modelUsage` and `get_session-residual` rows, never the
-  `transcript` rows inside them.
+  `transcript` rows inside them. A line under the table gives the part spent by sessions tagged
+  `personal`, the operator's side projects (reddoorla/reddoor-workspace#4). A laptop session has
+  no tags and no cloud cost, so it is in neither part.
 - **The top 5 sessions by spend**: the sum of their runs in the window, with the title from
   `sessions.csv` and the hours from its `created_at` to the newest row's `as_of`.
 - **Main thread against subagents** by model, from `transcript` rows and `assistant-events` rows,
