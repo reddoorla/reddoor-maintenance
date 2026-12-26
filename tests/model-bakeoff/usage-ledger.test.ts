@@ -481,6 +481,46 @@ describe("harvestSessions", () => {
   });
 });
 
+describe("session tags", () => {
+  const listed = (updated_at: string, tags?: string[]) => ({
+    tool: "list_sessions",
+    input: {},
+    payload: { data: [{ id: "s1", updated_at, title: "T", ...(tags && { tags }) }] },
+    file: "f",
+    at: "",
+  });
+  const tagsOf = (st: Store) => st.sessions[0]!.tags;
+
+  it("keeps every tag any reading gave, in any order and however the harvests are split", () => {
+    // Tagging need not move updated_at, and the last reading has lost its tags.
+    const readings = [
+      listed(T(1), ["x"]),
+      listed(T(1), ["x", "personal"]),
+      getSession("s1", 3, T(5), { title: "T", tags: ["y"] }),
+      listed(T(9), []),
+      listed(T(9), [null, 1] as never),
+      listed(T(9), {} as never),
+      listed(T(9)),
+    ];
+    for (const calls of [readings, [...readings].reverse()]) {
+      expect(tagsOf(harvest(calls))).toBe("personal;x;y");
+      expect(tagsOf(calls.reduce((st, c) => harvest([c], st), empty))).toBe("personal;x;y");
+    }
+  });
+
+  it("fills them in on a session stored before the column", () => {
+    const { tags: _, ...before } = harvest([listed(T(1))]).sessions[0]!;
+    const store = { ...harvest([listed(T(1))]), sessions: [before] };
+    expect(tagsOf(harvest([listed(T(1), ["personal"])], store as never))).toBe("personal");
+  });
+
+  it("does not take one tag for two", () => {
+    expect(tagsOf(harvest([listed(T(1), ["not;personal", 'a "b", c'])]))).toBe(
+      'a "b", c;not,personal',
+    );
+  });
+});
+
 describe("finalize: the get_session residual", () => {
   const page = listEvents("s1", [rev(T(6), 4, { a: mu(4) })], { has_more: true });
 

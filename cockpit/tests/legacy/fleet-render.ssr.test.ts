@@ -852,7 +852,7 @@ describe("renderCockpitHtml — filter signals & all-clear", () => {
         status: "maintained",
         defaultBranchCi: "failing",
         searchConsoleOutcome: "no-property",
-        searchConsoleCheckedAt: "2026-06-01T09:00:00Z",
+        searchConsoleCheckedAt: "2026-06-11T09:00:00Z",
       }),
     ]);
     // #672 step 3: the verdict is on `/`; the pill and tags on the site's Sites row.

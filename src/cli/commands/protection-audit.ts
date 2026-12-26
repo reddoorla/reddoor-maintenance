@@ -74,7 +74,11 @@ export async function runProtectionAuditCommand(
   const covered = rows.filter((r) => r.status === "covered");
   const skipped = rows.filter((r) => r.status === "skipped");
 
-  const lines = rows.map((r) => `${r.status.toUpperCase().padEnd(7)} ${r.repo} — ${r.detail}`);
+  // One line per row: the nightly's grep would drop what a two-line `gh` error pushes down.
+  const lines = rows.map(
+    (r) =>
+      `${r.status.toUpperCase().padEnd(7)} ${r.repo} — ${r.detail.replace(/\s*[\r\n]+\s*/g, " ")}`,
+  );
 
   // The outcome metric rides in its OWN line prefixes and its OWN summary line.
   // The nightly workflow greps `^GAP` for the issue body, `^COVERED` for the

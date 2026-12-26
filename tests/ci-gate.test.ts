@@ -95,7 +95,7 @@ const INSTALL_FLAGS = [
  * exactly; any other vitest run is the suite. A test asserts each entry is still run.
  */
 const NAMED_VITEST_RUNS: Record<string, string> = {
-  "pnpm exec vitest run tests/audits/form-e2e-live-runner.test.ts --reporter=default --reporter=json --outputFile.json=form-e2e-control.json":
+  "pnpm exec vitest run tests/audits/form-e2e-live-runner/ --reporter=default --reporter=json --outputFile.json=form-e2e-control.json":
     "fleet-form-e2e.yml",
 };
 

@@ -517,11 +517,11 @@
     "edits": [
       {
         "file": "src/reports/ga/failover.ts",
-        "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
-        "replace": ".replace(/\\S+@\\S+/, \"<account>\")"
+        "find": "?#.!'])/gi",
+        "replace": "?#.!'])/i"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
     "expect": "red"
   },
   {
@@ -530,11 +530,11 @@
     "edits": [
       {
         "file": "src/reports/ga/failover.ts",
-        "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
-        "replace": ".replace(/\\S+@(?=\\S)/g, \"<account>\")"
+        "find": "(?:@|%40)(?:\\[[^\\]\\s]+\\]|[^\\s()<>[\\]{}\",;:=&/?#]*[^\\s()<>[\\]{}\",;:=&/?#.!'])/gi",
+        "replace": "(?:@|%40)/gi"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
     "expect": "red"
   },
   {
@@ -568,12 +568,12 @@
     "why": "A malformed key file's parse error is stored with the text it quoted (Group C)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
-        "find": "  if (e instanceof SyntaxError && /JSON/.test(e.message)) return \"GA key file unreadable\";\n",
-        "replace": ""
+        "file": "src/reports/ga/key.ts",
+        "find": "  } catch {\n    throw new Error(\"GA key file unreadable\");",
+        "replace": "  } catch (e) {\n    throw e;"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts"],
     "expect": "red"
   },
   {
@@ -608,8 +608,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/read.ts",
-        "find": "    searchAt: find((row) => {\n      const h = halves(row).search.value;\n      return h !== null && \"daily\" in h;\n    }),",
-        "replace": "    searchAt: find((row) => halves(row).visits.value !== null || halves(row).search.value !== null),"
+        "find": "searchAt: find((row) => halves(row).search.value !== null),",
+        "replace": "searchAt: find((row) => halves(row).visits.value !== null || halves(row).search.value !== null),"
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",
@@ -660,11 +660,11 @@
     "edits": [
       {
         "file": "src/reports/ga/failover.ts",
-        "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
-        "replace": ".replace(/@\\S+/g, \"<account>\")"
+        "find": "(?:\"[^\"\\r\\n]{1,64}\"|[^\\s()<>[\\]{}\",;:=&/?#]+)(?:@|%40)",
+        "replace": "(?:@|%40)"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
     "expect": "red"
   },
   {
@@ -673,11 +673,11 @@
     "edits": [
       {
         "file": "src/reports/ga/failover.ts",
-        "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
-        "replace": ".replace(/\\S+@[^\\s.]+/g, \"<account>\")"
+        "find": "(?:\\[[^\\]\\s]+\\]|[^\\s()<>[\\]{}\",;:=&/?#]*[^\\s()<>[\\]{}\",;:=&/?#.!'])/gi",
+        "replace": "[^\\s.]+/gi"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
     "expect": "red"
   },
   {
@@ -686,11 +686,11 @@
     "edits": [
       {
         "file": "src/reports/ga/failover.ts",
-        "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
-        "replace": ".replace(/\\S+@\\S+|\\S+\\.\\S+/g, \"<account>\")"
+        "find": "text.replace(ADDRESS, \"<account>\")",
+        "replace": "text.replace(ADDRESS, \"<account>\").replace(/\\S+\\.\\S+/g, \"<account>\")"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
     "expect": "red"
   },
   {
@@ -699,11 +699,11 @@
     "edits": [
       {
         "file": "src/fleet-daily/traffic.ts",
-        "find": "if (e instanceof SyntaxError && /JSON/.test(e.message)) return \"GA key file unreadable\";",
-        "replace": "if (e instanceof SyntaxError) return \"GA key file unreadable\";"
+        "find": "  const msg = e instanceof Error ?",
+        "replace": "  if (e instanceof SyntaxError) return \"GA key file unreadable\";\n  const msg = e instanceof Error ?"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts"],
     "expect": "red"
   },
   {
@@ -712,11 +712,11 @@
     "edits": [
       {
         "file": "src/fleet-daily/traffic.ts",
-        "find": "if (e instanceof SyntaxError && /JSON/.test(e.message)) return \"GA key file unreadable\";",
-        "replace": "if (e instanceof Error && /JSON/.test(e.message)) return \"GA key file unreadable\";"
+        "find": "  const msg = e instanceof Error ?",
+        "replace": "  if (e instanceof Error && /JSON/.test(e.message)) return \"GA key file unreadable\";\n  const msg = e instanceof Error ?"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts"],
     "expect": "red"
   },
   {
@@ -808,6 +808,58 @@
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2098-percent-form",
+    "why": "An address written a%40b.com is stored",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "+)(?:@|%40)",
+        "replace": "+)(?:@)"
+      }
+    ],
+    "test": ["tests/reports/ga/failover.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2098-dot-required",
+    "why": "An address with no dot in its host is stored",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "|[^\\s()<>[\\]{}\",;:=&/?#]*[^\\s()<>[\\]{}\",;:=&/?#.!'])/gi",
+        "replace": "|[^\\s()<>[\\]{}\",;:=&/?#]*\\.[^\\s()<>[\\]{}\",;:=&/?#.!']+)/gi"
+      }
+    ],
+    "test": ["tests/reports/ga/failover.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2098-quoted-name",
+    "why": "A quoted name is stored",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "(?:\"[^\"\\r\\n]{1,64}\"|",
+        "replace": "(?:"
+      }
+    ],
+    "test": ["tests/reports/ga/failover.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2098-bracket-host",
+    "why": "An address at a bracketed host is stored",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "(?:\\[[^\\]\\s]+\\]|",
+        "replace": "(?:"
+      }
+    ],
+    "test": ["tests/reports/ga/failover.test.ts"],
     "expect": "red"
   }
 ]

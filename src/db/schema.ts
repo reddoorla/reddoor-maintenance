@@ -193,6 +193,7 @@ export interface SiteHealthTable {
   broken_links: number | null;
   browser_checked_at: string | null;
   uptime_reachable: string | null;
+  uptime_unreachable: string | null;
   titles_meta_ok: string | null;
   smoke_ok: string | null;
   last_smoke_at: string | null;
@@ -351,7 +352,7 @@ export interface FleetDailyTable {
   written_at: string;
 }
 
-/** Migration 0078: the conductor run's real start, one row per night (src/fleet-daily/start.ts). */
+/** Migration 0079: the conductor run's real start, one row per night (src/fleet-daily/start.ts). */
 export interface NightlyStartsTable {
   /** The Pacific date of the night the run belongs to (`nightOf`). */
   night: string;

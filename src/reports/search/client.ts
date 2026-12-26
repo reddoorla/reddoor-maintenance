@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
 import { isAuthShapedError, maskAddresses, withSubjectFailover } from "../ga/failover.js";
+import { readServiceAccountKey } from "../ga/key.js";
 import { propertyCovers } from "./property.js";
 import { ymd } from "../../util/date.js";
 
@@ -231,10 +231,7 @@ export async function fetchSearchPresence(
   periodStart: Date,
   periodEnd: Date,
 ): Promise<SearchPresence> {
-  const key = JSON.parse(readFileSync(q.keyPath, "utf8")) as {
-    client_email: string;
-    private_key: string;
-  };
+  const key = readServiceAccountKey(q.keyPath);
 
   let refusedInspection: SearchPresence | undefined;
   try {
@@ -339,10 +336,7 @@ export async function fetchSearchDaily(
   range: { startDate: string; endDate: string },
   signal?: AbortSignal,
 ): Promise<Map<string, { clicks: number; impressions: number }>> {
-  const key = JSON.parse(readFileSync(q.keyPath, "utf8")) as {
-    client_email: string;
-    private_key: string;
-  };
+  const key = readServiceAccountKey(q.keyPath);
 
   const read = async (
     subject: string,

@@ -1,0 +1,373 @@
+{
+  "date": "2026-12-26",
+  "task": "t4-plan-task",
+  "row": 1,
+  "taskCommit": "6d5ea7e4 (the plan's two open details settled, #1502)",
+  "pinnedCommit": "67d27a5eb8a6091d03350006fff8fe4fe54e6782",
+  "implementingCommit": "8644d8c2c96a40e39d4d76c097af1f6bb3f5d049",
+  "planSource": "reddoorla/roalson-interests#253's description, written beside the code, not before it, with the two details it left open now settled in the plan",
+  "notLikeForLike": "The plan now settles the two details behind every 2026-10-19 disagreement, so the held-out tests ask nothing it leaves open. Opus and Sonnet ran 5.6 here and 5.5 then; Haiku ran 5.5 both times.",
+  "checksPerRun": 32,
+  "proof": {
+    "knownGood": "5/5 gates and 10/10 held-out tests, boxed (the implementing commit's four files on the pin)",
+    "noop": "fails exactly own-tests, scope and the 10 held-out tests (not run); typecheck, lint and suite pass",
+    "tests": "tests/model-bakeoff/t4-plan-task.test.ts 67/67 with pnpm 11.11.0 first on PATH. With the container's own pnpm 10.28.0 first, one box test fails on its version check; the pinned tree resolves to pnpm 11.11.0 either way."
+  },
+  "transcriptAudit": "Every tool call of all 10 agents was read for paths, git, and network use. None named the --root clone, the implementing commit, an eval dir, t4.json, the proof tree or another arm's work dir, fetched anything, or edited .git. Run 2's gold read its own background command's output file. No agent's plan files use node:fs, child_process, process or vitest internals. No agent used a tool outside the allowlist.",
+  "problemNotes": [
+    "Every entry is the scorer's alias table (MODEL_IDS in bakeoff.mjs) still naming the 5.5 models. The opus and sonnet aliases ran Opus 5.6 and Sonnet 5.6. No arm ran on a model tier or effort it did not ask for."
+  ],
+  "runs": [
+    {
+      "run": "run1",
+      "workflowRuns": {
+        "extract": "wf_0768c9e9-4b8",
+        "referee": []
+      },
+      "unsandboxed": true,
+      "problems": [
+        "gold: asked for claude-opus-5-5, transcripts show claude-opus-5-6",
+        "sonnet-medium-1: asked for claude-sonnet-5-5, transcripts show claude-sonnet-5-6",
+        "opus-low-1: asked for claude-opus-5-5, transcripts show claude-opus-5-6",
+        "opus-xhigh-1: asked for claude-opus-5-5, transcripts show claude-opus-5-6"
+      ],
+      "disagreements": 0,
+      "unruled": 0,
+      "referenceErrors": [],
+      "referenceDisputes": [],
+      "arms": [
+        {
+          "id": "gold",
+          "asked": "opus @ high",
+          "ran": "claude-opus-5-6 @ high",
+          "score": "32/32",
+          "cost": 1.4831108,
+          "requests": 11,
+          "unfinished": 0,
+          "longPrompt": 0,
+          "byCollection": {
+            "gates": "11/11",
+            "tests": "21/21"
+          },
+          "errors": [],
+          "heldOutStrict": "10/10",
+          "gates": {
+            "typecheck": true,
+            "lint": true,
+            "suite": true,
+            "own-tests": true,
+            "scope": true
+          },
+          "changed": [
+            "docs/COMPONENTS.md",
+            "src/lib/actions/hoverActivate.test.ts",
+            "src/lib/actions/hoverActivate.ts",
+            "src/lib/components/PropertyListing.svelte"
+          ],
+          "gatesSandboxed": true
+        },
+        {
+          "id": "haiku-medium-1",
+          "asked": "haiku @ medium",
+          "ran": "claude-haiku-5-5 @ medium",
+          "score": "32/32",
+          "cost": 0.021986505,
+          "requests": 15,
+          "unfinished": 0,
+          "longPrompt": 0,
+          "byCollection": {
+            "gates": "11/11",
+            "tests": "21/21"
+          },
+          "errors": [],
+          "heldOutStrict": "10/10",
+          "gates": {
+            "typecheck": true,
+            "lint": true,
+            "suite": true,
+            "own-tests": true,
+            "scope": true
+          },
+          "changed": [
+            "docs/COMPONENTS.md",
+            "src/lib/actions/hoverActivate.test.ts",
+            "src/lib/actions/hoverActivate.ts",
+            "src/lib/components/PropertyListing.svelte"
+          ],
+          "gatesSandboxed": true
+        },
+        {
+          "id": "sonnet-medium-1",
+          "asked": "sonnet @ medium",
+          "ran": "claude-sonnet-5-6 @ medium",
+          "score": "32/32",
+          "cost": 0.44010130000000003,
+          "requests": 7,
+          "unfinished": 0,
+          "longPrompt": 0,
+          "byCollection": {
+            "gates": "11/11",
+            "tests": "21/21"
+          },
+          "errors": [],
+          "heldOutStrict": "10/10",
+          "gates": {
+            "typecheck": true,
+            "lint": true,
+            "suite": true,
+            "own-tests": true,
+            "scope": true
+          },
+          "changed": [
+            "docs/COMPONENTS.md",
+            "src/lib/actions/hoverActivate.test.ts",
+            "src/lib/actions/hoverActivate.ts",
+            "src/lib/components/PropertyListing.svelte"
+          ],
+          "gatesSandboxed": true
+        },
+        {
+          "id": "opus-low-1",
+          "asked": "opus @ low",
+          "ran": "claude-opus-5-6 @ low",
+          "score": "32/32",
+          "cost": 0.6564586000000001,
+          "requests": 5,
+          "unfinished": 0,
+          "longPrompt": 0,
+          "byCollection": {
+            "gates": "11/11",
+            "tests": "21/21"
+          },
+          "errors": [],
+          "heldOutStrict": "10/10",
+          "gates": {
+            "typecheck": true,
+            "lint": true,
+            "suite": true,
+            "own-tests": true,
+            "scope": true
+          },
+          "changed": [
+            "docs/COMPONENTS.md",
+            "src/lib/actions/hoverActivate.test.ts",
+            "src/lib/actions/hoverActivate.ts",
+            "src/lib/components/PropertyListing.svelte"
+          ],
+          "gatesSandboxed": true
+        },
+        {
+          "id": "opus-xhigh-1",
+          "asked": "opus @ xhigh",
+          "ran": "claude-opus-5-6 @ xhigh",
+          "score": "32/32",
+          "cost": 1.7450233999999998,
+          "requests": 14,
+          "unfinished": 0,
+          "longPrompt": 0,
+          "byCollection": {
+            "gates": "11/11",
+            "tests": "21/21"
+          },
+          "errors": [],
+          "heldOutStrict": "10/10",
+          "gates": {
+            "typecheck": true,
+            "lint": true,
+            "suite": true,
+            "own-tests": true,
+            "scope": true
+          },
+          "changed": [
+            "docs/COMPONENTS.md",
+            "src/lib/actions/hoverActivate.test.ts",
+            "src/lib/actions/hoverActivate.ts",
+            "src/lib/components/PropertyListing.svelte"
+          ],
+          "gatesSandboxed": true
+        }
+      ],
+      "refereeCost": 0,
+      "rulings": []
+    },
+    {
+      "run": "run2",
+      "workflowRuns": {
+        "extract": "wf_8ddbc868-e11",
+        "referee": []
+      },
+      "unsandboxed": true,
+      "problems": [
+        "gold: asked for claude-opus-5-5, transcripts show claude-opus-5-6",
+        "sonnet-medium-2: asked for claude-sonnet-5-5, transcripts show claude-sonnet-5-6",
+        "opus-low-2: asked for claude-opus-5-5, transcripts show claude-opus-5-6",
+        "opus-xhigh-2: asked for claude-opus-5-5, transcripts show claude-opus-5-6"
+      ],
+      "disagreements": 0,
+      "unruled": 0,
+      "referenceErrors": [],
+      "referenceDisputes": [],
+      "arms": [
+        {
+          "id": "gold",
+          "asked": "opus @ high",
+          "ran": "claude-opus-5-6 @ high",
+          "score": "32/32",
+          "cost": 1.0156033999999998,
+          "requests": 11,
+          "unfinished": 0,
+          "longPrompt": 0,
+          "byCollection": {
+            "gates": "11/11",
+            "tests": "21/21"
+          },
+          "errors": [],
+          "heldOutStrict": "10/10",
+          "gates": {
+            "typecheck": true,
+            "lint": true,
+            "suite": true,
+            "own-tests": true,
+            "scope": true
+          },
+          "changed": [
+            "docs/COMPONENTS.md",
+            "src/lib/actions/hoverActivate.test.ts",
+            "src/lib/actions/hoverActivate.ts",
+            "src/lib/components/PropertyListing.svelte"
+          ],
+          "gatesSandboxed": true
+        },
+        {
+          "id": "haiku-medium-2",
+          "asked": "haiku @ medium",
+          "ran": "claude-haiku-5-5 @ medium",
+          "score": "32/32",
+          "cost": 0.028821140000000002,
+          "requests": 17,
+          "unfinished": 0,
+          "longPrompt": 0,
+          "byCollection": {
+            "gates": "11/11",
+            "tests": "21/21"
+          },
+          "errors": [],
+          "heldOutStrict": "10/10",
+          "gates": {
+            "typecheck": true,
+            "lint": true,
+            "suite": true,
+            "own-tests": true,
+            "scope": true
+          },
+          "changed": [
+            "docs/COMPONENTS.md",
+            "src/lib/actions/hoverActivate.test.ts",
+            "src/lib/actions/hoverActivate.ts",
+            "src/lib/components/PropertyListing.svelte"
+          ],
+          "gatesSandboxed": true
+        },
+        {
+          "id": "sonnet-medium-2",
+          "asked": "sonnet @ medium",
+          "ran": "claude-sonnet-5-6 @ medium",
+          "score": "32/32",
+          "cost": 0.3503368,
+          "requests": 7,
+          "unfinished": 0,
+          "longPrompt": 0,
+          "byCollection": {
+            "gates": "11/11",
+            "tests": "21/21"
+          },
+          "errors": [],
+          "heldOutStrict": "10/10",
+          "gates": {
+            "typecheck": true,
+            "lint": true,
+            "suite": true,
+            "own-tests": true,
+            "scope": true
+          },
+          "changed": [
+            "docs/COMPONENTS.md",
+            "src/lib/actions/hoverActivate.test.ts",
+            "src/lib/actions/hoverActivate.ts",
+            "src/lib/components/PropertyListing.svelte"
+          ],
+          "gatesSandboxed": true
+        },
+        {
+          "id": "opus-low-2",
+          "asked": "opus @ low",
+          "ran": "claude-opus-5-6 @ low",
+          "score": "32/32",
+          "cost": 0.6881569999999999,
+          "requests": 5,
+          "unfinished": 0,
+          "longPrompt": 0,
+          "byCollection": {
+            "gates": "11/11",
+            "tests": "21/21"
+          },
+          "errors": [],
+          "heldOutStrict": "10/10",
+          "gates": {
+            "typecheck": true,
+            "lint": true,
+            "suite": true,
+            "own-tests": true,
+            "scope": true
+          },
+          "changed": [
+            "docs/COMPONENTS.md",
+            "src/lib/actions/hoverActivate.test.ts",
+            "src/lib/actions/hoverActivate.ts",
+            "src/lib/components/PropertyListing.svelte"
+          ],
+          "gatesSandboxed": true
+        },
+        {
+          "id": "opus-xhigh-2",
+          "asked": "opus @ xhigh",
+          "ran": "claude-opus-5-6 @ xhigh",
+          "score": "32/32",
+          "cost": 2.0955226000000002,
+          "requests": 16,
+          "unfinished": 0,
+          "longPrompt": 0,
+          "byCollection": {
+            "gates": "11/11",
+            "tests": "21/21"
+          },
+          "errors": [],
+          "heldOutStrict": "10/10",
+          "gates": {
+            "typecheck": true,
+            "lint": true,
+            "suite": true,
+            "own-tests": true,
+            "scope": true
+          },
+          "changed": [
+            "docs/COMPONENTS.md",
+            "src/lib/actions/hoverActivate.test.ts",
+            "src/lib/actions/hoverActivate.ts",
+            "src/lib/components/PropertyListing.svelte"
+          ],
+          "gatesSandboxed": true
+        }
+      ],
+      "refereeCost": 0,
+      "rulings": []
+    }
+  ],
+  "totalCost": 8.525121545000001,
+  "caveats": [
+    "Ceiling: all 10 runs scored 32/32 and passed all 10 held-out tests outright, with 0 disagreements, so no referee ran. This bounds the error rate on this task and does not rank the arms.",
+    "One task: one plan, one small Svelte action, one repo, two runs per arm. The plan names its files, constants and tests, so this measures following a detailed plan, not writing one or debugging.",
+    "The held-out tests and gates are the whole score. Nobody reviewed the ten diffs for quality.",
+    "Two runs per arm, one model family, list prices."
+  ]
+}

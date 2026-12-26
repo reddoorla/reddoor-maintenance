@@ -48,7 +48,13 @@
         "replace": "settledPost !== null && settledPost.status() === 200\n"
       }
     ],
-    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "test": [
+      "tests/audits/form-e2e-live-runner/consent.test.ts",
+      "tests/audits/form-e2e-live-runner/marker-post.test.ts",
+      "tests/audits/form-e2e-live-runner/refusals.test.ts",
+      "tests/audits/form-e2e-live-runner/routes.test.ts",
+      "tests/audits/form-e2e-live-runner/verdict.test.ts"
+    ],
     "expect": "red"
   },
   {

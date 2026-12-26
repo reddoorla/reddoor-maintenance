@@ -15,7 +15,11 @@
       }
     ],
     "test": [
-      "tests/audits/form-e2e-live-runner.test.ts",
+      "tests/audits/form-e2e-live-runner/consent.test.ts",
+      "tests/audits/form-e2e-live-runner/marker-post.test.ts",
+      "tests/audits/form-e2e-live-runner/refusals.test.ts",
+      "tests/audits/form-e2e-live-runner/routes.test.ts",
+      "tests/audits/form-e2e-live-runner/verdict.test.ts",
       "tests/audits/form-e2e-runner-timing.test.ts"
     ],
     "expect": "red"
@@ -30,7 +34,13 @@
         "replace": "settledPost !== null && (settledPost.status() >= 400 || bodyFailure !== null);"
       }
     ],
-    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "test": [
+      "tests/audits/form-e2e-live-runner/consent.test.ts",
+      "tests/audits/form-e2e-live-runner/marker-post.test.ts",
+      "tests/audits/form-e2e-live-runner/refusals.test.ts",
+      "tests/audits/form-e2e-live-runner/routes.test.ts",
+      "tests/audits/form-e2e-live-runner/verdict.test.ts"
+    ],
     "expect": "red"
   },
   {
@@ -43,7 +53,13 @@
         "replace": "(settledPost === null || bodyFailure !== null);"
       }
     ],
-    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "test": [
+      "tests/audits/form-e2e-live-runner/consent.test.ts",
+      "tests/audits/form-e2e-live-runner/marker-post.test.ts",
+      "tests/audits/form-e2e-live-runner/refusals.test.ts",
+      "tests/audits/form-e2e-live-runner/routes.test.ts",
+      "tests/audits/form-e2e-live-runner/verdict.test.ts"
+    ],
     "expect": "red"
   },
   {
@@ -56,7 +72,13 @@
         "replace": "ok && !postAfterStatus && (settledPost === null ||"
       }
     ],
-    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "test": [
+      "tests/audits/form-e2e-live-runner/consent.test.ts",
+      "tests/audits/form-e2e-live-runner/marker-post.test.ts",
+      "tests/audits/form-e2e-live-runner/refusals.test.ts",
+      "tests/audits/form-e2e-live-runner/routes.test.ts",
+      "tests/audits/form-e2e-live-runner/verdict.test.ts"
+    ],
     "expect": "red"
   },
   {
@@ -69,7 +91,14 @@
         "replace": "? true"
       }
     ],
-    "test": ["tests/audits/form-e2e.test.ts", "tests/audits/form-e2e-live-runner.test.ts"],
+    "test": [
+      "tests/audits/form-e2e.test.ts",
+      "tests/audits/form-e2e-live-runner/consent.test.ts",
+      "tests/audits/form-e2e-live-runner/marker-post.test.ts",
+      "tests/audits/form-e2e-live-runner/refusals.test.ts",
+      "tests/audits/form-e2e-live-runner/routes.test.ts",
+      "tests/audits/form-e2e-live-runner/verdict.test.ts"
+    ],
     "expect": "red"
   },
   {
@@ -82,7 +111,13 @@
         "replace": "void 0;"
       }
     ],
-    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "test": [
+      "tests/audits/form-e2e-live-runner/consent.test.ts",
+      "tests/audits/form-e2e-live-runner/marker-post.test.ts",
+      "tests/audits/form-e2e-live-runner/refusals.test.ts",
+      "tests/audits/form-e2e-live-runner/routes.test.ts",
+      "tests/audits/form-e2e-live-runner/verdict.test.ts"
+    ],
     "expect": "red"
   }
 ]

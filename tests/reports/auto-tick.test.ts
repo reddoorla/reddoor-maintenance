@@ -442,6 +442,16 @@ describe("autoTickChecklist — Deploy & Function Health evidence", () => {
     expect(e.note).toMatch(/build ready/i);
   });
 
+  it("reads a ready build in any letter case, as the other readers do (#1926)", () => {
+    const site = makeWebsiteRow({
+      deployStatus: "Ready",
+      deployCheckedAt: FRESH,
+      functionHealth: "pass",
+      functionHealthCheckedAt: FRESH,
+    });
+    expect(autoTickChecklist(site, "Maintenance", NOW, signals()).get(DEPLOY)!.result).toBe("pass");
+  });
+
   it("fails when the build is not ready", () => {
     const site = makeWebsiteRow({
       deployStatus: "error",

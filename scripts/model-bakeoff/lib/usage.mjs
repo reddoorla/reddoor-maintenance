@@ -39,6 +39,7 @@ export const SESSION_COLUMNS = Object.freeze([
   "created_at",
   "updated_at",
   "title",
+  "tags",
   "origin",
   "environment",
   "status",
@@ -821,10 +822,27 @@ const COVERAGE = { "": 0, "not-read": 0, "no-result": 1, "no-server-usage": 2, m
 
 /**
  * One harvest's sessions table. A session's fields come, one by one, from whichever of its
- * listing and its get_session reading is newer (`updated_at`); its usage figures from
+ * listing and its get_session reading is newer (`updated_at`), its tags from every reading; its usage figures from
  * get_session; `coverage`, `history` and `complete_through` from its list_events pages.
  */
 export function harvestSessions(calls) {
+  const tags = new Map();
+  for (const { tool, payload: p } of calls) {
+    if (!p || p.error) continue;
+    const read = tool === "list_sessions" ? (p.data ?? []) : tool === "get_session" ? [p] : [];
+    for (const s of read)
+      tags.set(
+        s.id,
+        unionTags(
+          tags.get(s.id),
+          [s.tags]
+            .flat()
+            .filter((t) => typeof t === "string")
+            .map((t) => t.replaceAll(";", ","))
+            .join(";"),
+        ),
+      );
+  }
   const listed = new Map(listedSessions(calls).map((s) => [s.id, s]));
   const got = new Map();
   const pages = new Map();
@@ -857,6 +875,7 @@ export function harvestSessions(calls) {
       created_at: newerOf("created_at"),
       updated_at: newerOf("updated_at"),
       title: newerOf("title"),
+      tags: tags.get(id) ?? "",
       origin: newerOf("origin"),
       environment: newerOf("environment_kind"),
       status: newerOf("session_status"),
@@ -878,6 +897,13 @@ export function harvestSessions(calls) {
   }
   return out;
 }
+
+/**
+ * Every tag either `;`-joined list has, sorted. Tagging may not move a session's `updated_at`, so
+ * no reading can be called the newer one; a union is the same in any order of harvests.
+ */
+const unionTags = (a, b) =>
+  [...new Set([a, b].flatMap((t) => String(t ?? "").split(";")).filter(Boolean))].sort().join(";");
 
 const META = ["created_at", "updated_at", "title", "origin", "environment", "status"];
 const READ = [
@@ -915,6 +941,7 @@ export function mergeSessions(stored, incoming) {
       ...old,
       ...s,
       ...group(old, s, META, (x) => has(x.title), "updated_at"),
+      tags: unionTags(old.tags, s.tags),
       ...group(old, s, READ, (x) => has(x.get_session_cost_usd), "cost_read_at"),
       // The newest get_session reading of any kind, which `stale` compares with the listing.
       read_updated_at:
@@ -1185,6 +1212,19 @@ export function weeklyReport({ rows, sessions }, opts = {}) {
     .sort((a, b) => b.cost_usd - a.cost_usd || (a.session_id < b.session_id ? -1 : 1))
     .slice(0, 5);
 
+  // A side project's session tags itself `personal` (its own home base says so).
+  const personalRows = cloudRows.filter((r) =>
+    String(info.get(r.session_id)?.tags ?? "")
+      .split(";")
+      .includes("personal"),
+  );
+  const personalCost = personalRows.reduce((n, r) => n + Number(r.cost_usd), 0);
+  const personal = {
+    cost_usd: personalCost,
+    share: total ? personalCost / total : 0,
+    sessions: new Set(personalRows.map((r) => r.session_id)).size,
+  };
+
   const split = inWindow.filter((r) => SPLIT_SOURCES.has(r.source));
   const isMain = (r) => r.agent_id === "main";
   const agentsByModel = [...groupBy(split, (r) => r.model)]
@@ -1269,7 +1309,7 @@ export function weeklyReport({ rows, sessions }, opts = {}) {
   return {
     since,
     until,
-    cloud: { total, byModel, opusShare: total ? opusCloud / total : 0 },
+    cloud: { total, byModel, opusShare: total ? opusCloud / total : 0, personal },
     top,
     agents: {
       byModel: agentsByModel,
@@ -1335,6 +1375,10 @@ export function formatReport(r) {
     "|---|---|---|",
     ...r.cloud.byModel.map((m) => `| ${m.model} | ${usd(m.cost_usd)} | ${pct(m.share)} |`),
     `| **total** | ${usd(r.cloud.total)} | |`,
+    "",
+    r.cloud.personal.sessions
+      ? `Personal side projects (${count(r.cloud.personal.sessions, "session")} tagged \`personal\`): ${usd(r.cloud.personal.cost_usd)} of that total, ${pct(r.cloud.personal.share)}. Reddoor: ${usd(r.cloud.total - r.cloud.personal.cost_usd)}.`
+      : "No spend here by a session tagged `personal`.",
     "",
     "Top 5 sessions by spend (the sum of their runs in the window; hours from created_at to as_of):",
     "",

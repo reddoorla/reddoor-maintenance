@@ -554,3 +554,35 @@ describe("usage-ledger.mjs mcp over assistant-event pages with no transcript", (
     );
   });
 });
+
+describe("personal side projects", () => {
+  const r3 = [
+    row("sA", "modelUsage", OPUS, 6, "2026-01-10T06:00:00Z"),
+    row("sA", "transcript", OPUS, 5, "2026-01-10T06:00:00Z"),
+    row("sB", "get_session-residual", "(unattributed)", 2, "2026-01-10T06:00:00Z"),
+    row("sC", "modelUsage", HAIKU, 12, "2026-01-12T06:00:00Z"),
+    row("sD", "modelUsage", OPUS, 90, "2026-02-01T00:00:00Z"),
+  ];
+  const tagged = (tags: Record<string, string>) =>
+    weeklyReport(
+      {
+        rows: r3,
+        sessions: sessions.map((s) => ({ ...s, tags: tags[String(s.session_id)] ?? "" })),
+      },
+      { since, until },
+    );
+
+  it("splits the cloud total by the personal tag, whole tags only, in the window only", () => {
+    const r = tagged({ sA: "personal", sB: "x;personal", sC: "personal-site", sD: "personal" });
+    expect(r.cloud.personal).toEqual({ cost_usd: 8, share: 0.4, sessions: 2 });
+    expect(formatReport(r).split("\n")).toContain(
+      "Personal side projects (2 sessions tagged `personal`): $8.00 of that total, 40%. Reddoor: $12.00.",
+    );
+  });
+
+  it("says so when none is tagged", () => {
+    const r = tagged({});
+    expect(r.cloud.personal).toEqual({ cost_usd: 0, share: 0, sessions: 0 });
+    expect(formatReport(r)).toContain("No spend here by a session tagged `personal`.");
+  });
+});

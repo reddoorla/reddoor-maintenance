@@ -936,11 +936,17 @@ export const MIGRATIONS: Migration[] = [
     sql: `ALTER TABLE reports ADD COLUMN work_done TEXT;`,
   },
   {
+    // #1816: the sampled pages behind a failed uptime_reachable, as the browser audit's
+    // note shows them, so the alarm names the page. Add-only.
+    id: "0078_site_health_uptime_unreachable",
+    sql: `ALTER TABLE site_health ADD COLUMN uptime_unreachable TEXT;`,
+  },
+  {
     // The run's real start, recorded by .github/workflows/fleet-nightly-start.yml from the
     // conductor run's own record, so the nightly bar reads when a fallback run actually
     // began (#2087). One row per night, the newest start kept. Counted by cockpit_version
     // (the overview reads it), so its triggers come in the same migration, as 0049's do.
-    id: "0078_nightly_starts",
+    id: "0079_nightly_starts",
     sql: [
       `CREATE TABLE IF NOT EXISTS nightly_starts (
         night TEXT PRIMARY KEY,

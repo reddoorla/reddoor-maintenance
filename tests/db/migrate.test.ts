@@ -83,7 +83,8 @@ describe("runMigrations", () => {
       "0075_site_health_registration_checked_at",
       "0076_site_health_registration_domain",
       "0077_reports_work_done",
-      "0078_nightly_starts",
+      "0078_site_health_uptime_unreachable",
+      "0079_nightly_starts",
     ]);
     const tables = await client.execute(
       "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
@@ -178,7 +179,8 @@ describe("runMigrations", () => {
       "0075_site_health_registration_checked_at",
       "0076_site_health_registration_domain",
       "0077_reports_work_done",
-      "0078_nightly_starts",
+      "0078_site_health_uptime_unreachable",
+      "0079_nightly_starts",
     ]);
   });
 
@@ -277,7 +279,8 @@ describe("runMigrations", () => {
       "0075_site_health_registration_checked_at",
       "0076_site_health_registration_domain",
       "0077_reports_work_done",
-      "0078_nightly_starts",
+      "0078_site_health_uptime_unreachable",
+      "0079_nightly_starts",
     ]);
   });
 
@@ -379,7 +382,8 @@ describe("runMigrations", () => {
       "0075_site_health_registration_checked_at",
       "0076_site_health_registration_domain",
       "0077_reports_work_done",
-      "0078_nightly_starts",
+      "0078_site_health_uptime_unreachable",
+      "0079_nightly_starts",
     ]);
   });
 });

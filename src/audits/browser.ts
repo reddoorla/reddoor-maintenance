@@ -2,6 +2,7 @@ import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import type { AuditResult } from "../types.js";
 import type { AuditContext } from "./util/inject.js";
 import { siteLabel } from "../util/site.js";
+import { firstOf } from "./browser-fields.js";
 import { launchBrowser } from "../util/analytics-block.js";
 import {
   discoverRoutes,
@@ -734,8 +735,6 @@ export function summarizeBrowser(
     .join(", ");
   // Surface the first offenders right in the note (full lists ride in details/unreachableUrls +
   // details/titleMetaProblems) so the evidence line answers "which url?" without a JSON dig.
-  const firstOf = (xs: string[], n: number) =>
-    xs.slice(0, n).join("; ") + (xs.length > n ? ` (+${xs.length - n} more)` : "");
   const note =
     `${routes.length} routes (${families}); ` +
     `desktop ${engines.join("/") || "—"}; mobile ${devices.join("/") || "—"}; ` +

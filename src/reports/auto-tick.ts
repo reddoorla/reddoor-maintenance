@@ -5,6 +5,7 @@ import { propertyCovers } from "./search/property.js";
 import { checklistFor } from "./checklist.js";
 import { searchConsoleOptedOut } from "../fleet/opt-outs.js";
 import { isNetlifyAppUrl } from "../util/url.js";
+import { isReadyState } from "../audits/netlify-deploy.js";
 
 /** A persisted audit signal is only trusted within this window — a stale "pass" degrades to
  *  "unknown" (no tick). Matches the github-signals staleness convention (~3 days). */
@@ -280,7 +281,7 @@ function deployEvidence(site: WebsiteRow, now: Date): EvidenceRecord | null {
       note: "Deploy/function-health check is stale (>3d)",
     };
   }
-  const ready = site.deployStatus === "ready";
+  const ready = isReadyState(site.deployStatus);
   const fnOk = site.functionHealth === "pass";
   if (ready && fnOk) {
     return {

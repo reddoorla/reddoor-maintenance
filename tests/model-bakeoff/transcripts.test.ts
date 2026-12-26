@@ -259,13 +259,13 @@ describe("forbiddenCommand", () => {
 
 describe("verifyRan", () => {
   const ran = collected(
-    [user("(BAKEOFF-ARM: a)"), assistant("m", [output({})], "xhigh", "claude-opus-5-5")].join("\n"),
+    [user("(BAKEOFF-ARM: a)"), assistant("m", [output({})], "xhigh", "claude-opus-5-6")].join("\n"),
   );
 
   it("reports a model or an effort the transcripts contradict", () => {
     expect(verifyRan({ id: "a", model: "opus", effort: "xhigh" }, ran)).toEqual([]);
     expect(verifyRan({ id: "a", model: "haiku", effort: "low" }, ran)).toEqual([
-      "a: asked for claude-haiku-5-5, transcripts show claude-opus-5-5",
+      "a: asked for claude-haiku-5-5, transcripts show claude-opus-5-6",
       "a: asked for effort low, transcripts show xhigh",
     ]);
   });
@@ -296,11 +296,11 @@ describe("verifyRan", () => {
     const ref = collected(
       [
         user("(BAKEOFF-REFEREE: r1-1)"),
-        assistant("m", [output({ rulings: [] })], "xhigh", "claude-sonnet-5-5"),
+        assistant("m", [output({ rulings: [] })], "xhigh", "claude-sonnet-5-6"),
       ].join("\n"),
     );
     expect(verifyRan(REFEREE, ref)).toEqual([
-      "referee:r1-1: asked for claude-opus-5-5, transcripts show claude-sonnet-5-5",
+      "referee:r1-1: asked for claude-opus-5-6, transcripts show claude-sonnet-5-6",
       "referee:r1-1: asked for effort high, transcripts show xhigh",
     ]);
   });
@@ -329,7 +329,7 @@ describe("collecting several rounds", () => {
       ...readAgentTranscript(
         [
           user(prompt(dir, `/r/work/referee-${id}`, `BAKEOFF-REFEREE: ${id}`)),
-          assistant("m", [output({ rulings: [{ id: ruling }] })], "high", "claude-opus-5-5"),
+          assistant("m", [output({ rulings: [{ id: ruling }] })], "high", "claude-opus-5-6"),
         ].join("\n"),
       ),
       transcript,
@@ -393,7 +393,7 @@ describe("collecting several rounds", () => {
 describe("a referee chunk that returned nothing", () => {
   it("stops counting once no disagreement is left unruled", () => {
     const empty = collected(
-      [user("(BAKEOFF-REFEREE: r1-1)"), assistant("m", [], "high", "claude-opus-5-5")].join("\n"),
+      [user("(BAKEOFF-REFEREE: r1-1)"), assistant("m", [], "high", "claude-opus-5-6")].join("\n"),
     );
     expect(verifyRan(REFEREE, empty)).toEqual(["referee:r1-1: no accepted structured output"]);
     expect(verifyRan(REFEREE, empty, undefined, { needOutput: false })).toEqual([]);

@@ -3,6 +3,7 @@ import type { Collection } from "../lib/score.mjs";
 export const id: string;
 export const title: string;
 export const row: number;
+export const secrets: string[];
 export const sources: { from: string; match: RegExp; to: string }[];
 export const collections: Collection[];
 export const schema: Record<string, unknown>;
