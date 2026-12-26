@@ -350,6 +350,21 @@ describe("staging-sync prepare", () => {
     expect(git(dir, "branch", "--list", "staging-sync/*")).toBe("");
   });
 
+  it("a file that is a folder on staging is named the same whatever main's sha is", async () => {
+    const dir = site({ b: "main\n" }, {});
+    git(dir, "checkout", "-q", "staging");
+    mkdirSync(join(dir, "b"));
+    writeFileSync(join(dir, "b", "index.txt"), "staging\n");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "a folder");
+    git(dir, "update-ref", "refs/remotes/origin/staging", "staging");
+    git(dir, "checkout", "-q", "main");
+    expect(await prep(dir)).toEqual({
+      outcome: "conflict",
+      detail: "main and staging conflict in: b",
+    });
+  });
+
   it("a lockfile that went backwards is a person's, like a conflict", async () => {
     const regressed = { name: "cookie", side: "staging", had: "2.0.2", merged: "2.0.1" };
     const s = await prepare({

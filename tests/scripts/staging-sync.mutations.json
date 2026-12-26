@@ -349,5 +349,18 @@
     ],
     "test": "tests/scripts/staging-sync.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "M31-sha-in-a-path",
+    "why": "round 5: a file/folder conflict is a new reason on every push",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "f.replace(/~[0-9a-f]{40}$/, \"\")",
+        "replace": "f"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
   }
 ]

@@ -60,11 +60,14 @@ export async function prepare({ dir, branch, bringMain }) {
       return { outcome: "synced" };
     case "made":
       return { outcome: "made", branch, sha: r.sha, main: r.main, staging: r.staging };
-    case "conflict":
+    case "conflict": {
+      // Where one side has a folder of the same name, git calls main's file `<path>~<main's sha>`.
+      const files = r.files.map((f) => f.replace(/~[0-9a-f]{40}$/, ""));
       return {
         outcome: "conflict",
-        detail: `main and staging conflict in: ${r.files.join(", ")}`,
+        detail: `main and staging conflict in: ${files.join(", ")}`,
       };
+    }
     case "regressed":
       return {
         outcome: "conflict",
@@ -253,9 +256,8 @@ export async function report({
     ]);
     log(`opened #${made.number}`);
   } else {
-    // Always the latest run in the body. A comment, which notifies, only when it fails in another
-    // way or the conflict is another one: any other detail names a PR, a sha or a path that
-    // differs on every run.
+    // Always the latest run in the body. A comment, which notifies, only when the kind of failure
+    // changes or the conflict is another one: any other detail can differ on every run.
     const was = (issue.body ?? "").replaceAll("\r", "");
     const same = was.includes(head) && (outcome !== "conflict" || was.includes(block));
     await api(ctx, `issues/${issue.number}`, ["--method", "PATCH", "-f", `body=${body}`]);
