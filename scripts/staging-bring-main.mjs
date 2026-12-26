@@ -460,8 +460,14 @@ function byLine(pkgs) {
  * still has that importer (same role, pnpm 12's env or the project, and path) or package
  * snapshot (the same peer variant, else all variants of that `name@version`), what it resolves
  * the name to now must be at least the side's version. A dependent the merged lockfile no
- * longer has says nothing (nothing depends on that copy now: `cssesc` once
- * `postcss-selector-parser` 7.2.0 dropped it). Not a regression either: a version the merged
+ * longer has is looked up in its line: the newer copies there, else the newest lower copy (a
+ * put-back, held to the side's major), and says nothing when no copy is left in its line (nothing
+ * depends on that copy now: `cssesc` once `postcss-selector-parser` 7.2.0 dropped it). A
+ * dependency that drops a major under a bumped dependent is a regression unless an override names
+ * the package, or the alias key the dependent gave it, in either lockfile. A resolution the side
+ * already held under that same copy of the dependent is kept by the merge, so it is not listed.
+ * A put-back reached only through a dependent the merge put back is listed only beside that
+ * dependent. Not a regression either: a version the merged
  * importer's own range rejects (P1-106 moved `@types/node` from 25 to 24 on purpose), or one an override (not scoped under a parent) whose selector
  * covers it pins lower. Peer edges are skipped: a peer follows the site's own choice, which its
  * importer edge checks. A version with no dependent on record (a lockfile with no snapshots, or
@@ -530,6 +536,11 @@ export function lockfileRegressions(merged, sides) {
                 const [dep, depVersion] = splitKey(p.base);
                 if (!parseVersion(depVersion)) continue;
                 const copies = m.copies.get(dep) ?? [];
+                const overridden = [name, p.key].some((k) => m.names.has(k) || g.names.has(k));
+                // a line change is a range change, except down a major when no override names the
+                // dependency under its package or its edge's key: a dependent whose range spans two
+                // majors may truly ask for the lower one, and the refusal says so (#2025). A resolution
+                // the side already held under this same copy was kept by the merge, so it is no put-back.
                 got = copies
                   .filter(
                     (v) =>
@@ -537,15 +548,14 @@ export function lockfileRegressions(merged, sides) {
                       lineOf(v) === lineOf(depVersion) &&
                       compareVersions(v, depVersion) > 0,
                   )
-                  .flatMap((v) => m.deps.get(`~${dep}@${v}`)?.get(at) ?? [])
-                  // a line change is a range change, except down a major when no override names the
-                  // dependency: a dependent whose range spans two majors may truly ask for the lower
-                  // one, and the refusal says so (#2025)
-                  .filter(
-                    (v) =>
-                      lineOf(v) === lineOf(had) ||
-                      (majorOf(v) < majorOf(had) && !m.names.has(name) && !g.names.has(name)),
-                  );
+                  .flatMap((v) => {
+                    const held = g.deps.get(`~${dep}@${v}`)?.get(at) ?? [];
+                    return (m.deps.get(`~${dep}@${v}`)?.get(at) ?? []).filter(
+                      (x) =>
+                        lineOf(x) === lineOf(had) ||
+                        (majorOf(x) < majorOf(had) && !overridden && !held.includes(x)),
+                    );
+                  });
                 // the dependent was itself put back (rolldown 1.3.0 became 1.2.16 on 2026-11-10,
                 // with its own dependency one minor lower): the merged copy in its line that
                 // replaced it is what its dependency is held to, within the side's major

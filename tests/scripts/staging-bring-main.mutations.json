@@ -213,8 +213,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "...RESOLUTION_INPUTS]).code !== 0",
-        "replace": "...RESOLUTION_INPUTS]).code !== 0 && false"
+        "find": "          if (differ.length) {\n",
+        "replace": "          if (false && differ.length) {\n"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -304,8 +304,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": " && !PARENT.test(key)",
-        "replace": ""
+        "find": "        if (!PARENT.test(key)) {\n",
+        "replace": "        if (true) {\n"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -486,8 +486,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "                      lineOf(v) === lineOf(depVersion) &&\n",
-        "replace": ""
+        "find": "                      parseVersion(v) &&\n                      lineOf(v) === lineOf(depVersion) &&\n                      compareVersions(v, depVersion) > 0,\n",
+        "replace": "                      parseVersion(v) &&\n                      compareVersions(v, depVersion) > 0,\n"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -530,8 +530,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "                  .filter((v) => lineOf(v) === lineOf(had));\n",
-        "replace": "                  .filter(Boolean);\n"
+        "find": "                        lineOf(x) === lineOf(had) ||\n                        (majorOf(x) < majorOf(had) && !overridden && !held.includes(x)),\n",
+        "replace": "                        true,\n"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -660,8 +660,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "          `${describeRegressions(r.regressions)}. ${tried} A put-back may be a dependent that pins an older ` +\n          \"patch on purpose: a v9 lockfile records no ranges for a transitive dependent, so this cannot tell \" +\n          \"that from a put-back here, and each one is checked by hand with the runbook's exit-2 steps. \" +\n          \"Nothing was made; this lockfile is a human's \" +\n",
-        "replace": "          `${describeRegressions(r.regressions)}. ${tried} Nothing was made; this lockfile is a human's ` +\n"
+        "find": "          `${describeRegressions(r.regressions)}. ${tried} A put-back may be a dependent that pins an older ` +\n          \"patch on purpose: a v9 lockfile records no ranges for a transitive dependent, so this cannot tell \" +\n          \"that from a put-back here, and each one is checked by hand with the runbook's exit-2 steps. \" +\n",
+        "replace": "          `${describeRegressions(r.regressions)}. ${tried} ` +\n"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -673,7 +673,7 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "(majorOf(v) < majorOf(had) && !m.names.has(name) && !g.names.has(name))",
+        "find": "(majorOf(x) < majorOf(had) && !overridden && !held.includes(x))",
         "replace": "false"
       }
     ],
@@ -686,8 +686,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "!m.names.has(name) && !g.names.has(name)",
-        "replace": "true"
+        "find": "const overridden = [name, p.key].some((k) => m.names.has(k) || g.names.has(k));",
+        "replace": "const overridden = false;"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -712,8 +712,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "!m.names.has(name) && !g.names.has(name)",
-        "replace": "!m.names.has(name)"
+        "find": "[name, p.key].some((k) => m.names.has(k) || g.names.has(k))",
+        "replace": "[name, p.key].some((k) => m.names.has(k))"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -738,8 +738,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "(majorOf(v) < majorOf(had) && !m.names.has(name) && !g.names.has(name))",
-        "replace": "(compareVersions(v, had) < 0 && !m.names.has(name) && !g.names.has(name))"
+        "find": "(majorOf(x) < majorOf(had) && !overridden && !held.includes(x))",
+        "replace": "(compareVersions(x, had) < 0 && !overridden && !held.includes(x))"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -792,6 +792,71 @@
         "file": "scripts/staging-bring-main.mjs",
         "find": "            \"-z\",\n",
         "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M67-side-held-skip-removed",
+    "why": "the lower-major arm lists a resolution the side already held under the same copy of the dependent (round 2: staging's dep 1.0.1 > lib 1.9.0 read as a put-back)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "!overridden && !held.includes(x))",
+        "replace": "!overridden)"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M68-edge-key-not-seen",
+    "why": "an override that names only the package, not the alias key the dependent gave it, does not exempt a lower major (round 2)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "const overridden = [name, p.key].some(",
+        "replace": "const overridden = [name].some("
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M69-fixed-point-removed",
+    "why": "the nested listing makes one pass, so a put-back under a leaf listed before its dependent is missed (round 2)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "      out.set(key, { name: c.name, side: c.side, had: c.had, merged: c.merged });\n      grew = true;\n",
+        "replace": "      out.set(key, { name: c.name, side: c.side, had: c.had, merged: c.merged });\n"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M70-nested-pinnedBy-removed",
+    "why": "a nested put-back an override pins lower is listed anyway (round 2)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "      if (pinnedBy(c.name, c.had)) continue;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M71-nested-first-merged-kept",
+    "why": "a package reached through two put-back dependents keeps the first merged copy, not the lowest (round 2)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "if (compareVersions(to, c.merged) < 0) c.merged = to;",
+        "replace": "c.merged = c.merged;"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
