@@ -42,6 +42,7 @@ import {
   ageLabel,
   daysBetween,
   decideDigestSend,
+  carriedByLastMail,
   digestChanges,
   nextSent,
   LIGHTHOUSE_WORSE_POINTS,
@@ -312,21 +313,25 @@ function digestSubjectSuffix(input: Parameters<typeof digestSubject>[0]): string
 }
 
 /** P1-78d: the badge says what is news in THIS email, against what the last mail
- *  carried (`changes`, from the send log). Only a standing item is re-badged: a badge
- *  the snapshot set (NEW after a gap, WORSE) stands. An unread log (none stored, or a
- *  failed read) says nothing about what was mailed, so every badge stands. A new ask
- *  under a key (`key#ask`) is news too, as the subject counts it (`touchedBy`). */
+ *  carried (`changes`, from the send log). A new ask under a key (`key#ask`) is news too,
+ *  as the subject counts it (`touchedBy`). The snapshot compares with last night, mailed
+ *  or not, so its own NEW or WORSE is dropped where the last mail carried the item at
+ *  least as bad as it is now (`carried`, #1776), and stands anywhere else: worse than the
+ *  last mail said, or left out of it. An unread log (none stored, corrupt, or a failed
+ *  read) says nothing about what was mailed, so every badge stands. */
 export function badgeFromSendLog(
   items: readonly AttentionItem[],
   changes: { added: readonly string[]; worse: readonly string[] },
+  carried: ReadonlySet<string>,
   logRead: boolean,
 ): AttentionItem[] {
+  if (!logRead) return [...items];
   return items.map((it): AttentionItem => {
-    if (!logRead) return it;
-    if (it.status !== "standing" && it.status !== undefined) return it;
+    const own = it.status !== undefined && it.status !== "standing";
+    if (own && !carried.has(it.key)) return it;
     if (touchedBy(it, changes.added)) return { ...it, status: "new" };
     if (touchedBy(it, changes.worse)) return { ...it, status: "worse" };
-    return it;
+    return own ? { ...it, status: "standing" } : it;
   });
 }
 
@@ -1034,7 +1039,8 @@ export async function runDigest(
     // which also holds the Watch days no mail carried, calls it standing (a Renovate
     // PR mailed for the first time on its 7th day).
     const changes = digestChanges(digestLines, sendLog);
-    const badged = badgeFromSendLog(needsAttention, changes, sendLogRead === "ok");
+    const carried = carriedByLastMail(digestLines, sendLog);
+    const badged = badgeFromSendLog(needsAttention, changes, carried, sendLogRead === "ok");
     const html = renderDigestHtml({ readyForYourYes, needsAttention: badged, submissions });
     const client = options.resend ?? defaultResendClient();
     const to = [operatorEmail()];
