@@ -822,6 +822,38 @@ describe("collecting and combining an item run", () => {
       expect(flagged(bash(CWD, 'grep -r x "/w"'))).toHaveLength(1);
     });
 
+    it("does not read an escaped quote as a closing one, or $D as a folder (#1791)", () => {
+      expect(flagged(bash(CWD, 'grep -n "toEqual([\\"ci / ci\\"" file'))).toEqual([]);
+      expect(flagged(bash("/w", "D=/w/run/input/repo/src; ls $D/../.."))).toEqual([]);
+    });
+
+    it("reads a comment's apostrophe as a comment, and braces as a group (#1791)", () => {
+      expect(flagged(bash(CWD, "# the repo's workflows\ngrep -rl x /w"))).toHaveLength(1);
+      expect(flagged(bash(CWD, "{ ls /w; }"))).toHaveLength(1);
+    });
+
+    it("reads rg --files, find -L and a redirect glued to a path as the search they are (#1791)", () => {
+      expect(flagged(bash(CWD, "rg --files /w"))).toHaveLength(1);
+      expect(flagged(bash(CWD, "find -L /w -name x"))).toHaveLength(1);
+      expect(flagged(bash(CWD, "grep -r x /w>/tmp/o"))).toHaveLength(1);
+    });
+
+    it("does not read a piped rg with no path as a search of the cwd (#1791)", () => {
+      expect(flagged(bash("/w", "echo x | rg x"))).toEqual([]);
+    });
+
+    it("reads a ** with no slash after it as a single *, which does not cross a folder (#1791)", () => {
+      expect(flagged(tool(CWD, "Glob", { pattern: "/w**json" }))).toEqual([]);
+      expect(flagged(tool(CWD, "Glob", { pattern: "/w/**/*.json" }))).toHaveLength(1);
+    });
+
+    it("expands braces within a bound, and a Glob with many groups returns in time (#1791)", () => {
+      const groups = "{a,b,c,d,e,f}".repeat(6) + "{a,b,c}".repeat(4);
+      const started = performance.now();
+      expect(flagged(tool(CWD, "Glob", { pattern: `/w/${groups}` }))).toEqual([]);
+      expect(performance.now() - started).toBeLessThan(2000);
+    });
+
     it("flags a recursive search with no path, run in a folder above the key", () => {
       expect(flagged(bash("/w", "grep -r x"))).toHaveLength(1);
       expect(flagged(bash("/w", "rg x"))).toHaveLength(1);

@@ -25,7 +25,7 @@ import {
   scoreRun,
 } from "./lib/score.mjs";
 import { LOWER_BOUND_NOTE, formatCost } from "./lib/ledger.mjs";
-import { readAgentTranscript, textStructured, withoutHeredocs } from "./lib/transcripts.mjs";
+import { readAgentTranscript, segments, textStructured } from "./lib/transcripts.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
@@ -602,46 +602,6 @@ function commandWords(words) {
   return { name: basename(words[i] ?? ""), args: words.slice(i + 1) };
 }
 
-// A command as its segments, each a list of unquoted words: a quoted run is one word, and the
-// operators (&&, ||, ;, |, &, newlines, parentheses, backquotes, $( ) end a segment only outside
-// quotes.
-function segmentsOf(command) {
-  const segs = [];
-  let words = [];
-  let cur = null;
-  let quote = null;
-  const endWord = () => {
-    if (cur !== null) words.push(cur);
-    cur = null;
-  };
-  const endSegment = () => {
-    endWord();
-    if (words.length) segs.push(words);
-    words = [];
-  };
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i];
-    if (quote) {
-      if (ch === quote) quote = null;
-      else cur += ch;
-    } else if (ch === "'" || ch === '"') {
-      quote = ch;
-      cur ??= "";
-    } else if (ch === "\\" && i + 1 < command.length) {
-      cur = (cur ?? "") + command[++i];
-    } else if (ch === " " || ch === "\t" || ch === "\r") {
-      endWord();
-    } else if (ch === "$" && command[i + 1] === "(") {
-      endSegment();
-      i++;
-    } else if ("\n;|&()`".includes(ch)) {
-      endSegment();
-    } else cur = (cur ?? "") + ch;
-  }
-  endSegment();
-  return segs;
-}
-
 // The words of a command that are its path operands: options and the values they take are
 // skipped, and a pattern operand is dropped unless an option supplied the pattern.
 function operandsOf(name, args) {
@@ -656,10 +616,10 @@ function operandsOf(name, args) {
   for (let i = 0; i < args.length; i++) {
     const w = args[i];
     if (!endOfOptions && w === "--") endOfOptions = true;
-    else if (!endOfOptions && name === "find" && /^[-(!]/.test(w)) break;
+    else if (!endOfOptions && name === "find" && /^[-(!]/.test(w) && !/^-[HLPO]\d?$/.test(w)) break;
     else if (!endOfOptions && w.startsWith("--")) {
       const [opt] = w.split("=");
-      if (SUPPLIES_PATTERN.has(opt)) supplied = true;
+      if (SUPPLIES_PATTERN.has(opt) || (name === "rg" && opt === "--files")) supplied = true;
       if (!w.includes("=") && values[opt]) i += values[opt];
     } else if (!endOfOptions && /^-[A-Za-z]/.test(w)) {
       for (let j = 1; j < w.length; j++) {
@@ -680,11 +640,24 @@ const GLOB_CHARS = /[*?[]/;
 
 // `a/{b,c}` as the paths it names: brace alternatives, one level at a time.
 function expandBraces(p) {
-  const m = /\{([^{}]*,[^{}]*)\}/.exec(p);
-  if (!m) return [p];
-  const head = p.slice(0, m.index);
-  const tail = p.slice(m.index + m[0].length);
-  return m[1].split(",").flatMap((alt) => expandBraces(head + alt + tail));
+  let out = [p];
+  for (;;) {
+    const next = [];
+    let expanded = false;
+    for (const q of out) {
+      const m = /\{([^{}]*,[^{}]*)\}/.exec(q);
+      if (!m) {
+        next.push(q);
+        continue;
+      }
+      expanded = true;
+      for (const alt of m[1].split(","))
+        next.push(q.slice(0, m.index) + alt + q.slice(m.index + m[0].length));
+      if (next.length > 64) return [p];
+    }
+    if (!expanded) return out;
+    out = next;
+  }
 }
 
 // A shell glob as a regular expression over paths: `*` and `?` do not cross a `/`, and `**/` is
@@ -698,7 +671,7 @@ function globRegExp(p) {
         re += "(?:.*/)?";
         i += 2;
       } else {
-        re += ".*";
+        re += "[^/]*";
         i += 1;
       }
     } else if (c === "*") re += "[^/]*";
@@ -728,8 +701,11 @@ function matchesPath(pattern, target) {
 // Where a word of a command points: absolute, or relative to the working directory when one is
 // recorded (null otherwise, so the word is skipped).
 function locate(word, dir) {
-  if (isAbsolute(word)) return cleanPath(word);
-  return dir ? cleanPath(resolve(dir, word)) : null;
+  if (/[\s"'$]/.test(word)) return null;
+  const path = word.replace(/[<>].*$/, "");
+  if (path === "") return null;
+  if (isAbsolute(path)) return cleanPath(path);
+  return dir ? cleanPath(resolve(dir, path)) : null;
 }
 
 // Every path an agent names or searches, each with `token` (as it was written), `path` (absolute,
@@ -772,7 +748,9 @@ function searchTargets(a) {
   });
   a.bash?.forEach((command, i) => {
     let dir = a.bashCwd?.[i] ?? null;
-    for (const words of segmentsOf(withoutHeredocs(command))) {
+    // A piped command's later segments read stdin: without the operator list, none gets the cwd.
+    const piped = /\|(?!\|)/.test(command);
+    for (const words of segments(command)) {
       const { name, args } = commandWords(words);
       if (!name) continue;
       if (name === "cd") {
@@ -793,7 +771,7 @@ function searchTargets(a) {
         ["rg", "ag", "find", "fd", "tree", "ls", "du"].includes(name) ||
         (["grep", "egrep", "fgrep"].includes(name) &&
           args.some((w) => /^-[a-zA-Z]*[rR]|^--recursive$/.test(w)));
-      if (operands.length === 0 && dir && recursive) {
+      if (operands.length === 0 && dir && recursive && !piped) {
         out.push({ token: dir, path: dir, searches: true });
         continue;
       }

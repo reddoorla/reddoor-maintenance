@@ -271,8 +271,12 @@ launched as one workflow per arm with `only`, and `collect` is run once per tran
 directory: it merges into the run's `<run>.runs.json`.
 
 A task may also export `secrets` (strings, such as its answer key's file name): `score` reports
-any agent whose Bash commands or Read, Grep or Glob inputs name one. It sees names only: a glob
-or a directory-wide Grep that reaches the file gets past it. And `decision(records,
+any agent whose Bash commands or Read, Grep or Glob inputs name one. It also reads a path, glob or
+folder that reaches the file without naming it: a search of a folder above the file, a glob that
+matches it or such a folder, a word through the directory the command ran in (its cwd, through a
+leading `cd` in the same call), and a recursive search with no path there. It does not read:
+`python -c` or `node -e` with a glob or folder, `$(<glob)`, `cat <glob` with no space, `pushd`,
+`git -C`, `bash -c`, `"$(…)"`, a variable (`$D/..`), `cp -r`, or a `cd` in an earlier call. And `decision(records,
 dir, ctx)`, whose `lines` `score` prints under the table. `ctx` holds the run's `arms` (gold
 first), the arm ids `score` found a problem in (`invalid`), the referee's `referenceErrors`, the
 `unruled` count, `blockers` (problems that are no one arm's, such as a changed input), and the
