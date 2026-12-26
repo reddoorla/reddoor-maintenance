@@ -11,8 +11,9 @@
  * dependency list — and a consuming site's bundle — untouched. It also makes the
  * tests a two-line object instead of a mocked SDK.
  *
- * Every read is wrapped: a CMS failure must cost the visitor nothing, because
- * the submission itself is captured either way.
+ * Every read is wrapped: a CMS failure, or a CMS that never answers, must cost
+ * the visitor nothing but the authored wording. The caller awaits this BEFORE it
+ * posts the submission, so a read with no limit could lose the message.
  */
 import {
   parseReplyCopy,
@@ -23,9 +24,18 @@ import {
   type ReplySpan,
 } from "./reply-copy.js";
 
+/** What each read is given, in the shape `@prismicio/client`'s methods take. */
+export type PrismicReadParams = { fetchOptions: { signal: AbortSignal } };
+
+/**
+ * Hand `params` on to the client. A reader that drops it still gets the time
+ * limit, but the hung request stays open, and Prismic's client shares one
+ * in-flight request per URL and signal across the process: every later read of
+ * that URL in a warm function would wait on it, page loads included.
+ */
 export type PrismicReader = {
-  getSingle: (type: string) => Promise<unknown>;
-  getByUID: (type: string, uid: string) => Promise<unknown>;
+  getSingle: (type: string, params: PrismicReadParams) => Promise<unknown>;
+  getByUID: (type: string, uid: string, params: PrismicReadParams) => Promise<unknown>;
 };
 
 export type ResolveReplyCopyOptions = {
@@ -42,6 +52,10 @@ export type ResolveReplyCopyOptions = {
   /** Canonical URL of the event page, attached to the calendar entry. */
   eventUrl?: string;
 };
+
+/** How long one read may take. An event form makes two, so it waits at most
+ *  twice this. */
+export const REPLY_COPY_READ_LIMIT_MS = 2000;
 
 const DEFAULT_DURATION_MS = 2 * 60 * 60 * 1000;
 
@@ -107,12 +121,24 @@ function timestamp(v: unknown): string | undefined {
   return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
 }
 
-/** Never let a CMS read fail the caller. */
-async function attempt<T>(run: () => Promise<T>): Promise<T | undefined> {
+/** Never let a CMS read fail the caller, or hold it past the limit. */
+async function attempt<T>(run: (params: PrismicReadParams) => Promise<T>): Promise<T | undefined> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // A race as well as the signal: a reader may ignore the signal, and Prismic's
+  // client sleeps between retries on a 429, which a signal does not cut short.
+  const limit = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(undefined);
+    }, REPLY_COPY_READ_LIMIT_MS);
+  });
   try {
-    return await run();
+    return await Promise.race([run({ fetchOptions: { signal: controller.signal } }), limit]);
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -147,7 +173,7 @@ export async function resolveReplyCopy(
   opts: ResolveReplyCopyOptions,
 ): Promise<ReplyCopy | undefined> {
   const settings = record(
-    await attempt(() => client.getSingle(opts.settingsType ?? "form_replies")),
+    await attempt((params) => client.getSingle(opts.settingsType ?? "form_replies", params)),
   );
   const settingsData = record(settings.data);
   const entries = (Array.isArray(settingsData.replies) ? settingsData.replies : []).map(record);
@@ -173,7 +199,9 @@ export async function resolveReplyCopy(
 
   if (opts.eventUid) {
     const event = record(
-      await attempt(() => client.getByUID(opts.eventType ?? "rsvp", opts.eventUid as string)),
+      await attempt((params) =>
+        client.getByUID(opts.eventType ?? "rsvp", opts.eventUid as string, params),
+      ),
     );
     const data = record(event.data);
     if (Object.keys(data).length > 0) {

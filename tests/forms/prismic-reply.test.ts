@@ -1,5 +1,12 @@
-import { describe, it, expect, vi } from "vitest";
-import { resolveReplyCopy, type PrismicReader } from "../../src/forms/prismic.js";
+import { createClient } from "@prismicio/client";
+import type { RequestEvent } from "@sveltejs/kit";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { createIngestAction } from "../../src/forms/action.js";
+import {
+  REPLY_COPY_READ_LIMIT_MS,
+  resolveReplyCopy,
+  type PrismicReader,
+} from "../../src/forms/prismic.js";
 
 const SETTINGS = {
   data: {
@@ -206,5 +213,102 @@ describe("resolveReplyCopy — part-way-filled settings", () => {
       { formType: "contact" },
     );
     expect(copy).toBeUndefined();
+  });
+});
+
+describe("resolveReplyCopy: a Prismic read that hangs (hedloc#88)", { timeout: 5000 }, () => {
+  const hang = () => new Promise<never>(() => {});
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("still sends the visitor's message", async () => {
+    const posted: Record<string, unknown>[] = [];
+    const action = createIngestAction({
+      formType: "contact",
+      getConfig: () => ({ url: "https://ingest.test/api/forms/acme", token: "t" }),
+      buildPayload: async (form) => ({
+        email: form.get("email")?.toString(),
+        message: form.get("message")?.toString(),
+        _reply: await resolveReplyCopy(reader({ getSingle: hang }), { formType: "contact" }),
+      }),
+    });
+    const form = new FormData();
+    form.set("email", "ada@example.com");
+    form.set("message", "Hello");
+    const url = new URL("https://acme.test/contact");
+    const run = action({
+      request: new Request(url, { method: "POST", body: form }),
+      url,
+      fetch: async (_: unknown, init: RequestInit) => {
+        posted.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ ok: true, id: "sub_1" }));
+      },
+      getClientAddress: () => "127.0.0.1",
+      setHeaders: () => {},
+    } as unknown as RequestEvent);
+
+    await vi.advanceTimersByTimeAsync(REPLY_COPY_READ_LIMIT_MS - 1);
+    expect(posted, "still inside the limit").toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await run).toEqual({ success: true });
+    expect(posted).toEqual([
+      expect.objectContaining({ email: "ada@example.com", message: "Hello" }),
+    ]);
+    expect(posted[0], "the default wording applies").not.toHaveProperty("_reply");
+  });
+
+  it("gives up in seconds, not at the platform's limit", () => {
+    expect(REPLY_COPY_READ_LIMIT_MS).toBeLessThanOrEqual(3000);
+  });
+
+  it("keeps the site's copy when only the event read hangs", async () => {
+    const looked = resolveReplyCopy(reader({ getByUID: hang }), {
+      formType: "rsvp",
+      eventUid: "euphorbia",
+    });
+    await vi.advanceTimersByTimeAsync(REPLY_COPY_READ_LIMIT_MS);
+    expect((await looked)?.subject).toBe("You're on the list");
+  });
+
+  // The real client shares one in-flight request per URL and signal across the
+  // process: without a signal of its own, a hung lookup holds every later read.
+  it("ends the hung request, and does not hold up the next read, with the real client", async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const hung = createClient("acme", {
+      fetch: (_url, init) => {
+        signals.push(init?.signal);
+        return hang();
+      },
+    });
+    const looked = resolveReplyCopy(
+      {
+        getSingle: (type, params) => hung.getSingle(type, params),
+        getByUID: (type, uid, params) => hung.getByUID(type, uid, params),
+      },
+      { formType: "rsvp", eventUid: "euphorbia" },
+    );
+    await vi.advanceTimersByTimeAsync(2 * REPLY_COPY_READ_LIMIT_MS);
+    expect(await looked).toBeUndefined();
+    expect(signals.map((s) => s?.aborted)).toEqual([true, true]);
+
+    const refs = { refs: [{ id: "master", ref: "r", isMasterRef: true }], types: {} };
+    const next = createClient("acme", { fetch: async () => new Response(JSON.stringify(refs)) });
+    let answered = false;
+    void next.getMasterRef().then(() => (answered = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answered).toBe(true);
+  });
+
+  it("leaves no timer running after a read that answers or fails", async () => {
+    await resolveReplyCopy(reader({ getByUID: vi.fn().mockRejectedValue(new Error("404")) }), {
+      formType: "rsvp",
+      eventUid: "euphorbia",
+    });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
