@@ -65,7 +65,7 @@ const FULL_LOG = logOf(
 const SKIP_LOG = logOf(
   PLANNED.map(
     (f, i) =>
-      `NIGHTLY ${f} skipped: run ${101 + i} (created 2026-10-26T06:07:13Z) was dispatched by the conductor within 12 h`,
+      `NIGHTLY ${f} skipped: run ${101 + i} (created 2026-10-26T06:07:13Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)`,
   ),
   "NIGHTLY_CONDUCTOR_SUMMARY dispatched=0 completed=0 wait_exceeded=0 skipped=8 dispatch_failed=0 total=8",
 );
@@ -420,7 +420,7 @@ describe("a full night", () => {
       NIGHT_RUN,
       FULL_LOG.replace(
         "NIGHTLY fleet-form-e2e.yml dispatched run=107 at=2026-10-26T07:55:00Z",
-        "NIGHTLY fleet-form-e2e.yml skipped: run 555 (created 2026-10-26T02:30:00Z) was dispatched by the conductor within 12 h",
+        "NIGHTLY fleet-form-e2e.yml skipped: run 555 (created 2026-10-26T02:30:00Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)",
       ).replace("NIGHTLY fleet-form-e2e.yml run=107 conclusion=success minutes=5\n", ""),
     );
     expect((await only()).coverage.value!.form_e2e_checked_at).toEqual({
@@ -464,7 +464,7 @@ describe("the runs that are not a full night", () => {
       [
         ...PLANNED.filter((f) => f !== "fleet-prismic-drift.yml").map(
           (f) =>
-            `NIGHTLY ${f} skipped: run 1 (created 2026-10-26T06:07:13Z) was dispatched by the conductor within 12 h`,
+            `NIGHTLY ${f} skipped: run 1 (created 2026-10-26T06:07:13Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)`,
         ),
         "NIGHTLY fleet-prismic-drift.yml dispatched run=110 at=2026-10-26T07:19:05Z",
         "NIGHTLY fleet-prismic-drift.yml run=110 conclusion=success minutes=4",
