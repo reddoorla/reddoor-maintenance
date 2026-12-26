@@ -4405,6 +4405,33 @@ describe("land-prs: test-change gate, review round 1 (#1822, #2004, #1936)", () 
     expect(await gateOf(before, after)).toEqual([]);
   });
 
+  // Round 3: template text that is a value re-adds itself, whatever matcher holds it.
+  it.each([
+    ["a matcher on any receiver", "  ctx.expect(f).toBe(`"],
+    ["a bare expect", "  expect(f).toBe(`"],
+    ["an error snapshot", "  expect(f).toThrowErrorMatchingInlineSnapshot(`"],
+    ["a snapshot with properties", "  expect(f).toMatchInlineSnapshot({ a: 1 }, `"],
+  ])("a template value moved unchanged with its test is not flagged: %s", async (_, call) => {
+    const moved = ['it("a", () => {', call, "  boom", "`);", "});"];
+    const other = ['it("b", () => {', "  run();", "  stop();", "  wait();", "});"];
+    expect(await gateOf([...moved, ...other].join("\n"), [...other, ...moved].join("\n"))).toEqual(
+      [],
+    );
+  });
+
+  it("a check removed from an assertion helper's body stays a removed value", async () => {
+    const before = [
+      "function assertShape(x: { a: number; b: number }) {",
+      '  if (x.a !== 1) throw new Error("a");',
+      '  if (x.b !== 2) throw new Error("b");',
+      "}",
+    ];
+    const after = before.filter((l) => !l.includes("x.a"));
+    expect(await gateOf(before.join("\n"), after.join("\n"))).toEqual([
+      'removed assertion not re-added: if (x.a !== 1) throw new Error("a");',
+    ]);
+  });
+
   it("a skip removed from an inline snapshot's text backs no added skip", async () => {
     const before = [
       "expect(o).toMatchInlineSnapshot(`",

@@ -1745,9 +1745,13 @@ function exactStates(f, hunks) {
 const exactValue = (s) => s.value || s.snapshot;
 
 /** A line that starts and ends inside one block comment or one template literal (#1936). An
- *  inline snapshot's lines count here too, so they re-add nothing but a removed snapshot line
- *  (`snapLeft`): an assertion or a skip parked in a snapshot is still removed (#1822). */
+ *  inline snapshot's lines count here too, so they re-add nothing but a removed template value
+ *  (`templateLeft`): an assertion or a skip parked in a snapshot is still removed (#1822). */
 const exactlyWholly = (s) => s.start === s.end && s.start !== "code";
+
+/** A line that is a value and lies wholly in template text: an inline snapshot's, or a
+ *  matcher's template argument. */
+const valueText = (s) => exactValue(s) && s.start === "template" && s.end === "template";
 
 /** The block-comment shifts of a patch read from exact states: the same three lists as
  *  `blockCommentShifts`, but one reading per hunk, from the line states of the file as it is. */
@@ -1942,18 +1946,13 @@ export function testChangeFlags(files) {
     // `addedLeft` as on `main`. Both only take credit away, so neither can pass what `main` flags
     // (#1998 round 6; rounds 1 to 5 paired dead and commented text, which could).
     for (const c of shifts.commented) takeOne(addedLeft, matchKey(c));
-    // The added lines of an inline snapshot, which only a removed snapshot line may take (a value
-    // parked in a snapshot is not a re-added copy of a value elsewhere).
-    const snapLeft = lineCounts(
+    // The added template values, which only a removed template value may take (a value parked in
+    // a snapshot is not a re-added copy of a value elsewhere).
+    const templateLeft = lineCounts(
       exact
         ? hunks.flatMap((h) =>
             h.lines
-              .filter(
-                (l) =>
-                  l.kind === "+" &&
-                  exact.after[l.newNo - 1].snapshot &&
-                  exactlyWholly(exact.after[l.newNo - 1]),
-              )
+              .filter((l) => l.kind === "+" && valueText(exact.after[l.newNo - 1]))
               .map((l) => matchKey(l.text.trim())),
           )
         : [],
@@ -1963,6 +1962,8 @@ export function testChangeFlags(files) {
     const reasons = away ? [away] : [];
     const tooLong = (t) => `a changed line of ${t.length} characters, too long to scan: read it`;
     for (const [i, t] of removed.entries()) {
+      if (exact && valueText(exact.before[oldNos[i] - 1]) && takeOne(templateLeft, matchKey(t)))
+        continue;
       if (t.length > MAX_LINE) {
         if (!takeOne(addedLeft, matchKey(t))) reasons.push(tooLong(t));
         continue;
@@ -1974,7 +1975,6 @@ export function testChangeFlags(files) {
       const guessed = takeOne(valueLeft, t);
       const value = guessed || (exact !== null && exactValue(exact.before[oldNos[i] - 1]));
       if (!value && !assertion) continue;
-      if (exact?.before[oldNos[i] - 1].snapshot && takeOne(snapLeft, matchKey(t))) continue;
       if (!takeOne(addedLeft, matchKey(t))) reasons.push(`removed assertion not re-added: ${t}`);
     }
     for (const t of added) {

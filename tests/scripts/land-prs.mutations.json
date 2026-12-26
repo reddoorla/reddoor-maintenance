@@ -940,8 +940,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "if (exact?.before[oldNos[i] - 1].snapshot && takeOne(snapLeft, matchKey(t))) continue;",
-        "replace": "if (takeOne(snapLeft, matchKey(t))) continue;"
+        "find": "if (exact && valueText(exact.before[oldNos[i] - 1]) && takeOne(templateLeft, matchKey(t)))",
+        "replace": "if (takeOne(templateLeft, matchKey(t)))"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
@@ -1129,5 +1129,18 @@
     "test": "tests/scripts/land-prs.test.ts",
     "expect": "red",
     "why": "#2360 item 10: a listed commit that is not a 40-hex sha stops the run."
+  },
+  {
+    "id": "R3-A23-only-snapshot-text-re-adds",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "const valueText = (s) => exactValue(s) &&",
+        "replace": "const valueText = (s) => s.snapshot &&"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 3 finding 1: a template value of any other matcher, moved unchanged with its test, is flagged."
   }
 ]
