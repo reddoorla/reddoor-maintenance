@@ -100,10 +100,10 @@ import the same object with a bare `node`. The fleet follows the starter.
   `fleet-config-drift` sweep names a site that took the Renovate bump without
   the migration. `sync-configs` never deletes it: the options have to move
   first.
-- **`analytics-tag` refuses a kit 3 site.** It edits only `svelte.config.js`,
-  so on kit 3 it would report "no csp option" and install a GA4 tag the real
-  CSP blocks. It now names the hosts and snippet to add by hand. Teaching it
-  `sveltekit.config.js` is a follow-up (§5).
+- **`analytics-tag` installs on a kit 3 site but does not edit its CSP** (since
+  2026-12-26, #2401; it refused such a site before). It writes the hook with kit
+  3's `ClientInit` import, and prints the hosts to add to `csp.directives` in
+  `sveltekit.config.js` by hand. Until they are added, the CSP blocks the tag.
 - **Not changed, deliberately:** `baseline-versions.ts` stays on kit `^2.61.1`
   and adapter `^6.0.4`. Moving it is the fleet roll-out: the deps audit would
   flag every kit 2 site, and `onboard` would install adapter 7 beside a kit 2
