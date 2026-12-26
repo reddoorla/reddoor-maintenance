@@ -1,0 +1,132 @@
+[
+  {
+    "id": "1943-one-look",
+    "why": "the dialog is looked for once, not polled",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": "if (state || Date.now() >= end) return state;",
+        "replace": "return state;"
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1903-closed-in-page",
+    "why": "a closed dialog is judged with the page",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": "(closedToo || f.closest('dialog:not([open])') === null) &&",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1903-closed-as-opened",
+    "why": "a dialog still closed counts as the one the click opened",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": " || inClosed(d)) continue;",
+        "replace": ") continue;"
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1903-gap-silent",
+    "why": "a closed gap nothing opened passes unnamed",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": "if (unopened.size > 0)",
+        "replace": "if (unopened.size < 0)"
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1903-opened-still-named",
+    "why": "an opened dialog is still reported unjudged",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": "dialog.opened.forEach((id) => unopened.delete(id));",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1903-first-only",
+    "why": "only the first trigger is clicked",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": "n < triggers; n++",
+        "replace": "n < Math.min(1, triggers); n++"
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1903-same-trigger",
+    "why": "every pass clicks the first trigger",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": "(${n})`",
+        "replace": "(0)`"
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1903-last-wins",
+    "why": "the last modal overwrites an earlier gap",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": "result.modalCovered &&= dialog.modalCovered;",
+        "replace": "result.modalCovered = dialog.modalCovered;"
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1903-no-budget",
+    "why": "further triggers ignore the time budget",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": "const spent = Date.now() - startedAt",
+        "replace": "const spent = false && Date.now() - startedAt"
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "stay-credit",
+    "why": "a modal on the page the click went to is credited here",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": "if (new URL(page.url()).pathname !== path) return null;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  }
+]

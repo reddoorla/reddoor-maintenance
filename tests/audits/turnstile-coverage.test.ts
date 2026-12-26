@@ -41,6 +41,34 @@ const modal = (withMount: boolean, hydrated = true) => `
 const page = (body: string) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body>${body}</body></html>`;
 
+const nativeDialog = (mountOnOpen: boolean) => `
+<button type="button" data-inquire>Start</button>
+<dialog><form><input type="email" name="email"></form></dialog>
+<script>
+  document.querySelector("[data-inquire]").addEventListener("click", () => {
+    const d = document.querySelector("dialog");
+    d.showModal();
+    if (${mountOnOpen}) d.insertAdjacentHTML("beforeend", '<div class="cf-turnstile"></div>');
+  });
+</script>${HYDRATED}`;
+
+/** One trigger per [key, covered]; `covered: null` = no modal answers that key.
+ *  A modal already open ignores further clicks, as a real one under an overlay does. */
+const keyed = (modals: [string, boolean | null][]) => `
+${modals.map(([k]) => `<button type="button" data-inquire="${k}">Start ${k}</button>`).join("")}
+<script>
+  const modals = ${JSON.stringify(Object.fromEntries(modals))};
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-inquire]");
+    if (!t || document.querySelector('[role="dialog"]')) return;
+    const covered = modals[t.getAttribute("data-inquire")];
+    if (covered === null) return;
+    document.body.insertAdjacentHTML("beforeend",
+      '<div role="dialog"><form><input type="email" name="email">' +
+        (covered ? '<div class="cf-turnstile"></div>' : "") + "</form></div>");
+  }, true);
+</script>${HYDRATED}`;
+
 const PAGES: Record<string, string> = {
   // Known-good: the form and its widget are in the page as served.
   "/contact": page(
@@ -85,7 +113,54 @@ const PAGES: Record<string, string> = {
   // The same modal on a page that never says it hydrated: a click that opens
   // nothing cannot be told from a plain link, so the modal is not judged.
   "/no-marker": page(`<a href="/contact#inquire">Let's talk</a>`),
+  // A modal that opens 300 ms after the click (a lazy import, a transition), on a
+  // page whose CSP refuses eval, as the starter's does (#1943).
+  "/late-modal": page(
+    `${NAV}<script>
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest('a[href$="#inquire"]')) return;
+        e.preventDefault();
+        setTimeout(() => {
+          document.body.insertAdjacentHTML("beforeend",
+            '<div role="dialog"><form><input type="email" name="email"></form></div>');
+        }, 300);
+      }, true);
+    </script>${HYDRATED}`,
+  ),
+  // A native <dialog> in the page from the start, closed, whose widget mounts only
+  // once it opens (#1903).
+  "/closed-dialog": page(nativeDialog(true)),
+  "/closed-dialog-gap": page(nativeDialog(false)),
+  // The same closed dialog with nothing on the page that opens it.
+  "/closed-dialog-no-trigger": page(
+    `<dialog><form><input type="email" name="email"></form></dialog>${HYDRATED}`,
+  ),
+  // The first trigger names a modal this page does not have; the second opens one
+  // with no widget (#1903).
+  "/keyed-first": page(
+    keyed([
+      ["ghost", null],
+      ["", false],
+    ]),
+  ),
+  // Two keyed modals: the first is covered, the second is not.
+  "/keyed-both": page(
+    keyed([
+      ["a", true],
+      ["b", false],
+    ]),
+  ),
+  // Two keyed modals, both covered.
+  "/keyed-covered": page(
+    keyed([
+      ["a", true],
+      ["b", true],
+    ]),
+  ),
 };
+
+/** Served with a CSP that has no 'unsafe-eval', like the starter's. */
+const CSP_PAGES = new Set(["/late-modal"]);
 
 let server: Server;
 let base: string;
@@ -98,7 +173,14 @@ beforeAll(async () => {
       res.writeHead(404).end("not found");
       return;
     }
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
+    res
+      .writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        ...(CSP_PAGES.has(path)
+          ? { "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'" }
+          : {}),
+      })
+      .end(html);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -168,6 +250,42 @@ describe("turnstile coverage, in a real browser", () => {
     const c = await run(["/popup"]);
     expect(c.pages[0]).toMatchObject({ pageCovered: true, modalForm: true, modalCovered: false });
     expect(uncoveredPaths(c)).toEqual(["/popup"]);
+  });
+
+  it("judges a modal that opens after the click, under a CSP that refuses eval (#1943)", async () => {
+    const c = await run(["/late-modal"]);
+    expect(c.pages[0]).toMatchObject({ modalForm: true, modalCovered: false });
+    expect(uncoveredPaths(c)).toEqual(["/late-modal"]);
+  });
+
+  it("judges a closed native dialog as opened, not as part of the page (#1903)", async () => {
+    const c = await run(["/closed-dialog", "/closed-dialog-gap"]);
+    expect(c.pages[0]).toMatchObject({ pageForm: false, modalForm: true, modalCovered: true });
+    expect(c.pages[0]?.unjudged).toBeUndefined();
+    expect(c.pages[1]).toMatchObject({ pageForm: false, modalForm: true, modalCovered: false });
+    expect(uncoveredPaths(c)).toEqual(["/closed-dialog-gap"]);
+  });
+
+  it("names a closed dialog's bare form it could not open, instead of passing it", async () => {
+    const c = await run(["/closed-dialog-no-trigger"]);
+    expect(c.pages[0]).toMatchObject({ pageForm: false, modalForm: false, unjudged: "modal" });
+    expect(uncoveredPaths(c)).toEqual([]);
+    expect(coverageSummary(c)).toMatch(/modal not judged: \/closed-dialog-no-trigger/);
+  });
+
+  it("clicks one trigger per distinct key, not only the first (#1903)", async () => {
+    const c = await run(["/keyed-first", "/keyed-both", "/keyed-covered"]);
+    expect(uncoveredPaths(c)).toEqual(["/keyed-first", "/keyed-both"]);
+    expect(c.pages[2]).toMatchObject({ modalForm: true, modalCovered: true });
+  });
+
+  it("names a page whose triggers it had no time to finish", async () => {
+    const c = await checkTurnstileCoverage([base + "/keyed-both"], {
+      hydrationTimeoutMs: 1000,
+      openTimeoutMs: 1000,
+      triggerBudgetMs: 0,
+    });
+    expect(c.pages[0]).toMatchObject({ modalForm: true, modalCovered: true, unjudged: "modal" });
   });
 
   it("names a page whose hydration it could not confirm instead of passing it", async () => {
@@ -364,7 +482,7 @@ describe("the browser-side code spells the selectors exactly as the constants do
     expect(m.JUDGE_FN).toContain(q(m.TURNSTILE_MOUNT));
     expect(m.PAGE_STATE_EXPR).toContain(q(m.SEEN_ATTR));
     expect(m.PAGE_STATE_EXPR).toContain(q(m.FORM_TRIGGER));
-    expect(m.CLICK_TRIGGER_EXPR).toContain(q(m.FORM_TRIGGER));
+    expect(m.CLICK_TRIGGER_FN).toContain(q(m.FORM_TRIGGER));
     expect(m.DIALOG_STATE_EXPR).toContain(q(m.SEEN_ATTR));
   });
 });
