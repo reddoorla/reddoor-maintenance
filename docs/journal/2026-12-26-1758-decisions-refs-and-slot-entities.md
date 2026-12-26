@@ -10,4 +10,6 @@ Lands in the PR for the issues #1984, #1985, #2116 (decisions) and #2390 (blux f
 
 **Why the decoder is on its own subpath, not the package root.** It first went on the root (`src/index.ts`). The root loads `google-auth-library`, a devDependency a fleet site does not install, so a site importing it failed on load. The decoder now lives on `@reddoorla/maintenance/blux`, a light entry that imports only node-html-parser. `smoke-dist` checks that it loads with the central-only deps blocked and decodes `&amp;` once. A packed install in a scratch folder imports it, and the root fails there on `google-auth-library`, which is the reason for the move.
 
+The four other frozen seeds: three already decode their slot text, by the triage's reading, which this branch did not re-check. The fourth is handed to the package that owns its site.
+
 Usage: see ledger, session_013FT5PBnhxfAawUbij3fMTC

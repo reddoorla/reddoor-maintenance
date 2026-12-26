@@ -1016,6 +1016,22 @@ describe("round 3 edges", () => {
     });
   });
 
+  it("refuses a second bad ref hidden after a slug in one entry, and keeps dated and double-dash slugs (#1984)", () => {
+    const X = "2026-10-12-0900-x.md";
+    for (const r of [
+      "plan.md#1-scope o/r#12",
+      "plan.md#1-scope; #12",
+      "plan.md#1-scope#12",
+      "docs/plan.md#1-scope o/r#12)",
+      "plan.md#1-scope o/r/pull/12",
+    ])
+      expect(pd(X, file({ refs: `[${r}]` })).errors).toEqual([`ref is not owner/repo#N: ${r}`]);
+    expect(pd(X, file({ refs: "[docs/x.md#2026-12-26--title, plan.md#1--scope]" }))).toMatchObject({
+      errors: [],
+      links: ["docs/x.md#2026-12-26--title", "plan.md#1--scope"],
+    });
+  });
+
   it("ends a bare or GitHub-URL number at any char but - or .word, so a path passes and a ref fails (#1985)", () => {
     const X = "2026-10-12-0900-x.md";
     for (const r of [

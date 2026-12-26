@@ -596,7 +596,7 @@ export function slugify(n, title) {
 // other name before # (o/r#12-abc, reddoorla/.github#12-abc, #12-abc) stays a ref
 // and fails. Any other ref is a path, repo or link: kept as text, never looked
 // up. A URL elsewhere may carry a numeric #fragment or an issues/ path.
-const SLUG_FRAGMENT = /^#\d+(?:-\d+)*-+[a-z]/i;
+const SLUG_FRAGMENT = /^#\d+(?:-\d+)*-+[a-z][^#\s]*$/i;
 const DOC_FILE = /[^/]+\.(?:md|mdx|markdown|html|htm|txt|pdf|json|yml|yaml)$/i;
 const issueHash = (r) => {
   if (!/#\s*(?:\d|$)/.test(r)) return false;
