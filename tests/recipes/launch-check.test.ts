@@ -905,6 +905,7 @@ describe("launchCheck", () => {
       ["a placeholder that wraps", "<p>Contact [legal<br>name]</p>"],
       ["a linked placeholder", `<p>Write to <a href="mailto:">[email address]</a></p>`],
       ["a linked placeholder in pieces", "<a href=mailto:><i>[</i>email address<i>]</i></a>"],
+      ["a placeholder that links somewhere", `<p>Kept by <a href="/about">[legal name]</a></p>`],
       ["a placeholder after an unclosed anchor", "<a name=top><i>[</i>legal name<i>]</i>"],
       ["a draft inside a page-wide form", "<form><p>Effective [effective date]</p></form>"],
       ["a placeholder after [sic]", "<p>Informations [sic] kept by [legal name]</p>"],
