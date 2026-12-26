@@ -279,10 +279,9 @@
       pressing = false;
     };
     // A touch leaves the window after its release, while a mouse may still rest over it: only a mouse
-    // or pen leaving clears its entry. The leave a drag's start sends is not one: the pointer is still
-    // over the row, and dragend says where it went (#2138).
+    // or pen leaving clears its entry. The leave a drag's start sends clears it too, with the pointer
+    // still over the row: no re-check runs until the drag ends, and dragend sets it again (#2138).
     const onLeave = (e: PointerEvent) => {
-      if (dragging && e.pointerType === dragType) return;
       setOver(e.pointerType, false);
       requestAnimationFrame(recheck);
     };

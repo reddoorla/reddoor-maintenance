@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "tests/_helpers/cockpit-build.ts",
-        "find": "  while (!take(lock)) {",
-        "replace": "  while (take(lock), false) {"
+        "find": "lock.exec(\"BEGIN EXCLUSIVE\");",
+        "replace": "lock.exec(\"BEGIN\");"
       }
     ],
     "test": ["tests/cockpit/build-freshness.test.ts"],
@@ -31,39 +31,13 @@
     "edits": [
       {
         "file": "tests/_helpers/cockpit-build.ts",
-        "find": "  const deadline = Date.now() + waitMs;",
-        "replace": "  const stale = !buildIsFresh(root);\n  const deadline = Date.now() + waitMs;"
+        "find": "  const lock = new DatabaseSync(file, { timeout: waitMs });",
+        "replace": "  const stale = !buildIsFresh(root);\n  const lock = new DatabaseSync(file, { timeout: waitMs });"
       },
       {
         "file": "tests/_helpers/cockpit-build.ts",
         "find": "if (!buildIsFresh(root)) build();",
         "replace": "if (stale) build();"
-      }
-    ],
-    "test": ["tests/cockpit/build-freshness.test.ts"],
-    "expect": "red"
-  },
-  {
-    "id": "4-dead-holder-not-taken-over",
-    "why": "#2129: a lock left by a run that was killed blocks every later run",
-    "edits": [
-      {
-        "file": "tests/_helpers/cockpit-build.ts",
-        "find": "    if (!alive(holder)) {\n",
-        "replace": "    if (holder < 0) {\n"
-      }
-    ],
-    "test": ["tests/cockpit/build-freshness.test.ts"],
-    "expect": "red"
-  },
-  {
-    "id": "5-failed-build-keeps-the-lock",
-    "why": "#2129: a build that throws leaves its lock behind",
-    "edits": [
-      {
-        "file": "tests/_helpers/cockpit-build.ts",
-        "find": "    if (holderOf(lock) === process.pid) rmSync(lock, { force: true });",
-        "replace": "    void lock;"
       }
     ],
     "test": ["tests/cockpit/build-freshness.test.ts"],
@@ -109,13 +83,13 @@
     "expect": "red"
   },
   {
-    "id": "9-dead-lock-just-deleted",
-    "why": "(review round 1) several runs clear a dead lock at once, and one deletes the lock another has just taken: two build together",
+    "id": "4-lock-kept-after-a-failed-build",
+    "why": "#2129: a build that throws keeps the lock while its process lives",
     "edits": [
       {
         "file": "tests/_helpers/cockpit-build.ts",
-        "find": "      clearDead(lock);\n",
-        "replace": "      rmSync(lock, { force: true });\n"
+        "find": "  } finally {\n    lock.close();\n  }",
+        "replace": "    lock.close();\n  } finally {\n    void lock;\n  }"
       }
     ],
     "test": ["tests/cockpit/build-freshness.test.ts"],

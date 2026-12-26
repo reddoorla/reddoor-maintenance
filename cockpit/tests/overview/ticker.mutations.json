@@ -763,8 +763,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (dragging && e.pointerType === dragType) return;\n      setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n",
-        "replace": "      if (dragging && e.pointerType === dragType) return;\n      setOver(e.pointerType, false);\n"
+        "find": "      setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n",
+        "replace": "      setOver(e.pointerType, false);\n"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -841,8 +841,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (dragging && e.pointerType === dragType) return;\n      setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n",
-        "replace": "      if (dragging && e.pointerType === dragType) return;\n      requestAnimationFrame(recheck);\n"
+        "find": "      setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n",
+        "replace": "      requestAnimationFrame(recheck);\n"
       }
     ],
     "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
@@ -945,8 +945,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (dragging && e.pointerType === dragType) return;\n      setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n",
-        "replace": "      if (dragging && e.pointerType === dragType) return;\n      if (e.pointerType === \"mouse\") setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n"
+        "find": "      setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n",
+        "replace": "      if (e.pointerType === \"mouse\") setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n"
       }
     ],
     "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
@@ -1153,19 +1153,6 @@
     "expect": "red"
   },
   {
-    "id": "93-leave-believed-mid-drag",
-    "why": "#2138: the leave Chromium sends at a drag's start clears the flag",
-    "edits": [
-      {
-        "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (dragging && e.pointerType === dragType) return;\n      setOver(e.pointerType, false);",
-        "replace": "      setOver(e.pointerType, false);"
-      }
-    ],
-    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
-    "expect": "red"
-  },
-  {
     "id": "94-recheck-mid-drag",
     "why": "#2138: a re-check may still the row in the middle of a drag",
     "edits": [
@@ -1334,19 +1321,6 @@
         "file": "cockpit/src/routes/+page.svelte",
         "find": "      pressType = e.pointerType;\n",
         "replace": "      pressType = dragType = e.pointerType;\n"
-      }
-    ],
-    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
-    "expect": "red"
-  },
-  {
-    "id": "107-every-leave-ignored-in-a-drag",
-    "why": "(review round 1) a mouse that leaves during a touch's drag is kept",
-    "edits": [
-      {
-        "file": "cockpit/src/routes/+page.svelte",
-        "find": "if (dragging && e.pointerType === dragType) return;\n      setOver",
-        "replace": "if (dragging) return;\n      setOver"
       }
     ],
     "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
