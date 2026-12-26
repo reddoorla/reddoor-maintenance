@@ -294,6 +294,7 @@ describe("tracking-issue conditions — the instrument finds what it polices", (
       "fleet-a11y.yml › Open/update the weekly-a11y-failure tracking issue",
       "fleet-config-drift.yml › Open/update the config-drift tracking issue",
       "fleet-config-drift.yml › Open/update the config-drift-sweep-failing tracking issue",
+      "fleet-daily.yml › Open/update the nightly fleet-daily row-failure tracking issue",
       "fleet-db-backup.yml › Open/update the backup-failure tracking issue",
       "fleet-db-backup.yml › Open/update the Dropbox-copy tracking issue",
       "fleet-db-backup.yml › Open/update the quota tracking issue",
@@ -318,6 +319,7 @@ describe("tracking-issue conditions — the instrument finds what it polices", (
       "fleet-a11y.yml › Close the weekly-a11y-failure issue on recovery",
       "fleet-config-drift.yml › Close the config-drift issue on a clean sweep",
       "fleet-config-drift.yml › Close the config-drift-sweep-failing issue on recovery",
+      "fleet-daily.yml › Close the fleet-daily row-failure issue once a row is written",
       "fleet-db-backup.yml › Close the backup-failure issue on recovery",
       "fleet-db-backup.yml › Close the Dropbox-copy issue on a successful copy",
       "fleet-db-backup.yml › Close the quota issue on recovery",
@@ -384,6 +386,87 @@ function offenders(steps: Found[], checks: Array<{ scenario: Scenario; want: boo
   return out;
 }
 
+/** #1769 item 5: fleet-daily's own failure issue. Its close step reads the writer's
+ *  output, so it is judged on that output, not on the green run alone. */
+const FD_OPEN = "Open/update the nightly fleet-daily row-failure tracking issue";
+const FD_CLOSE = "Close the fleet-daily row-failure issue once a row is written";
+const OUTPUT_GATED_CLOSE = new Set([`fleet-daily.yml › ${FD_CLOSE}`]);
+const GREEN_WROTE = sc("success", MAIN, "success", "yes");
+const GREEN_NO_ROW = sc("success", MAIN, "success", "no");
+
+describe("fleet-daily's row-failure issue — permissions, and a close that needs a written row", () => {
+  const fd = () => all.filter((s) => s.file === "fleet-daily.yml");
+  const step = (label: string) => fd().find((s) => s.label === label)!;
+
+  it("finds both steps, and the permissions are exactly contents, actions and issues write", async () => {
+    expect(step(FD_OPEN)).toBeDefined();
+    expect(step(FD_CLOSE)).toBeDefined();
+    const wf = yaml.load(await readFile(workflowPath("fleet-daily.yml"), "utf-8")) as {
+      permissions: Record<string, string>;
+    };
+    expect(wf.permissions).toEqual({ contents: "read", actions: "read", issues: "write" });
+  });
+
+  it("opens on a failed or cancelled run on main, and never on a green run or a branch", () => {
+    const s = step(FD_OPEN);
+    expect(evaluate(s.if!, MAIN_FAILED)).toBe(true);
+    expect(evaluate(s.if!, MAIN_CANCELLED)).toBe(true);
+    expect(evaluate(s.if!, MAIN_GREEN)).toBe(false);
+    expect(evaluate(s.if!, BRANCH_FAILED)).toBe(false);
+  });
+
+  it("closes only on a green main run that wrote a row", () => {
+    const s = step(FD_CLOSE);
+    expect(evaluate(s.if!, GREEN_WROTE)).toBe(true);
+    expect(evaluate(s.if!, GREEN_NO_ROW)).toBe(false); // the guard run, or an --only run with no row
+    expect(evaluate(s.if!, MAIN_CANCELLED)).toBe(false);
+    expect(evaluate(s.if!, { ...GREEN_WROTE, ref: BRANCH })).toBe(false);
+    expect(evaluate(s.if!, MAIN_FAILED)).toBe(false);
+  });
+
+  // The body is what a human reads first: it must say what failed, link this run and
+  // carry the backlog line the tracker expects. Execute the step against a stub gh.
+  const GH = `#!/bin/sh
+case "$1 $2" in
+  "issue list") exit 0 ;;
+  "issue create") shift 2; while [ $# -gt 0 ]; do [ "$1" = "--title" ] && printf 'TITLE<<%s>>\\n' "$2"; [ "$1" = "--body" ] && printf 'BODY<<%s>>\\n' "$2"; shift; done; exit 0 ;;
+esac
+exit 1
+`;
+  async function filed(jobStatus: string): Promise<{ title: string; body: string }> {
+    const wf = await readFile(workflowPath("fleet-daily.yml"), "utf-8");
+    const script = stepRunScript(wf, FD_OPEN).replace(/\$\{\{[^}]*\}\}/g, "STUB_EXPR");
+    const dir = await mkdtemp(join(tmpdir(), "fleet-daily-issue-"));
+    await mkdir(join(dir, "bin"));
+    await writeFile(join(dir, "bin", "gh"), GH, "utf-8");
+    await chmod(join(dir, "bin", "gh"), 0o755);
+    const { stdout } = await promisify(execFile)("bash", ["-e", "-c", script], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`,
+        RUNNER_TEMP: dir,
+        JOB_STATUS: jobStatus,
+      },
+    });
+    const title = /TITLE<<([\s\S]*?)>>/.exec(stdout)?.[1] ?? "";
+    const body = /BODY<<([\s\S]*?)>>/.exec(stdout)?.[1] ?? "";
+    return { title, body };
+  }
+  const BACKLOG = "Backlog: no item yet; add a new one, proposed tier P1.";
+
+  it("files the row-failure title, says no row was written, links this run, and carries the backlog line", async () => {
+    for (const status of ["failure", "cancelled"]) {
+      const { title, body } = await filed(status);
+      expect(title, status).toBe("Nightly fleet-daily row failing");
+      expect(body, status).toContain("no `fleet_daily` row was written");
+      expect(body, status).toContain("/actions/runs/");
+      expect(body, status).toContain(BACKLOG);
+      expect(body, status).toContain("auto-closes on the next green run");
+    }
+  });
+});
+
 describe("tracking-issue conditions — a red run on main always files, and only main's runs speak", () => {
   // Judged over every outcome of the steps a condition names: time-travel's two
   // run-failure steps split on the suite step's outcome, so each alone fires on
@@ -425,11 +508,14 @@ describe("tracking-issue conditions — a red run on main always files, and only
 
   it("every close step closes on a green run on main, and never on a branch or a cancelled run", () => {
     expect(
-      offenders(closes(all), [
-        { scenario: MAIN_GREEN, want: true },
-        { scenario: BRANCH_GREEN, want: false },
-        { scenario: MAIN_CANCELLED, want: false },
-      ]),
+      offenders(
+        closes(all).filter((s) => !OUTPUT_GATED_CLOSE.has(id(s))),
+        [
+          { scenario: MAIN_GREEN, want: true },
+          { scenario: BRANCH_GREEN, want: false },
+          { scenario: MAIN_CANCELLED, want: false },
+        ],
+      ),
     ).toEqual([]);
   });
 });
@@ -841,8 +927,8 @@ exit 1
 
   // The population this block judges. The list above pins the names; this pins
   // that the block itself saw all of them, so a filter here cannot shrink it.
-  it("finds all 22 open steps", () => {
-    expect(opens(all)).toHaveLength(22);
+  it("finds all 23 open steps", () => {
+    expect(opens(all)).toHaveLength(23);
   });
 
   // POSITIVE CONTROL first: with no existing issue each step creates one with a

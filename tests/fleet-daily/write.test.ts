@@ -14,7 +14,7 @@ import { nightOf, parseConductorLog, ageDeps } from "../../src/fleet-daily/core.
 import { readRecentRows } from "../../src/fleet-daily/read.js";
 import type { FleetDailyCounts, TrafficCounts } from "../../src/fleet-daily/types.js";
 import type { CockpitModel } from "../../src/dashboard/fleet-cockpit.js";
-import { countFirstParentMerges, githubReads } from "../../scripts/fleet-daily.mjs";
+import { countFirstParentMerges, githubReads, rowOutputLine } from "../../scripts/fleet-daily.mjs";
 import { CLOCK_UTC, nightStart } from "../../scripts/nightly-conductor.mjs";
 
 const PLANNED = [
@@ -1235,5 +1235,16 @@ describe("the traffic block", () => {
     });
     expect(out.action).toBe("merged");
     expect((await only()).traffic).toEqual({ value: TRAFFIC });
+  });
+});
+
+/** #1769 item 5: the workflow's close step reads this one output line. */
+describe("the step output the row-failure issue's close step reads", () => {
+  it("says wrote=yes when a row was written or merged, and wrote=no when the run wrote nothing", () => {
+    expect(rowOutputLine({ action: "wrote", night: "2026-10-25" })).toBe("wrote=yes\n");
+    expect(rowOutputLine({ action: "merged", night: "2026-10-25" })).toBe("wrote=yes\n");
+    expect(rowOutputLine({ action: "none", why: "the conductor dispatched nothing" })).toBe(
+      "wrote=no\n",
+    );
   });
 });

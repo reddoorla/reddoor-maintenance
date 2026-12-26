@@ -3,11 +3,12 @@
 // `workflow_run` of fleet-nightly; every decision is src/fleet-daily/write.ts's. This file
 // is only the IO: the GitHub REST reads (GITHUB_TOKEN, `actions: read` and `contents: read`)
 // and the Turso connection (the nightly steps' existing TURSO_* secrets).
+import { appendFileSync } from "node:fs";
 import { openDb, readDbConfig } from "../src/db/client.js";
 import { listSites } from "../src/db/fleet-state.js";
 import { readTraffic } from "../src/fleet-daily/traffic.js";
 import { trafficNight, trafficReaders, trafficSites } from "../src/fleet-daily/traffic-wiring.js";
-import { writeFleetDaily, type GitHubReads } from "../src/fleet-daily/write.js";
+import { writeFleetDaily, type GitHubReads, type WriteOutcome } from "../src/fleet-daily/write.js";
 import { readGaConfig } from "../src/reports/ga/config.js";
 import { loadCredentialsIntoEnv } from "../src/util/credentials.js";
 import { exitWhenSettled, isMain } from "./lib/cli.mjs";
@@ -121,6 +122,13 @@ export function countFirstParentMerges(
   return n;
 }
 
+/** The step output the row-failure issue's close step reads (#1769 item 5): `wrote=yes`
+ *  only when a row was written or merged, so a green run that wrote nothing on purpose
+ *  does not close the issue. */
+export function rowOutputLine(out: WriteOutcome): string {
+  return `wrote=${out.action === "none" ? "no" : "yes"}\n`;
+}
+
 function need(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`${name} must be set`);
@@ -162,6 +170,7 @@ async function main(): Promise<void> {
       now,
       log: (l) => process.stdout.write(`${l}\n`),
     });
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, rowOutputLine(out));
     process.stdout.write(
       `FLEET_DAILY_RESULT action=${out.action} ${"night" in out ? `night=${out.night}` : `why=${JSON.stringify(out.why)}`}\n`,
     );
