@@ -239,7 +239,7 @@
     "edits": [
       {
         "file": "src/alerts/digest-send.ts",
-        "find": "f.metric <= mailed.metric && ",
+        "find": "      f.metric <= mailed.metric &&\n",
         "replace": ""
       }
     ],
@@ -252,7 +252,20 @@
     "edits": [
       {
         "file": "src/alerts/digest-send.ts",
-        "find": " && (mailed.critical || !f.critical)",
+        "find": "      (mailed.critical || !f.critical) &&\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/alerts/digest-send.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1776-exhausted-ignored",
+    "why": "a line Renovate gave up on since the last mail counts as carried",
+    "edits": [
+      {
+        "file": "src/alerts/digest-send.ts",
+        "find": " &&\n      (mailed.exhausted || !f.exhausted)",
         "replace": ""
       }
     ],
