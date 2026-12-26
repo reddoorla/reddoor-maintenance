@@ -93,6 +93,32 @@ export function servedByNetlify(headers: Headers): boolean {
   );
 }
 
+/** Every hostname a Netlify project answers for (`readNetlifyDomains`), or null with no token. */
+export function netlifyDomainsRead(
+  token: string | undefined,
+  doFetch: typeof fetch,
+): LaunchCheckDeps["readNetlifyDomains"] {
+  if (!token) return null;
+  return async (netlifyId) => {
+    const res = await doFetch(
+      `https://api.netlify.com/api/v1/sites/${encodeURIComponent(netlifyId)}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
+      },
+    );
+    if (!res.ok) throw new Error(`Netlify answered ${res.status} for project ${netlifyId}`);
+    const site = (await res.json()) as Record<string, unknown> | null;
+    const aliases = Array.isArray(site?.["domain_aliases"]) ? site["domain_aliases"] : [];
+    const names = [site?.["custom_domain"], site?.["default_domain"], ...aliases].filter(
+      (d): d is string => typeof d === "string" && d.trim() !== "",
+    );
+    // Every project has its own netlify.app address, so an answer that names nothing was not read.
+    if (names.length === 0) throw new Error(`Netlify named no domain for project ${netlifyId}`);
+    return names;
+  };
+}
+
 const READ_WINDOW_DAYS = 7;
 const DAY_MS = 86_400_000;
 
@@ -146,6 +172,7 @@ export async function defaultLaunchCheckDeps(): Promise<LaunchCheckDeps> {
       }
     },
     probeTag,
+    readNetlifyDomains: netlifyDomainsRead(process.env.NETLIFY_PAT, fetch),
     fetchPage: async (url) => {
       const res = await fetch(url, {
         redirect: "follow",

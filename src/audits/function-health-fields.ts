@@ -10,7 +10,7 @@ type FunctionHealthDetails = {
 
 /** True when an AuditResult is a `function-health` audit carrying a usable details payload (i.e. it
  *  actually ran — a self-skip for an unreachable / non-JSON `/health`, or a site with no deployed
- *  URL, has no details, so the writer preserves the prior verdict). */
+ *  URL, has no report in its details, so the writer preserves the prior verdict). */
 export function hasFunctionHealthResult(result: AuditResult): boolean {
   if (result.audit !== "function-health") return false;
   const d = result.details as FunctionHealthDetails | undefined;

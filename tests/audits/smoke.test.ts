@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -504,6 +504,119 @@ describe("audits/smoke — the site's CI builds before its suite, so the fleet d
     ]);
     expect(calls[1]?.timeoutMs).toBe(SMOKE_BUILD_TIMEOUT_MS);
     expect(r.status).toBe("pass");
+  });
+
+  describe("a gateServer: preview site, whose suite's own server builds (#1801)", () => {
+    const priorGate = process.env.REDDOOR_GATE_SERVER;
+    beforeEach(() => delete process.env.REDDOOR_GATE_SERVER);
+    afterEach(() => {
+      if (priorGate === undefined) delete process.env.REDDOOR_GATE_SERVER;
+      else process.env.REDDOOR_GATE_SERVER = priorGate;
+    });
+    const SHARED =
+      'import base from "@reddoorla/maintenance/configs/playwright-a11y";\nexport default base;\n';
+
+    async function run(o: {
+      gateServer?: string;
+      config?: string;
+      script?: string;
+      suite?: { code: number; stdout: string; stderr: string };
+    }) {
+      const site = await siteWithBuild();
+      const pkgPath = join(site.path, "package.json");
+      const pkg = JSON.parse(await readFile(pkgPath, "utf-8"));
+      if (o.script) pkg.scripts["test:smoke"] = o.script;
+      if (o.gateServer) pkg.reddoor = { gateServer: o.gateServer };
+      await writeFile(pkgPath, JSON.stringify(pkg), "utf-8");
+      if (o.config) await writeFile(join(site.path, "playwright.config.ts"), o.config, "utf-8");
+      const calls: string[] = [];
+      const spawn: SpawnFn = async (_c, a) => {
+        calls.push(a[0]!);
+        return a[0] === "test:smoke" && o.suite ? o.suite : { code: 0, stdout: "", stderr: "" };
+      };
+      const result = await smokeAudit({ site, spawn, now: NOW });
+      return { builds: calls.filter((c) => c === "build").length, calls, result };
+    }
+
+    it("does not build it a second time", async () => {
+      const { builds, calls, result } = await run({ gateServer: "preview", config: SHARED });
+      expect(builds).toBe(0);
+      expect(calls).toContain("test:smoke");
+      expect(result.status).toBe("pass");
+    });
+
+    it("follows the REDDOOR_GATE_SERVER override, both ways", async () => {
+      process.env.REDDOOR_GATE_SERVER = "preview";
+      expect((await run({ config: SHARED })).builds).toBe(0);
+      process.env.REDDOOR_GATE_SERVER = "dev";
+      expect((await run({ gateServer: "preview", config: SHARED })).builds).toBe(1);
+    });
+
+    // The smoke-suite template's config serves `vite dev` on REDDOOR_SMOKE_PORT whatever
+    // the gate server is, so nothing but the audit builds the site.
+    it("still builds when the config brings its own webServer", async () => {
+      const own = `${SHARED}// webServer: { command: "npm run vite:dev" }\n`;
+      expect((await run({ gateServer: "preview", config: own })).builds).toBe(1);
+    });
+
+    it("still builds when the config is missing or not the shared one", async () => {
+      expect((await run({ gateServer: "preview" })).builds).toBe(1);
+      expect((await run({ gateServer: "preview", config: "export default {};" })).builds).toBe(1);
+    });
+
+    // What Playwright 1.66.1 printed for each, its `[WebServer]` prefix on the server's stderr.
+    const EXITED = "Error: Process from config.webServer was not able to start. Exit code: 1";
+    it("a build that fails inside the server is NOT MEASURED, and names the error", async () => {
+      const suite = {
+        code: 1,
+        stdout: `${EXITED}\n`,
+        stderr: "[WebServer] error during build:\n[WebServer] Could not resolve ./gone.js\n",
+      };
+      const preview = await run({ gateServer: "preview", config: SHARED, suite });
+      expect(preview.result.summary).toContain(SMOKE_UNMEASURED_PREFIX);
+      expect(preview.result.summary).toContain("Could not resolve ./gone.js");
+      expect(preview.result.details).toBeUndefined();
+      // Where the audit made the build, the server's failure is the suite's, as before.
+      const dev = await run({ config: SHARED, suite });
+      expect(dev.result.details).toMatchObject({ ok: "fail" });
+    });
+
+    // The site built and cannot be served: its visitors would meet the same.
+    it.each([
+      ["crashes", EXITED],
+      [
+        "answers 500 until time runs out",
+        "Error: Timed out waiting 300000ms from config.webServer.",
+      ],
+    ])("a preview that %s after a good build is a fail", async (_how, stdout) => {
+      const suite = { code: 1, stdout, stderr: "[WebServer] Error: boom\n" };
+      const { result } = await run({ gateServer: "preview", config: SHARED, suite });
+      expect(result.details).toMatchObject({ ok: "fail" });
+    });
+
+    it("a test that failed after an error during build: line is a fail", async () => {
+      const suite = {
+        code: 1,
+        stdout: "  1 failed\n",
+        stderr: "[WebServer] error during build:\n",
+      };
+      const { result } = await run({ gateServer: "preview", config: SHARED, suite });
+      expect(result.details).toMatchObject({ ok: "fail" });
+    });
+
+    it.each([
+      "playwright test -c smoke.config.ts",
+      "playwright test -csmoke.config.ts",
+      "playwright test --config=smoke.config.ts",
+    ])("still builds when the suite names a config of its own: %s", async (script) => {
+      expect((await run({ gateServer: "preview", config: SHARED, script })).builds).toBe(1);
+    });
+
+    it("a failing test on such a site is still a fail", async () => {
+      const suite = { code: 1, stdout: "  1 failed\n", stderr: "" };
+      const { result } = await run({ gateServer: "preview", config: SHARED, suite });
+      expect(result.details).toMatchObject({ ok: "fail" });
+    });
   });
 
   it("does not build without CI, where the spec skips itself and a11y may be building", async () => {
