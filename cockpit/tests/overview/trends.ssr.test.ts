@@ -8,8 +8,10 @@ import {
   trendGeometry,
   trendsFromDaily,
   MIN_COLUMN,
+  MIN_LINE,
   tickLabel,
   type TrendChart,
+  type TrendGeometry,
 } from "../../src/lib/overview/view.js";
 import { overviewFromSnapshot } from "../../src/lib/overview/view.js";
 import { NOW, night, snapshot, trafficBlock } from "./fixtures.js";
@@ -43,6 +45,21 @@ const chart = (v: ReturnType<typeof trendsFromDaily>, title: RegExp): TrendChart
   return c;
 };
 const values = (c: TrendChart, s = 0) => c.series[s]!.points.map((p) => p.value);
+/** The points one mark draws: its line's path, or a lone night's dot. */
+const markPoints = (m: TrendGeometry["marks"][number]) =>
+  m.d === null
+    ? m.dots
+    : [...m.d.matchAll(/[ML]([\d.]+),([\d.]+)/g)].map((q) => ({
+        x: Number(q[1]),
+        y: Number(q[2]),
+      }));
+/** The points of each line run (a mark with a path), in the geometry's order. */
+const lineRuns = (g: TrendGeometry) => g.marks.filter((m) => m.d !== null).map(markPoints);
+/** Every point a line draws, across runs. */
+const linePoints = (g: TrendGeometry) => lineRuns(g).flat();
+/** The dots one series draws: a lone night, or a line's newest point. */
+const dotsOf = (g: TrendGeometry, series: number) =>
+  g.marks.filter((m) => m.series === series).flatMap((m) => m.dots);
 
 describe("the 14-night threshold", () => {
   it("with 13 nights, says how many it has collected and draws nothing", () => {
@@ -107,10 +124,10 @@ describe("a missing night is a gap, not a zero", () => {
   it("the line breaks there: two pieces, no vertex at the gap", () => {
     const broken = chart(v, /^Broken/);
     const g = trendGeometry(broken);
-    expect(g.lines.filter((l) => l.series === 0)).toHaveLength(2);
+    expect(g.marks.filter((m) => m.series === 0 && m.d !== null)).toHaveLength(2);
     const at = broken.nights.indexOf("Oct 20");
     const x = g.slots[at]!.x;
-    for (const l of g.lines) expect(l.points.map((p) => p.x)).not.toContain(x);
+    for (const pts of lineRuns(g)) expect(pts.map((p) => p.x)).not.toContain(x);
     // Its hover target still names the night, with why it has no point.
     expect(g.slots[at]!.title).toBe("Oct 20: no count that night");
   });
@@ -205,10 +222,10 @@ describe("the level charts start at the current ladder version", () => {
     const g = trendGeometry(chart(v, /^Broken/));
     // One line per level, each the current version's fourteen nights only.
     // Attention first, so Broken is drawn on top where the two meet.
-    expect(g.lines.map((l) => l.series)).toEqual([1, 0]);
-    for (const l of g.lines) {
-      expect(l.points).toHaveLength(14);
-      expect(l.points[0]!.x).toBe(g.slots[5]!.x);
+    expect(g.marks.filter((m) => m.d !== null).map((m) => m.series)).toEqual([1, 0]);
+    for (const pts of lineRuns(g)) {
+      expect(pts).toHaveLength(14);
+      expect(pts[0]!.x).toBe(g.slots[5]!.x);
     }
     // The earlier nights are one shaded band, the break.
     expect(g.earlier).toEqual([
@@ -224,7 +241,7 @@ describe("the level charts start at the current ladder version", () => {
     );
     const c = chart(trendsFromDaily(mixed, NOW), /^Broken/);
     expect(c.note).toBe(
-      "Each line is the number of sites at that level that night, by each site's worst open item. A blank night has no count, could not be read, or did not record its rules; the table says which.",
+      "Each line is the number of sites at that level that night, by each site's worst open item. A blank night has no count or could not be read, or did not record its rules; the table says why.",
     );
     const pts = c.series[0]!.points;
     expect(pts.slice(0, 14).every((p) => p.value === 2 && !p.earlier)).toBe(true);
@@ -248,7 +265,7 @@ describe("the level charts start at the current ladder version", () => {
       "Each column adds up, for each kind of check, the sites it checked that night: five checks on seven sites count 35.",
     );
     expect(chart(v, /^Vulnerabilities/).note).toBe(
-      "The nightly does not count new vulnerabilities found, so the line shows sites whose vulnerability alert was on the Triage page that night. That leaves out a site whose alert is waiting on an automatic update and takes in sites still launching, so it need not match Open now. The columns are sites cleared that night: from one or more critical or high vulnerabilities to none.",
+      "The nightly does not count new vulnerabilities found, so the line shows sites whose vulnerability alert was on the Triage page that night. That leaves out a site whose alert is waiting on an automatic update and takes in sites still launching, so it need not match Open now. The columns are sites cleared that night: from one or more critical or high vulnerabilities to none. A blank night has no count or could not be read; the table says why.",
     );
     expect(values(checks).every((x) => x !== null)).toBe(true);
   });
@@ -259,7 +276,7 @@ describe("the level charts start at the current ladder version", () => {
       ladderVersion: i === 7 ? 1 : 2,
     }));
     const g = trendGeometry(chart(trendsFromDaily(sandwich, NOW), /^Broken/));
-    expect(g.lines.filter((l) => l.series === 0)).toHaveLength(2);
+    expect(g.marks.filter((m) => m.series === 0 && m.d !== null)).toHaveLength(2);
     expect(g.earlier).toHaveLength(1);
   });
 });
@@ -339,7 +356,7 @@ describe("the window", () => {
       ["Oct 26", null],
     ]);
     expect(v.status).toBe(
-      "The 18 nights from Oct 9 to Oct 26, 4 with no count; none counted since the night of Oct 22",
+      "The 18 nights from Oct 9 to Oct 26, 4 with no count (and the night after each on the charts of totals); none counted since the night of Oct 22",
     );
   });
 
@@ -371,13 +388,45 @@ describe("the axis and the geometry", () => {
     expect(flat.high).toBe(1);
   });
 
-  it("a value sits at its height on that axis, and 0 on the baseline", () => {
+  it("a value sits at its height on that axis, and 0 MIN_LINE above the baseline (#1867)", () => {
     const g = trendGeometry(broken);
-    const all = g.lines.flatMap((l) => l.points);
-    const zero = all.find((p) => p.value === 0)!;
-    expect(zero.y).toBe(g.baseline);
-    const three = all.find((p) => p.value === 3)!;
+    const at = (value: number) => broken.series[0]!.points.findIndex((p) => p.value === value);
+    const drawnAt = (i: number) =>
+      g.marks
+        .filter((m) => m.d !== null && m.series === 0)
+        .flatMap(markPoints)
+        .find((p) => p.x === g.slots[i]!.x);
+    const zero = drawnAt(at(0))!;
+    expect(zero.y).toBe(g.zero - MIN_LINE);
+    const three = drawnAt(at(3))!;
     expect(three.y).toBeCloseTo(g.baseline - (3 / 4) * (g.baseline - g.top));
+  });
+
+  it("on a tall axis a 1 is never drawn below a 0, and a 50 keeps its height (review minors)", () => {
+    const tall = {
+      title: "Tall",
+      term: "Trends",
+      nights: ["a", "b", "c"],
+      series: [
+        {
+          name: "S",
+          bars: false,
+          broken: false,
+          points: [0, 1, 50].map((value) => ({ value, note: null, earlier: false })),
+        },
+      ],
+      low: 0,
+      high: 100,
+      mid: 50,
+      slotHeading: "Night",
+      summary: "",
+      note: "",
+    } as unknown as TrendChart;
+    const g = trendGeometry(tall);
+    const [p0, p1, p50] = lineRuns(g)[0]!;
+    expect(p1!.y).toBeLessThanOrEqual(p0!.y);
+    expect(p0!.y).toBe(g.zero - MIN_LINE);
+    expect(p50!.y).toBeCloseTo(g.baseline - (50 / 100) * (g.baseline - g.top));
   });
 
   it("every night has a hover target naming it and each value", () => {
@@ -403,13 +452,14 @@ describe("review round 1", () => {
   const contiguous = (c: TrendChart) => {
     const g = trendGeometry(c);
     const xs = g.slots.map((t) => t.x);
-    for (const l of g.lines) {
-      const at = l.points.map((p) => xs.indexOf(p.x));
+    for (const m of g.marks.filter((x) => x.d !== null)) {
+      const pts = markPoints(m);
+      const at = pts.map((p) => xs.indexOf(p.x));
       expect(at.every((k) => k >= 0)).toBe(true);
-      for (let k = 1; k < at.length; k++) expect(at[k]! - at[k - 1]!, l.d).toBe(1);
-      const d = l.points.map((p, k) => `${k === 0 ? "M" : "L"}${p.x},${p.y}`).join("");
-      expect(l.d).toBe(d);
-      for (const k of at) expect(c.series[l.series]!.points[k]!.value).not.toBeNull();
+      for (let k = 1; k < at.length; k++) expect(at[k]! - at[k - 1]!, m.d!).toBe(1);
+      const d = pts.map((p, k) => `${k === 0 ? "M" : "L"}${p.x},${p.y}`).join("");
+      expect(m.d).toBe(d);
+      for (const k of at) expect(c.series[m.series]!.points[k]!.value).not.toBeNull();
     }
     return g;
   };
@@ -427,7 +477,7 @@ describe("review round 1", () => {
       ladderVersion: i === 7 ? 1 : 2,
     }));
     const g = contiguous(chart(trendsFromDaily(sandwich, NOW), /^Broken/));
-    expect(g.lines).toHaveLength(4);
+    expect(lineRuns(g)).toHaveLength(4);
     // The band is marked by a rule at each edge.
     expect(g.breaks).toEqual([g.earlier[0]!.x, g.earlier[0]!.x + g.earlier[0]!.width]);
   });
@@ -439,8 +489,8 @@ describe("review round 1", () => {
     const c = chart(trendsFromDaily(nights, NOW), /^Broken/);
     const g = trendGeometry(c);
     const x = g.slots[c.nights.indexOf("Oct 24")]!.x;
-    expect(g.dots.filter((d) => d.series === 0 && d.x === x)).toHaveLength(1);
-    expect(g.lines.flatMap((l) => l.points.map((p) => p.x))).not.toContain(x);
+    expect(dotsOf(g, 0).filter((d) => d.x === x)).toHaveLength(1);
+    expect(linePoints(g).map((p) => p.x)).not.toContain(x);
   });
 
   it("a 0 is a low column; a gap has none (C2, O2)", () => {
@@ -458,6 +508,49 @@ describe("review round 1", () => {
     expect(g.bars.map((b) => b.x)).not.toContain(gap);
   });
 
+  // #1865: the sent-on column reads notifiedEver when both nights hold it, so a lead later
+  // marked spam (which leaves `notified`) does not make a fall, and a new send still rises.
+  it("the Client notified chart takes the rise of notifiedEver when both nights hold it (#1865)", () => {
+    const nights = run("2026-10-26", 14, (_, i) => ({
+      leads: {
+        value: {
+          new: 0,
+          read: 0,
+          archived: 0,
+          spamAuto: 0,
+          spam: 0,
+          notified: i === 0 ? 9 : 10,
+          notifiedEver: i === 0 ? 13 : 12,
+        },
+      },
+    }));
+    const c = chart(trendsFromDaily(nights, NOW), /^Submissions/);
+    expect(c.series[0]!.points.at(-1)).toEqual({ value: 1, note: null, earlier: false });
+    expect(c.low).toBe(0);
+  });
+
+  it("notifiedEver is not mixed with notified: a night without it on one side reads notified (#1865)", () => {
+    const nights = run("2026-10-26", 14, (_, i) => ({
+      leads: {
+        value: {
+          new: 0,
+          read: 0,
+          archived: 0,
+          spamAuto: 0,
+          spam: 0,
+          notified: i === 0 ? 9 : 10,
+          ...(i === 0 ? {} : { notifiedEver: 12 }),
+        },
+      },
+    }));
+    const c = chart(trendsFromDaily(nights, NOW), /^Submissions/);
+    expect(c.series[0]!.points.at(-1)).toEqual({
+      value: null,
+      note: "fewer than the night before: at least one the client was emailed about bounced, or was marked spam on a night counted the older way, so not drawn",
+      earlier: false,
+    });
+  });
+
   it("a fall in a running total is a gap that says so, never a column below the axis (C1, O4)", () => {
     const nights = run("2026-10-26", 14, (_, i) => ({
       leads: {
@@ -467,7 +560,7 @@ describe("review round 1", () => {
     const c = chart(trendsFromDaily(nights, NOW), /^Submissions/);
     expect(c.series[0]!.points.at(-1)).toEqual({
       value: null,
-      note: "fewer than the night before: at least one the client was emailed about was later marked spam, or its email bounced, so not drawn",
+      note: "fewer than the night before: at least one the client was emailed about bounced, or was marked spam on a night counted the older way, so not drawn",
       earlier: false,
     });
     expect(c.low).toBe(0);
@@ -669,7 +762,7 @@ describe("review round 4", () => {
       "could not be read that night",
     );
     const g = trendGeometry(chart(v, /^Broken/));
-    for (const l of g.lines) for (const p of l.points) expect(p.y).toBeLessThanOrEqual(g.height);
+    for (const p of linePoints(g)) expect(p.y).toBeLessThanOrEqual(g.height);
   });
   it("a block hand-written as an array reads as unread, never as an empty one (round 5, T1)", () => {
     const bad = {
@@ -801,19 +894,53 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
       note: "no traffic reading since the night of Oct 24",
     });
     expect(vis.series[0]!.points[oct("Oct 26")]!.value).toBeNull();
-    expect(vis.series[0]!.points[oct("Oct 24")]).toMatchObject({ partial: true });
+    // #2141: the night is old, so its last day is not "still being counted".
+    expect(vis.series[0]!.points[oct("Oct 24")]).toMatchObject({ partial: false, note: null });
     expect(vis.series[0]!.points[oct("Oct 24")]!.value).not.toBeNull();
     expect(vis.note).toContain("1 of the tile's 30 days falls before it");
 
     const srch = TF(late, DAYS.searchTimes);
     const at = (d: string) => srch.nights.indexOf(d);
+    // #2141: no lag band on an old series; its days after the window say no reading since it.
     for (const d of ["Oct 22", "Oct 23", "Oct 24"]) {
-      expect(srch.series[0]!.points[at(d)]).toMatchObject({ value: null, lag: true });
+      expect(srch.series[0]!.points[at(d)]).toMatchObject({
+        value: null,
+        lag: false,
+        note: "no traffic reading since the night of Oct 24",
+      });
     }
     expect(srch.series[0]!.points[at("Oct 25")]!.note).toBe(
       "no traffic reading since the night of Oct 24",
     );
     expect(srch.note).toContain("2 of the tile's 28 days");
+  });
+
+  // #2141: a series a month older than the newest night (Oct 19 against Oct 26 expected) was
+  // taken before its last day ended, and its later days have no count. Nothing says "still being
+  // counted" or "Google has no data yet", since no day is in progress and no lag is drawn.
+  it("an old series is not still being counted, and its later days say when it was read (#2141)", () => {
+    const old = trendsFromDaily(
+      run(N, 32, (d) => (d === "2026-10-19" ? { traffic: traffic(trafficBlock(d)) } : {})),
+      NOW,
+    );
+    for (const i of [DAYS.visits, DAYS.searchTimes, DAYS.clicks]) {
+      const c = TF(old, i);
+      expect(c.series[0]!.points.some((p) => p.partial || p.lag)).toBe(false);
+      expect(JSON.stringify(c)).not.toContain("still being counted");
+      expect(JSON.stringify(c)).not.toContain("Google has no data yet");
+    }
+    expect(TF(old, DAYS.visits).note).toContain(
+      " This reading is from the night of Oct 19, so the later days have no count.",
+    );
+    expect(TF(old, DAYS.searchTimes).note).toContain(
+      " This reading is from the night of Oct 19, so the later days have no count.",
+    );
+    // The day after the reading's night is no reading, not a lag day.
+    expect(TF(old, DAYS.searchTimes).series[0]!.points.at(-1)).toMatchObject({
+      value: null,
+      lag: false,
+      note: "no traffic reading since the night of Oct 19",
+    });
   });
 
   it("a short axis: with 17 nights the visits note names the 13 window days before it", () => {
@@ -830,7 +957,7 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
       [DAYS.visits, DAYS.searchTimes, DAYS.clicks].map((i) => TF(x, i).note);
     // (a) the standard fixture: the axis shows the whole window, so the columns add up.
     expect(notes(v)).toEqual([
-      "Each column is that day's engaged visits across 16 sites; the 30 columns add up to the tile's 1,674. The night of Oct 26 is still being counted, so its column is drawn in outline.",
+      "Each column is that day's engaged visits across 16 sites; the 30 columns add up to the tile's 1,674. The night of Oct 26 is still being counted, so its column is drawn in outline. A blank day has no column; the table says why.",
       "Each column is that day's times shown in Google across 16 sites; the 28 columns add up to the tile's 12,521. Google's data lags about 3 days: the hatched days have none yet.",
       "Each column is that day's clicks through from Google across 16 sites; the 28 columns add up to the tile's 623. Google's data lags about 3 days: the hatched days have none yet.",
     ]);
@@ -863,9 +990,9 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
       NOW,
     );
     expect(notes(late)).toEqual([
-      "Each column is that day's engaged visits across 16 sites. The chart starts on Sep 26, so 1 of the tile's 30 days falls before it, and the columns add up to less than the tile's 1,674. The night of Oct 24 is still being counted, so its column is drawn in outline.",
-      "Each column is that day's times shown in Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 12,521. Google's data lags about 3 days: the hatched days have none yet.",
-      "Each column is that day's clicks through from Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 623. Google's data lags about 3 days: the hatched days have none yet.",
+      "Each column is that day's engaged visits across 16 sites. The chart starts on Sep 26, so 1 of the tile's 30 days falls before it, and the columns add up to less than the tile's 1,674. This reading is from the night of Oct 24, so the later days have no count. A blank day has no column; the table says why.",
+      "Each column is that day's times shown in Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 12,521. This reading is from the night of Oct 24, so the later days have no count. A blank day has no column; the table says why.",
+      "Each column is that day's clicks through from Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 623. This reading is from the night of Oct 24, so the later days have no count. A blank day has no column; the table says why.",
     ]);
     // (d) the only series is on Sep 20, older than the axis: every window day is before it.
     const older = trendsFromDaily(
@@ -875,9 +1002,9 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
     // No lag day is on this axis (the series' night is older than it), so no hatch is drawn and
     // the search notes say nothing of one (PR 7b review round 2, correctness minor 2).
     expect(notes(older)).toEqual([
-      "Each column is that day's engaged visits across 16 sites. All 30 of the tile's days fall before this chart starts on Sep 26, so no column is drawn.",
-      "Each column is that day's times shown in Google across 16 sites. All 28 of the tile's days fall before this chart starts on Sep 26, so no column is drawn.",
-      "Each column is that day's clicks through from Google across 16 sites. All 28 of the tile's days fall before this chart starts on Sep 26, so no column is drawn.",
+      "Each column is that day's engaged visits across 16 sites. All 30 of the tile's days fall before this chart starts on Sep 26, so no column is drawn. This reading is from the night of Sep 20, so the later days have no count. A blank day has no column; the table says why.",
+      "Each column is that day's times shown in Google across 16 sites. All 28 of the tile's days fall before this chart starts on Sep 26, so no column is drawn. This reading is from the night of Sep 20, so the later days have no count. A blank day has no column; the table says why.",
+      "Each column is that day's clicks through from Google across 16 sites. All 28 of the tile's days fall before this chart starts on Sep 26, so no column is drawn. This reading is from the night of Sep 20, so the later days have no count. A blank day has no column; the table says why.",
     ]);
   });
 
@@ -927,8 +1054,28 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
       NOW,
     );
     expect(TF(late, DAYS.visits).note).toBe(
-      "Each column is that day's engaged visits across 16 sites. The chart starts on Sep 26, so 1 of the tile's 30 days falls before it; that day counted none, so the columns still add up to the tile's 1,618. The night of Oct 24 is still being counted, so its column is drawn in outline.",
+      "Each column is that day's engaged visits across 16 sites. The chart starts on Sep 26, so 1 of the tile's 30 days falls before it; that day counted none, so the columns still add up to the tile's 1,618. This reading is from the night of Oct 24, so the later days have no count. A blank day has no column; the table says why.",
     );
+  });
+
+  // Review minors 2: a hatched day is a lag mark, not a blank, so it brings no blank sentence.
+  it("a search chart whose only empty days are hatched says no blank day", () => {
+    const search = TF(v, DAYS.searchTimes);
+    expect(search.series[0]!.points.some((p) => p.value === null && p.lag)).toBe(true);
+    expect(search.note).not.toContain("A blank");
+    expect(TF(v, DAYS.clicks).note).not.toContain("A blank");
+  });
+
+  // Review minors 2: a visits chart whose first day is out of the window gives its blank day the
+  // new words, not the night's ("no count or could not be read").
+  it("a visits chart with its first day out of the window says a blank day has no column", () => {
+    const block = edited("2026-10-24", { "2026-09-25": 0 }, {});
+    const late = trendsFromDaily(
+      run(N, 32, (d) => (d === "2026-10-24" ? { traffic: traffic(block) } : {})),
+      NOW,
+    );
+    expect(TF(late, DAYS.visits).note).toContain("A blank day has no column; the table says why.");
+    expect(TF(late, DAYS.visits).note).not.toContain("could not be read");
   });
 
   it("the same for search, per chart: clicks whose dropped days are 0 say counted none; impressions whose dropped days are not 0 say less than (review round 2, correctness major)", () => {
@@ -947,10 +1094,10 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
       NOW,
     );
     expect(TF(late, DAYS.clicks).note).toBe(
-      "Each column is that day's clicks through from Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it; they counted none, so the columns still add up to the tile's 577. Google's data lags about 3 days: the hatched days have none yet.",
+      "Each column is that day's clicks through from Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it; they counted none, so the columns still add up to the tile's 577. This reading is from the night of Oct 24, so the later days have no count. A blank day has no column; the table says why.",
     );
     expect(TF(late, DAYS.searchTimes).note).toBe(
-      "Each column is that day's times shown in Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 12,225. Google's data lags about 3 days: the hatched days have none yet.",
+      "Each column is that day's times shown in Google across 16 sites. The chart starts on Sep 26, so 2 of the tile's 28 days fall before it, and the columns add up to less than the tile's 12,225. This reading is from the night of Oct 24, so the later days have no count. A blank day has no column; the table says why.",
     );
   });
 
@@ -1059,9 +1206,9 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
         ),
       ),
     ).toEqual([
-      "Engaged visits: from 55 to 56 over the 29 days drawn, 55 on Oct 24. 2 days have no point; the table gives why. Oct 24 is still being counted.",
-      "Times shown in Google: from 447 to 448 over the 26 days drawn, 447 on Oct 21. 5 days have no point; the table gives why. Google has no data yet for 3 days, Oct 22 to Oct 24.",
-      "Clicks through from Google: from 22 to 23 over the 26 days drawn, 22 on Oct 21. 5 days have no point; the table gives why. Google has no data yet for 3 days, Oct 22 to Oct 24.",
+      "Engaged visits: from 55 to 56 over the 29 days drawn, 55 on Oct 24. 2 days have no point; the table gives why.",
+      "Times shown in Google: from 447 to 448 over the 26 days drawn, 447 on Oct 21. 5 days have no point; the table gives why.",
+      "Clicks through from Google: from 22 to 23 over the 26 days drawn, 22 on Oct 21. 5 days have no point; the table gives why.",
     ]);
     // (d) the only series is on Sep 20, older than the axis.
     expect(
@@ -1087,9 +1234,9 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
         ),
       ),
     ).toEqual([
-      "Engaged visits: 55 on each of the 1 day drawn, 55 on Sep 26. 30 days have no point; the table gives why. Sep 26 is still being counted.",
-      "Times shown in Google: no day drawn. 31 days have no point; the table gives why. Google has no data yet for Sep 26.",
-      "Clicks through from Google: no day drawn. 31 days have no point; the table gives why. Google has no data yet for Sep 26.",
+      "Engaged visits: 55 on the 1 day drawn, 55 on Sep 26. 30 days have no point; the table gives why.",
+      "Times shown in Google: no day drawn. 31 days have no point; the table gives why.",
+      "Clicks through from Google: no day drawn. 31 days have no point; the table gives why.",
     ]);
   });
 
@@ -1174,5 +1321,205 @@ describe("P1-87 PR 7b item 1: y-axis ticks fit in four characters", () => {
     expect(tickLabel(1000000)).toBe("1M");
     expect(tickLabel(2000000)).toBe("2M");
     expect(tickLabel(4000000000)).toBe("4B");
+  });
+});
+
+/** P1-78h round 4 and 5 and P1-87 round 2 minors (#1867, #1869, #1866, #2142): the blank-night
+ *  sentence, the status's gap count, the dots, a 0 line, the level words, the checks' reason, a
+ *  middle tick, a negative count, the draw order, and rounded widths. */
+describe("trend reading minors (#1867, #1869, #1866, #2142)", () => {
+  const BLANK = "A blank night has no count or could not be read; the table says why.";
+  const leadsFailing = run("2026-10-26", 16, () => ({
+    leads: { value: null, reason: "never read" },
+  }));
+
+  // #1867 (1): a chart blanked by unread counts says so under it, with no rules-not-recorded note.
+  it("a chart whose block is unread every night says a blank night has no count or could not be read", () => {
+    const c = chart(trendsFromDaily(leadsFailing, NOW), /^Submissions/);
+    expect(c.note.endsWith(BLANK)).toBe(true);
+    expect(c.note).not.toContain("did not record");
+  });
+
+  it("a chart with every night read carries no blank-night sentence", () => {
+    const full = run("2026-10-26", 16, () => tiers(1, 0));
+    const c = chart(trendsFromDaily(full, NOW), /^Broken/);
+    expect(c.note).not.toContain("A blank");
+  });
+
+  // #1867 (1), the day form, and the rules-not-recorded form kept when it applies.
+  it("a blank night that did not record its rules keeps that clause, with the same sentence", () => {
+    const c = chart(
+      trendsFromDaily(
+        run("2026-10-26", 16, (_, i) =>
+          i === 0 ? { ...tiers(1, 1), ladderVersion: undefined as unknown as number } : tiers(1, 1),
+        ),
+        NOW,
+      ),
+      /^Broken/,
+    );
+    expect(
+      c.note.endsWith(
+        "A blank night has no count or could not be read, or did not record its rules; the table says why.",
+      ),
+    ).toBe(true);
+  });
+
+  // #1867 (2): the status's gap count reaches the totals charts' blank night after each gap.
+  it("the status says a gap also blanks the night after it on the charts of totals", () => {
+    const gaps = run("2026-10-26", 16).filter((n) => n.night !== "2026-10-22");
+    const v = trendsFromDaily(gaps, NOW);
+    expect(v.status).toBe(
+      "The 16 nights from Oct 11 to Oct 26, 1 with no count (and the night after each on the charts of totals)",
+    );
+  });
+
+  // #1867 (3): an end dot marks the newest night only; a run that stops before a gap has none.
+  it("a run that stops before a gap gets no end dot, and the axis's newest run does", () => {
+    const nights = run("2026-10-26", 16, () => tiers(1, 0)).filter((n) => n.night !== "2026-10-20");
+    const c = chart(trendsFromDaily(nights, NOW), /^Broken/);
+    const g = trendGeometry(c);
+    const stopX = g.slots[c.nights.indexOf("Oct 19")]!.x;
+    expect(dotsOf(g, 0).filter((d) => d.x === stopX)).toHaveLength(0);
+    const newestX = g.slots.at(-1)!.x;
+    expect(dotsOf(g, 0).filter((d) => d.x === newestX)).toHaveLength(1);
+  });
+
+  // #1867 (4): a line at 0 is drawn 2 units above the axis, its value stays 0.
+  it("a line at 0 is drawn apart from the axis, and its values stay 0", () => {
+    const zeros = run("2026-10-26", 16, () => tiers(0, 0));
+    const c = chart(trendsFromDaily(zeros, NOW), /^Broken/);
+    const g = trendGeometry(c);
+    const line = g.marks.find((m) => m.series === 0 && m.d !== null)!;
+    expect(markPoints(line).every((p) => p.y === g.zero - MIN_LINE)).toBe(true);
+    expect(MIN_LINE).toBe(2);
+    expect(c.series[0]!.points.every((p) => p.value === 0)).toBe(true);
+  });
+
+  // #1867 (5): a night above the current ladder version reads "other rules"; a lower one, "earlier".
+  it("a night on a ladder version above the newest's reads as other rules, and the note says so", () => {
+    const rolled = run("2026-10-26", 19, (_, i) => ({
+      ...tiers(2, 3),
+      ladderVersion: i < 14 ? 1 : 2,
+    }));
+    const c = chart(trendsFromDaily(rolled, NOW), /^Broken/);
+    const pts = c.series[0]!.points;
+    expect(pts.slice(5).every((p) => p.value === 2)).toBe(true);
+    expect(
+      pts.slice(0, 5).every((p) => p.earlier && p.note === "sorted into levels by other rules"),
+    ).toBe(true);
+    expect(c.note).toContain("sorted into levels by earlier or other rules, so those nights");
+  });
+
+  it("only a lower version reads as earlier rules, and the note keeps the older wording", () => {
+    const c = chart(
+      trendsFromDaily(
+        run("2026-10-26", 19, (_, i) => ({ ...tiers(2, 3), ladderVersion: i < 14 ? 2 : 1 })),
+        NOW,
+      ),
+      /^Broken/,
+    );
+    expect(c.note).toContain("sorted into levels by earlier rules, so those nights");
+    expect(c.note).not.toContain("other rules");
+  });
+
+  // #1869 (1): a check still running at the write says why, in plain words; any other reason, or
+  // none, reads as the night could not be read.
+  it("a null coverage column's stored reason is said in plain words, and other text is not", () => {
+    const withCoverage = (reason: string | undefined) =>
+      run("2026-10-26", 16, (_, i) =>
+        i === 0
+          ? {
+              // A null column with no reason is a shape the writer never stores: hand-built here.
+              coverage: {
+                value: {
+                  security_audit_at: {
+                    value: null,
+                    ...(reason === undefined ? {} : { reason }),
+                  },
+                  lighthouse_at: { value: 17 },
+                },
+              } as never,
+            }
+          : {},
+      );
+    const pointOf = (reason: string | undefined) =>
+      chart(trendsFromDaily(withCoverage(reason), NOW), /^Checks run/).series[0]!.points.at(-1);
+    expect(pointOf("run 7 was still running when this row was written")).toMatchObject({
+      value: null,
+      note: "a check had no count: still running when the night was written",
+    });
+    expect(
+      pointOf("skipped by the guard: run 7 ran it before this night's run began"),
+    ).toMatchObject({
+      value: null,
+      note: "a check had no count: skipped by the guard, as it ran before this night's run began",
+    });
+    expect(pointOf("token abc123 leaked")).toMatchObject({
+      value: null,
+      note: "could not be read that night",
+    });
+    expect(pointOf(undefined)).toMatchObject({
+      value: null,
+      note: "could not be read that night",
+    });
+  });
+
+  // #1869 (2): the middle night is labelled, centred on its own slot.
+  it("the middle night of the axis is labelled at its slot's x", () => {
+    const c = chart(
+      trendsFromDaily(
+        run("2026-10-26", 16, () => tiers(1, 0)),
+        NOW,
+      ),
+      /^Broken/,
+    );
+    const g = trendGeometry(c);
+    const mid = Math.floor((c.nights.length - 1) / 2);
+    expect(g.midNight).toEqual({ x: g.slots[mid]!.x, label: c.nights[mid] });
+  });
+
+  // #1866 (1): a negative stored count is unread, never a column or a point below the axis.
+  it("a negative stored count reads as unread on the checks chart", () => {
+    const neg = run("2026-10-26", 16, (_, i) =>
+      i === 0 ? { coverage: { value: { a: { value: -5 } } } } : {},
+    );
+    const c = chart(trendsFromDaily(neg, NOW), /^Checks run/);
+    expect(c.series[0]!.points.at(-1)).toMatchObject({
+      value: null,
+      note: "could not be read that night",
+    });
+  });
+
+  // #1866 (2): each series' line and its dots are drawn together, in the geometry's order.
+  it("the geometry's marks draw Attention's line and dots before Broken's, so Broken is on top", () => {
+    const c = chart(
+      trendsFromDaily(
+        run("2026-10-26", 16, () => tiers(1, 3)),
+        NOW,
+      ),
+      /^Broken/,
+    );
+    const g = trendGeometry(c);
+    expect(g.marks.map((m) => m.series)).toEqual([1, 0]);
+    expect(g.marks.at(-1)!.broken).toBe(true);
+    expect(g.marks[0]!.dots).toHaveLength(1);
+  });
+
+  // #2142: the earlier band's width and each slot's width are rounded like the coordinates.
+  it("the earlier band's and the slots' widths are rounded to one decimal place", () => {
+    const c = chart(
+      trendsFromDaily(
+        run("2026-10-26", 19, (_, i) => ({ ...tiers(1, 1), ladderVersion: i < 14 ? 2 : 1 })),
+        NOW,
+      ),
+      /^Broken/,
+    );
+    // 410 wide: the band's width is the difference of two one-decimal positions, and at this
+    // width that difference is 98.19999999999999 unrounded.
+    const g = trendGeometry(c, 410, 132);
+    const onePlace = (x: number) => Number(x.toFixed(1)) === x;
+    expect(g.earlier[0]!.width).toBe(98.2);
+    expect(g.earlier.every((e) => onePlace(e.width))).toBe(true);
+    expect(g.slots.every((t) => onePlace(t.width) && onePlace(t.left))).toBe(true);
   });
 });

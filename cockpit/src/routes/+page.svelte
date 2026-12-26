@@ -83,6 +83,22 @@
     keySel[ci] = k;
     hoverSel[ci] = null;
   };
+  // A preview is a place, so it ends when a chart's nights change length, and when the charts go back
+  // to collecting: the same place then names another night under a resting pointer (#2209). A window
+  // that only moves on keeps its preview (#2174), so a first night that changes is not a reset.
+  let trendLengths: number[] | null = null;
+  $effect(() => {
+    const next = v.trends.charts?.map((c) => c.nights.length) ?? null;
+    const prev = trendLengths;
+    trendLengths = next;
+    if (next === null) {
+      hoverSel = {};
+      return;
+    }
+    next.forEach((n, ci) => {
+      if (prev === null || prev[ci] !== n) hoverSel[ci] = null;
+    });
+  });
   // An action, not onkeydown: Svelte delegates onkeydown to the document, which would add a
   // document listener on the first overview visit that outlives it (the ticker's listener count).
   const trendKeys = (node: SVGElement, handler: (e: KeyboardEvent) => void) => {
@@ -807,7 +823,7 @@
             patternUnits="userSpaceOnUse"
             patternTransform="rotate(45)"
           >
-            <line x1="0" y1="0" x2="0" y2="6" />
+            <line x1="0" y1="0" x2="0" y2="6" stroke-width="2" />
           </pattern>
         </defs>
       </svg>
@@ -902,6 +918,11 @@
             <text class="ov-tick" x={g.plotRight} y={g.height - 4} text-anchor="end">
               {c.nights.at(-1)}
             </text>
+            {#if g.midNight !== null}
+              <text class="ov-tick" x={g.midNight.x} y={g.height - 4} text-anchor="middle">
+                {g.midNight.label}
+              </text>
+            {/if}
             {#each g.bars as b, bi (bi)}
               <path class="ov-bar{b.partial ? ' partial' : ''}" d={b.d} />
             {/each}
@@ -915,21 +936,23 @@
                 height={g.baseline - g.top}
               />
             {/each}
-            {#each g.lines as l, li (li)}
-              <path
-                class="ov-line-mark {l.broken ? 'broken' : ''} {l.series > 0 ? 'second' : ''}"
-                d={l.d}
-                stroke-linejoin="round"
-                stroke-linecap="round"
-              />
-            {/each}
-            {#each g.dots as d, di (di)}
-              <circle
-                class="ov-dot {d.broken ? 'broken' : ''} {d.series > 0 ? 'second' : ''}"
-                cx={d.x}
-                cy={d.y}
-                r="4"
-              />
+            {#each g.marks as m, mi (mi)}
+              {#if m.d !== null}
+                <path
+                  class="ov-line-mark {m.broken ? 'broken' : ''} {m.series > 0 ? 'second' : ''}"
+                  d={m.d}
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                />
+              {/if}
+              {#each m.dots as d, di (di)}
+                <circle
+                  class="ov-dot {m.broken ? 'broken' : ''} {m.series > 0 ? 'second' : ''}"
+                  cx={d.x}
+                  cy={d.y}
+                  r="4"
+                />
+              {/each}
             {/each}
             <!-- P1-87 minors: a mouse's or a pen's hover previews its night (#2169: a pen is a pointer, as a
                  mouse is; a touch has no hover, and its tap is the click). Leaving a night ends its own

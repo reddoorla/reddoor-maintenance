@@ -884,6 +884,25 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
     expect(text(fig.querySelector(".ov-trend-note")!)).toBe(TVIEW.trends.charts![0]!.note);
   });
 
+  // #1866: a chart where Attention and Broken both draw: each series' line and dots come together,
+  // Attention first, so Broken is on top. "All lines, then all dots" would put a dot under a line.
+  it("draws Attention's line and dots, then Broken's, not all the lines and then all the dots (#1866)", () => {
+    const fig = section.querySelectorAll("figure.ov-trend")[0]!;
+    const drawn = [
+      ...fig.querySelectorAll("svg.ov-chart path.ov-line-mark, svg.ov-chart circle.ov-dot"),
+    ].map(
+      (e) =>
+        `${e.tagName.toLowerCase()} ${e.classList.contains("broken") ? "Broken" : "Attention"}`,
+    );
+    const collapsed = drawn.filter((x, i) => x !== drawn[i - 1]);
+    expect(collapsed).toEqual([
+      "path Attention",
+      "circle Attention",
+      "path Broken",
+      "circle Broken",
+    ]);
+  });
+
   it("each chart's table gives every night, with why a night has no point", () => {
     for (const [i, f] of section.querySelectorAll("figure.ov-trend").entries()) {
       const c = TVIEW.trends.charts![i]!;
@@ -916,17 +935,21 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
         svg.querySelectorAll(sel).map((e) => names.map((n) => e.getAttribute(n)));
       expect(attrs("path.ov-bar", ["d"])).toEqual(g.bars.map((b) => [b.d]));
       expect(attrs("path.ov-line-mark", ["d", "class"])).toEqual(
-        g.lines.map((l) => [
-          l.d,
-          `ov-line-mark ${l.broken ? "broken" : ""} ${l.series > 0 ? "second" : ""}`,
-        ]),
+        g.marks
+          .filter((m) => m.d !== null)
+          .map((m) => [
+            m.d,
+            `ov-line-mark ${m.broken ? "broken" : ""} ${m.series > 0 ? "second" : ""}`,
+          ]),
       );
       expect(attrs("circle.ov-dot", ["cx", "cy", "class"])).toEqual(
-        g.dots.map((d) => [
-          String(d.x),
-          String(d.y),
-          `ov-dot ${d.broken ? "broken" : ""} ${d.series > 0 ? "second" : ""}`,
-        ]),
+        g.marks.flatMap((m) =>
+          m.dots.map((d) => [
+            String(d.x),
+            String(d.y),
+            `ov-dot ${m.broken ? "broken" : ""} ${m.series > 0 ? "second" : ""}`,
+          ]),
+        ),
       );
       // Review round 2 (T1): every coordinate of the break, so it cannot be moved off
       // the plot or drawn with no length.
@@ -955,6 +978,8 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
         tickLabel(c.low),
         c.nights[0],
         c.nights.at(-1),
+        // #1869: the middle night is labelled too, after the two ends.
+        g.midNight?.label,
       ]);
       // Review round 2 (T2): a chart of two series names each in its key, with the
       // mark it is drawn with.
@@ -974,9 +999,16 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
     expect(TVIEW.trends.charts!.some((c) => c.mid !== null)).toBe(true);
     // The fixture reaches every kind of mark.
     const all = TVIEW.trends.charts!.map((c) => trendGeometry(c));
-    for (const k of ["bars", "lines", "dots", "earlier", "breaks"] as const)
+    const reach: Record<string, (g: ReturnType<typeof trendGeometry>) => number> = {
+      bars: (g) => g.bars.length,
+      lines: (g) => g.marks.filter((m) => m.d !== null).length,
+      dots: (g) => g.marks.flatMap((m) => m.dots).length,
+      earlier: (g) => g.earlier.length,
+      breaks: (g) => g.breaks.length,
+    };
+    for (const [k, count] of Object.entries(reach))
       expect(
-        all.some((g) => g[k].length > 0),
+        all.some((g) => count(g) > 0),
         k,
       ).toBe(true);
     expect(TVIEW.trends.charts![0]!.series).toHaveLength(2);
@@ -2227,6 +2259,18 @@ describe("P1-87 PR 7b: the traffic charts on the page", () => {
   const DOC7 = parse(pageHtml(VIEW));
   const section = DOC7.querySelector('section[aria-labelledby="ov-trends"]')!;
   const figs = section.querySelectorAll("figure.ov-trend");
+
+  // #2144: the hatch stroke is 2 units wide in the pattern and in the CSS, so it reads at 1x.
+  it("the lag hatch's stroke is 2 units, in the pattern and in the stylesheet (#2144)", () => {
+    const hatch = DOC7.querySelector("pattern#ov-lag-hatch")!;
+    expect(hatch.getAttribute("width")).toBe("6");
+    expect(hatch.querySelector("line")!.getAttribute("stroke-width")).toBe("2");
+    const css = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    );
+    expect(css).toMatch(/\.ov-lag-hatch line \{[^}]*stroke-width: 2px;/);
+  });
 
   it("draws seven figures, and the search charts alone carry a lag band", () => {
     expect(figs).toHaveLength(7);

@@ -164,7 +164,8 @@ section {
 }
 .ov-lag-hatch line {
   stroke: var(--ink-muted);
-  stroke-width: 1px;
+  /* 2 units, not 1: a 1px antialiased line is under 3:1 against the page at 1x (#2144). */
+  stroke-width: 2px;
 }
 .ov-line-mark {
   fill: none;
