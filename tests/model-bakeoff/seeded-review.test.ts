@@ -216,6 +216,17 @@ describe("scoring one run", () => {
     });
   });
 
+  it("gives one candidate id to the same two findings, whichever order the arm lists them (#1542)", () => {
+    const a = f("r01", "src/a.ts", 10, 12, "first wording");
+    const b = f("r01", "src/a.ts", 11, 11, "second wording");
+    const armKeyOf = (findings: Finding[]) =>
+      review
+        .scoreRun(null, REF, { findings, unverified: [] })
+        .find((c) => c.check === "defects d-crit / found")!.armKey;
+    expect(armKeyOf([a, b])).toMatch(/^candidates /);
+    expect(armKeyOf([b, a])).toBe(armKeyOf([a, b]));
+  });
+
   it("counts a finding on a clean control as a false positive, never as a hit", () => {
     const s = summary([f("r02", "src/a.ts", 10, 12)], false);
     expect(s.found).toBe(0);
