@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 import Page from "../../src/routes/merges/+page.svelte";
 import SiteMerges from "../../src/lib/merges/SiteMerges.svelte";
-import { board } from "./fixtures.js";
+import SitePage from "../../src/routes/s/[slug]/+page.svelte";
+import { buildSiteView } from "../../src/lib/site/view.js";
+import { buildSiteAlarmContext } from "../../../src/dashboard/fleet-cockpit.js";
+import { input, siteRow } from "../site/fixtures.js";
+import { NOW, board } from "./fixtures.js";
 
 /** What the page and the site badge do with each answer from `/api/merges`. */
 let target: HTMLElement;
@@ -51,7 +55,7 @@ describe("/merges", () => {
     await open();
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/merges");
-    expect(target.querySelectorAll(".merges-row")).toHaveLength(11);
+    expect(target.querySelectorAll(".merges-row")).toHaveLength(16);
   });
   it.each([
     [{ status: 401 }, "Signed out: reload the page to sign in."],
@@ -62,6 +66,40 @@ describe("/merges", () => {
     await open();
     expect(text('[role="alert"]')).toBe(`What is waiting on you is not known. ${message}`);
     expect(target.querySelector(".empty")).toBeNull();
+  });
+});
+
+describe("a tab left open", () => {
+  beforeEach(() => void vi.useFakeTimers({ now: NOW }));
+  afterEach(() => void vi.useRealTimers());
+  const flush = async () => {
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+  };
+  it("ages its answer, and reads again when he comes back to it", async () => {
+    answer({ status: 200, json: board({ readAt: NOW.toISOString() }) });
+    app = mount(Page, { target, props: { data: { source: "/api/merges" } } });
+    await flush();
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(2 * 3_600_000);
+    flushSync();
+    expect(text(".meta")).toContain("Read from GitHub 2 hours ago.");
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    answer({ status: 200, json: board({ rows: [], ahead: [], readAt: new Date().toISOString() }) });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(target.querySelectorAll(".merges-row")).toHaveLength(0);
+
+    unmount(app);
+    app = null;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    window.dispatchEvent(new Event("focus"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -77,6 +115,17 @@ describe("the site page's badge", () => {
     expect(text("a.chip")).toBe("1 merge waiting on you, ready");
     expect(target.querySelector("a")!.getAttribute("href")).toBe("/merges");
   });
+  it("is on the real site page", async () => {
+    answer({ status: 200, json: board() });
+    const i = input();
+    const alarm = buildSiteAlarmContext(siteRow({}), [], "", i.now);
+    const view = buildSiteView(siteRow({}), [], [], null, i.now, alarm, "acme-dental");
+    const merges = { source: "/api/merges", slug: "acme-dental" };
+    app = mount(SitePage, { target, props: { data: { view, merges } } });
+    flushSync();
+    await settle();
+    expect(text(".site-merges a")).toBe("1 merge waiting on you, ready");
+  });
   it("draws nothing for a site with no row, and says so when the read failed", async () => {
     answer({ status: 200, json: board() });
     await open("quiet-site");
@@ -84,6 +133,6 @@ describe("the site page's badge", () => {
     unmount(app!);
     answer({ status: 502 });
     await open("quiet-site");
-    expect(text("a.muted")).toBe("Merges not known. The read failed (HTTP 502).");
+    expect(text("a.muted")).toBe("Merges not known");
   });
 });

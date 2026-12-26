@@ -21,7 +21,10 @@ export type Ci =
   | { state: "none" }
   | { state: "unread"; reason: string };
 
-/** `ready` is green, up to date, free of conflicts and not a draft. */
+/** `yours`: only the merge is left, and it is the operator's. An open question always comes first. */
+export type Held = { by: "body"; line: string; yours: boolean } | { by: "decision"; file: string };
+
+/** `ready` is green, up to date, free of conflicts, not a draft, and waiting for nothing but the merge. */
 export type MergeGroup = "ready" | "running" | "blocked";
 
 export type MergeRow = {
@@ -31,8 +34,8 @@ export type MergeRow = {
   url: string;
   title: string;
   kind: MergeKind;
-  /** Why a held PR is held: the body's own words, or the decision file's name. */
-  held: { by: "body"; line: string } | { by: "decision"; file: string } | null;
+  /** Why a held PR is held: the body's own words, or the open decision file's name. */
+  held: Held | null;
   draft: boolean;
   headSha: string;
   base: string;
@@ -41,6 +44,8 @@ export type MergeRow = {
   behindBy: number | null;
   /** true: conflicts; null: GitHub had not worked it out yet. */
   conflicts: boolean | null;
+  /** GitHub's own word that a branch rule stops the merge, whatever the reads here say. */
+  ruleBlocks: boolean;
   previewUrl: string | null;
   openedAt: string;
   group: MergeGroup;
@@ -65,6 +70,8 @@ export type MergesBoard =
       readAt: string;
       rows: MergeRow[];
       ahead: AheadRow[];
+      /** Sites with no repo recorded, so never read. */
+      noRepo: string[];
       /** Never dropped: a repo in here is unknown, not clear. */
       problems: Problem[];
     }
@@ -79,7 +86,7 @@ export type ListedPr = {
   byBot: boolean;
   headRef: string;
   baseRef: string;
-  /** False for a fork: only someone who can push to the repo opens a PR from inside it. */
+  /** False for a fork, by the PR's own two repos (a renamed repo's old name still answers). Only someone who can push to the repo opens a PR from inside it. */
   sameRepo: boolean;
   openedAt: string;
 };
@@ -89,42 +96,76 @@ export const isPromotion = (pr: ListedPr): boolean =>
 
 /**
  * The words workers already use in a PR body to hand it to the operator (read
- * from the org's PRs on 2026-12-26; no label marks one): "Hold: do not merge",
- * "the merge is the operator's", "For the operator to merge", "The operator
- * merges this", "waits for the operator", "held for the operator".
+ * from 1,141 of the org's PR bodies on 2026-12-26; no label marks one). Each is
+ * matched only where a clause starts, so "it is not held for the operator" and
+ * "the secret is the operator's to set" are not holds.
  */
-const HOLD_WORDS = [
-  /^[\s>*_#-]*hold:/i,
-  /\bis the operator['’]s\b/i,
-  /\bfor the operator to merge\b/i,
-  /\bthe operator merges\b/i,
-  /\b(?:waits?|waiting|held|holds?) (?:for|on) the operator\b/i,
+const YOURS = [
+  /^(?:[^.;:]|[.;:](?!\s))*?\b(?:the|this) merge is the operator['’]s\b/i,
+  /^merge is the operator['’]s\b/i,
+  /^for the operator to (?:read and |review and )?(?:merge|land)\b/i,
+  /^the operator (?:merges|lands) this\b/i,
+  /^no agent (?:merges|lands) this\b/i,
 ];
+/** Something comes before the merge: an answer of his, or a person or event the body names. */
+const NOT_YET = [
+  /^(?:do not|don['’]t) merge\b/i,
+  /^(?:this (?:pr|pull request) |it )?(?:is )?(?:waits|waiting|held|holds) (?:for|on) the operator\b/i,
+  /^(?:[^.;:]|[.;:](?!\s))*?\bthis (?:pr|pull request) (?:waits|is waiting|is held) (?:for|on) the operator\b/i,
+];
+const HOLD_LABEL = /^hold:/i;
 const HELD_LINE_MAX = 160;
 
-/** The first body line that holds the PR for the operator, without its Markdown marks. */
-export function holdLine(body: string): string | null {
-  for (const raw of body.split("\n")) {
-    if (!HOLD_WORDS.some((re) => re.test(raw))) continue;
-    const line = raw
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+/** Each clause of a line, from its first word to the line's end. */
+function clauses(line: string): string[] {
+  const starts = [0, ...[...line.matchAll(/\*\*|[.;:·]\s+/g)].map((m) => m.index + m[0].length)];
+  return starts.map((at) =>
+    line
+      .slice(at)
       .replace(/[*`]/g, "")
-      .replace(/^[\s>#-]+/, "")
-      .trim();
-    return line.length > HELD_LINE_MAX ? `${line.slice(0, HELD_LINE_MAX - 1).trimEnd()}…` : line;
-  }
-  return null;
+      .replace(/^[^\p{L}\p{N}]+/u, "")
+      .trim(),
+  );
 }
+
+/**
+ * Why a body holds its PR, from the words that say so, or null. `yours` is a
+ * merge handed to the operator; without it something else comes first. A "do not
+ * merge" anywhere beats a "yours", and so does a `Hold:` line that is not one.
+ */
+export function holdLine(body: string): { line: string; yours: boolean } | null {
+  let yours: string | null = null;
+  let fenced = false;
+  for (const raw of body.split("\n")) {
+    if (/^\s*```/.test(raw)) fenced = !fenced;
+    if (fenced) continue;
+    const parts = clauses(raw.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"));
+    const mine = parts.find((p) => YOURS.some((re) => re.test(p)));
+    const notYet =
+      parts.find((p) => NOT_YET.some((re) => re.test(p))) ??
+      (mine === undefined ? parts.find((p) => HOLD_LABEL.test(p)) : undefined);
+    if (notYet !== undefined) return { line: shorten(notYet), yours: false };
+    yours ??= mine ?? null;
+  }
+  return yours === null ? null : { line: shorten(yours), yours: true };
+}
+
+const shorten = (line: string): string =>
+  line.length > HELD_LINE_MAX ? `${line.slice(0, HELD_LINE_MAX - 1).trimEnd()}…` : line;
 
 const prKey = (repo: string, number: number): string => `${repo.toLowerCase()}#${number}`;
 
-/** An open decision file's PRs (`owner/repo#N`, or a pull request URL), or none when it is not open. */
+/**
+ * The PRs an open decision file is about: `owner/repo#N` or a pull request URL in its
+ * `from:` and `refs:`. Its text also names PRs in passing. None when it is not open.
+ */
 export function openDecisionPrs(text: string): string[] {
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
   if (!/^status:\s*open\s*$/m.test(front)) return [];
   const out = new Set<string>();
   const named = /(?:github\.com\/)?([\w.-]+\/[\w.-]+?)(?:#|\/pull\/)(\d+)/g;
-  for (const m of text.matchAll(named)) out.add(prKey(m[1]!, Number(m[2])));
+  const about = (front.match(/^(?:from|refs):.*(?:\n[ \t-].*)*/gm) ?? []).join("\n");
+  for (const m of about.matchAll(named)) out.add(prKey(m[1]!, Number(m[2])));
   return [...out];
 }
 
@@ -143,8 +184,8 @@ export function classify(
   const file = decisions.get(prKey(repo, pr.number));
   if (file !== undefined) return { kind: "held", held: { by: "decision", file } };
   // A bot's body quotes other projects' release notes.
-  const line = pr.byBot ? null : holdLine(pr.body);
-  return line === null ? null : { kind: "held", held: { by: "body", line } };
+  const said = pr.byBot ? null : holdLine(pr.body);
+  return said === null ? null : { kind: "held", held: { by: "body", ...said } };
 }
 
 export type CheckRun = {
@@ -166,20 +207,26 @@ const SUPERSEDABLE = new Set(["cancelled", "stale"]);
  * and the base branch's required checks. Red beats running beats green. Two
  * runs of one name (a push and a pull request each start `ci / ci`) both count,
  * so a pass never hides a failure; only a cancelled run gives way to a newer
- * one. A required check that has not reported is still being waited for.
+ * one, or, when GitHub itself calls the PR clean, a failed run to a newer pass (a
+ * gate that ran again on an edit). A required check that has not reported is
+ * still being waited for.
  */
 export function ciOf(
   runs: readonly CheckRun[],
   statuses: readonly CommitStatus[],
   required: readonly RequiredCheck[],
+  githubClean = false,
 ): Ci {
   if (runs.length === 0 && statuses.length === 0) return { state: "none" };
   const live = runs.filter(
     (r) =>
       !(
-        SUPERSEDABLE.has(r.conclusion ?? "") &&
+        r.status === "completed" &&
+        !PASSED.has(r.conclusion ?? "") &&
         runs.some(
           (o) =>
+            (SUPERSEDABLE.has(r.conclusion ?? "") ||
+              (githubClean && PASSED.has(o.conclusion ?? ""))) &&
             o !== r &&
             o.name === r.name &&
             o.appId === r.appId &&
@@ -210,11 +257,18 @@ export function ciOf(
   return passed ? { state: "green" } : { state: "none" };
 }
 
+/** Whether something other than the merge comes first. */
+export const onHold = (held: Held | null): boolean =>
+  held !== null && !(held.by === "body" && held.yours);
+
 /** Where a row sits: ready first, then still running, then everything that needs work first. */
-export function groupOf(r: Pick<MergeRow, "ci" | "behindBy" | "conflicts" | "draft">): MergeGroup {
+export function groupOf(
+  r: Pick<MergeRow, "ci" | "behindBy" | "conflicts" | "draft" | "held" | "ruleBlocks">,
+): MergeGroup {
+  if (onHold(r.held)) return "blocked";
   if (r.draft || r.conflicts === true || r.behindBy === null || r.behindBy > 0) return "blocked";
   if (r.ci.state === "running") return "running";
-  if (r.ci.state !== "green") return "blocked";
+  if (r.ci.state !== "green" || r.ruleBlocks) return "blocked";
   // Green, but GitHub has not said whether it conflicts: not ready until it does.
   return r.conflicts === null ? "running" : "ready";
 }

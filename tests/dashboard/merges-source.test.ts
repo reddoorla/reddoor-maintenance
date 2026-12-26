@@ -25,9 +25,10 @@ const prJson = (repo: string, over: Record<string, unknown> = {}) => ({
   draft: false,
   user: { type: "User" },
   head: { ref: "staging", sha: HEAD, repo: { full_name: repo } },
-  base: { ref: "main", sha: BASE },
+  base: { ref: "main", sha: BASE, repo: { full_name: repo } },
   created_at: "2026-12-24T21:18:42Z",
   mergeable: true,
+  mergeable_state: "clean",
   ...over,
 });
 const check = (name: string, conclusion: string | null) => ({
@@ -53,12 +54,14 @@ const status = (code: number, headers: Record<string, string> = {}) =>
 function github(routes: Record<string, Answer | ((n: number) => Answer)>) {
   const calls: string[] = [];
   const headers: Array<Record<string, string>> = [];
+  const signals: Array<AbortSignal | null | undefined> = [];
   const seen = new Map<string, number>();
   const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     const path = decodeURIComponent(url.pathname.slice(1));
     calls.push(path + url.search);
     headers.push(init?.headers as Record<string, string>);
+    signals.push(init?.signal);
     const n = seen.get(path) ?? 0;
     seen.set(path, n + 1);
     let answer = routes[path];
@@ -68,15 +71,17 @@ function github(routes: Record<string, Answer | ((n: number) => Answer)>) {
     if (answer instanceof Response) return answer.clone();
     return typeof answer === "string" ? new Response(answer) : Response.json(answer);
   }) as unknown as typeof globalThis.fetch;
-  return { fetch, calls, headers };
+  return { fetch, calls, headers, signals };
 }
 
+const UNPROTECTED = { protection: { enabled: false, required_status_checks: { checks: [] } } };
 const BASELINE = {
   "repos/reddoorla/reddoor-workspace/git/trees/main:decisions": { truncated: false, tree: [] },
   "repos/reddoorla/reddoor-maintenance/pulls": [],
   "repos/reddoorla/acme/pulls": [],
   [`repos/reddoorla/acme/commits/${HEAD}/status`]: NO_STATUS,
   "repos/reddoorla/acme/rules/branches/main": rules("ci / ci"),
+  "repos/reddoorla/acme/branches/main": UNPROTECTED,
   [`repos/reddoorla/acme/compare/main...${HEAD}`]: { ahead_by: 2, behind_by: 0 },
 };
 const PROMOTION = {
@@ -105,8 +110,11 @@ function ok(b: MergesBoard) {
 
 describe("loadMergesBoard: a promotion PR", () => {
   it("is ready when its head commit is green", async () => {
-    const { b, headers } = await board(PROMOTION);
+    const { b, headers, signals } = await board(PROMOTION);
     expect(ok(b).problems).toEqual([]);
+    // Every read shares the deadline.
+    expect(new Set(signals).size).toBe(1);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
     expect(ok(b).rows).toEqual([
       {
         site: { name: "Acme", slug: "acme" },
@@ -122,6 +130,7 @@ describe("loadMergesBoard: a promotion PR", () => {
         ci: { state: "green" },
         behindBy: 0,
         conflicts: false,
+        ruleBlocks: false,
         previewUrl: null,
         openedAt: "2026-12-24T21:18:42Z",
         group: "ready",
@@ -136,6 +145,7 @@ describe("loadMergesBoard: a promotion PR", () => {
       ...PROMOTION,
       "repos/reddoorla/acme/pulls/5": prJson("reddoorla/acme", {
         head: { ref: "staging", sha: NEW, repo: { full_name: "reddoorla/acme" } },
+        mergeable_state: "unstable",
       }),
       [`repos/reddoorla/acme/commits/${NEW}/check-runs`]: checks(check("ci / ci", "failure")),
       [`repos/reddoorla/acme/commits/${NEW}/status`]: NO_STATUS,
@@ -170,6 +180,98 @@ describe("loadMergesBoard: a promotion PR", () => {
     expect(ok(missing.b).rows[0]?.ci).toEqual({ state: "running", waiting: ["main-gate"] });
   });
 
+  it("waits for a check only classic branch protection requires, by its own app", async () => {
+    // alamo-anatomy's main: `ci / ci` in a ruleset, Netlify's check in classic protection.
+    const protectedMain = {
+      protection: {
+        required_status_checks: {
+          checks: [{ context: "Header rules - acme", app_id: 13473 }],
+        },
+      },
+    };
+    const routes = { ...PROMOTION, "repos/reddoorla/acme/branches/main": protectedMain };
+    expect(ok((await board(routes)).b).rows[0]?.ci).toEqual({
+      state: "running",
+      waiting: ["Header rules - acme"],
+    });
+    const wrongApp = await board({
+      ...routes,
+      [`repos/reddoorla/acme/commits/${HEAD}/check-runs`]: checks(
+        check("ci / ci", "success"),
+        check("Header rules - acme", "success"),
+      ),
+    });
+    expect(ok(wrongApp.b).rows[0]?.group).toBe("running");
+    const right = await board({
+      ...routes,
+      [`repos/reddoorla/acme/commits/${HEAD}/check-runs`]: checks(check("ci / ci", "success"), {
+        ...check("Header rules - acme", "success"),
+        app: { id: 13473 },
+      }),
+    });
+    expect(ok(right.b).rows[0]).toMatchObject({
+      group: "ready",
+      previewUrl: "https://deploy-preview-5--acme.netlify.app",
+    });
+  });
+
+  it("is never ready when GitHub itself blocks it, or when a read left a doubt", async () => {
+    const detail = "repos/reddoorla/acme/pulls/5";
+    const blocked = await board({
+      ...PROMOTION,
+      [detail]: prJson("reddoorla/acme", { mergeable_state: "blocked" }),
+    });
+    expect(ok(blocked.b).rows[0]).toMatchObject({ ruleBlocks: true, group: "blocked" });
+    const draft = await board({
+      ...PROMOTION,
+      [detail]: prJson("reddoorla/acme", { draft: true }),
+    });
+    expect(ok(draft.b).rows[0]).toMatchObject({ draft: true, group: "blocked" });
+    const unsettled = await board({
+      ...PROMOTION,
+      [detail]: prJson("reddoorla/acme", { mergeable: null }),
+    });
+    expect(ok(unsettled.b).rows[0]).toMatchObject({ conflicts: null, group: "running" });
+    const noCompare = await board({
+      ...PROMOTION,
+      [`repos/reddoorla/acme/compare/main...${HEAD}`]: status(500),
+    });
+    expect(ok(noCompare.b).rows[0]).toMatchObject({ behindBy: null, group: "blocked" });
+  });
+
+  it("takes a gate's newer pass over its old failure when GitHub calls the PR clean", async () => {
+    const old = { ...check("ci / ci", "failure"), started_at: "2026-12-26T15:00:00Z" };
+    const runs = checks(old, check("ci / ci", "success"));
+    const routes = {
+      ...PROMOTION,
+      [`repos/reddoorla/acme/commits/${HEAD}/check-runs`]: runs,
+    };
+    expect(ok((await board(routes)).b).rows[0]?.group).toBe("ready");
+    const unstable = prJson("reddoorla/acme", { mergeable_state: "unstable" });
+    const b = await board({ ...routes, "repos/reddoorla/acme/pulls/5": unstable });
+    expect(ok(b.b).rows[0]?.ci.state).toBe("red");
+  });
+
+  it("reads every page of a commit's checks", async () => {
+    const many = Array.from({ length: 100 }, (_, i) => check(`c${i}`, "success"));
+    const { b } = await board({
+      ...PROMOTION,
+      [`repos/reddoorla/acme/commits/${HEAD}/check-runs`]: (n: number) =>
+        n === 0 ? checks(...many) : checks(check("ci / ci", "failure")),
+    });
+    expect(ok(b).rows[0]?.ci).toEqual({ state: "red", failing: ["ci / ci"] });
+  });
+
+  it("is found in a repo renamed since the store recorded it", async () => {
+    const { b } = await board({
+      ...PROMOTION,
+      "repos/reddoorla/acme/pulls": [prJson("reddoorla/acme-new")],
+      "repos/reddoorla/acme/pulls/5": prJson("reddoorla/acme-new"),
+    });
+    expect(ok(b).rows).toHaveLength(1);
+    expect(ok(b).ahead).toEqual([]);
+  });
+
   it("is blocked when it is behind its base or conflicts", async () => {
     const behind = await board({
       ...PROMOTION,
@@ -197,6 +299,7 @@ describe("loadMergesBoard: a promotion PR", () => {
       `repos/reddoorla/acme/commits/${HEAD}/check-runs`,
       `repos/reddoorla/acme/commits/${HEAD}/status`,
       "repos/reddoorla/acme/rules/branches/main",
+      "repos/reddoorla/acme/branches/main",
     ]) {
       const { b } = await board({ ...PROMOTION, [path]: status(403) });
       expect([path, ok(b).rows[0]?.ci.state, ok(b).rows[0]?.group]).toEqual([
@@ -230,6 +333,7 @@ describe("loadMergesBoard: held and release PRs", () => {
       [`repos/${repo}/commits/${HEAD}/check-runs`]: checks(check("build", "success")),
       [`repos/${repo}/commits/${HEAD}/status`]: NO_STATUS,
       [`repos/${repo}/rules/branches/main`]: rules("build"),
+      [`repos/${repo}/branches/main`]: UNPROTECTED,
       [`repos/${repo}/compare/main...${HEAD}`]: { behind_by: 0 },
     });
     expect(ok(b).rows).toMatchObject([{ kind: "release", site: null, group: "ready" }]);
@@ -323,6 +427,22 @@ describe("loadMergesBoard: staging ahead", () => {
     expect(ok(level.b)).toMatchObject({ ahead: [], problems: [] });
   });
 
+  it("still lists it when the open staging PR is a fork's", async () => {
+    const fork = prJson("reddoorla/acme", {
+      head: { ref: "staging", sha: HEAD, repo: { full_name: "someone/acme" } },
+    });
+    const { b } = await board({ ...AHEAD, "repos/reddoorla/acme/pulls": [fork] });
+    expect(ok(b).rows).toEqual([]);
+    expect(ok(b).ahead).toHaveLength(1);
+  });
+
+  it("names a site whose staging exists and cannot be compared", async () => {
+    const { b } = await board({ ...BASELINE, "repos/reddoorla/acme/branches/staging": {} });
+    expect(ok(b).problems[0]?.text).toBe(
+      "reddoorla/acme: GitHub could not compare staging with main, so staging's lead is not known.",
+    );
+  });
+
   it("names the site when the comparison fails", async () => {
     const { b } = await board({
       ...BASELINE,
@@ -350,6 +470,25 @@ describe("loadMergesBoard: failures", () => {
         text: "reddoorla/beta: GitHub's rate limit is spent, so its pull requests are not known.",
       },
     ]);
+  });
+
+  it("lists the sites with no repo recorded, which it never reads", async () => {
+    const { b } = await board(PROMOTION, {
+      sites: [SITE, { name: "Gamma", slug: "gamma", gitRepo: null }],
+    });
+    expect(ok(b).noRepo).toEqual(["Gamma"]);
+    expect(ok(b).problems).toEqual([]);
+  });
+
+  it("names a list cut short, of pull requests or of decision files", async () => {
+    const page = Array.from({ length: 100 }, () => prJson("reddoorla/acme", { body: "" }));
+    const prs = await board({ ...BASELINE, "repos/reddoorla/acme/pulls": () => page });
+    expect(ok(prs.b).problems[0]?.text).toContain("more than 500 rows");
+    const files = await board({
+      ...BASELINE,
+      "repos/reddoorla/reddoor-workspace/git/trees/main:decisions": { truncated: true, tree: [] },
+    });
+    expect(ok(files.b).problems[0]?.text).toContain("cut short");
   });
 
   it("names a waiting PR it could not read", async () => {
@@ -389,7 +528,7 @@ describe("loadMergesBoard: failures", () => {
 });
 
 describe("cachedBoard", () => {
-  const good: MergesBoard = { kind: "ok", readAt: "x", rows: [], ahead: [], problems: [] };
+  const good = { kind: "ok" as const, readAt: "x", rows: [], ahead: [], noRepo: [], problems: [] };
   const troubled: MergesBoard = { ...good, problems: [{ about: "any site", text: "x" }] };
   it.each([
     ["a clean board", good, BOARD_TTL_MS],

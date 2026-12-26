@@ -26,13 +26,16 @@ import {
 /**
  * Reads the Merges board from GitHub's REST API. REST, not GraphQL: a cloud
  * session can run these reads against real repos and cannot run GraphQL ones.
- * About 60 requests for 29 repos plus five for each PR that waits, 24 at a time.
+ * About 60 requests for 29 repos, two more for each repo with no `staging`, six for
+ * each PR that waits, and one for each recent decision file (some 200) that this
+ * function has not read before; 24 at a time.
  *
  * One repo's failure is a sentence in `problems` and never an empty answer; when
  * no repo could be read the whole board is `unavailable`.
  */
 
-export type RosterSite = { name: string; slug: string; gitRepo: string };
+export type RosterSite = { name: string; slug: string; gitRepo: string | null };
+type RepoSite = RosterSite & { gitRepo: string };
 
 const GITHUB_API = "https://api.github.com";
 const CONCURRENCY = 24;
@@ -136,8 +139,9 @@ type Client = ReturnType<typeof client>;
 const why = (err: unknown): string =>
   err instanceof GitHubReadError ? err.message : "the answer could not be read";
 
-function listedPr(repo: string, raw: Json): ListedPr {
+function listedPr(raw: Json): ListedPr {
   const head = obj(raw.head);
+  const headRepo = str(obj(head.repo).full_name);
   return {
     number: Number(raw.number),
     title: str(raw.title),
@@ -146,7 +150,7 @@ function listedPr(repo: string, raw: Json): ListedPr {
     byBot: obj(raw.user).type === "Bot",
     headRef: str(head.ref),
     baseRef: str(obj(raw.base).ref),
-    sameRepo: str(obj(head.repo).full_name).toLowerCase() === repo.toLowerCase(),
+    sameRepo: headRepo !== "" && headRepo === str(obj(obj(raw.base).repo).full_name),
     openedAt: str(raw.created_at),
   };
 }
@@ -204,16 +208,30 @@ async function readDecisions(
   return byPr;
 }
 
+async function hasStaging(gh: Client, repo: string): Promise<boolean> {
+  try {
+    await gh.get(`repos/${repo}/branches/${STAGING_BRANCH}`);
+    return true;
+  } catch (err) {
+    if (err instanceof GitHubReadError && err.status === 404) return false;
+    throw err;
+  }
+}
+
 /** `staging` against `main`, or null for a repo with no `staging`. */
-async function readAhead(gh: Client, site: RosterSite): Promise<AheadRow | null> {
+async function readAhead(gh: Client, site: RepoSite): Promise<AheadRow | null> {
   const path = `repos/${site.gitRepo}/compare/${PRODUCTION_BRANCH}...${STAGING_BRANCH}`;
   let body: Json;
   try {
     // Oldest commit first, so the first page always holds the one the row dates from.
     body = await gh.json(`${path}?per_page=100`);
   } catch (err) {
-    if (err instanceof GitHubReadError && err.status === 404) return null;
-    throw err;
+    if (!(err instanceof GitHubReadError && err.status === 404)) throw err;
+    // Also GitHub's answer when the two branches cannot be compared, so ask for the branch itself.
+    if (await hasStaging(gh, site.gitRepo)) {
+      throw new GitHubReadError(404, "GitHub could not compare staging with main");
+    }
+    return null;
   }
   const commits = numOrNull(body.ahead_by);
   if (commits === null) throw new GitHubReadError(0, "the comparison had no count");
@@ -232,13 +250,21 @@ async function readAhead(gh: Client, site: RosterSite): Promise<AheadRow | null>
   };
 }
 
+/** The base branch's required checks, from its rulesets and from classic branch protection: a repo can use both. */
 async function readRequired(gh: Client, repo: string, base: string): Promise<RequiredCheck[]> {
   assertUrlSegment("branch", base);
-  const rules = await gh.list(`repos/${repo}/rules/branches/${base}`, arr);
-  return rules
-    .filter((r) => r.type === "required_status_checks")
-    .flatMap((r) => arr(obj(r.parameters).required_status_checks))
-    .map((c) => ({ context: str(c.context), appId: numOrNull(c.integration_id) }));
+  const [rules, branch] = await Promise.all([
+    gh.list(`repos/${repo}/rules/branches/${base}`, arr),
+    gh.json(`repos/${repo}/branches/${base}`),
+  ]);
+  const classic = obj(obj(branch.protection).required_status_checks);
+  return [
+    ...rules
+      .filter((r) => r.type === "required_status_checks")
+      .flatMap((r) => arr(obj(r.parameters).required_status_checks))
+      .map((c) => ({ context: str(c.context), appId: numOrNull(c.integration_id) })),
+    ...arr(classic.checks).map((c) => ({ context: str(c.context), appId: numOrNull(c.app_id) })),
+  ];
 }
 
 async function readCommit(
@@ -293,7 +319,12 @@ async function readRow(
       ? { state: "unread", reason: why(commit.reason) }
       : required.status === "rejected"
         ? { state: "unread", reason: `${why(required.reason)} for the required checks` }
-        : ciOf(commit.value.runs, commit.value.statuses, required.value);
+        : ciOf(
+            commit.value.runs,
+            commit.value.statuses,
+            required.value,
+            detail.mergeable_state === "clean",
+          );
   const row = {
     site,
     repo,
@@ -307,6 +338,7 @@ async function readRow(
     ci,
     behindBy: compare.status === "fulfilled" ? numOrNull(compare.value.behind_by) : null,
     conflicts: typeof detail.mergeable === "boolean" ? !detail.mergeable : null,
+    ruleBlocks: detail.mergeable_state === "blocked",
     previewUrl:
       commit.status === "fulfilled"
         ? previewUrl(pr.number, commit.value.runs, commit.value.statuses)
@@ -320,9 +352,12 @@ export async function loadMergesBoard(deps: MergesDeps): Promise<MergesBoard> {
   const gh = client(deps);
   const sleep = deps.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms)));
   const problems: Problem[] = [];
-  const sites = new Map(deps.sites.map((s) => [s.gitRepo.toLowerCase(), s]));
+  const noRepo = deps.sites.filter((s) => !s.gitRepo).map((s) => s.name);
+  const sites = new Map(
+    deps.sites.filter((s): s is RepoSite => !!s.gitRepo).map((s) => [s.gitRepo.toLowerCase(), s]),
+  );
   sites.delete(MAINTENANCE_REPO);
-  const repos: Array<{ repo: string; site: RosterSite | null }> = [
+  const repos: Array<{ repo: string; site: RepoSite | null }> = [
     ...[...sites.values()].map((site) => ({ repo: site.gitRepo, site })),
     { repo: MAINTENANCE_REPO, site: null },
   ];
@@ -339,7 +374,7 @@ export async function loadMergesBoard(deps: MergesDeps): Promise<MergesBoard> {
       let prs: ListedPr[];
       try {
         for (const part of repo.split("/")) assertUrlSegment("path", part);
-        prs = (await gh.list(`repos/${repo}/pulls?state=open`, arr)).map((p) => listedPr(repo, p));
+        prs = (await gh.list(`repos/${repo}/pulls?state=open`, arr)).map(listedPr);
       } catch (err) {
         firstFailure ||= why(err);
         problem(`${repo}: ${why(err)}, so its pull requests are not known.`);
@@ -382,6 +417,7 @@ export async function loadMergesBoard(deps: MergesDeps): Promise<MergesBoard> {
         Date.parse(a.oldestAt ?? deps.now.toISOString()) -
           Date.parse(b.oldestAt ?? deps.now.toISOString()) || a.repo.localeCompare(b.repo),
     ),
+    noRepo,
     problems: problems.sort((a, b) => a.text.localeCompare(b.text)),
   };
 }

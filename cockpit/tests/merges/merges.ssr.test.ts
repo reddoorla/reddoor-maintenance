@@ -1,11 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { parse } from "node-html-parser";
-import type { RequestEvent } from "@sveltejs/kit";
 import MergesBoardView from "../../src/lib/merges/MergesBoard.svelte";
 import Page from "../../src/routes/merges/+page.svelte";
 import { buildMergesView, siteBadge } from "../../src/lib/merges/view.js";
 import type { MergesBoard } from "../../../src/dashboard/merges.js";
-import { mintSession, SESSION_COOKIE } from "../../../src/dashboard/auth/session.js";
 import { renderPage } from "../_helpers/parity.js";
 import { AHEAD, NOW, ROWS, board } from "./fixtures.js";
 
@@ -20,8 +18,8 @@ describe("the Merges board", () => {
   it("lists ready, then still checking, then not ready, then staging ahead", () => {
     expect(doc.querySelectorAll("h2").map(text)).toEqual([
       "Ready to merge (2)",
-      "Still checking (1)",
-      "Not ready (6)",
+      "Still checking (2)",
+      "Not ready (10)",
       "Staging ahead, no promotion open (2)",
     ]);
   });
@@ -45,7 +43,12 @@ describe("the Merges board", () => {
     ["gamma#37", "CI red", "CI red on de383e4: ci / ci"],
     ["delta#157", "Behind", "1 commit behind main"],
     ["epsilon#3", "Conflicts", "Conflicts with main"],
-    ["zeta#4", "Draft", "Still a draft"],
+    ["zeta#4", "Question open", "CI green on de383e4"],
+    ["lambda#192", "On hold", "CI green on de383e4"],
+    ["mu#12", "Draft", "Still a draft"],
+    ["nu#13", "Blocked", "GitHub says a branch rule blocks it"],
+    ["xi#14", "Not known", "Could not tell whether it is behind main"],
+    ["omicron#15", "Checking", "GitHub is still checking for conflicts"],
     ["eta#6", "No CI", "No CI on de383e4"],
     ["theta#8", "CI unread", "CI could not be read on de383e4: GitHub answered 403"],
   ])("draws %s as %s", (ref, pill, fact) => {
@@ -59,6 +62,22 @@ describe("the Merges board", () => {
     );
     expect(text(row("zeta#4").querySelector(".merges-held"))).toBe(
       "Open question: 2026-12-24-1700-ask.md",
+    );
+    expect(row("zeta#4").querySelector(".merges-held a")?.getAttribute("href")).toBe(
+      "https://github.com/reddoorla/reddoor-workspace/blob/main/decisions/2026-12-24-1700-ask.md",
+    );
+  });
+
+  it("names three failing checks at most, and counts the rest", () => {
+    const red = { ...ROWS[0]!, ci: { state: "red" as const, failing: ["a", "b", "c", "d", "e"] } };
+    expect(text(render(board({ rows: [red] })).querySelector(".merges-facts"))).toContain(
+      "a, b, c and 2 more",
+    );
+  });
+
+  it("names the sites it never reads", () => {
+    expect(render(board({ noRepo: ["Rho", "Tau"] })).text).toContain(
+      "Not read, no repo recorded: Rho, Tau.",
     );
   });
 
@@ -83,6 +102,7 @@ describe("the Merges board", () => {
     expect(text(partial.querySelector(".meta"))).toBe(
       "0 pull requests found, but not everything could be read. Read from GitHub 2 minutes ago.",
     );
+    expect(text(partial.querySelector(".empty"))).toBe("None found in what could be read.");
     expect(partial.text).not.toContain("Every site with commits");
   });
 
@@ -97,7 +117,7 @@ describe("the Merges board", () => {
   it("the page server-renders its frame while the read is in flight", () => {
     const doc = parse(renderPage(Page, { data: { source: "/api/merges" } }));
     expect(text(doc.querySelector("h1"))).toBe("Merges");
-    expect(text(doc.querySelector(".meta"))).toBe("Reading GitHub…");
+    expect(text(doc.querySelector('.meta[role="status"]'))).toBe("Reading GitHub…");
   });
 });
 
@@ -111,6 +131,12 @@ describe("a site page's badge", () => {
     const two = [ROWS[0]!, { ...ROWS[0]!, number: 141, group: "blocked" as const }];
     expect(siteBadge(board({ rows: two }), "acme-dental")?.text).toBe(
       "2 merges waiting on you, 1 ready",
+    );
+  });
+  it("adds that a second read about the same site failed", () => {
+    const b = board({ problems: [{ about: { slug: "acme-dental" }, text: "x" }] });
+    expect(siteBadge(b, "acme-dental")?.text).toBe(
+      "1 merge waiting on you, ready. Not everything could be read",
     );
   });
   it("names a staging that is ahead", () => {
@@ -127,64 +153,8 @@ describe("a site page's badge", () => {
     expect(troubled({ slug: "other" })).toBeNull();
     expect(troubled("maintenance")).toBeNull();
     expect(siteBadge({ kind: "unavailable", reason: "Down." }, "quiet-site")).toEqual({
-      text: "Merges not known. Down.",
+      text: "Merges not known",
       quiet: true,
     });
-  });
-});
-
-describe("GET /api/merges", () => {
-  const ORIGINAL_ENV = { ...process.env };
-  const SECRET = "test-session-secret-0123456789abcdef";
-  let fetchMock: ReturnType<typeof vi.fn>;
-  let fallback: (e: RequestEvent) => Response | Promise<Response>;
-
-  beforeEach(async () => {
-    process.env = {
-      ...ORIGINAL_ENV,
-      DASHBOARD_SESSION_SECRET: SECRET,
-      DASHBOARD_ALLOWED_EMAILS: "op@example.com",
-      GOOGLE_OAUTH_CLIENT_ID: "id",
-      GOOGLE_OAUTH_CLIENT_SECRET: "secret",
-      CONTEXT: "production",
-      GH_TOKEN: "the-operators-own",
-    };
-    delete process.env.DASHBOARD_READ_APP_ID;
-    delete process.env.DASHBOARD_READ_APP_KEY;
-    fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    // A fresh module: the endpoint keeps its last board in memory.
-    vi.resetModules();
-    ({ fallback } = await import("../../src/routes/api/merges/+server.js"));
-  });
-  afterEach(() => {
-    process.env = { ...ORIGINAL_ENV };
-    vi.unstubAllGlobals();
-  });
-
-  async function get(email: string | null, method = "GET") {
-    const headers: Record<string, string> = { accept: "application/json" };
-    if (email) {
-      headers.cookie = `${SESSION_COOKIE}=${encodeURIComponent(mintSession(email, SECRET, new Date()))}`;
-    }
-    const request = new Request("https://cockpit.example/api/merges", { method, headers });
-    return fallback({ request, params: {} } as unknown as RequestEvent);
-  }
-
-  it("says the App is not configured, and never falls back to GH_TOKEN", async () => {
-    const res = await get("op@example.com");
-    expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(await res.json()).toEqual({
-      kind: "unavailable",
-      reason:
-        "The dashboard's read-only GitHub App is not configured: DASHBOARD_READ_APP_ID and DASHBOARD_READ_APP_KEY not set in Netlify.",
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("refuses a signed-out caller, and every method but GET", async () => {
-    expect((await get(null)).status).toBe(401);
-    expect((await get("op@example.com", "POST")).status).toBe(405);
   });
 });

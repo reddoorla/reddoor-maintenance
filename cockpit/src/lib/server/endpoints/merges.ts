@@ -8,8 +8,7 @@ import {
 import type { MergesBoard } from "../../../../../src/dashboard/merges.js";
 import { mintReadToken, ReadAppError } from "../../../../../src/dashboard/read-app-token.js";
 import { openDb, readDbConfig } from "../../../../../src/db/client.js";
-import { listSites } from "../../../../../src/db/fleet-state.js";
-import { siteSlug } from "../../../../../src/fleet/site-fields.js";
+import { listSites, listSiteSlugs } from "../../../../../src/db/fleet-state.js";
 
 /**
  * `GET /api/merges`: the pull requests that wait on the operator, and each site
@@ -29,10 +28,14 @@ const timed: typeof fetch = (input, init) =>
 
 async function roster(): Promise<RosterSite[]> {
   const db = await openDb(readDbConfig());
-  return (await listSites(db)).flatMap((s) => {
-    const gitRepo = s.gitRepo?.trim();
-    return gitRepo ? [{ name: s.name, slug: siteSlug(s.name), gitRepo }] : [];
-  });
+  const [sites, slugs] = await Promise.all([listSites(db), listSiteSlugs(db)]);
+  // The stored slug is what `/s/<slug>` matches; a renamed site keeps it.
+  const slugById = new Map(slugs.map((r) => [r.id, r.slug]));
+  return sites.map((s) => ({
+    name: s.name,
+    slug: slugById.get(s.id) ?? "",
+    gitRepo: s.gitRepo?.trim() || null,
+  }));
 }
 
 async function read(): Promise<MergesBoard> {

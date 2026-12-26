@@ -23,6 +23,15 @@ export const READ_PERMISSIONS = {
 /** Why the page cannot read GitHub, in words the operator can act on. */
 export class ReadAppError extends Error {}
 
+/** The key as pasted, with the quotes or lost line breaks a paste into one field can leave put right. */
+function pem(raw: string): string {
+  const key = raw.trim().replace(/^(["'])([\s\S]*)\1$/, "$2");
+  const flat = /^(-----BEGIN [A-Z ]+-----)([A-Za-z0-9+/= ]+)(-----END [A-Z ]+-----)$/.exec(key);
+  if (flat === null) return key;
+  const body = flat[2]!.replace(/ /g, "").replace(/(.{64})(?=.)/g, "$1\n");
+  return `${flat[1]}\n${body}\n${flat[3]}\n`;
+}
+
 export async function mintReadToken(deps: {
   env: ReadAppEnv;
   org: string;
@@ -30,7 +39,7 @@ export async function mintReadToken(deps: {
   now: Date;
 }): Promise<{ token: string; expiresAt: number }> {
   const appId = deps.env.DASHBOARD_READ_APP_ID?.trim();
-  const privateKey = deps.env.DASHBOARD_READ_APP_KEY?.trim();
+  const privateKey = pem(deps.env.DASHBOARD_READ_APP_KEY ?? "");
   if (!appId || !privateKey) {
     const missing = [
       ...(appId ? [] : ["DASHBOARD_READ_APP_ID"]),
@@ -44,7 +53,9 @@ export async function mintReadToken(deps: {
   try {
     jwt = appJwt({ appId, privateKey, now: Math.floor(deps.now.getTime() / 1000) });
   } catch {
-    throw new ReadAppError("DASHBOARD_READ_APP_KEY is not a valid private key.");
+    throw new ReadAppError(
+      "DASHBOARD_READ_APP_KEY is not a valid private key: paste the whole .pem file the App page downloaded.",
+    );
   }
   const headers = {
     accept: "application/vnd.github+json",

@@ -65,6 +65,19 @@ describe("ciOf", () => {
     ).toBe("red");
   });
 
+  it("lets a newer pass replace a failure only when GitHub calls the PR clean", () => {
+    // alamo-anatomy#60: main-gate failed, then ran again on an edit and passed.
+    const runs = [
+      run("main-gate", "failure"),
+      run("main-gate", "success", { startedAt: "2026-12-26T15:40:00Z" }),
+    ];
+    expect(ciOf(runs, [], [], true).state).toBe("green");
+    expect(ciOf(runs, [], [], false).state).toBe("red");
+    expect(ciOf([...runs].reverse(), [], [], true).state).toBe("green");
+    const older = [run("main-gate", "failure", { startedAt: "2026-12-26T15:50:00Z" }), runs[1]!];
+    expect(ciOf(older, [], [], true).state).toBe("red");
+  });
+
   it("waits for a required check that never reported", () => {
     const required = [
       { context: "ci / ci", appId: null },
@@ -134,15 +147,47 @@ describe("classify", () => {
   });
 
   it.each([
-    ["> **Hold: do not land until model sync is proven.** more", "Hold: do not land until"],
     ["Merging deploys `tbpfit.com`, so the merge is the operator's.", "Merging deploys tbpfit.com"],
     ["**For the operator to merge.** One fix", "For the operator to merge. One fix"],
     ["**The operator merges this; a worker never does.**", "The operator merges this"],
-    ["x\n\nIt waits for the operator.", "It waits for the operator."],
-  ])("takes a PR whose body says %j", (body, starts) => {
+    [
+      "**For the operator to read and land; no agent merges this.** Rule text",
+      "For the operator to",
+    ],
+    ["Rule text. No agent merges this.", "No agent merges this."],
+    ["Merge is the operator's, as the launch brief says", "Merge is the operator's"],
+    ["Hold: the merge is the operator's (brief).", "the merge is the operator's"],
+  ])("takes %j as the operator's to merge", (body, starts) => {
     const c = classify("reddoorla/a", pr({ body }), none);
-    expect(c?.kind).toBe("held");
+    expect(c).toMatchObject({ kind: "held", held: { by: "body", yours: true } });
     expect(c?.held?.by === "body" && c.held.line.startsWith(starts)).toBe(true);
+  });
+
+  it.each([
+    ["> **Hold: do not land until model sync is proven.** more", "Hold: do not land until"],
+    ["**Hold: do not merge.** Per the operator's answer (a)", "do not merge. Per"],
+    ["P1-122 · 🟡 **Do not merge yet: merging is the switch.** x", "Do not merge yet"],
+    ["x\n\nIt waits for the operator.", "It waits for the operator."],
+    ["**Round 5: dirty**, the fifth. **Held for the operator**: the file", "Held for the operator"],
+    ["The number is a judgment, so this PR waits for the operator's word", "The number is a"],
+    ["For the operator to merge.\nDo not merge until 5pm.", "Do not merge until 5pm."],
+    ["The merge is the operator's.\nHold: lands after #9.", "Hold: lands after #9."],
+  ])("takes %j as held, with something before the merge", (body, starts) => {
+    const c = classify("reddoorla/a", pr({ body }), none);
+    expect(c).toMatchObject({ kind: "held", held: { by: "body", yours: false } });
+    expect(c?.held?.by === "body" && c.held.line.startsWith(starts)).toBe(true);
+  });
+
+  // Real lines from maintenance PRs that were not held.
+  it.each([
+    "Round 5 was clean, so it is not held for the operator; it is not a sixth round.",
+    "The secret itself is the operator's to set.",
+    "#2439, #2440 and #2441, which wait for the operator, touch the same file.",
+    "This is the operator's answer 3(a).",
+    "The release that ships it (`chore(release): version packages`) is the operator's to merge.",
+    "```\nDo not merge\n```",
+  ])("leaves out %j", (body) => {
+    expect(classify("reddoorla/a", pr({ body }), none)).toBeNull();
   });
 
   it("leaves out an ordinary PR, a bot's body and a fork's", () => {
@@ -162,18 +207,24 @@ describe("classify", () => {
   });
 
   it("cuts a long line and drops links' addresses", () => {
-    expect(holdLine("Hold: see [the plan](https://x.y/z)")).toBe("Hold: see the plan");
-    expect(holdLine(`Hold: ${"a".repeat(400)}`)).toHaveLength(160);
+    expect(holdLine("Hold: see [the plan](https://x.y/z)")?.line).toBe("Hold: see the plan");
+    expect(holdLine(`Hold: ${"a".repeat(400)}`)?.line).toHaveLength(160);
   });
 });
 
 describe("openDecisionPrs", () => {
   const file = (status: string, rest: string) =>
-    `---\nstatus: ${status}\nasked: x\nfrom: reddoorla/a#1\nrefs: [reddoorla/B#2]\n---\n${rest}`;
-  it("names the PRs in an open file's front matter and text", () => {
+    `---\nstatus: ${status}\nasked: x\nfrom: https://github.com/reddoorla/a/pull/1\nrefs: [reddoorla/B#2]\n---\n${rest}`;
+  it("names the PRs an open file is about, not those its text mentions", () => {
+    expect(openDecisionPrs(file("open", "blocked behind reddoorla/c#3"))).toEqual([
+      "reddoorla/a#1",
+      "reddoorla/b#2",
+    ]);
+  });
+  it("reads refs written one to a line", () => {
     expect(
-      openDecisionPrs(file("open", "see https://github.com/reddoorla/c/pull/3 and #9")),
-    ).toEqual(["reddoorla/a#1", "reddoorla/b#2", "reddoorla/c#3"]);
+      openDecisionPrs("---\nstatus: open\nrefs:\n  - reddoorla/a#1\n  - reddoorla/b#2\n---\n"),
+    ).toEqual(["reddoorla/a#1", "reddoorla/b#2"]);
   });
   it("names none in a settled file, whatever its text says", () => {
     expect(openDecisionPrs(file("answered", "status: open"))).toEqual([]);
@@ -182,7 +233,24 @@ describe("openDecisionPrs", () => {
 });
 
 describe("groupOf and sortRows", () => {
-  const ok = { ci: { state: "green" as const }, behindBy: 0, conflicts: false, draft: false };
+  const ok = {
+    ci: { state: "green" as const },
+    behindBy: 0,
+    conflicts: false,
+    draft: false,
+    held: null,
+    ruleBlocks: false,
+  };
+  it("is never ready while something comes before the merge", () => {
+    const body = { by: "body" as const, line: "x" };
+    expect(groupOf({ ...ok, held: { ...body, yours: true } })).toBe("ready");
+    expect(groupOf({ ...ok, held: { ...body, yours: false } })).toBe("blocked");
+    expect(groupOf({ ...ok, held: { by: "decision", file: "x.md" } })).toBe("blocked");
+    expect(groupOf({ ...ok, ruleBlocks: true })).toBe("blocked");
+    expect(groupOf({ ...ok, ruleBlocks: true, ci: { state: "running", waiting: ["x"] } })).toBe(
+      "running",
+    );
+  });
   it("is ready only when green, current, free of conflicts and not a draft", () => {
     expect(groupOf(ok)).toBe("ready");
     expect(groupOf({ ...ok, behindBy: 1 })).toBe("blocked");

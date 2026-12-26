@@ -96,8 +96,8 @@
     "edits": [
       {
         "file": "src/dashboard/merges.ts",
-        "find": "pr.byBot ? null : holdLine(pr.body)",
-        "replace": "holdLine(pr.body)"
+        "find": "const said = pr.byBot ? null : holdLine(pr.body);",
+        "replace": "const said = holdLine(pr.body);"
       }
     ],
     "test": ["tests/dashboard/merges.test.ts"],
@@ -135,7 +135,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/merges/view.ts",
-        "find": "return { text: `Merges not known. ${board.reason}`, quiet: true };",
+        "find": "return { text: \"Merges not known\", quiet: true };",
         "replace": "return null;"
       }
     ],
@@ -153,6 +153,172 @@
       }
     ],
     "test": ["cockpit/tests/merges/merges.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "13-do-not-merge-reads-ready",
+    "why": "A PR that says \"do not merge\" sits under Ready",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "  if (onHold(r.held)) return \"blocked\";\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "14-negated-hold",
+    "why": "\"It is not held for the operator\" counts as a hold",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "/^(?:this (?:pr|pull request) |it )?(?:is )?(?:waits|waiting|held|holds) (?:for|on) the operator\\b/i",
+        "replace": "/(?:waits|waiting|held|holds) (?:for|on) the operator\\b/i"
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "15-stale-tab",
+    "why": "A tab come back to hours later is not read again",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/merges/live-board.svelte.ts",
+        "find": "Date.now() - askedAt >= STALE_MS) void read();",
+        "replace": "false) void read();"
+      }
+    ],
+    "test": ["cockpit/tests/merges/merges.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "16-classic-protection-ignored",
+    "why": "A check only classic branch protection requires is not waited for",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "    ...arr(classic.checks).map((c) => ({ context: str(c.context), appId: numOrNull(c.app_id) })),\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "17-github-block-ignored",
+    "why": "GitHub's own \"blocked\" does not stop Ready",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "r.ci.state !== \"green\" || r.ruleBlocks",
+        "replace": "r.ci.state !== \"green\""
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts", "tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "18-old-failure-sticks",
+    "why": "A gate that ran again and passed still reads red",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "detail.mergeable_state === \"clean\",",
+        "replace": "false,"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "19-renamed-repo",
+    "why": "A renamed repo's PRs read as a fork's",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "function listedPr(raw: Json)",
+        "replace": "function listedPr(raw: Json, repo: string)"
+      },
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": ".map(listedPr)",
+        "replace": ".map((p) => listedPr(p, repo))"
+      },
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "headRepo === str(obj(obj(raw.base).repo).full_name)",
+        "replace": "headRepo === repo"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "20-store-failure-empty",
+    "why": "A store that cannot be read is an empty board",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/server/endpoints/merges.ts",
+        "find": "return { kind: \"unavailable\", reason: \"The list of sites could not be read from the store.\" };",
+        "replace": "sites = [];"
+      }
+    ],
+    "test": ["cockpit/tests/merges/endpoint.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "21-uses-gh-token",
+    "why": "The reads go out with the operator's own token",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/server/endpoints/merges.ts",
+        "find": "loadMergesBoard({ token: token.token,",
+        "replace": "loadMergesBoard({ token: process.env.GH_TOKEN ?? token.token,"
+      }
+    ],
+    "test": ["cockpit/tests/merges/endpoint.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "22-slug-from-name",
+    "why": "A renamed site's badge and link use its new name",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/server/endpoints/merges.ts",
+        "find": "slug: slugById.get(s.id) ?? \"\",",
+        "replace": "slug: s.name.toLowerCase().replace(/ /g, \"-\"),"
+      }
+    ],
+    "test": ["cockpit/tests/merges/endpoint.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "23-badge-not-on-page",
+    "why": "The site page does not draw the badge",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/s/[slug]/+page.svelte",
+        "find": "{#if data.merges}<SiteMerges {...data.merges} />{/if}",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/merges/merges.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "24-one-line-key",
+    "why": "A key whose line breaks were lost in the paste is refused",
+    "edits": [
+      {
+        "file": "src/dashboard/read-app-token.ts",
+        "find": "if (flat === null) return key;",
+        "replace": "return key;"
+      }
+    ],
+    "test": ["tests/dashboard/read-app-token.test.ts"],
     "expect": "red"
   }
 ]

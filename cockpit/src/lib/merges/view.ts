@@ -1,9 +1,10 @@
-import type {
-  AheadRow,
-  Ci,
-  MergeGroup,
-  MergeRow,
-  MergesBoard,
+import {
+  onHold,
+  type AheadRow,
+  type Ci,
+  type MergeGroup,
+  type MergeRow,
+  type MergesBoard,
 } from "../../../../src/dashboard/merges.js";
 import { agoInWords, pacificStamp } from "../overview/view.js";
 
@@ -18,7 +19,7 @@ export type MergeRowView = {
   href: string;
   kind: string;
   title: string;
-  held: string | null;
+  held: { text: string; href: string | null } | null;
   /** What stands between the PR and a merge, CI first. */
   facts: string[];
   previewHref: string | null;
@@ -35,10 +36,12 @@ export type AheadRowView = {
 };
 
 export type MergesView =
-  | { kind: "unavailable"; reason: string }
+  | { kind: "unavailable"; meta: string; reason: string }
   | {
       kind: "ok";
       meta: string;
+      /** Sites that are never read, or null when there are none. */
+      noRepo: string | null;
       problems: string[];
       groups: Array<{ id: MergeGroup; label: string; rows: MergeRowView[] }>;
       /** Shown when no PR is listed. Says so plainly only when every read worked. */
@@ -46,6 +49,8 @@ export type MergesView =
       ahead: AheadRowView[];
       aheadEmpty: string | null;
     };
+
+const DECISIONS = "https://github.com/reddoorla/reddoor-workspace/blob/main/decisions";
 
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -85,6 +90,7 @@ function ciLine(ci: Ci, sha: string): string {
 
 function pillOf(r: MergeRow): string {
   if (r.group === "ready") return "Ready";
+  if (onHold(r.held)) return r.held?.by === "decision" ? "Question open" : "On hold";
   if (r.ci.state === "red") return "CI red";
   if (r.ci.state === "unread") return "CI unread";
   if (r.conflicts === true) return "Conflicts";
@@ -92,7 +98,8 @@ function pillOf(r: MergeRow): string {
   if (r.draft) return "Draft";
   if (r.ci.state === "running") return "CI running";
   if (r.ci.state === "none") return "No CI";
-  return "Checking";
+  if (r.behindBy === null) return "Not known";
+  return r.ruleBlocks ? "Blocked" : "Checking";
 }
 
 function waited(iso: string, now: Date): string {
@@ -111,6 +118,7 @@ function rowView(r: MergeRow, now: Date): MergeRowView {
   if (r.conflicts === true) facts.push(`Conflicts with ${r.base}`);
   else if (r.conflicts === null) facts.push("GitHub is still checking for conflicts");
   if (r.draft) facts.push("Still a draft");
+  if (r.ruleBlocks && r.ci.state === "green") facts.push("GitHub says a branch rule blocks it");
   return {
     key: `${r.repo}#${r.number}`,
     pill: pillOf(r),
@@ -124,8 +132,8 @@ function rowView(r: MergeRow, now: Date): MergeRowView {
       r.held === null
         ? null
         : r.held.by === "body"
-          ? `The PR says: ${r.held.line}`
-          : `Open question: ${r.held.file}`,
+          ? { text: `The PR says: ${r.held.line}`, href: null }
+          : { text: `Open question: ${r.held.file}`, href: `${DECISIONS}/${r.held.file}` },
     facts,
     previewHref: r.previewUrl,
     waiting: waited(r.openedAt, now),
@@ -149,30 +157,27 @@ function aheadView(a: AheadRow, now: Date): AheadRowView {
 }
 
 export function buildMergesView(board: MergesBoard, now: Date): MergesView {
-  if (board.kind === "unavailable") return board;
+  if (board.kind === "unavailable") return { ...board, meta: "GitHub was not read." };
   const clean = board.problems.length === 0;
   const ago = agoInWords(board.readAt, now) ?? "at an unknown time";
   return {
     kind: "ok",
     meta: `${plural(board.rows.length, "pull request")} ${clean ? "waiting on you" : "found, but not everything could be read"}. Read from GitHub ${ago}.`,
+    noRepo:
+      board.noRepo.length === 0 ? null : `Not read, no repo recorded: ${names(board.noRepo)}.`,
     problems: board.problems.map((p) => p.text),
     groups: GROUPS.map((g) => ({
       ...g,
       rows: board.rows.filter((r) => r.group === g.id).map((r) => rowView(r, now)),
     })).filter((g) => g.rows.length > 0),
-    empty:
-      board.rows.length > 0
-        ? null
-        : clean
-          ? "No pull request is waiting on you."
-          : "None found, but not everything could be read. See above.",
+    empty: board.rows.length > 0 || !clean ? null : "No pull request is waiting on you.",
     ahead: board.ahead.map((a) => aheadView(a, now)),
     aheadEmpty:
       board.ahead.length > 0
         ? null
         : clean
           ? "Every site with commits waiting on staging has a promotion open."
-          : "None found, but not everything could be read. See above.",
+          : "None found in what could be read.",
   };
 }
 
@@ -182,14 +187,21 @@ export function siteBadge(
   slug: string,
 ): { text: string; quiet: boolean } | null {
   if (board.kind === "unavailable") {
-    return { text: `Merges not known. ${board.reason}`, quiet: true };
+    return { text: "Merges not known", quiet: true };
   }
   const rows = board.rows.filter((r) => r.site?.slug === slug);
   const ready = rows.filter((r) => r.group === "ready").length;
   const ahead = board.ahead.find((a) => a.site.slug === slug);
+  const open = board.problems.some(
+    (p) => p.about === "any site" || (p.about !== "maintenance" && p.about.slug === slug),
+  );
   if (rows.length > 0) {
     const state = ready === rows.length ? "ready" : ready === 0 ? "none ready" : `${ready} ready`;
-    return { text: `${plural(rows.length, "merge")} waiting on you, ${state}`, quiet: false };
+    const more = open ? ". Not everything could be read" : "";
+    return {
+      text: `${plural(rows.length, "merge")} waiting on you, ${state}${more}`,
+      quiet: false,
+    };
   }
   if (ahead !== undefined) {
     return {
@@ -197,8 +209,5 @@ export function siteBadge(
       quiet: false,
     };
   }
-  const open = board.problems.some(
-    (p) => p.about === "any site" || (p.about !== "maintenance" && p.about.slug === slug),
-  );
   return open ? { text: "Merges not fully known: a read from GitHub failed", quiet: true } : null;
 }

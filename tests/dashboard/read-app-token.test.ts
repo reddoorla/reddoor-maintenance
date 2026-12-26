@@ -63,6 +63,30 @@ describe("mintReadToken", () => {
   it("keeps the key out of the error for a key that does not parse", async () => {
     const { result } = mint({ ...ENV, DASHBOARD_READ_APP_KEY: "not-a-key-secret" });
     const err = await result.catch((e: Error) => e);
-    expect((err as Error).message).toBe("DASHBOARD_READ_APP_KEY is not a valid private key.");
+    expect((err as Error).message).toBe(
+      "DASHBOARD_READ_APP_KEY is not a valid private key: paste the whole .pem file the App page downloaded.",
+    );
+  });
+
+  it.each([
+    ["real line breaks", (k: string) => k],
+    ["literal \\n", (k: string) => k.replace(/\n/g, "\\n")],
+    ["CRLF", (k: string) => k.replace(/\n/g, "\r\n")],
+    ["line breaks turned to spaces", (k: string) => k.trim().replace(/\n/g, " ")],
+    ["line breaks lost", (k: string) => k.replace(/\n/g, "")],
+    ["quotes around it", (k: string) => `"${k.trim()}"`],
+  ])("reads a key pasted with %s", async (_shape, paste) => {
+    for (const type of ["pkcs1", "pkcs8"] as const) {
+      const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
+        type,
+        format: "pem",
+      }) as string;
+      const { result } = mint(
+        { ...ENV, DASHBOARD_READ_APP_KEY: paste(key) },
+        Response.json({ id: 9 }),
+        Response.json({ token: "ghs_x" }),
+      );
+      expect((await result).token).toBe("ghs_x");
+    }
   });
 });

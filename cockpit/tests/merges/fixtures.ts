@@ -17,6 +17,7 @@ const base: MergeRow = {
   ci: { state: "green" },
   behindBy: 0,
   conflicts: false,
+  ruleBlocks: false,
   previewUrl: "https://deploy-preview-140--acme-dental.netlify.app",
   openedAt: "2026-12-24T21:18:42Z",
   group: "ready",
@@ -45,7 +46,11 @@ export const ROWS: MergeRow[] = [
   row("gamma", "Gamma", {
     number: 37,
     kind: "held",
-    held: { by: "body", line: "Merging deploys gamma.example, so the merge is the operator's." },
+    held: {
+      by: "body",
+      line: "Merging deploys gamma.example, so the merge is the operator's.",
+      yours: true,
+    },
     ci: { state: "red", failing: ["ci / ci"] },
     group: "blocked",
   }),
@@ -55,9 +60,18 @@ export const ROWS: MergeRow[] = [
     number: 4,
     kind: "held",
     held: { by: "decision", file: "2026-12-24-1700-ask.md" },
-    draft: true,
     group: "blocked",
   }),
+  row("lambda", "Lambda", {
+    number: 192,
+    kind: "held",
+    held: { by: "body", line: "Do not merge until the lawyer approves.", yours: false },
+    group: "blocked",
+  }),
+  row("mu", "Mu", { number: 12, draft: true, group: "blocked" }),
+  row("nu", "Nu", { number: 13, ruleBlocks: true, group: "blocked" }),
+  row("xi", "Xi", { number: 14, behindBy: null, group: "blocked" }),
+  row("omicron", "Omicron", { number: 15, conflicts: null, group: "running" }),
   row("eta", "Eta", { number: 6, ci: { state: "none" }, group: "blocked" }),
   row("theta", "Theta", {
     number: 8,
@@ -91,6 +105,7 @@ export const board = (over: Partial<Extract<MergesBoard, { kind: "ok" }>> = {}):
   readAt: "2026-12-26T17:58:00Z",
   rows: ROWS,
   ahead: AHEAD,
+  noRepo: [],
   problems: [],
   ...over,
 });
