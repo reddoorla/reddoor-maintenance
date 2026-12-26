@@ -49,7 +49,8 @@ h2 {
   box-sizing: border-box;
 }
 .run-form input[type="url"],
-.run-form input[type="text"] {
+.run-form input[type="text"],
+.run-form select {
   font: inherit;
   font-weight: var(--weight-text);
   font-size: 16px;
