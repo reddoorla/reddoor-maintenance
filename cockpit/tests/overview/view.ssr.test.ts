@@ -20,6 +20,7 @@ import {
   liveCell,
   outcomeText,
   pacificMonthStart,
+  numbersView,
   sparkGeometry,
   stepNumber,
   urlStatusText,
@@ -62,7 +63,7 @@ describe("section 1: the one-line status", () => {
     const v = overviewFromSnapshot(snapshot(), NOW);
     // Dated: a nightly reading, never "now" (FRESH is 06:30Z, 11:30pm PT the night before).
     expect(v.status.line).toBe(
-      "2 sites in our care. All live at the last check, Oct 26, 11:30pm PT. Nothing needs attention.",
+      "2 sites in our care. All live. Nothing needs attention. Checked Oct 26, 11:30pm PT.",
     );
     expect(v.status.broken).toEqual([]);
   });
@@ -80,7 +81,7 @@ describe("section 1: the one-line status", () => {
     );
     expect(v.status.cls).toBe("broken");
     expect(v.status.line).toBe(
-      "2 sites in our care. 1 not live at the last check. 1 live at the last check, Oct 26, 11:30pm PT. 1 site broken.",
+      "2 sites in our care. 1 not live at the last check. 1 live. 1 site broken. Checked Oct 26, 11:30pm PT.",
     );
     // In plain words, not the triage title ("a sampled page did not answer 2xx or 3xx").
     expect(v.status.broken).toEqual([
@@ -503,12 +504,13 @@ describe("review round 1: the counts behind every shown number", () => {
     });
     expect(v.status.parts.map((p) => [p.text, p.href])).toEqual([
       ["3 sites in our care.", undefined],
-      ["All live at the last check, Oct 26, 11:30pm PT.", undefined],
+      ["All live.", undefined],
       ["2 sites need attention this week.", "/triage#attention"],
       ["1 site to watch.", "/triage#watch"],
       // Every draft is on an Attention site, so the Triage page has no approval
       // group: the count opens this page's own table (review round 2, C4).
       ["3 reports wait for your yes.", "#ov-reports"],
+      ["Checked Oct 26, 11:30pm PT.", undefined],
     ]);
     expect(v.reports.perSite.map((r) => [r.siteName, r.waiting])).toEqual([
       ["Acme", "2"],
@@ -615,10 +617,10 @@ describe("review round 1: the counts behind every shown number", () => {
       NOW,
     );
     expect(v.reports.lighthouse).toEqual([
-      { label: "Performance", median: "70" },
-      { label: "Accessibility", median: "90" },
-      { label: "Best practices", median: "80" },
-      { label: "SEO", median: "95" },
+      { label: "Performance", median: "70", measured: true },
+      { label: "Accessibility", median: "90", measured: true },
+      { label: "Best practices", median: "80", measured: true },
+      { label: "SEO", median: "95", measured: true },
     ]);
   });
 
@@ -1360,7 +1362,7 @@ describe("review round 3", () => {
     // not registered), so the level stays OK and the status line says nothing.
     expect(v.live[0]!.level).toEqual({ tier: "healthy", text: "OK" });
     expect(v.status.line).toBe(
-      "1 site in our care. It was live at the last check, Oct 26, 11:30pm PT. Nothing needs attention.",
+      "1 site in our care. It was live. Nothing needs attention. Checked Oct 26, 11:30pm PT.",
     );
     expect(HOW_WE_COUNT.find((h) => h.term === "Forms")!.text).toContain(
       "does not change the site's level",
@@ -1637,7 +1639,7 @@ describe("review round 5", () => {
   it("a failed reports read is said in the status line, never 'Nothing needs attention' (R5-3)", () => {
     const v = overviewFromSnapshot(snapshot({ reports: null, gaps: ["reports"] }), NOW);
     expect(v.status.line).toBe(
-      "2 sites in our care. All live at the last check, Oct 26, 11:30pm PT. Reports waiting for your yes: not readable.",
+      "2 sites in our care. All live. Reports waiting for your yes: not readable. Checked Oct 26, 11:30pm PT.",
     );
     expect(v.status.line).not.toContain("Nothing needs attention");
     // With the read there and nothing waiting, the line is unchanged.
@@ -2683,7 +2685,6 @@ describe("review round 3: the words the first screen prints are defined (group G
     expect(seen).toContain("Waiting for your yes");
     expect(seen).toContain("Live");
     expect(seen).toContain("Sites in our care");
-    expect(seen).toContain("Waiting for your yes");
   });
 
   it("defines the check words and the note under the bar", () => {
@@ -3371,6 +3372,8 @@ describe("the Lately feed (P1-87 PR 4)", () => {
     expect(v.lately).toEqual({
       lines: [],
       unreadable: ["events", "reports", "leads", "the nightly"],
+      // The events read failed, so no rehearsal can be said missing: the unreadable line says so.
+      backupNote: null,
     });
   });
 
@@ -3386,11 +3389,16 @@ describe("the Lately feed (P1-87 PR 4)", () => {
     expect(v.lately).toEqual({
       lines: [expect.objectContaining({ text: "Dependency update merged" })],
       unreadable: ["reports"],
+      backupNote: "No backup rehearsal recorded in the last 7 days.",
     });
   });
 
   it("reads 'Nothing recorded' only when every source read and none has a line", () => {
-    expect(overviewFromSnapshot(snapshot(), NOW).lately).toEqual({ lines: [], unreadable: [] });
+    expect(overviewFromSnapshot(snapshot(), NOW).lately).toEqual({
+      lines: [],
+      unreadable: [],
+      backupNote: "No backup rehearsal recorded in the last 7 days.",
+    });
   });
 
   it("keeps the three reports and the event of a clean night beside its one nightly line", () => {
@@ -4290,5 +4298,193 @@ describe("section 1: two Broken namesakes get two keys (#2178)", () => {
     const keys = v.status.broken.map((b) => b.key);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys.sort()).toEqual(["recCO", "recDASH"]);
+  });
+});
+
+/** The first-screen cleanup of P1-87 minors (sidecar first-screen-cleanup.mutations.json). */
+describe("the first screen's cleanup (P1-87 minors)", () => {
+  it("closes the status strip with the check time, muted, and drops it when no site is stamped (#2061)", () => {
+    const v = overviewFromSnapshot(snapshot(), NOW);
+    const last = v.status.parts.at(-1)!;
+    expect(last).toEqual({
+      text: "Checked Oct 26, 11:30pm PT.",
+      term: "Live",
+      muted: true,
+    });
+    // Only the closing part is muted: the Live part before it says the count, not the time.
+    expect(v.status.parts.filter((p) => p.muted)).toEqual([last]);
+    expect(v.status.parts.find((p) => p.text === "All live.")).toBeDefined();
+    const none = overviewFromSnapshot(
+      snapshot({ sites: [healthy({ id: "recA", name: "Acme", urlCheckedAt: null })] }),
+      NOW,
+    );
+    expect(none.status.parts.some((p) => p.muted)).toBe(false);
+  });
+
+  it("draws a dot at the last night of a flat sparkline, and none on a varied one (#2062)", () => {
+    // Width 120, four nights: step 40. A flat line sits at mid-height (12) with a dot at its end.
+    const flat = sparkGeometry([3, 3, 3, 3]);
+    expect(flat.lines).toHaveLength(1);
+    expect(flat.dots).toEqual([{ x: 120, y: 12 }]);
+    // A varied line has no dot at its end.
+    expect(sparkGeometry([1, 2, 3, 4]).dots).toEqual([]);
+    // A lone point is one dot, not two.
+    expect(sparkGeometry([5]).dots).toEqual([{ x: 0, y: 12 }]);
+    // A gap after the last point: the dot sits at the last night that has a value.
+    expect(sparkGeometry([2, 2, null]).dots).toEqual([{ x: 60, y: 12 }]);
+  });
+
+  it("suffixes a Lately stamp in the repeated hour with its zone, and no other (#2072)", () => {
+    // The night the clocks went back, 1 Nov 2026: 1:30am PDT at 08:30Z, 1:30am PST at 09:30Z.
+    const at = new Date("2026-11-01T12:00:00.000Z");
+    const v = overviewFromSnapshot(
+      snapshot({
+        feedEvents: [
+          event({ id: "r1", ts: "2026-11-01T08:30:00.000Z", type: "pr_automerged" }),
+          event({ id: "r2", ts: "2026-11-01T09:30:00.000Z", type: "pr_automerged" }),
+          event({ id: "r3", ts: "2026-11-01T14:30:00.000Z", type: "pr_automerged" }),
+        ],
+      }),
+      at,
+    );
+    expect(v.lately.lines.map((l) => l.when)).toEqual([
+      "Sun 6:30am",
+      "Sun 1:30am PST",
+      "Sun 1:30am PDT",
+    ]);
+  });
+
+  it("names a report sent with an override when its event is not in the feed (#2075)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        reports: [
+          report({
+            id: "rOv",
+            reportId: "REP-9",
+            siteId: "recA",
+            sentAt: "2026-10-27T10:00:00.000Z",
+            sendOverride: true,
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.lately.lines.map((l) => l.text)).toEqual(["Maintenance report sent with an override"]);
+  });
+
+  it("falls back to 'A site no longer listed' for a blank current name (#2079)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: "   " })],
+        reports: [
+          report({
+            id: "rBl",
+            reportId: "REP-8",
+            siteId: "recA",
+            sentAt: "2026-10-27T10:00:00.000Z",
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.lately.lines.map((l) => l.site)).toEqual(["A site no longer listed"]);
+  });
+
+  it("keeps the backup counts' plurals and thousands separators (#2199)", () => {
+    const text = (tables: number, rows: number) =>
+      overviewFromSnapshot(
+        snapshot({
+          feedEvents: [
+            event({
+              id: "b",
+              type: "backup_verified",
+              siteId: null,
+              siteName: null,
+              data: { tables, rows },
+            }),
+          ],
+        }),
+        NOW,
+      ).lately.lines[0]!.text;
+    expect(text(1, 1)).toBe("Backup restored in rehearsal: 1 table, 1 row");
+    expect(text(1500, 2)).toBe("Backup restored in rehearsal: 1,500 tables, 2 rows");
+  });
+
+  it("says when no backup rehearsal is recorded lately, and not while one is (#2205)", () => {
+    // NOW's expected night is Oct 25; a night more than two before it (Oct 22 or older) is stale.
+    const stale = overviewFromSnapshot(
+      snapshot({
+        feedEvents: [
+          event({
+            id: "b1",
+            type: "backup_verified",
+            ts: "2026-10-22T12:00:00.000Z",
+            siteId: null,
+            siteName: null,
+            data: { tables: 1, rows: 1 },
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(stale.lately.backupNote).toBe("No backup rehearsal recorded since Oct 20.");
+    // A panel with no rehearsal in the window says so in words, and the feed has the blank-name case
+    // of the leads panel too (#2079).
+    const blankLeads = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: " " })],
+        submissions: [
+          makeSubmissionRow({
+            siteId: "recA",
+            formType: "contact",
+            status: "new",
+            notifyStatus: "sent",
+            submittedAt: FRESH,
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(blankLeads.leads.perSite.map((x) => x.siteName)).toEqual(["A site no longer listed"]);
+    const fresh = overviewFromSnapshot(
+      snapshot({
+        feedEvents: [
+          event({
+            id: "b2",
+            type: "backup_verified",
+            ts: "2026-10-26T12:00:00.000Z",
+            siteId: null,
+            siteName: null,
+            data: { tables: 1, rows: 1 },
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(fresh.lately.backupNote).toBeNull();
+  });
+
+  it("gives an unmeasured leads count the whole en-US format, with its breaks in the tile (#2111)", () => {
+    const v = overviewFromSnapshot(snapshot(), NOW);
+    const model = numbersView(
+      snapshot(),
+      { ...v.leads, leadsSent: { thisMonth: 12345678, allTime: 1234, since: null } } as never,
+      { ...v.reports, sent: { real: 1234, approvedFirst: 1000, aroundGate: 234 } } as never,
+      NOW,
+    );
+    expect(model.find((n) => n.key === "leads")!.value).toBe("12,345,678");
+    expect(model.find((n) => n.key === "leads")!.context).toBe("1,234 all time");
+    expect(model.find((n) => n.key === "reports")!.value).toBe("1,234");
+    expect(model.find((n) => n.key === "reports")!.context).toBe(
+      "1,000 approved by one of us first",
+    );
+  });
+
+  it("names an unmeasured Lighthouse median as not measured, so the page can set it small (#2077)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({ sites: [healthy({ id: "recA", name: "Acme" })] }),
+      NOW,
+    );
+    expect(v.reports.lighthouse.every((l) => l.measured === (l.median !== NOT_YET))).toBe(true);
   });
 });
