@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/cockpit/health.css",
-        "find": ".pill.attention {\n  background: transparent;\n  border: 1px solid transparent;\n}",
-        "replace": ".pill.attention {\n  background: transparent;\n}"
+        "find": ".pill.attention {\n  background: transparent;\n  border: 1px solid transparent;\n",
+        "replace": ".pill.attention {\n  background: transparent;\n"
       }
     ],
     "test": "cockpit/tests/shell/forced-colours.ssr.test.ts",
@@ -57,8 +57,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/s/[slug]/site.css",
-        "find": ".pill.attention {\n  background: transparent;\n  border: 1px solid transparent;\n}",
-        "replace": ".pill.attention {\n  background: transparent;\n}"
+        "find": ".pill.attention {\n  background: transparent;\n  border: 1px solid transparent;\n",
+        "replace": ".pill.attention {\n  background: transparent;\n"
       }
     ],
     "test": "cockpit/tests/shell/forced-colours.ssr.test.ts",
