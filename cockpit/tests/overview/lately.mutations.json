@@ -296,8 +296,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "push(r.sentAt, `${r.reportType} report sent`, siteOf(r.siteId), 1);",
-        "replace": "push(r.sentAt, `Maintenance report sent`, siteOf(r.siteId), 1);"
+        "find": "push(r.sentAt, `${r.reportType} report ${how}`, siteOf(r.siteId), 1);",
+        "replace": "push(r.sentAt, `Maintenance report ${how}`, siteOf(r.siteId), 1);"
       }
     ],
     "test": ["cockpit/tests/overview/view.ssr.test.ts"],

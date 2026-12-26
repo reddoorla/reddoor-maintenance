@@ -814,6 +814,20 @@ describe("no count is typed into the page, over the sentinel render (review roun
   });
 });
 
+describe("#1855: no night recorded yet, on the overview", () => {
+  const EMPTY = parse(pageHtml(overviewFromSnapshot(snapshot({ nights: [] }), NOW)));
+
+  it("says once that the figures from the nightly are not collected yet", () => {
+    const said = EMPTY.querySelectorAll("section.ov-happening p").filter((p) =>
+      text(p).includes("The nightly has not recorded a night yet"),
+    );
+    expect(said).toHaveLength(1);
+    expect(text(said[0]!)).toBe(
+      "The nightly has not recorded a night yet, so the figures that come from it are not collected yet.",
+    );
+  });
+});
+
 describe("P1-78h: section 8 while collecting (review round 1, T4)", () => {
   it("says how many nights it has and draws no chart", () => {
     const sec = DOC.querySelector('section[aria-labelledby="ov-trends"]')!;
@@ -1074,6 +1088,14 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
     const allowed = sentinelDigits(ST.at);
     const n = ST.view.reports.checks.length;
     expect(boundNumbers(doc, n).filter((d) => !allowed.has(d))).toEqual([]);
+  });
+
+  // #1861: the slider's words are its aria-valuetext, one night's words per position.
+  it("each trend slider speaks its night's words as aria-valuetext", () => {
+    const sliders = TDOC.querySelectorAll('[role="slider"]');
+    expect(sliders.length).toBeGreaterThan(0);
+    for (const s of sliders)
+      expect(s.getAttribute("aria-valuetext")).toMatch(/^[A-Z][a-z]{2} \d+: /);
   });
 });
 

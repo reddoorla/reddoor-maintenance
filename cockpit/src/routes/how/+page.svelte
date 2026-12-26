@@ -285,7 +285,9 @@
     <h2 id="how-night">While everyone sleeps, every site gets a full check-up</h2>
   </hgroup>
   {#if v.nightly.noNight}
-    <p>The nightly has not recorded a night yet, so the figures that come from it are blank.</p>
+    <p>
+      The nightly has not recorded a night yet, so its results for each step are not collected yet.
+    </p>
   {/if}
   <ol
     class="how-steps"
@@ -305,8 +307,13 @@
         </strong>
         <span class="how-step-what">{s.label}</span>
         <span class={v.nightly.noNight ? "how-step-last unknown" : "how-step-last"}>
-          {#if !v.nightly.noNight}{v.nightly.nightOf}: {s.outcome}. Last finished: {s.lastFinished}.
-            Reached: {s.sites}.{/if}
+          {[
+            s.outcome && `${v.nightly.nightOf}: ${s.outcome}.`,
+            s.lastFinished && `Last finished: ${s.lastFinished}.`,
+            s.sites && `Reached: ${s.sites}.`,
+          ]
+            .filter(Boolean)
+            .join(" ")}
         </span>
       </li>
     {/each}
@@ -495,7 +502,9 @@
     {#each v.reports.lighthouse as l, i (l.label)}{#if i > 0}<span aria-hidden="true">
           {" ·"}
         </span>{" "}{/if}{l.label}
-      {l.median}{/each}{#if v.reports.lighthouseAsOf}<span class="muted">
+      {l.median === "Not checked lately"
+        ? "not checked lately"
+        : l.median}{/each}{#if v.reports.lighthouseAsOf}<span class="muted">
         , from audits as old as {v.reports.lighthouseAsOf}
       </span>{/if}.
   </p>

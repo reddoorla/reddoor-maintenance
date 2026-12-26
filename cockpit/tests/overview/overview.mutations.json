@@ -301,8 +301,8 @@
       },
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "          .map((type) => ({ type, at: nextDueDate(site, reports, type, now) }))",
-        "replace": "          .map((type) => ({ type, at: nextDueDate(site, reports ?? [], type, now) }))"
+        "find": "            at: nextDueDate(site, reports, type, now),",
+        "replace": "            at: nextDueDate(site, reports ?? [], type, now),"
       },
       {
         "file": "cockpit/src/lib/overview/view.ts",

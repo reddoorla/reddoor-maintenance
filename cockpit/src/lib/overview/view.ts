@@ -45,7 +45,7 @@ import {
   UNATTENDED_BY,
   type ReportRow,
 } from "../../../../src/reports/report-row.js";
-import { nextDueDate } from "../../../../src/reports/due.js";
+import { cycleBase, nextDueDate } from "../../../../src/reports/due.js";
 import type { SubmissionRow } from "../../../../src/reports/submission-row.js";
 import { isLeadFormType } from "../../../../src/forms/types.js";
 import type { WebsiteRow } from "../../../../src/fleet/site-row.js";
@@ -895,8 +895,10 @@ const SHORT_DATE = new Intl.DateTimeFormat("en-US", {
 });
 
 /** "Maintenance, Nov 2" when upcoming; past its day, "overdue since Oct 20 (7 days)"; on
- *  its day, "due today" (#1853). The due day is the UTC day it is stored as. */
-function nextDueWords(due: { type: string; at: Date }, now: Date): string {
+ *  its day, "due today" (#1853). The due day is the UTC day it is stored as. With no base
+ *  date the next report is due now, whatever the hour, so it reads "due today" (#1853). */
+function nextDueWords(due: { type: string; at: Date; based: boolean }, now: Date): string {
+  if (!due.based) return `${due.type}, due today`;
   const dueDay = due.at.toISOString().slice(0, 10);
   const days = Math.round(
     (Date.parse(`${pacificYmd(now)}T00:00:00Z`) - Date.parse(`${dueDay}T00:00:00Z`)) / DAY_MS,
@@ -967,9 +969,13 @@ function reportsView(model: CockpitModel, reports: ReportRow[] | null, now: Date
         if (reports === null)
           return { siteId: site.id, siteName: site.name, nextDue: UNREADABLE, waiting: UNREADABLE };
         const due = (["Maintenance", "Testing"] as const)
-          .map((type) => ({ type, at: nextDueDate(site, reports, type, now) }))
+          .map((type) => ({
+            type,
+            at: nextDueDate(site, reports, type, now),
+            based: cycleBase(site, reports, type) !== null,
+          }))
           .filter(
-            (d): d is { type: "Maintenance" | "Testing"; at: Date } =>
+            (d): d is { type: "Maintenance" | "Testing"; at: Date; based: boolean } =>
               d.at !== null && Number.isFinite(d.at.getTime()),
           )
           .sort((a, b) => a.at.getTime() - b.at.getTime())[0];
@@ -2733,11 +2739,13 @@ export function latelyView(
       0,
     );
   const named = new Set(events.map(eventReportId).filter((x): x is string => x !== null));
-  // Reports sent (rank 1): not a test send, not withdrawn.
+  // Reports sent (rank 1): not a test send, not withdrawn. A bounced one never reached the
+  // client, so its line says so (#1852).
   for (const r of s.reports ?? []) {
     if (r.sentAt === null || r.withdrawnAt !== null || isTestSend(r)) continue;
     if (named.has(r.reportId)) continue;
-    push(r.sentAt, `${r.reportType} report sent`, siteOf(r.siteId), 1);
+    const how = r.deliveryStatus === "bounced" ? "bounced" : "sent";
+    push(r.sentAt, `${r.reportType} report ${how}`, siteOf(r.siteId), 1);
   }
   // Leads delivered (rank 2): one line per site per Pacific day, at its newest. A lead
   // outside the window is dropped before it is grouped, and the day is dated, so a
@@ -3047,7 +3055,7 @@ export const HOW_WE_COUNT: ReadonlyArray<{ term: string; text: string }> = [
   },
   {
     term: "Lately",
-    text: "The newest 8 lines from the last 7 days, Pacific time: fleet events (a dependency update merged, a vulnerability cleared, a certificate renewed, and the like; a deploy is listed only when no dependency update merged on its site in the hour before it, since that merge's line already says the site changed), reports sent, leads delivered, and the night the tiles count (before 6am, the night before last). A lead line names its site and how many, never who sent it. The nightly is one line saying how many of its steps ran to the end, naming up to two steps that did not run to the end and how many more did not; a sweep is shown only as those steps. A line from six Pacific calendar days back carries its date (Wed Oct 21, 12:00pm), so two days with the same weekday never read alike. A test send and a withdrawn report are not listed. When a source could not be read, the panel says so, and does not read as nothing recorded.",
+    text: "The newest 8 lines from the last 7 days, Pacific time: fleet events (a dependency update merged, a vulnerability cleared, a certificate renewed, and the like; a deploy is listed only when no dependency update merged on its site in the hour before it, since that merge's line already says the site changed), reports sent (or bounced, when the email never reached the client), leads delivered, and the night the tiles count (before 6am, the night before last). A lead line names its site and how many, never who sent it. The nightly is one line saying how many of its steps ran to the end, naming up to two steps that did not run to the end and how many more did not; a sweep is shown only as those steps. A line from six Pacific calendar days back carries its date (Wed Oct 21, 12:00pm), so two days with the same weekday never read alike. A test send and a withdrawn report are not listed. When a source could not be read, the panel says so, and does not read as nothing recorded.",
   },
   {
     term: "The nightly audit bar",

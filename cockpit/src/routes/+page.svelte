@@ -475,7 +475,8 @@
     <h2 id="ov-happening-h">How much is happening</h2>
     {#if v.nightly.noNight}
       <p class="muted">
-        The nightly has not recorded a night yet, so the figures that come from it are blank.
+        The nightly has not recorded a night yet, so the figures that come from it are not collected
+        yet.
       </p>
     {/if}
     <div class="ov-tiles" data-intro={intro ? "" : undefined} style="--spark-ms: {SPARK_MS}ms">

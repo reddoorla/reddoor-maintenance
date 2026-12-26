@@ -603,8 +603,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/how/+page.svelte",
-        "find": ". Last finished: {s.lastFinished}.",
-        "replace": "."
+        "find": "s.lastFinished && `Last finished: ${s.lastFinished}.`,",
+        "replace": ""
       }
     ],
     "test": ["cockpit/tests/how/page.ssr.test.ts"],

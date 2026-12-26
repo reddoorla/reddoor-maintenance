@@ -297,6 +297,19 @@ describe("five chapters, each with its diagram", () => {
     );
   });
 
+  it("chapter 4's Lighthouse line says not checked lately in lower case, mid-sentence (#1855 minor)", () => {
+    const stale = {
+      ...VIEW,
+      reports: {
+        ...VIEW.reports,
+        lighthouse: VIEW.reports.lighthouse.map((l) => ({ ...l, median: "Not checked lately" })),
+      },
+    };
+    const line = one(parse(pageHtml(stale)), 'p[data-term="Lighthouse"]');
+    expect(line).toContain("Performance not checked lately");
+    expect(line).not.toContain("Not checked lately");
+  });
+
   it("chapter 4's Lighthouse line keeps each area apart", () => {
     expect(one(DOC, 'p[data-term="Lighthouse"]')).toMatch(
       /^Google's Lighthouse audit, the middle score across our sites: Performance 91 · Accessibility 97 · Best practices 88 · SEO 99/,
@@ -923,14 +936,35 @@ describe("#1855: no night recorded yet", () => {
     );
     expect(said).toHaveLength(1);
     expect(text(said[0]!)).toBe(
-      "The nightly has not recorded a night yet, so the figures that come from it are blank.",
+      "The nightly has not recorded a night yet, so its results for each step are not collected yet.",
     );
     const cells = EMPTY.querySelectorAll(".how-step-last");
     expect(cells).toHaveLength(8);
+    // A step with a fixed reach (the backup, say) keeps it; the rest are empty.
     for (const c of cells) {
       expect(c.classList.contains("unknown")).toBe(true);
-      expect(text(c)).toBe("");
+      expect(text(c)).not.toContain("Night of");
+      expect(text(c)).not.toContain("not yet collected");
     }
+  });
+
+  it("with no night recorded, each step still shows the parts it has, and no others (#1855)", () => {
+    const view = howFromSnapshot(snapshot({ nights: [] }), NOW);
+    // Step 1 has a last-finished time only; step 2 has a reached count only.
+    const steps = view.nightly.steps.map((s, i) => ({
+      ...s,
+      outcome: "",
+      lastFinished: i === 0 ? "no site stamped yet" : "",
+      sites: i === 1 ? "3 sites" : "",
+    }));
+    const doc = parse(pageHtml({ ...view, nightly: { ...view.nightly, steps } }));
+    const cells = doc.querySelectorAll(".how-step-last");
+    expect(text(cells[0]!)).toBe("Last finished: no site stamped yet.");
+    expect(text(cells[1]!)).toBe("Reached: 3 sites.");
+    for (const c of cells.slice(2)) expect(text(c)).toBe("");
+    // No separator or empty span is left behind in a part that is not there.
+    expect(cells[0]!.querySelectorAll("span")).toHaveLength(0);
+    expect(cells[1]!.textContent).toBe("Reached: 3 sites.");
   });
 
   it("with a night recorded, the line is not said and the cells carry their words", () => {

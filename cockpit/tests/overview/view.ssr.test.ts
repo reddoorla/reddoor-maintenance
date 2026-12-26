@@ -372,6 +372,38 @@ describe("section 4: client reports", () => {
     expect(v.reports.bounced).toBe(1);
   });
 
+  it("says a bounced report bounced in the Lately feed, and a delivered one sent (#1852)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        reports: [
+          report({
+            id: "b1",
+            reportId: "REP-B",
+            sentAt: "2026-10-27T07:00:00.000Z",
+            deliveryStatus: "bounced",
+          }),
+          report({ id: "s1", reportId: "REP-S", sentAt: "2026-10-27T08:00:00.000Z" }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.lately.lines.map((l) => l.text)).toEqual([
+      "Maintenance report sent",
+      "Maintenance report bounced",
+    ]);
+  });
+
+  it("pins the clause each new How-we-count sentence carries (#1852, #1853, #1861)", () => {
+    const text = (term: string) => HOW_WE_COUNT.find((x) => x.term === term)!.text;
+    expect(text("Reports sent")).toContain(
+      "those are counted apart as bounced, since they never reached the client",
+    );
+    expect(text("Next report due")).toContain(
+      "A report past its due day reads as overdue, with how many days it has waited",
+    );
+    expect(text("Lighthouse")).toContain('the middle reads "not checked lately"');
+  });
+
   it("names the six checks a report carries, each with the job that proves it", () => {
     const v = overviewFromSnapshot(snapshot(), NOW);
     expect(v.reports.checks.map((c) => c.name)).toEqual(DEFAULT_COPY.maintenanceChecks);
@@ -759,6 +791,34 @@ describe("review round 1: the counts behind every shown number", () => {
       NOW,
     );
     expect(today.reports.perSite[0]!.nextDue).toBe("Maintenance, due today");
+  });
+
+  it("a site with no base date reads due today at every hour, Pacific or UTC (#1853)", () => {
+    // No maintenance day and no send: the next report is due now, whatever the hour.
+    const at = (iso: string) =>
+      overviewFromSnapshot(
+        snapshot({
+          sites: [healthy({ id: "recA", name: "Acme", maintenanceFreq: "Monthly" })],
+          reports: [],
+        }),
+        new Date(iso),
+      ).reports.perSite[0]!.nextDue;
+    // 00:30 UTC on the 27th is still the 26th in Los Angeles.
+    expect(at("2026-10-26T20:00:00.000Z")).toBe("Maintenance, due today");
+    expect(at("2026-10-27T00:30:00.000Z")).toBe("Maintenance, due today");
+  });
+
+  it("a site with a base date still reads by the Pacific day (#1853)", () => {
+    // Sent Sep 27, so due Oct 27 (stored as that UTC day). At 00:30 UTC on the 27th it is
+    // the 26th in Los Angeles, so the report is still upcoming, not due today.
+    const v = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: "Acme", maintenanceFreq: "Monthly" })],
+        reports: [report({ id: "m1", siteId: "recA", sentAt: "2026-09-27T16:07:00.000Z" })],
+      }),
+      new Date("2026-10-27T00:30:00.000Z"),
+    );
+    expect(v.reports.perSite[0]!.nextDue).toBe("Maintenance, Oct 27");
   });
 
   it("with no night recorded yet, says so and leaves the step cells blank (#1855)", () => {
