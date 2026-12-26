@@ -374,8 +374,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "<span class=\"visually-hidden\">{\", \"}</span>",
-        "replace": "<span>{\", \"}</span>"
+        "find": "<span class=\"visually-hidden ov-lately-sep\">",
+        "replace": "<span class=\"ov-lately-sep\">"
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],

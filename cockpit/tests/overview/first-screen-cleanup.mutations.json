@@ -517,8 +517,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "  stroke-linecap: round;\n  vector-effect: non-scaling-stroke;",
-        "replace": "  stroke-linecap: round;"
+        "find": "  stroke-width: 3px;\n  vector-effect: non-scaling-stroke;",
+        "replace": "  stroke-width: 3px;"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
