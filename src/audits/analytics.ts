@@ -916,6 +916,36 @@ export function stripComments(src: string): string {
   return out.join("");
 }
 
+/**
+ * Drop the lines that are only a comment, for the INIT_ANALYTICS test. Not a
+ * parser, and built to fail closed: only a line whose trimmed start is a line
+ * comment marker, or a block comment's start or body, is touched. A line-comment
+ * line goes whole. A block line loses everything up to and including its last
+ * block-comment close, so a close followed by code keeps the code. With no close
+ * it goes whole. Anything else, including prose inside a block comment that has
+ * no leading star, still counts as a reference.
+ *
+ * A template literal can hold a line that starts like a comment, and this drops
+ * that line too. Such text is string content, not a call, so a call is never
+ * hidden by it. Markup files (.svelte, .html) must not go through this, because
+ * their slashes are often text, not comments.
+ */
+export function withoutCommentLines(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      const t = line.trimStart();
+      if (t.startsWith("//")) return "";
+      if (t.startsWith("*") || t.startsWith("/*")) {
+        const from = line.length - t.length + (t.startsWith("/*") ? 2 : 0);
+        const close = line.lastIndexOf("*/");
+        return close >= from ? line.slice(close + 2) : "";
+      }
+      return line;
+    })
+    .join("\n");
+}
+
 /** The distinct literal values `name` is set to in `code`. */
 function literalValues(code: string, name: string): Set<string> {
   const found = new Set<string>();
@@ -1010,14 +1040,16 @@ export async function scanCheckout(
       const text = await readIfPresent(full);
       if (text === null) continue;
       const rel = relative(sitePath, full).split("\\").join("/");
-      // Both detections run on the RAW text, comments included, so they fail
-      // closed: a commented-out loader still counts as one. The stripper
-      // cannot parse markup (an apostrophe in `<p>Don't</p>` opens a phantom
-      // string), and the recipe's refusal to install alongside an existing
-      // loader must never depend on it. Only the literal VALUES are read from
-      // the stripped text, where a misparse can only lose a value — which
-      // reads as unknown, the safe direction.
-      if (INIT_ANALYTICS.test(text)) {
+      // FOREIGN_ANALYTICS runs on the RAW text, comments included, so a
+      // commented-out loader still counts and the check fails closed. The
+      // INIT_ANALYTICS test drops comment-only lines first, so a JSDoc line
+      // that names `initAnalytics(` in prose is not a reference. It is applied
+      // to code files only; markup keeps its raw text, because the line rule
+      // is not safe there. Only the literal VALUES are read from the fully
+      // stripped text, where a misparse can only lose a value, which reads as
+      // unknown, the safe direction.
+      const markup = /\.(svelte|html)$/.test(e.name);
+      if (INIT_ANALYTICS.test(markup ? text : withoutCommentLines(text))) {
         const code = stripComments(text);
         const ids = literalValues(code, "measurementId");
         const hosts = literalValues(code, "productionHost");

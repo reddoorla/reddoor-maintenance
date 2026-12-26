@@ -537,3 +537,55 @@ describe("recipes/analytics-tag on a SvelteKit 3 site", () => {
     expect((await run(cwd)).status).toBe("applied");
   });
 });
+
+describe("recipes/analytics-tag, a comment that names initAnalytics", () => {
+  // The starter's privacy port documents its GA switch in a JSDoc block. Its
+  // prose mentions `initAnalytics(`, and the recipe used to refuse the site as
+  // already tagged. A real call still counts, and so does anything the scan
+  // cannot classify, so the refusal stays closed.
+  const POLICY_DOC = [
+    "/**",
+    " * The GA4 switch. `./services.ts` finds an `initAnalytics(` call in this file",
+    " * and reads its IDs from there.",
+    " */",
+    "export const SERVICES = [];",
+    "",
+  ].join("\n");
+  const CALL = `initAnalytics({ measurementId: "${ID}", productionHost: "${HOST}" });`;
+
+  it("applies on a site whose only mention is a JSDoc line in policy.ts", async () => {
+    const res = await run(await site({ "src/lib/privacy/policy.ts": POLICY_DOC }));
+    expect(res.status).toBe("applied");
+    expect(res.notes).not.toContain("already call");
+  });
+
+  it("still counts a real call after a block comment on the same line", async () => {
+    const res = await run(await site({ "src/lib/thing.ts": `/* note */ ${CALL}\n` }));
+    expect(res.status).toBe("noop");
+    expect(res.notes).toContain("src/lib/thing.ts");
+  });
+
+  it("still counts a real call in a file that also has the comment", async () => {
+    const res = await run(
+      await site({
+        "src/lib/privacy/policy.ts": `${POLICY_DOC}\nexport const init = () => ${CALL}\n`,
+      }),
+    );
+    expect(res.status).toBe("noop");
+    expect(res.notes).toContain("src/lib/privacy/policy.ts");
+  });
+
+  it("still refuses a mention after code on the same line, failing closed", async () => {
+    const res = await run(await site({ "src/lib/thing.ts": "foo(); // initAnalytics(\n" }));
+    expect(res.status).toBe("failed");
+    expect(res.notes).toContain("src/lib/thing.ts");
+  });
+
+  it("still refuses a comment-only mention in a .svelte file, which keeps its raw text", async () => {
+    const res = await run(
+      await site({ "src/lib/Thing.svelte": "<script>\n// initAnalytics(\n</script>\n" }),
+    );
+    expect(res.status).toBe("failed");
+    expect(res.notes).toContain("src/lib/Thing.svelte");
+  });
+});
