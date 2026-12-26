@@ -53,14 +53,6 @@ export async function runMatchHarnessCommand(
     };
   }
 
-  let skipped: SkippedSite[] = [];
-  if (opts.fleet) {
-    const workdir = opts.workdir ?? fleetWorkdir();
-    const prep = await prepareFleetSites(sites, { workdir });
-    sites = prep.prepared;
-    skipped = prep.skipped;
-  }
-
   // A bad --matrix must not silently become [NaN]: the matrix is the gate's
   // denominator, and a NaN viewport would produce a score nobody could read.
   //
@@ -92,6 +84,16 @@ export async function runMatchHarnessCommand(
       output: `match-harness: --scroll-page-time "${rawSpt}" is not a number of ms`,
       code: 1,
     };
+  }
+
+  // Both refusals above come before the fleet clone: a bad value must not cost
+  // a clone of every site before it is reported (#2382).
+  let skipped: SkippedSite[] = [];
+  if (opts.fleet) {
+    const workdir = opts.workdir ?? fleetWorkdir();
+    const prep = await prepareFleetSites(sites, { workdir });
+    sites = prep.prepared;
+    skipped = prep.skipped;
   }
 
   const results = await runRecipeOverSites("match-harness", sites, (s) =>
