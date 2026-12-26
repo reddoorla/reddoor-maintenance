@@ -11,5 +11,96 @@
     ],
     "test": "tests/db/cockpit-version.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "87-older-start-replaces-newer",
+    "why": "An older start overwrites a newer one for the same night, so a re-run that began earlier moves the bar's start",
+    "edits": [
+      {
+        "file": "src/fleet-daily/start.ts",
+        "find": "\n    WHERE excluded.started_at >= nightly_starts.started_at",
+        "replace": ""
+      }
+    ],
+    "test": "tests/fleet-daily/start.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-night-by-utc-date",
+    "why": "A start is filed under its UTC date, not its night, so a start before 06:07Z lands on the wrong night",
+    "edits": [
+      {
+        "file": "src/fleet-daily/start.ts",
+        "find": "  const night = nightOf(s.startedAt);",
+        "replace": "  const night = new Date(Date.parse(s.startedAt)).toISOString().slice(0, 10);"
+      }
+    ],
+    "test": "tests/fleet-daily/start.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-unparsed-start-read-as-a-night",
+    "why": "A stored start that does not parse is read as a start, so the bar computes a NaN window",
+    "edits": [
+      {
+        "file": "src/fleet-daily/start.ts",
+        "find": "  if (!row || !Number.isFinite(Date.parse(row.started_at))) return null;",
+        "replace": "  if (!row) return null;"
+      }
+    ],
+    "test": "tests/fleet-daily/start.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-oldest-night-read",
+    "why": "The bar reads the oldest recorded night's start, not the newest",
+    "edits": [
+      {
+        "file": "src/fleet-daily/start.ts",
+        "find": "    .orderBy(\"night\", \"desc\")",
+        "replace": "    .orderBy(\"night\", \"asc\")"
+      }
+    ],
+    "test": "tests/fleet-daily/start.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-no-recheck-before-nothing",
+    "why": "A completed run is called 'nothing' without the last look, so a dispatch that lands on that look is missed",
+    "edits": [
+      {
+        "file": "src/fleet-daily/start.ts",
+        "find": "      const again = await attempt(() => deps.firstDispatchedSince(deps.startedAt));",
+        "replace": "      const again = first;"
+      }
+    ],
+    "test": "tests/fleet-daily/start.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-failed-read-fatal",
+    "why": "A failed GitHub read throws out of the watch instead of retrying at the next poll",
+    "edits": [
+      {
+        "file": "src/fleet-daily/start.ts",
+        "find": "  } catch {\n    return null;\n  }",
+        "replace": "  } catch (e) {\n    throw e;\n  }"
+      }
+    ],
+    "test": "tests/fleet-daily/start.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-timeout-reads-nothing",
+    "why": "A watch that runs out of time says 'nothing' (no tracking) instead of 'unknown'",
+    "edits": [
+      {
+        "file": "src/fleet-daily/start.ts",
+        "find": "    if (deps.clock() >= until) return \"unknown\";",
+        "replace": "    if (deps.clock() >= until) return \"nothing\";"
+      }
+    ],
+    "test": "tests/fleet-daily/start.test.ts",
+    "expect": "red"
   }
 ]

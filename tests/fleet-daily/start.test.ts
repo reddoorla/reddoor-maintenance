@@ -1,0 +1,205 @@
+/**
+ * #2087: the nightly run's real start. The conductor's cron is 06:07Z, but GitHub's 02:17Z
+ * fallback can start the run about 20 hours late, so the bar reads the run's start from a
+ * row `fleet-nightly-start.yml` records (`nightly_starts`). These are the decisions in
+ * src/fleet-daily/start.ts, over an in-memory Turso with the real migrations.
+ */
+import { describe, it, expect, beforeEach } from "vitest";
+import { createClient, type Client } from "@libsql/client";
+import { runMigrations } from "../../src/db/migrate.js";
+import { kyselyOverClient, type Db } from "../../src/db/client.js";
+import {
+  readNightlyStart,
+  recordNightlyStart,
+  watchStart,
+  WATCH_MINUTES,
+  POLL_SECONDS,
+  type WatchDeps,
+} from "../../src/fleet-daily/start.js";
+
+let client: Client;
+let db: Db;
+
+beforeEach(async () => {
+  client = createClient({ url: ":memory:" });
+  await runMigrations(client);
+  db = await kyselyOverClient(client);
+});
+
+describe("recordNightlyStart and readNightlyStart: the night a start belongs to", () => {
+  it("reads null before any start is recorded", async () => {
+    expect(await readNightlyStart(db)).toBeNull();
+  });
+
+  it("files a start after 06:07Z under that day's night, and one before it under the night before", async () => {
+    // 06:08Z on the 27th: the clock's own pass has begun, so its night is the 27th's.
+    await recordNightlyStart(db, { startedAt: "2026-12-27T06:08:00Z", runId: 10 });
+    expect(await readNightlyStart(db)).toEqual({
+      night: "2026-12-26",
+      startedAt: "2026-12-27T06:08:00.000Z",
+    });
+    // 06:06Z on the 27th: the run is still the 26th's cron, whose night is the 25th's.
+    await recordNightlyStart(db, { startedAt: "2026-12-27T06:06:00Z", runId: 11 });
+    const rows = await client.execute(
+      "SELECT night, run_id FROM nightly_starts ORDER BY night DESC",
+    );
+    expect(rows.rows.map((r) => [r.night, r.run_id])).toEqual([
+      ["2026-12-26", 10],
+      ["2026-12-25", 11],
+    ]);
+  });
+
+  it("files the 02:17Z fallback under the night its clock belonged to", async () => {
+    // 02:17Z on the 27th is 6:17pm PT on the 26th: the run of the 26th's 06:07Z cron (10:07pm
+    // PT on the 25th), so its night is the 25th's.
+    await recordNightlyStart(db, { startedAt: "2026-12-27T02:17:00Z", runId: 12 });
+    expect(await readNightlyStart(db)).toEqual({
+      night: "2026-12-25",
+      startedAt: "2026-12-27T02:17:00.000Z",
+    });
+  });
+
+  it("an older start never replaces a newer one for the same night", async () => {
+    await recordNightlyStart(db, { startedAt: "2026-12-27T03:00:00Z", runId: 20 });
+    await recordNightlyStart(db, { startedAt: "2026-12-27T02:17:00Z", runId: 21 });
+    expect(await readNightlyStart(db)).toEqual({
+      night: "2026-12-25",
+      startedAt: "2026-12-27T03:00:00.000Z",
+    });
+    const rows = await client.execute("SELECT run_id FROM nightly_starts");
+    expect(rows.rows.map((r) => r.run_id)).toEqual([20]);
+  });
+
+  it("a newer start replaces an older one for the same night", async () => {
+    await recordNightlyStart(db, { startedAt: "2026-12-27T02:17:00Z", runId: 30 });
+    await recordNightlyStart(db, { startedAt: "2026-12-27T03:00:00Z", runId: 31 });
+    const rows = await client.execute("SELECT run_id FROM nightly_starts");
+    expect(rows.rows.map((r) => r.run_id)).toEqual([31]);
+  });
+
+  it("reads the newest night, not the first one written", async () => {
+    await recordNightlyStart(db, { startedAt: "2026-12-27T02:17:00Z", runId: 40 });
+    await recordNightlyStart(db, { startedAt: "2026-12-28T06:09:00Z", runId: 41 });
+    expect((await readNightlyStart(db))?.night).toBe("2026-12-27");
+  });
+
+  it("reads null when the newest start does not parse", async () => {
+    await client.execute(
+      "INSERT INTO nightly_starts (night, started_at, run_id) VALUES ('2026-12-26', 'not a time', 1)",
+    );
+    expect(await readNightlyStart(db)).toBeNull();
+  });
+
+  it("refuses a start that is not a time, rather than filing it under no night", async () => {
+    await expect(recordNightlyStart(db, { startedAt: "yesterday", runId: 1 })).rejects.toThrow();
+  });
+});
+
+/** A clock the watch reads and its sleep advances, so a poll sequence is exact. */
+function harness(
+  looks: Array<{ dispatched: boolean | "throw"; status: string | "throw" }>,
+  startedAt = "2026-12-27T02:17:00Z",
+) {
+  let now = Date.parse("2026-12-27T02:17:30Z");
+  let poll = 0;
+  const seen: string[] = [];
+  const at = (): { dispatched: boolean | "throw"; status: string | "throw" } =>
+    looks[Math.min(poll, looks.length - 1)]!;
+  const deps: WatchDeps = {
+    startedAt,
+    clock: () => now,
+    sleep: async (ms) => {
+      now += ms;
+      poll++;
+    },
+    firstDispatchedSince: async (since) => {
+      seen.push(`dispatch ${since}`);
+      const v = at().dispatched;
+      if (v === "throw") throw new Error("GitHub 502");
+      return v;
+    },
+    runStatus: async () => {
+      seen.push("status");
+      const v = at().status;
+      if (v === "throw") throw new Error("GitHub 502");
+      return v;
+    },
+  };
+  return { deps, seen, polls: () => poll };
+}
+
+describe("watchStart: when the run's first nightly began", () => {
+  it("is 'started' once the first nightly was dispatched since the run began", async () => {
+    const h = harness([
+      { dispatched: false, status: "in_progress" },
+      { dispatched: true, status: "in_progress" },
+    ]);
+    expect(await watchStart(h.deps)).toBe("started");
+    expect(h.seen[0]).toBe("dispatch 2026-12-27T02:17:00Z");
+  });
+
+  it("is 'nothing' when the run completed with no such dispatch (the guard's skip run)", async () => {
+    const h = harness([{ dispatched: false, status: "completed" }]);
+    expect(await watchStart(h.deps)).toBe("nothing");
+  });
+
+  it("is 'unknown' after ten minutes with the run still going and nothing dispatched", async () => {
+    const h = harness([{ dispatched: false, status: "in_progress" }]);
+    expect(await watchStart(h.deps)).toBe("unknown");
+    expect(WATCH_MINUTES).toBe(10);
+    expect(POLL_SECONDS).toBeGreaterThan(0);
+    expect(h.polls()).toBeGreaterThan(1);
+  });
+
+  it("checks for the dispatch once more when a poll sees the run completed, so a dispatch that lands on that last look is 'started'", async () => {
+    let calls = 0;
+    const deps: WatchDeps = {
+      startedAt: "2026-12-27T02:17:00Z",
+      clock: () => 0,
+      sleep: async () => {},
+      // The first look finds nothing; the run has completed by the time of the recheck,
+      // which finds the dispatch.
+      firstDispatchedSince: async () => {
+        calls++;
+        return calls >= 2;
+      },
+      runStatus: async () => "completed",
+    };
+    expect(await watchStart(deps)).toBe("started");
+    expect(calls).toBe(2);
+  });
+
+  it("says 'nothing' only after the recheck also finds no dispatch", async () => {
+    let calls = 0;
+    const deps: WatchDeps = {
+      startedAt: "2026-12-27T02:17:00Z",
+      clock: () => 0,
+      sleep: async () => {},
+      firstDispatchedSince: async () => {
+        calls++;
+        return false;
+      },
+      runStatus: async () => "completed",
+    };
+    expect(await watchStart(deps)).toBe("nothing");
+    expect(calls).toBe(2);
+  });
+
+  it("retries a failed read at the next poll, never fatal: a failed status then success is decided", async () => {
+    const h = harness([
+      { dispatched: false, status: "throw" },
+      { dispatched: false, status: "completed" },
+    ]);
+    expect(await watchStart(h.deps)).toBe("nothing");
+    expect(h.polls()).toBe(1);
+  });
+
+  it("retries a failed dispatch read: a throw never reads as 'nothing'", async () => {
+    const h = harness([
+      { dispatched: "throw", status: "completed" },
+      { dispatched: true, status: "completed" },
+    ]);
+    expect(await watchStart(h.deps)).toBe("started");
+    expect(h.polls()).toBe(1);
+  });
+});
