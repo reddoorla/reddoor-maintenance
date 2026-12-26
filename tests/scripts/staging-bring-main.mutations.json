@@ -417,12 +417,12 @@
   },
   {
     "id": "M37-every-alias-ignored",
-    "why": "a same-name npm: alias (`npm:cookie@^0.7.0`) is ignored, so a deliberate rollback through it is refused (review round 6)",
+    "why": "a npm: alias's range is ignored, so a deliberate rollback through it is refused (review round 6; retargeted from aliasOfAnother when that guard went, 2026-12-26)",
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "  return (at > 0 ? rest.slice(0, at) : rest) !== name;",
-        "replace": "  return true;"
+        "find": "!(e.specifier !== undefined && satisfies(had, e.specifier) === false)",
+        "replace": "!(e.specifier !== undefined && !e.specifier.startsWith(\"npm:\") && satisfies(had, e.specifier) === false)"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
