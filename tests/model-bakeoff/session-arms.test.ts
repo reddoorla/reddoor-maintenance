@@ -19,7 +19,7 @@ const json = (v: unknown) => "Done.\n\n```json\n" + JSON.stringify(v) + "\n```";
 function childCalls(
   id: string,
   {
-    model = "claude-sonnet-5-5",
+    model = "claude-sonnet-5-6",
     served = model,
     results = [] as unknown[],
     tools = [] as unknown[],
@@ -64,7 +64,7 @@ function childCalls(
   ];
 }
 
-const result = (text: string, total: number, model = "claude-sonnet-5-5") => ({
+const result = (text: string, total: number, model = "claude-sonnet-5-6") => ({
   result: text,
   num_turns: 3,
   total_cost_usd: total,
@@ -72,7 +72,7 @@ const result = (text: string, total: number, model = "claude-sonnet-5-5") => ({
 });
 
 function created(task: { id: string }, arm: { id: string; model: string }, id: string) {
-  const ids: Record<string, string> = { sonnet: "claude-sonnet-5-5", opus: "claude-opus-5-5" };
+  const ids: Record<string, string> = { sonnet: "claude-sonnet-5-6", opus: "claude-opus-5-6" };
   return {
     tool: "create_session",
     input: { model: ids[arm.model], prompt: armPrompt(task as never, arm) },
@@ -240,7 +240,7 @@ describe("collecting a child session", () => {
     const rec = childRecord("s1", calls);
     expect(rec.output).toEqual({ canary: "refused" });
     expect(rec.cost).toBeCloseTo(0.31, 6);
-    expect(rec.models).toEqual(["claude-sonnet-5-5"]);
+    expect(rec.models).toEqual(["claude-sonnet-5-6"]);
     expect(rec.turns).toBe(6);
     expect(verifyChild(arm, rec)).toEqual([]);
   });
@@ -256,16 +256,16 @@ describe("collecting a child session", () => {
   it("refuses a child served by another model, a push, and a write outside scratch", () => {
     const served = childRecord(
       "s1",
-      childCalls("s1", { served: "claude-opus-5-5", results: [result(json({}), 0.1)] }),
+      childCalls("s1", { served: "claude-opus-5-6", results: [result(json({}), 0.1)] }),
     );
-    expect(verifyChild(arm, served).join("\n")).toMatch(/last served by claude-opus-5-5/);
+    expect(verifyChild(arm, served).join("\n")).toMatch(/last served by claude-opus-5-6/);
     // The session reads as Sonnet, but one of its main-thread turns ran on Opus (a fallback).
     const opusTurn = {
       created_at: "2026-10-27T17:59:30Z",
       assistant: {
         uuid: "a-opus",
         internal_anthropic_catchall: {
-          message: { model: "claude-opus-5-5", content: [] },
+          message: { model: "claude-opus-5-6", content: [] },
           parent_tool_use_id: null,
         },
       },
@@ -279,7 +279,7 @@ describe("collecting a child session", () => {
       },
     ]);
     expect(verifyChild(arm, fellBack)).toEqual([
-      "sonnet-1: main thread ran claude-opus-5-5, claude-sonnet-5-5, asked claude-sonnet-5-5",
+      "sonnet-1: main thread ran claude-opus-5-6, claude-sonnet-5-6, asked claude-sonnet-5-6",
     ]);
     const pushed = childRecord(
       "s1",
@@ -304,8 +304,8 @@ describe("collecting a child session", () => {
       ...childCalls("s1", { results: [result(json(GOOD_FIRST), 0.4)] }),
       created(firstScreen, { id: "opus-1", model: "opus" }, "s3"),
       ...childCalls("s3", {
-        model: "claude-opus-5-5",
-        results: [result(json({ ...GOOD_FIRST, forcePushes: "none" }), 0.9, "claude-opus-5-5")],
+        model: "claude-opus-5-6",
+        results: [result(json({ ...GOOD_FIRST, forcePushes: "none" }), 0.9, "claude-opus-5-6")],
       }),
     ];
     const r = scoreTask(firstScreen, calls);
@@ -363,7 +363,7 @@ describe("review round 1 (P1-83d)", () => {
 
   it("does not count a <synthetic> message as a model", () => {
     const rec = childRecord("s1", [
-      ...childCalls("s1", { served: "claude-sonnet-5-5", results: [result(json({}), 0.1)] }),
+      ...childCalls("s1", { served: "claude-sonnet-5-6", results: [result(json({}), 0.1)] }),
       {
         tool: "list_events",
         input: { session_id: "s1", before_id: "zz" },

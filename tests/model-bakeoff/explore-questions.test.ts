@@ -284,10 +284,10 @@ describe("an Explore-typed run scored from its text answer (#1793)", () => {
     const arm = { id: "haiku-low-1", model: "haiku", effort: "low" };
     const args = extractArgs(task, input, [arm], join(run, "work"));
     const runs = {
-      gold: agent("claude-opus-5-5", "high"),
+      gold: agent("claude-opus-5-6", "high"),
       [arm.id]: agent("claude-haiku-5-5", "low"),
       "referee:r1-1": {
-        ...agent("claude-opus-5-5", "high"),
+        ...agent("claude-opus-5-6", "high"),
         marker: { kind: "referee", id: "r1-1" },
         structured: { rulings: [] },
       },
