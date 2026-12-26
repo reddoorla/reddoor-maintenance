@@ -196,7 +196,7 @@ export function cycleView(
   const runNight = pacificDate(new Date(lastStartMs));
   // The run's real start, when its record is for this night and falls between the cron and
   // now (a record from another night, a later one, or an earlier one is ignored). GitHub's
-  // 02:17Z fallback can start a run hours after the cron, so the window is timed from it.
+  // fallback can start a run hours after the clock, so the window is timed from it.
   const recorded = s.nightlyStart;
   const realMs =
     recorded !== null && recorded.night === runNight ? Date.parse(recorded.startedAt) : NaN;

@@ -1,8 +1,8 @@
 name: fleet-nightly-start
 
-# #2087: the nightly bar reads when the conductor run really began, not the 06:07Z cron. GitHub's
-# 02:17Z fallback can start a run about 20 hours late, and the bar would read "not recorded" while
-# that run works. This runs when a fleet-nightly run starts, waits for its first nightly to be
+# #2087: the nightly bar reads when the conductor run really began, not the 06:07Z cron. On
+# a night the clock misses, GitHub's fallback starts the run hours later (its 02:17Z cron itself fires
+# hours late), and the bar would read "not recorded" while that run works. This runs when a fleet-nightly run starts, waits for its first nightly to be
 # dispatched, and records the start in `nightly_starts` (scripts/nightly-start.mts decides; every
 # decision is src/fleet-daily/start.ts's).
 # It is its own workflow, not a step of fleet-nightly, because the conductor holds no Turso secrets

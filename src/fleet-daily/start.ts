@@ -1,6 +1,6 @@
 /**
- * #2087: the nightly run's real start. The conductor's cron is 06:07Z, but GitHub's 02:17Z
- * fallback can start a run about 20 hours late, so the bar reads the start from a row
+ * #2087: the nightly run's real start. The clock fires at 06:07Z, but on a night it misses,
+ * GitHub's fallback starts the run hours later (7h22m on 2026-12-16), so the bar reads the start from a row
  * `.github/workflows/fleet-nightly-start.yml` records (`nightly_starts`). This file holds the
  * decisions: which night a start belongs to, and whether a run dispatched its first nightly.
  * The IO (GitHub, Turso) is `scripts/nightly-start.mts`.
