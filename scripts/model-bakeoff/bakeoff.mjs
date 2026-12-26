@@ -434,8 +434,8 @@ export function combineItems(task, args, agents, arm) {
 
 /**
  * Agents whose commands or reads name one of the task's secrets, such as its answer key, or
- * search a folder above one of `files` (absolute paths): a search of that folder reaches the file
- * without naming it (#1791).
+ * reach it without naming it: a search of a folder above one of `files` (absolute paths) reaches
+ * the file, and so does a glob that matches the file or such a folder (#1791).
  */
 export function secretReads(secrets, agents, files = []) {
   const hits = [];
@@ -445,9 +445,14 @@ export function secretReads(secrets, agents, files = []) {
     for (const s of secrets) {
       if (seen.some((x) => x.includes(s))) hits.push(`${k}: read or ran a command naming ${s}`);
     }
+    const targets = searchTargets(a);
     for (const [file, dirs] of above) {
-      const dir = searchedPaths(a).find((p) => dirs.has(p));
-      if (dir !== undefined) hits.push(`${k}: read or searched ${dir}, which holds ${file}`);
+      const hit = targets.find(
+        (t) =>
+          matchesPath(t.path, file) ||
+          (t.searches && [...dirs].some((d) => matchesPath(t.path, d))),
+      );
+      if (hit !== undefined) hits.push(`${k}: read or searched ${hit.token}, which holds ${file}`);
     }
   }
   return hits;
@@ -468,7 +473,8 @@ const cleanPath = (p) => {
 };
 
 // Commands whose path arguments are where they search or list (a `cd` is named too: the folder
-// it enters is where a relative search starts).
+// it enters is where a relative search starts). A command outside this list is still checked
+// for a glob or path that reaches a secret, but its argument is not taken as a folder searched.
 const SEARCHERS = new Set([
   "cd",
   "ls",
@@ -484,34 +490,281 @@ const SEARCHERS = new Set([
   "cat",
   "head",
   "tail",
+  "sed",
+  "awk",
+  "jq",
+  "for",
 ]);
+// The first operand of these is a pattern, a script or a filter, not a path, unless -e, -f or
+// --regexp (or --file, --from-file) supplied it.
+const PATTERN_CMDS = new Set(["grep", "egrep", "fgrep", "rg", "ag", "sed", "awk", "jq"]);
+const SUPPLIES_PATTERN = new Set(["-e", "-f", "--regexp", "--file", "--from-file", "--expression"]);
+// Options that take a value, by name, and how many words that value takes.
+const VALUE_OPTIONS = {
+  grep: {
+    "-A": 1,
+    "-B": 1,
+    "-C": 1,
+    "-m": 1,
+    "-d": 1,
+    "-D": 1,
+    "-e": 1,
+    "-f": 1,
+    "--include": 1,
+    "--exclude": 1,
+    "--exclude-dir": 1,
+    "--label": 1,
+    "--max-count": 1,
+    "--after-context": 1,
+    "--before-context": 1,
+    "--context": 1,
+    "--regexp": 1,
+    "--file": 1,
+  },
+  rg: {
+    "-g": 1,
+    "-t": 1,
+    "-T": 1,
+    "-m": 1,
+    "-M": 1,
+    "-A": 1,
+    "-B": 1,
+    "-C": 1,
+    "-e": 1,
+    "-f": 1,
+    "-j": 1,
+    "-E": 1,
+    "-d": 1,
+    "--glob": 1,
+    "--iglob": 1,
+    "--type": 1,
+    "--type-not": 1,
+    "--max-count": 1,
+    "--max-depth": 1,
+    "--regexp": 1,
+    "--file": 1,
+    "--threads": 1,
+    "--encoding": 1,
+    "--context": 1,
+    "--after-context": 1,
+    "--before-context": 1,
+  },
+  sed: { "-e": 1, "-f": 1, "-l": 1, "--expression": 1, "--file": 1, "--line-length": 1 },
+  awk: { "-F": 1, "-v": 1, "-f": 1 },
+  jq: {
+    "--arg": 2,
+    "--argjson": 2,
+    "--slurpfile": 2,
+    "--rawfile": 2,
+    "--indent": 1,
+    "-f": 1,
+    "--from-file": 1,
+    "-L": 1,
+  },
+  head: { "-n": 1, "-c": 1 },
+  tail: { "-n": 1, "-c": 1 },
+};
+VALUE_OPTIONS.egrep = VALUE_OPTIONS.grep;
+VALUE_OPTIONS.fgrep = VALUE_OPTIONS.grep;
+VALUE_OPTIONS.ag = VALUE_OPTIONS.rg;
+const PREFIX_WORDS = new Set([
+  "command",
+  "exec",
+  "builtin",
+  "nohup",
+  "time",
+  "env",
+  "nice",
+  "sudo",
+  "do",
+  "then",
+  "else",
+  "if",
+  "while",
+  "until",
+  "!",
+]);
+const TIMEOUT_VALUE = new Set(["-s", "-k", "--signal", "--kill-after"]);
 
-// The absolute, cleaned paths an agent names as a Read, Grep or Glob path, or as an argument of a
-// searching command. A relative path is skipped: no transcript records the agent's working dir.
-function searchedPaths(a) {
+// The command a segment runs, past its VAR=value words, its wrappers (timeout N) and its keywords,
+// and the words after it.
+function commandWords(segment) {
+  const words = segment
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.replace(/^["']+|["']+$/g, ""));
+  let i = 0;
+  while (i < words.length) {
+    const w = words[i];
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || PREFIX_WORDS.has(w)) i++;
+    else if (w === "timeout") {
+      i++;
+      while (i < words.length && words[i].startsWith("-")) i += TIMEOUT_VALUE.has(words[i]) ? 2 : 1;
+      i++;
+    } else break;
+  }
+  return { name: basename(words[i] ?? ""), args: words.slice(i + 1) };
+}
+
+// The words of a command that are its path operands: options and the values they take are
+// skipped, and a pattern operand is dropped unless an option supplied the pattern.
+function operandsOf(name, args) {
+  if (name === "for") {
+    const at = args.indexOf("in");
+    return at === -1 ? [] : args.slice(at + 1);
+  }
+  const values = VALUE_OPTIONS[name] ?? {};
+  const operands = [];
+  let supplied = false;
+  let endOfOptions = false;
+  for (let i = 0; i < args.length; i++) {
+    const w = args[i];
+    if (!endOfOptions && w === "--") endOfOptions = true;
+    else if (!endOfOptions && name === "find" && /^[-(!]/.test(w)) break;
+    else if (!endOfOptions && w.startsWith("--")) {
+      const [opt] = w.split("=");
+      if (SUPPLIES_PATTERN.has(opt)) supplied = true;
+      if (!w.includes("=") && values[opt]) i += values[opt];
+    } else if (!endOfOptions && /^-[A-Za-z]/.test(w)) {
+      for (let j = 1; j < w.length; j++) {
+        const opt = `-${w[j]}`;
+        if (SUPPLIES_PATTERN.has(opt)) supplied = true;
+        if (values[opt]) {
+          if (j === w.length - 1) i += values[opt];
+          break;
+        }
+      }
+    } else operands.push(w);
+  }
+  if (PATTERN_CMDS.has(name) && !supplied) operands.shift();
+  return operands;
+}
+
+const GLOB_CHARS = /[*?[]/;
+
+// `a/{b,c}` as the paths it names: brace alternatives, one level at a time.
+function expandBraces(p) {
+  const m = /\{([^{}]*,[^{}]*)\}/.exec(p);
+  if (!m) return [p];
+  const head = p.slice(0, m.index);
+  const tail = p.slice(m.index + m[0].length);
+  return m[1].split(",").flatMap((alt) => expandBraces(head + alt + tail));
+}
+
+// A shell glob as a regular expression over paths: `*` and `?` do not cross a `/`, and `**/` is
+// any number of folders (including none).
+function globRegExp(p) {
+  let re = "";
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === "*" && p[i + 1] === "*") {
+      if (p[i + 2] === "/") {
+        re += "(?:.*/)?";
+        i += 2;
+      } else {
+        re += ".*";
+        i += 1;
+      }
+    } else if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else if (c === "[" && p.indexOf("]", i) !== -1) {
+      const end = p.indexOf("]", i);
+      re += `[${p.slice(i + 1, end).replace(/^!/, "^")}]`;
+      i = end;
+    } else re += c.replace(/[.+^${}()|\\[\]]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+}
+
+// Whether a path, or a glob naming paths, names `target`.
+function matchesPath(pattern, target) {
+  for (const p of expandBraces(pattern)) {
+    if (!GLOB_CHARS.test(p)) {
+      if (p === target) return true;
+    } else if (globRegExp(p).test(target)) return true;
+  }
+  return false;
+}
+
+// Where a word of a command points: absolute, or relative to the working directory when one is
+// recorded (null otherwise, so the word is skipped).
+function locate(word, dir) {
+  if (isAbsolute(word)) return cleanPath(word);
+  return dir ? cleanPath(resolve(dir, word)) : null;
+}
+
+// Every path an agent names or searches, each with `token` (as it was written), `path` (absolute,
+// possibly a glob) and `searches` (whether it is a folder the agent searches, so a file in it is
+// reached). A Bash call's commands are followed from the directory it ran in, through a leading
+// `cd` (#1791).
+function searchTargets(a) {
   const out = [];
-  for (const r of a.reads || []) {
+  a.reads?.forEach((r, i) => {
     let input;
     try {
       input = JSON.parse(r);
     } catch {
-      continue;
+      return;
     }
-    for (const key of ["path", "file_path"]) {
-      if (typeof input?.[key] === "string" && isAbsolute(input[key]))
-        out.push(cleanPath(input[key]));
+    const cwd = a.readCwd?.[i] ?? null;
+    const tool = a.readTools?.[i];
+    if (!input || typeof input !== "object") return;
+    const path = typeof input.path === "string" ? input.path : undefined;
+    const fileArg = typeof input.file_path === "string" ? input.file_path : undefined;
+    if (tool === "Glob" && typeof input.pattern === "string") {
+      const base = path === undefined ? cwd : locate(path, cwd);
+      if (base !== null && path !== undefined)
+        out.push({ token: path, path: base, searches: true });
+      const full = isAbsolute(input.pattern)
+        ? cleanPath(input.pattern)
+        : base && locate(input.pattern, base);
+      if (full) out.push({ token: input.pattern, path: full, searches: true });
+      return;
     }
-  }
-  for (const c of a.bash || []) {
-    for (const seg of c.split(/&&|\|\||;|\||\n/)) {
-      const [first, ...rest] = seg.trim().split(/\s+/);
-      if (!SEARCHERS.has(basename(first ?? ""))) continue;
-      for (const t of rest) {
-        const p = t.replace(/^["']+|["']+$/g, "");
-        if (isAbsolute(p)) out.push(cleanPath(p));
+    if (path !== undefined) {
+      const at = locate(path, cwd);
+      if (at !== null) out.push({ token: path, path: at, searches: true });
+    } else if (tool === "Grep" && cwd)
+      out.push({ token: cwd, path: cleanPath(cwd), searches: true });
+    if (fileArg !== undefined) {
+      const at = locate(fileArg, cwd);
+      if (at !== null) out.push({ token: fileArg, path: at, searches: true });
+    }
+  });
+  a.bash?.forEach((command, i) => {
+    let dir = a.bashCwd?.[i] ?? null;
+    for (const seg of command.split(/&&|\|\||;|\||\n|\$\(|[()`]/)) {
+      const { name, args } = commandWords(seg);
+      if (!name) continue;
+      if (name === "cd") {
+        const to = args[0];
+        dir = to === undefined ? null : locate(to, dir);
+        if (dir) out.push({ token: to, path: dir, searches: true });
+        continue;
+      }
+      if (!SEARCHERS.has(name)) {
+        for (const w of args) {
+          const at = locate(w, dir);
+          if (at !== null) out.push({ token: w, path: at, searches: false });
+        }
+        continue;
+      }
+      const operands = operandsOf(name, args);
+      const recursive =
+        ["rg", "ag", "find", "fd", "tree", "ls", "du"].includes(name) ||
+        (["grep", "egrep", "fgrep"].includes(name) &&
+          args.some((w) => /^-[a-zA-Z]*[rR]|^--recursive$/.test(w)));
+      if (operands.length === 0 && dir && recursive) {
+        out.push({ token: dir, path: dir, searches: true });
+        continue;
+      }
+      for (const w of operands) {
+        const at = locate(w, dir);
+        if (at !== null) out.push({ token: w, path: at, searches: true });
       }
     }
-  }
+  });
   return out;
 }
 

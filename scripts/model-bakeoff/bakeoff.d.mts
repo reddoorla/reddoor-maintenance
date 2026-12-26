@@ -115,7 +115,16 @@ export function combineItems(
 };
 export function secretReads(
   secrets: string[],
-  agents: Record<string, { bash?: string[]; reads?: string[] }>,
+  agents: Record<
+    string,
+    {
+      bash?: string[];
+      reads?: string[];
+      readTools?: string[];
+      bashCwd?: (string | null)[];
+      readCwd?: (string | null)[];
+    }
+  >,
   files?: string[],
 ): string[];
 export function scoreArms(
