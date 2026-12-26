@@ -718,5 +718,83 @@
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "M61-dependent-not-listed-required",
+    "why": "a nested put-back is listed even when its dependent is not, so it can refuse alone (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "if (out.has(key) || ![...c.dependents].some((d) => out.has(d))) continue;",
+        "replace": "if (out.has(key)) continue;"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M62-lower-major-by-full-version",
+    "why": "the lower-major rule compares full versions, so a 0.x minor drop counts (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "(majorOf(v) < majorOf(had) && !m.names.has(name) && !g.names.has(name))",
+        "replace": "(compareVersions(v, had) < 0 && !m.names.has(name) && !g.names.has(name))"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M63-replacement-major-filter-dropped",
+    "why": "a replacement's dependency of another major is listed (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "(v) => majorOf(v) === majorOf(had),",
+        "replace": "() => true,"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M64-oldest-replacement",
+    "why": "the oldest copy in the line stands in for the dependent, not the newest (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "const replaced = newest(",
+        "replace": "const replaced = oldest("
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M65-replacement-guard-dropped",
+    "why": "a replacement stands in for a dependent whose own version is still in the merge (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "if (!got.length && !copies.includes(depVersion)) {",
+        "replace": "if (!got.length) {"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M66-skip-names-quoted",
+    "why": "the skip reason lists git's quoted, NUL-less names instead of the paths (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "            \"-z\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
   }
 ]

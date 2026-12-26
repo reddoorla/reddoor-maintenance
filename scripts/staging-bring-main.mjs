@@ -476,6 +476,16 @@ export function lockfileRegressions(merged, sides) {
   const now = byLine(lockfilePackages(merged));
   const m = lockfileGraph(merged);
   const out = new Map();
+  // a put-back reached only through a dependent the merge put back: listed beside that dependent,
+  // and only once it is listed, so it never decides the refusal by itself (#2025)
+  const nested = new Map();
+  const pinnedBy = (name, had) =>
+    m.overrides.some(
+      (o) =>
+        o.name === name &&
+        (o.selector === undefined || satisfies(had, o.selector) === true) &&
+        satisfies(had, o.range) === false,
+    );
   for (const [side, text] of Object.entries(sides)) {
     if (text === undefined) continue;
     const g = lockfileGraph(text);
@@ -487,6 +497,7 @@ export function lockfileRegressions(merged, sides) {
           let lower;
           for (const p of ps) {
             let to;
+            let through;
             if (p.importer) {
               // under the key the side held it by (`foo: npm:bar@^1` is bar's edge, held by foo);
               // if the merge dropped that key or points it elsewhere, under every key there that
@@ -550,14 +561,22 @@ export function lockfileRegressions(merged, sides) {
                   got = (m.deps.get(`~${dep}@${replaced}`)?.get(at) ?? []).filter(
                     (v) => majorOf(v) === majorOf(had),
                   );
+                  through = `${side}\0${dep}\0${depVersion}`;
                 }
                 if (!got.length) continue;
               }
               // the lowest: a variant that kept the side's version must not hide one that did not
               to = oldest(got);
             }
-            if (compareVersions(to, had) < 0 && (!lower || compareVersions(to, lower) < 0))
-              lower = to;
+            if (compareVersions(to, had) < 0) {
+              if (through) {
+                const key = `${side}\0${name}\0${had}`;
+                const c = nested.get(key) ?? { name, side, had, merged: to, dependents: new Set() };
+                if (compareVersions(to, c.merged) < 0) c.merged = to;
+                c.dependents.add(through);
+                nested.set(key, c);
+              } else if (!lower || compareVersions(to, lower) < 0) lower = to;
+            }
           }
           if (!ps.length && had === top) {
             const got = now.get(name)?.get(line);
@@ -565,15 +584,20 @@ export function lockfileRegressions(merged, sides) {
             if (best && compareVersions(best, had) < 0) lower = best;
           }
           if (!lower) continue;
-          const pinned = m.overrides.some(
-            (o) =>
-              o.name === name &&
-              (o.selector === undefined || satisfies(had, o.selector) === true) &&
-              satisfies(had, o.range) === false,
-          );
-          if (!pinned) out.set(`${side}\0${name}\0${had}`, { name, side, had, merged: lower });
+          if (!pinnedBy(name, had))
+            out.set(`${side}\0${name}\0${had}`, { name, side, had, merged: lower });
         }
       }
+  }
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [key, c] of nested) {
+      if (out.has(key) || ![...c.dependents].some((d) => out.has(d))) continue;
+      if (pinnedBy(c.name, c.had)) continue;
+      out.set(key, { name: c.name, side: c.side, had: c.had, merged: c.merged });
+      grew = true;
+    }
   }
   return [...out.values()].sort((a, b) =>
     a.name < b.name
@@ -708,11 +732,12 @@ export function bringMain(o) {
             "diff",
             "--cached",
             "--name-only",
+            "-z",
             sha,
             "--",
             ...RESOLUTION_INPUTS,
           ])
-            .split("\n")
+            .split("\0")
             .filter(Boolean);
           if (differ.length) {
             skipped.push({
