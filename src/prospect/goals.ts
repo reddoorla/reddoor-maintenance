@@ -510,7 +510,7 @@ const STATED =
 /** Words that say the amount is a charge, not what something is sold for, or
  *  that point back at one ("cancellation fees, which start at $50"). */
 const CHARGE =
-  /\b(?:fees?|fine[sd]?|(?:sur)?charg\w*|debited|minimums?|billed|penalt\w*|cancel\w*|no[- ]?shows?|missed|late|resched\w*|overdue|returned|bounced|forfeit\w*|restocking|interest|deposits?|bill|pay|collect|rates?|prices?|amounts?|costs?|which|these|those|they|it)\b/i;
+  /\b(?:fees?|fine[sd]?|(?:sur)?charg\w*|debited|minimums?|billed|penalt\w*|cancel\w*|no[- ]?shows?|missed|late|resched\w*|overdue|returned|bounced|forfeit\w*|restocking|interest|deposits?|damages|restitution|assessments?|bill|pay|collect|rates?|prices?|amounts?|costs?|which|these|those|they|it)\b/i;
 
 /** "Haircuts from $45": the words leading up to the amount state a price, and
  *  none of them is a charge. A penalty elsewhere in the sentence is then about
@@ -519,23 +519,14 @@ function statedPrice(lead: string): boolean {
   return STATED.test(lead) && !CHARGE.test(lead);
 }
 
-/** A sentence that recites a law: every amount after these words is a penalty,
- *  however far on ("Penalties include civil suits for no less than $1,000 and
- *  fines ranging from $5,000", #2276), unless its lead says it is our own. */
-const STATUTE =
-  /\b(?:penalt(?:y|ies)\s+(?:(?:may|can|shall|will)\s+)?(?:includes?|ranges? (?:from|between|up)))\b/i;
-const OURS = /\b(?:our|we|my|flat|consultations?|representation|packages?)\b/i;
-/** Extracted text can run on for pages with no full stop, so a statute's reach
- *  has an end. A recited penalty clause is well inside it. */
-const STATUTE_REACH = 300;
-
-/** A sentence about breaking a rule. Only in one of these is "fines ranging from
- *  $5,000" a penalty: on its own the word is also herbs, a creek and crushed
- *  stone, each with a real price after it (#2273's review rounds 3 to 6). */
+/** A sentence about breaking a rule. Only after one of these words is "fines
+ *  ranging from $5,000" or "no less than $1,000" a penalty (#2276): on its own
+ *  "fines" is also herbs, a creek and crushed stone, each with a real price after
+ *  it (#2273's review rounds 3 to 6). */
 const OFFENCE =
   /\b(?:violat(?:e|es|ed|ing|ions?|ors?)|penalt(?:y|ies)|misdemeanou?rs?|felon(?:y|ies)|unlawful|convict(?:ed|ions?)|statutes?)\b/i;
-const FINES_OF =
-  /\bfines?\s+(?:(?:of|ranging|range|starting|start|from|at|up|to|between|not|no|less|more|than|exceeding|over|as|high|can|may|be|reach|[$£€]\s?[\d,.]+)\s+)*$/i;
+const LEGAL_SUM =
+  /\b(?:fines?\s+(?:(?:of|ranging|range|starting|start|from|at|up|to|between|not|no|less|more|than|exceeding|over|as|high|can|may|be|reach|[$£€]\s?[\d,.]+)\s+)*|not?\s+(?:less|more)\s+than\s+)$/i;
 
 type Span = { start: number; end: number };
 
@@ -556,7 +547,6 @@ function priceSignal(text: string): string | null {
     const words = spansOf(PRICE_WORDS, sentence);
     if (words.length === 0) continue;
     const offence = OFFENCE.exec(sentence)?.index ?? Infinity;
-    const statute = STATUTE.exec(sentence)?.index ?? null;
     let firstWord = 0;
     let previousEnd = 0;
     for (const m of spansOf(MONEY, sentence)) {
@@ -567,12 +557,10 @@ function priceSignal(text: string): string | null {
 
       if (
         offence < m.start &&
-        FINES_OF.test(sentence.slice(Math.max(0, m.start - PRICE_WINDOW), m.start))
+        LEGAL_SUM.test(sentence.slice(Math.max(0, m.start - PRICE_WINDOW), m.start))
       )
         continue;
       const stated = statedPrice(lead);
-      const recited = statute !== null && m.start > statute && m.start - statute <= STATUTE_REACH;
-      if (recited && !OURS.test(lead)) continue;
 
       // Every price word with this amount in its window; one whose window holds
       // no penalty is enough.

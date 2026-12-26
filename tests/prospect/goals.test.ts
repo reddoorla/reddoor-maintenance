@@ -1066,11 +1066,6 @@ describe("price-signal — a penalty is read off the sentence, not the word fine
     expect(status(text)).toBe("missing");
   });
 
-  it("a statute's reach ends: text with no full stop does not lose every later price", () => {
-    const filler = "the crew keeps every job site tidy ".repeat(10);
-    expect(status(`Penalties include civil suits ${filler} haircut specials $45`)).toBe("met");
-  });
-
   it.each([
     "Omelette aux fines herbes from $14.",
     "Fines–herbes salmon from $28.",
@@ -1088,6 +1083,9 @@ describe("price-signal — a penalty is read off the sentence, not the word fine
     "Decomposed granite fines starting at $45 a ton, no violations of HOA rules.",
     "Penalties can include license suspension, and our flat fee for a first DUI starts at $1,750.",
     "Penalties include fines and jail time, and legal representation packages start at $1,500.",
+    "Penalties may include license suspension; traffic ticket defense from $199 per case.",
+    "Penalties include fines, jail and license loss, so hire a DUI lawyer from $1,500.",
+    "Penalties may include stop-work orders and forced removal, but permit drawings start at $600.",
     "We defend clients accused of violations subject to a fine, and our flat fees start at $750.",
   ])("a price: %s", (text) => {
     expect(status(text)).toBe("met");
