@@ -50,7 +50,7 @@ export async function runSelftestCommand(
   // The real store's leads, read-only, so the preview's LEADS block matches a draft's.
   // The other types show no leads.
   // Without Turso credentials the reader is null and the preview has no LEADS block.
-  const { openLeadReader } = await import("../../db/submissions.js");
+  const { openLeadReader } = await import("../../reports/lead-reader.js");
   const leads = type === "Maintenance" || type === "Testing" ? await openLeadReader() : null;
   try {
     const { results } = await selftestEmail({

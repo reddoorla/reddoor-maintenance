@@ -1084,7 +1084,7 @@ async function runSingleSiteDraft(
   // timestamps, through its own reader.
   const leads =
     opts.previewOnly && opts.enrich
-      ? await (await import("../../db/submissions.js")).openLeadReader()
+      ? await (await import("../../reports/lead-reader.js")).openLeadReader()
       : null;
   const reportMirror = opts.previewOnly
     ? null
