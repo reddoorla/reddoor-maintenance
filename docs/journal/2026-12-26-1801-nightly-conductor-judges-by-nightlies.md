@@ -26,3 +26,12 @@ The schedule listing and log reads add API calls: one listing of the conductor's
 - `LOOK_BACK_NIGHTS` 3 to 1: red.
 
 The workflow's issue-body sentence for `clock-missed` said the clock did not fire, which is no longer always true, so it now names both cases. The first-deployment case is a fallback whose log has only the old-format miss line, which the new code does not read as a settled night.
+
+**Review round 1 (the coordinator's findings, one further commit).**
+
+- A run's own id is excluded by comparing the ids as strings. `GITHUB_RUN_ID` is a string and the listed id a number, so the run used to read its own unfinished log and say so on every schedule run.
+- A fallback's log covers the window it looked back over only when it reached its last line, `NIGHTLY_CONDUCTOR checks-done`, or when it is from before the plan line (it has the summary and no plan line). A log cut earlier still settles the nights its night-check lines name, but it does not count as having looked at the nights beyond them. A cut-off fallback therefore no longer hides a dead night from the next fallback, which reports it once.
+- The unreadable-log line is one line, its error cut to 200 characters, so the multi-line XML body of a 404 is readable.
+- A comment above `NIGHTLIES` says what adding a nightly does to the night before it.
+- New tests cover the mutations the review found surviving, each shown red: unknown with no clock run, own-night missed and unknown lines, the own-night settled guard, log order, the look-back length, both bounds of the 24 h window, the `conductedIn` bound, the job name, and the self-run id.
+- Re-running the reviewer's healthy simulation over the fixed script gives 4213 scheduled runs, 0 false alarms, and 0 self-reads (it had reported a self-read on every run before this fix). The reviewer's case scripts behave as intended. Two cases repeat a report on a manual re-run of the same fallback, because the re-run replaces that run's own log and a new attempt cannot see the old one; a rerun of a fallback can repeat a miss it already printed.

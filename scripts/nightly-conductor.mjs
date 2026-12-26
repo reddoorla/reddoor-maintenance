@@ -3,6 +3,8 @@ import { appendFileSync } from "node:fs";
 import { flagValue, isMain, sleep as realSleep } from "./lib/cli.mjs";
 
 export const CONDUCTOR = "fleet-nightly.yml";
+// Adding a nightly: the night before the change has no dispatch of it, so the next
+// fallback's look-back reports that night as short by one, once.
 export const NIGHTLIES = [
   { file: "fleet-db-backup.yml", waitMinutes: 15 },
   { file: "fleet-prismic-drift.yml", waitMinutes: 20 },
@@ -123,10 +125,12 @@ async function schedulesSince(api, since) {
 }
 
 // Reads each fallback's conduct log, oldest first, so the newest result for a night wins.
-// A log that cannot be read settles nothing and is said so.
+// A log that cannot be read settles nothing and is said so. A log covers the window it
+// looked back over only when it got to its last line (checks-done), or when it is from
+// before the plan line, when only the summary was printed, after the checks.
 async function readSettled(api, runs, say) {
   const settled = new Map();
-  const readable = [];
+  const covered = [];
   for (const r of [...runs].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
     let text;
     try {
@@ -135,13 +139,17 @@ async function readSettled(api, runs, say) {
       if (!job) throw new Error("no conduct job");
       text = await api("GET", `actions/jobs/${job.id}/logs`);
     } catch (e) {
-      say(`NIGHTLY_CONDUCTOR settled-log unreadable run=${r.id} error=${e.message}`);
+      const why = String(e.message).replace(/\s+/g, " ").slice(0, 200);
+      say(`NIGHTLY_CONDUCTOR settled-log unreadable run=${r.id} error=${why}`);
       continue;
     }
-    readable.push(Date.parse(r.created_at));
+    const done =
+      text.includes("NIGHTLY_CONDUCTOR checks-done") ||
+      (text.includes("NIGHTLY_CONDUCTOR_SUMMARY") && !text.includes("NIGHTLY_CONDUCTOR_PLAN"));
+    if (done) covered.push(Date.parse(r.created_at));
     for (const m of text.matchAll(NIGHT_CHECK)) settled.set(Date.parse(m[1]), m[2]);
   }
-  return { settled, readable };
+  return { settled, covered };
 }
 
 // Whether a finished night is missed: any of its eight nightlies the conductor did not
@@ -164,7 +172,7 @@ function missedWording({ night, unrun, clockRan }, startedAt) {
     return `the night from ${isoZ(night)} had a conductor run on main, but the conductor dispatched none of its ${n} nightlies (${unrun.join(", ")}); ${when}`;
   if (unrun.length > 0)
     return `the night from ${isoZ(night)} got only ${n - unrun.length} of its ${n} nightlies; the conductor never dispatched ${unrun.join(", ")}${clockRan ? "" : ", and that night had no clock run"}; ${when}`;
-  return `the night from ${isoZ(night)} had no clock run, and its nightlies ran only from a fallback; ${when}`;
+  return `the night from ${isoZ(night)} had no clock run, though its nightlies ran; ${when}`;
 }
 
 export async function conduct({
@@ -270,13 +278,13 @@ export async function conduct({
   const nightLine = (X, result) =>
     say(`NIGHTLY_CONDUCTOR night-check night=${isoZ(X)} result=${result}`);
   let settled = new Map();
-  let readable = [];
+  let covered = [];
   if (event === "schedule") {
     try {
       const runs = await schedulesSince(api, night - LOOK_BACK_NIGHTS * DAY);
-      ({ settled, readable } = await readSettled(
+      ({ settled, covered } = await readSettled(
         api,
-        runs.filter((r) => r.id !== runId && Date.parse(r.created_at) < startedAt),
+        runs.filter((r) => String(r.id) !== String(runId) && Date.parse(r.created_at) < startedAt),
         say,
       ));
     } catch (e) {
@@ -299,13 +307,14 @@ export async function conduct({
   }
   if (event === "schedule") {
     // The night before is always judged unless settled. Two or three back, a night with no
-    // line is judged only when no readable fallback ran in the 24 h after it ended: such a
-    // fallback already looked back over it, so logs from before these lines raise nothing.
+    // line is judged only when no covering fallback started in the 24 h after it ended:
+    // such a fallback already looked back over it (see readSettled), so an old log raises
+    // nothing and a cut-off one does not count as having looked.
     for (let k = 1; k <= LOOK_BACK_NIGHTS; k++) {
       const X = night - k * DAY;
       const s = settled.get(X);
       if (s === "clean" || s === "missed") continue;
-      if (k > 1 && s !== "unknown" && readable.some((t) => t >= X + DAY && t < X + 2 * DAY))
+      if (k > 1 && s !== "unknown" && covered.some((t) => t >= X + DAY && t < X + 2 * DAY))
         continue;
       const v = await check("previous-night", X, () => judgeNight(api, X, s));
       if (v === null) {
@@ -323,6 +332,7 @@ export async function conduct({
         );
       }
     }
+    say("NIGHTLY_CONDUCTOR checks-done");
   }
   return {
     skipped: count("skipped") === plan.length,
