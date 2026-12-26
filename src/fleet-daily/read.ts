@@ -8,10 +8,9 @@
 import { sql } from "kysely";
 import type { Db } from "../db/client.js";
 import type { FleetDailyCounts, Measured, TrafficCounts } from "./types.js";
-import { MALFORMED_HALF, OVERVIEW_NIGHTS } from "./types.js";
+import { MALFORMED_HALF, NO_GA_PROPERTY, NO_SEARCH_PROPERTY, OVERVIEW_NIGHTS } from "./types.js";
 import type { DepsReading, StoredRow } from "./core.js";
 import type { LatestDeps } from "../alerts/production-signals.js";
-import { NO_GA_PROPERTY, NO_SEARCH_PROPERTY } from "./traffic.js";
 
 const failed = (what: string, e: unknown): { value: null; reason: string } => ({
   value: null,

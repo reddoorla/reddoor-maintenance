@@ -11,6 +11,7 @@
  *   and at most `concurrency` reads are in flight at once.
  */
 import type { Measured, TrafficCounts, TrafficSite, TrafficWindow } from "./types.js";
+import { NO_GA_PROPERTY, NO_SEARCH_PROPERTY } from "./types.js";
 import { NoPropertyForSubjectError } from "../reports/search/client.js";
 
 /** A site as the block needs it: its id, URL, and the properties recorded for it. */
@@ -37,8 +38,6 @@ const DEFAULT_CONCURRENCY = 4;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const NOT_CONFIGURED = "GA not configured";
 const NO_SITE_READ = "no site read";
-export const NO_GA_PROPERTY = "no GA4 property";
-export const NO_SEARCH_PROPERTY = "no Search Console property";
 const REASON_MAX = 200;
 
 /** The calendar date `offset` days from `night` (`YYYY-MM-DD`). UTC midnight of the
