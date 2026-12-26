@@ -75,6 +75,15 @@ describe("a lead whose notification failed to send", () => {
     expect((await alerts())[0]!.title).toMatch(/^1 lead came in/);
   });
 
+  it("says so when the cause is a site with nobody to email (#1626)", async () => {
+    await lead("failed");
+    const counts = await countNotifyBouncedBySite(db, SINCE);
+    const title = (pointOfContact: string | null) =>
+      collectNotifyBounceAlerts([{ ...SITE, pointOfContact }], counts, BASE)[0]!.title;
+    expect(title(null)).toMatch(/no Point of Contact/);
+    expect(title("owner@acme.com")).not.toMatch(/Point of Contact/);
+  });
+
   it.each(["sent", "skipped"] as const)("says nothing for one that was %s", async (s) => {
     await lead(s);
     expect((await countNotifyBouncedBySite(db, SINCE)).size).toBe(0);
