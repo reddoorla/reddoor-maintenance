@@ -1,0 +1,93 @@
+[
+  {
+    "id": "1-text-free-bar-held-to-partner",
+    "why": "A text-free ink bar is held to its text partner again (#1835 item 1)",
+    "edits": [
+      {
+        "file": "cockpit/tests/shell/style-guide.ssr.test.ts",
+        "find": "if (!carriesText(body)) return [];",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-blockafter-line-anchored",
+    "why": "blockAfter finds the block by its selector text, not the parsed rules (#1835 item 2)",
+    "edits": [
+      {
+        "file": "cockpit/tests/shell/style-guide.ssr.test.ts",
+        "find": "const hit = rules(css).find(([sel]) => sel.split(\",\").some((x) => x.trim() === want));",
+        "replace": "const hit = rules(css).find(([sel]) => sel.trim() === want);"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-descendant-on-ink-refused",
+    "why": "An ink-filled control's descendant setting --on-ink is refused again (#1835 item 4)",
+    "edits": [
+      {
+        "file": "cockpit/tests/shell/style-guide.ssr.test.ts",
+        "find": "text === \"--on-ink\" &&",
+        "replace": "false &&"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4-verdict-exact-override-only",
+    "why": "The verdict check takes only an exact .verdict.broken override again (#1835 item 5)",
+    "edits": [
+      {
+        "file": "cockpit/tests/shell/style-guide.ssr.test.ts",
+        "find": "(lastCompound(o) === lastCompound(c) && moreSpecific(o, c))",
+        "replace": "false"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-specificity-reversed",
+    "why": "Specificity compared the wrong way round: a weaker verdict rule would count (#1835 item 5)",
+    "edits": [
+      {
+        "file": "cockpit/tests/shell/style-guide.ssr.test.ts",
+        "find": "if (x[i] !== y[i]) return x[i]! > y[i]!;",
+        "replace": "if (x[i] !== y[i]) return x[i]! < y[i]!;"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-glyph-scan-skips-alerts",
+    "why": "The glyph scan no longer reads the alerts modules the cockpit renders (#1835 item 3)",
+    "edits": [
+      {
+        "file": "cockpit/tests/shell/style-guide.ssr.test.ts",
+        "find": "...filesUnder(join(ROOT_SRC, \"alerts\"), \".ts\"),",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "7-equivalent-light-selector",
+    "why": "An equivalent rewrite of the light selector: the same tokens in the same block, so the gate's reading must not change (#1835 item 2)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/tokens.css",
+        "find": ":root {",
+        "replace": ":root,\n:root[data-theme=\"light\"] {"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "survives"
+  }
+]
