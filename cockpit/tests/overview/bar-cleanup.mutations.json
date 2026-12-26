@@ -200,8 +200,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "patternUnits=\"userSpaceOnUse\"",
-        "replace": "patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\""
+        "find": "height=\"11.3137\"",
+        "replace": "height=\"11.3137\" patternTransform=\"rotate(45)\""
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
