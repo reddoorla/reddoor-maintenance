@@ -187,8 +187,8 @@
     "edits": [
       {
         "file": "scripts/staging-sync.mjs",
-        "find": "!lasting(issue.body ?? \"\").includes(lasting(block(detail)))",
-        "replace": "!issue.body.includes(detail)"
+        "find": "outcome !== \"conflict\" || was.includes(block)",
+        "replace": "was.includes(block)"
       }
     ],
     "test": "tests/scripts/staging-sync.test.ts",
@@ -273,32 +273,6 @@
     "expect": "red"
   },
   {
-    "id": "M21-part-of-a-reason",
-    "why": "round 2: a conflict that shrinks is not a new reason",
-    "edits": [
-      {
-        "file": "scripts/staging-sync.mjs",
-        "find": "lasting(block(detail))",
-        "replace": "lasting(detail)"
-      }
-    ],
-    "test": "tests/scripts/staging-sync.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "M22-pr-number-in-a-path",
-    "why": "round 2: the same failing call on a new PR is a comment",
-    "edits": [
-      {
-        "file": "scripts/staging-sync.mjs",
-        "find": "(#|\\bpulls\\/|\\bissues\\/|\\bstaging-sync\\/)\\d+",
-        "replace": "#\\d+"
-      }
-    ],
-    "test": "tests/scripts/staging-sync.test.ts",
-    "expect": "red"
-  },
-  {
     "id": "M24-tag-shadows-main",
     "why": "round 2: a tag named origin/main is read as main",
     "edits": [
@@ -325,19 +299,6 @@
     "expect": "red"
   },
   {
-    "id": "M26-any-number-in-a-path",
-    "why": "round 3: a conflict in 2.jpg reads as the one in 1.jpg",
-    "edits": [
-      {
-        "file": "scripts/staging-sync.mjs",
-        "find": "\\bstaging-sync\\/)\\d+",
-        "replace": "\\bstaging-sync\\/|\\/)\\d+"
-      }
-    ],
-    "test": "tests/scripts/staging-sync.test.ts",
-    "expect": "red"
-  },
-  {
     "id": "M27-tag-shadows-staging",
     "why": "round 3: a tag named origin/staging is read as staging",
     "edits": [
@@ -345,6 +306,45 @@
         "file": "scripts/staging-sync.mjs",
         "find": "\"refs/remotes/origin/staging\"",
         "replace": "\"origin/staging\""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M28-other-files-silent",
+    "why": "round 4: a conflict in other files is not a new reason",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "was.includes(head) && (outcome !== \"conflict\" || was.includes(block))",
+        "replace": "was.includes(head)"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M29-other-failure-silent",
+    "why": "round 4: failing in another way is not a new reason",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "was.includes(head) && (",
+        "replace": "("
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M30-delete-over-a-fix",
+    "why": "round 3: the job deletes the branch of a PR it closes",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "  ctx.log(`closed #${pr.number}: ${why}`);\n",
+        "replace": "  ctx.log(`closed #${pr.number}: ${why}`);\n  await api(ctx, `git/refs/heads/${pr.head.ref}`, [\"--method\", \"DELETE\"]).catch(() => {});\n"
       }
     ],
     "test": "tests/scripts/staging-sync.test.ts",

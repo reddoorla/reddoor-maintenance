@@ -197,14 +197,6 @@ const HEAD = {
   error: "The sync job failed before it could bring `main` into `staging`.",
 };
 
-/** The reason in its code block, whole, so that part of a longer one never matches it. */
-const block = (detail) => `\`\`\`\n${detail}\n\`\`\``;
-/** A text without what differs on every run: PR and run numbers, shas, the script's temp folder. */
-const lasting = (text) =>
-  text
-    .replace(/(#|\bpulls\/|\bissues\/|\bstaging-sync\/)\d+|\b[0-9a-f]{7,40}\b/g, "")
-    .replace(/bring-main-\w+|\r/g, "");
-
 /** Ask for a retry, or keep exactly one open issue while `main` is not reaching `staging`. */
 export async function report({
   state,
@@ -243,11 +235,13 @@ export async function report({
     return { flagged: false };
   }
 
+  const head = HEAD[outcome] ?? HEAD.error;
   // The detail names files and packages, so it goes in a code block: `@scope/pkg` pings nobody.
+  const block = `\`\`\`\n${detail}\n\`\`\``;
   const body = [
-    HEAD[outcome] ?? HEAD.error,
+    head,
     ...(state.pr ? [`PR: #${state.pr}`] : []),
-    block(detail),
+    block,
     `Until this is fixed, \`staging\` lacks commits that \`main\` has, and an open promotion PR stays out of date. What to do: ${RUNBOOK}`,
     `Latest run: ${runUrl}`,
     `_Filed by the staging sync job. After fixing it by hand, run the \`staging-sync\` workflow once from the Actions tab: it closes this when \`staging\` has everything on \`main\`._`,
@@ -259,11 +253,13 @@ export async function report({
     ]);
     log(`opened #${made.number}`);
   } else {
-    // Always the latest run in the body; a comment (which notifies) only for a new reason.
+    // Always the latest run in the body. A comment, which notifies, only when it fails in another
+    // way or the conflict is another one: any other detail names a PR, a sha or a path that
+    // differs on every run.
+    const was = (issue.body ?? "").replaceAll("\r", "");
+    const same = was.includes(head) && (outcome !== "conflict" || was.includes(block));
     await api(ctx, `issues/${issue.number}`, ["--method", "PATCH", "-f", `body=${body}`]);
-    if (!lasting(issue.body ?? "").includes(lasting(block(detail)))) {
-      await comment(ctx, issue.number, body);
-    }
+    if (!same) await comment(ctx, issue.number, body);
     log(`updated #${issue.number}`);
   }
   return { flagged: true };

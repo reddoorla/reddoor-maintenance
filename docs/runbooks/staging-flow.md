@@ -252,8 +252,9 @@ operator.
   as a squash, which leaves `main` out.
 - **When it cannot finish**, the run is red and one issue in the site's repo,
   "Staging sync: main is not reaching staging", is assigned to the operator.
-  Later runs rewrite that issue and comment only when the reason changes. The
-  first run that finds `staging` level with `main` closes it.
+  Later runs rewrite that issue, and comment only when the job fails in another
+  way or other files conflict. The first run that finds `staging` level with
+  `main` closes it.
 
 A person acts when that issue is open:
 
