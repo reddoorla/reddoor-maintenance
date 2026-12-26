@@ -5,8 +5,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "const real = sentRows.filter((r) => !isTestSend(r));",
-        "replace": "const real = sentRows;"
+        "find": "const nonTest = sentRows.filter((r) => !isTestSend(r));",
+        "replace": "const nonTest = sentRows;"
       }
     ],
     "test": "cockpit/tests/overview/view.ssr.test.ts",
@@ -865,8 +865,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "isTime(lastRun.counts.run?.startedAt) ?",
-        "replace": "lastRun.counts.run?.startedAt ?"
+        "find": "isTime(lastRun.counts.run?.startedAt)",
+        "replace": "lastRun.counts.run?.startedAt"
       }
     ],
     "test": "cockpit/tests/overview/view.ssr.test.ts",

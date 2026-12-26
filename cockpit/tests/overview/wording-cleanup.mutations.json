@@ -1,0 +1,275 @@
+[
+  {
+    "id": "1844-stale-score-in-median",
+    "why": "(#1844) a stale Lighthouse score enters the median",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "get(x) !== null && freshWithin(x.lastLighthouseAuditAt, PRODUCTION_STALE_DAYS, now),",
+        "replace": "get(x) !== null,"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1845-earlier-report-type-not-picked",
+    "why": "(#1845) the earlier of two report types is not the one named",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": ".sort((a, b) => a.at.getTime() - b.at.getTime())[0];",
+        "replace": ".sort((a, b) => b.at.getTime() - a.at.getTime())[0];"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1846-stale-probe-named-beside-fresh-fail",
+    "why": "(#1846) a stale URL probe is named beside a fresh page failure",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const urlFresh = urlProbeFresh(site.urlCheckedAt, now);",
+        "replace": "const urlFresh = true;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1850-age-in-utc-days",
+    "why": "(#1850) a Broken age counts UTC days, not Pacific days",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "(Date.parse(`${pacificYmd(now)}T00:00:00Z`) - Date.parse(`${sinceYmd}T00:00:00Z`))",
+        "replace": "(Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`) - Date.parse(`${sinceYmd}T00:00:00Z`))"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1852-bounce-counted-as-sent",
+    "why": "(#1852) a bounced report is counted as sent",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const real = nonTest.filter((r) => r.deliveryStatus !== \"bounced\");",
+        "replace": "const real = nonTest;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1853-overdue-said-as-upcoming",
+    "why": "(#1853) an overdue report is not said as overdue",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "if (days > 0)",
+        "replace": "if (days > 99)"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1854-old-term-name",
+    "why": "(#1854) the leads' share term goes back to Biggest share",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "term: \"Site with the most submissions\",",
+        "replace": "term: \"Biggest share\","
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1855-not-yet-cells-kept",
+    "why": "(#1855) the blank step cells keep 'not yet collected' on /how",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const blank = (x: string): string => (noNight && x === NOT_YET ? \"\" : x);",
+        "replace": "const blank = (x: string): string => x;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1855-page-line-dropped",
+    "why": "(#1855) /how no longer says once that no night is recorded",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/how/+page.svelte",
+        "find": "<p>The nightly has not recorded a night yet, so the figures that come from it are blank.</p>",
+        "replace": "<p></p>"
+      }
+    ],
+    "test": "cockpit/tests/how/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1856-outcome-repeated-in-last-finished",
+    "why": "(#1856) the outcome is repeated in the last-finished cell",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "`on the night of ${nightLabel(lastRun.night)}`,",
+        "replace": "`on the night of ${nightLabel(lastRun.night)} (ran to the end)`,"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1857-per-site-heading-without-all-time",
+    "why": "(#1857) the per-site heading drops 'all time'",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "<h3 data-term=\"Per site\">Per site, all time</h3>",
+        "replace": "<h3 data-term=\"Per site\">Per site</h3>"
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1859-one-night-counted-not-named",
+    "why": "(#1859) a single missing night is counted, not named",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "? `the night of ${nightLabel(missingNight)} not recorded${newestSaid}`",
+        "replace": "? `${count(missing, \"night\", \"nights\")} not recorded${newestSaid}`"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1860-status-line-ignores-reads",
+    "why": "(#1860) the status line does not change when the reports read fails",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "text: `Reports waiting for your yes: ${UNREADABLE}.`,",
+        "replace": "text: \"Reports waiting for your yes: 0.\","
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-number-typed-in-alt",
+    "why": "(#1861) a number typed into an alt attribute is not caught",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "<h2 id=\"ov-leads\">Leads</h2>",
+        "replace": "<h2 id=\"ov-leads\" alt=\"30 nights\">Leads</h2>"
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1862-notes-joined-with-comma",
+    "why": "(#1862) the reliability notes are joined with a comma",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "notes.join(\"; \")",
+        "replace": "notes.join(\", \")"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1863-vuln-fallback-text",
+    "why": "Unreachable through overviewFromSnapshot: a card item or a held item always exists whenever the site has an open vuln and a fresh audit (probed with ten fixtures: digest empty, no key, no firstFlaggedAt, escalated, waiting, stale). The branch needs item and held both undefined, which the markWaiting/heldVuln pair never leaves together.",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "return `no alert is open for ${n === 1 ? \"it\" : \"them\"}, so see the site's own page`;",
+        "replace": "return `no alert is open for it, so see the site's own page`;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "survives"
+  },
+  {
+    "id": "1907-singular-watch-wording",
+    "why": "(#1907) the singular Watch wording says 'they'",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "so ${it} on Watch; the weekly refresh keeps trying",
+        "replace": "so ${them} on Watch; the weekly refresh keeps trying"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2056-ladder-ok-names-overview-only-section",
+    "why": "(#2056) the OK ladder line drops the overview pointer",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "listed on the overview under Open now",
+        "replace": "listed under Open now"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2068-launching-clause-singular-plural",
+    "why": "(#2068) the launching clauses lose their plural (launchingClauses now carries the count)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "words: [\"launching site\", \"launching sites\"]",
+        "replace": "words: [\"launching site\", \"launching site\"]"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2449-tile-context-drops-nightly",
+    "why": "(#2449) the engaged visits tile stops saying our nightly is included",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "asOfClause(visits.value.night, expected)} · our nightly included`",
+        "replace": "asOfClause(visits.value.night, expected)}`"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2449-how-entry-drops-nightly",
+    "why": "(#2449) the Engaged visits entry stops saying our nightly is included",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "Our own nightly's visits are included. ",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  }
+]

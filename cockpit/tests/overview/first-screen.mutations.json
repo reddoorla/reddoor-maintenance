@@ -598,19 +598,6 @@
     "expect": "red"
   },
   {
-    "id": "47-the-launching-note-joins-its-levels-with-a-comma",
-    "why": "The launching note joins its levels with a comma",
-    "edits": [
-      {
-        "file": "cockpit/src/lib/overview/view.ts",
-        "find": ".join(\" and \")",
-        "replace": ".join(\", \")"
-      }
-    ],
-    "test": ["cockpit/tests/overview/view.ssr.test.ts", "cockpit/tests/overview/page.ssr.test.ts"],
-    "expect": "red"
-  },
-  {
     "id": "48-how-drops-each-step-s-last-finished",
     "why": "/how drops each step's last finished",
     "edits": [
