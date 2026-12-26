@@ -1173,7 +1173,23 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
     }
   });
 
-  it("each traffic summary in full (PR 7b review round 2, T2 and T3): the four round-1 fixtures, and one whose lag band has one day on the axis", () => {
+  it("each traffic summary names the partial day, not the axis's last, when a newer night has no traffic", () => {
+    // A row for Oct 27, a night past the one expected by now, moves the axis's end; the series
+    // is still Oct 26's.
+    const ahead = trendsFromDaily(
+      run("2026-10-27", 32, (d) => (d === N ? { traffic: traffic(trafficBlock(N)) } : {})),
+      NOW,
+    );
+    expect(TF(ahead, DAYS.visits).nights.at(-1)).toBe("Oct 27");
+    expect(TF(ahead, DAYS.visits).summary.endsWith("Oct 26 is still being counted.")).toBe(true);
+    expect(
+      TF(ahead, DAYS.clicks).summary.endsWith(
+        "Google has no data yet for 3 days, Oct 24 to Oct 26.",
+      ),
+    ).toBe(true);
+  });
+
+  it("each traffic summary in full (PR 7b review round 2, T2 and T3): the four round-1 fixtures, and one on the axis's first day", () => {
     const summaries = (x: ReturnType<typeof trendsFromDaily>) =>
       [DAYS.visits, DAYS.searchTimes, DAYS.clicks].map((i) => TF(x, i).summary);
     // (a) the standard fixture.
@@ -1223,9 +1239,8 @@ describe("P1-87 PR 7b: 31 nights and the three traffic charts", () => {
       "Times shown in Google: no day drawn. 31 days have no point; the table gives why.",
       "Clicks through from Google: no day drawn. 31 days have no point; the table gives why.",
     ]);
-    // (e) the series on Sep 26, the axis's first day: its search lag band is that one day, so
-    // the summary's one-day form is "Google has no data yet for Sep 26." The visits line keeps
-    // "55 on each of the 1 day drawn", the wording the round-2 review filed as not folded.
+    // (e) the series on Sep 26, the axis's first day: one day of visits drawn (#2143), and no
+    // lag day, since the series is old (#2141).
     expect(
       summaries(
         trendsFromDaily(

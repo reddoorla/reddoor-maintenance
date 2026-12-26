@@ -287,6 +287,7 @@ describe("the overview's stylesheet (T5)", () => {
     expect(block(".ov-seg.ok")).toMatch(/border:\s*0;\s*border-top:\s*2\.25rem solid/);
     expect(block(".ov-seg.watch")).toMatch(/border-style:\s*dashed/);
     expect(block(".ov-seg.attention")).toMatch(/border-style:\s*dotted/);
+    expect(block(".ov-seg.broken")).toMatch(/border-style:\s*solid/);
     expect(block(".ov-seg.broken")).toMatch(/outline:\s*2px solid;\s*outline-offset:\s*-6px/);
     expect(block(".ov-status-mark")).toMatch(/border:\s*0\.3em solid currentColor/);
     expect(block(".ov-seg.broken")).not.toMatch(/border-width:\s*6px/);

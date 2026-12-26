@@ -1946,9 +1946,9 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
     };
     const lagSaid = (slots: TrafficSlot[]) => {
       const lagDays = days.filter((_, i) => slots[i]!.lag).map(nightLabel);
-      if (lagDays.length === 0) return null;
-      return lagDays.length === 1
-        ? `Google has no data yet for ${lagDays[0]}.`
+      // Never one day: only a current series has lag days, and it has all three (#2141).
+      return lagDays.length === 0
+        ? null
         : `Google has no data yet for ${lagDays.length} days, ${lagDays[0]} to ${lagDays.at(-1)}.`;
     };
     return [

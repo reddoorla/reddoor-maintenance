@@ -943,7 +943,7 @@
   },
   {
     "id": "74-forced-broken-not-double",
-    "why": "Under forced colours broken is not drawn double (round 3, a11y M1)",
+    "why": "Under forced colours broken goes back to a double border, not a solid one with an inner outline (#2064)",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
