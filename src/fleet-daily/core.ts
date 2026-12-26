@@ -147,13 +147,15 @@ export function mergeOnlySteps(
   log: ConductorLog,
   run: { id: number; startedAt: string },
 ): FleetDailyCounts {
-  // A step the guard skipped did not run; a dispatch that failed ran nothing either,
-  // so it never overwrites a result the night already holds.
-  const ran = Object.entries(log.steps).filter(
-    ([f, s]) =>
-      s.outcome !== "skipped" &&
-      !(s.outcome === "failed" && target.steps[f] != null && target.steps[f]!.outcome !== "failed"),
-  );
+  // A step the guard skipped did not run; a dispatch that failed ran nothing either, and a
+  // step the run was cut off while running never overwrites a result the night already holds.
+  const ran = Object.entries(log.steps).filter(([f, s]) => {
+    if (s.outcome === "skipped") return false;
+    if (s.outcome === "failed" && target.steps[f] != null && target.steps[f]!.outcome !== "failed")
+      return false;
+    if (s.outcome === "running" && target.steps[f]?.outcome === "completed") return false;
+    return true;
+  });
   return {
     ...target,
     steps: { ...target.steps, ...Object.fromEntries(ran) },

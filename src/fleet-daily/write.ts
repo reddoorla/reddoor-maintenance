@@ -117,6 +117,13 @@ async function mergeInto(
   say: (line: string) => void,
 ): Promise<WriteOutcome> {
   let counts = mergeOnlySteps(target.counts, log, { id: i.run.id, startedAt: i.run.startedAt });
+  // A merge that lands no step changes nothing, so it writes nothing and reports nothing:
+  // the workflow's close step must not read a green run that changed nothing as a row.
+  if (counts.merges[counts.merges.length - 1]!.steps.length === 0)
+    return {
+      action: "none",
+      why: `run ${i.run.id} dispatched no step that changes night ${target.night}`,
+    };
   const since = target.counts.run.startedAt;
   const keep = <T>(fresh: Measured<T>, stored: Measured<T>): Measured<T> =>
     fresh.value === null ? stored : fresh;
@@ -182,7 +189,10 @@ export async function writeFleetDaily(i: WriteInputs): Promise<WriteOutcome> {
     // Read directly: a night older than the recent rows is still the same night.
     const same = await readRow(i.db, night);
     const later = rows.some((r) => r.night > night);
-    if (same && (skipped > 0 || later)) return mergeInto(i, rows, same, log, say);
+    // A run cut before its summary cannot say what it skipped, so a night that has a row is
+    // always merged into, never replaced by the cut run's nulls.
+    if (same && (skipped > 0 || later || log.summary === null))
+      return mergeInto(i, rows, same, log, say);
     // No row, and a later night is already written (a failed write re-run days on):
     // every window, stamp and list now belongs to later nights, so nothing written now
     // could be this night's. The night stays a gap, which trends read as missing.

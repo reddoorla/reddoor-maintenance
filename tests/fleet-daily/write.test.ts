@@ -1248,3 +1248,91 @@ describe("the step output the row-failure issue's close step reads", () => {
     );
   });
 });
+
+/** Review round 1: a run cut before its summary never replaces a night's row, and a step it
+ *  only started never overwrites a finished one. */
+describe("a run cut before its summary", () => {
+  const CUT = {
+    ...NIGHT_RUN,
+    id: 9020,
+    attempt: 1,
+    createdAt: "2026-10-26T08:40:41Z",
+    startedAt: "2026-10-26T08:40:45Z",
+  };
+  const planOnly = `${ts}##[group]Run node scripts/nightly-conductor.mjs --ref main\n${ts}NIGHTLY_CONDUCTOR_PLAN total=8`;
+
+  it("a full plan with only its plan line never replaces the night's row, and lands no step", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const before = (await only()).steps;
+    const out = await write(CUT, planOnly);
+    expect(out.action).toBe("none");
+    expect((await only()).steps).toEqual(before);
+  });
+
+  it("a --force run cut after one dispatch never overwrites a step the night finished", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const cut = withPlanOnlyDispatch();
+    const out = await write({ ...CUT, id: 9021 }, cut);
+    expect(out.action).toBe("none");
+    const c = await only();
+    expect(c.steps["fleet-db-backup.yml"]).toEqual({
+      outcome: "completed",
+      runId: 101,
+      conclusion: "success",
+    });
+    expect(c.steps["fleet-smoke.yml"]).toEqual({
+      outcome: "completed",
+      runId: 106,
+      conclusion: "failure",
+    });
+  });
+
+  it("an --only run cut after its plan line writes nothing", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const before = await rows();
+    const out = await write(
+      { ...CUT, id: 9022, createdAt: "2026-10-26T16:51:00Z", startedAt: "2026-10-26T16:51:05Z" },
+      `${ts}NIGHTLY_CONDUCTOR_PLAN total=1`,
+    );
+    expect(out.action).toBe("none");
+    expect(await rows()).toEqual(before);
+  });
+
+  it("a guard run cut after three skips writes nothing, and leaves the night as it was", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const before = await rows();
+    const cut = logOf(
+      [
+        "NIGHTLY_CONDUCTOR_PLAN total=8",
+        ...PLANNED.slice(0, 3).map(
+          (f, i) =>
+            `NIGHTLY ${f} skipped: run ${101 + i} (created 2026-10-26T06:07:13Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)`,
+        ),
+      ],
+      "",
+    ).replace(/\n[^\n]*NIGHTLY_CONDUCTOR_SUMMARY[^\n]*$/, "");
+    const out = await write(
+      {
+        ...CUT,
+        id: 9023,
+        event: "schedule",
+        createdAt: "2026-10-26T07:19:00Z",
+        startedAt: "2026-10-26T07:19:02Z",
+      },
+      cut,
+    );
+    expect(out.action).toBe("none");
+    expect(await rows()).toEqual(before);
+  });
+});
+
+/** FULL_LOG's first dispatch, then cut: the plan line, one dispatch, no conclusion, no summary. */
+function withPlanOnlyDispatch(): string {
+  return logOf(
+    [
+      "NIGHTLY_CONDUCTOR_PLAN total=8",
+      "NIGHTLY fleet-db-backup.yml dispatched run=501 at=2026-10-26T08:40:50Z",
+    ],
+    "",
+  ).replace(/\n[^\n]*NIGHTLY_CONDUCTOR_SUMMARY[^\n]*$/, "");
+}
