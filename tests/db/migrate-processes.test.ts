@@ -363,6 +363,7 @@ describe("runMigrations from several OS processes at once (#1674)", () => {
   it.each([
     ["file", 1],
     ["http", 0],
+    ["ws", 0],
   ])("a %s client is sent the lock-wait pragma %i time(s)", async (protocol, times) => {
     const real = createClient({ url: scratchUrl() });
     const { client, executed } = around(real, /$^/, async () => {});
