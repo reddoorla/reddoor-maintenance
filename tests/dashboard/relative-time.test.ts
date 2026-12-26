@@ -32,6 +32,16 @@ describe("relativeTimeFromNow", () => {
     expect(relativeTimeFromNow("2026-05-01T12:00:00Z", NOW)).toBe("3w ago");
   });
 
+  it("switches to months at 30 days, not at 4 weeks", () => {
+    const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+    expect(relativeTimeFromNow(ago(27), NOW)).toBe("3w ago");
+    expect(relativeTimeFromNow(ago(28), NOW)).toBe("4w ago");
+    expect(relativeTimeFromNow(ago(29), NOW)).toBe("4w ago");
+    expect(relativeTimeFromNow(ago(30), NOW)).toBe("1mo ago");
+    expect(relativeTimeFromNow(ago(59), NOW)).toBe("1mo ago");
+    expect(relativeTimeFromNow(ago(60), NOW)).toBe("2mo ago");
+  });
+
   it("returns 'Nmo ago' beyond 4 weeks", () => {
     expect(relativeTimeFromNow("2026-03-28T12:00:00Z", NOW)).toBe("2mo ago");
     expect(relativeTimeFromNow("2025-05-28T12:00:00Z", NOW)).toBe("12mo ago");
