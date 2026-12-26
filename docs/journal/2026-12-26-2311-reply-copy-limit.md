@@ -8,6 +8,6 @@ A site asks Prismic for the confirmation email's wording before it sends the vis
 
 **A false start.** The first red run never ended: the tests read a constant that did not exist yet, and a fake clock told to advance by `NaN` loops. With the constant in place and no limit, three tests failed for the right reason. They failed by timing out, which `mutate.mjs` rightly refuses to count, so the tests now ask for an answer within the limit and fail on that.
 
-**Where it is needed.** 21 site repos carry `reply-copy.ts`, all with the same lookup. The list is in the workspace's `briefs/2026-12-26-issue-cleanup/pkg-fleet-rollups.md`. GitHub's code search found only six of them, so the list comes from reading every repo's `main` and `staging`.
+**Where it is needed.** 21 site repos carry `reply-copy.ts`, all with the same lookup. The list is in the workspace's `briefs/2026-12-26-issue-cleanup/pkg-fleet-rollups.md`. GitHub's code search found only five of them, so the list comes from reading every repo's `main` and `staging`.
 
 Usage: see ledger, session_013FT5PFQzMXSQNJ3hqSWp1o
