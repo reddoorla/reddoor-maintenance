@@ -233,7 +233,26 @@ export interface PrFile {
 export function isTestFile(path: string): boolean;
 
 /** The test files a PR deletes, skips or weakens, each with why it was flagged. */
-export function testChangeFlags(files: PrFile[]): Array<{ file: string; reasons: string[] }>;
+/** One side of a test file's line states: how the line starts and ends, and where it is. */
+export interface LineState {
+  start: "code" | "comment" | "template";
+  end: "code" | "comment" | "template";
+  snapshot: boolean;
+  value: boolean;
+}
+/** A file's line states before and after the PR, for `testChangeFlags` (#1936). */
+export interface FileTexts {
+  before: LineState[];
+  after: LineState[];
+}
+export function testChangeFlags(
+  files: Array<PrFile & { texts?: FileTexts }>,
+): Array<{ file: string; reasons: string[] }>;
+/** The states each line of `text` starts and ends in, as the TypeScript parser reads it, or
+ *  `null` when the file does not parse cleanly. */
+export function lineStatesOf(text: string, fileName: string): Promise<LineState[] | null>;
+/** The text before the PR, rebuilt from its text after it and its patch, or `null`. */
+export function rebuildBefore(after: string, patch: string): string | null;
 
 /** The PR body's `Test changes:` section, or null when it has none. */
 export function testChangesSection(body: string | null | undefined): string | null;

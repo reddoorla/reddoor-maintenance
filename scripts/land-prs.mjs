@@ -1366,25 +1366,45 @@ function jsdocFirstLine(t) {
   return /^\*(\s|@|$)/.test(t) && !t.startsWith("*/") && !/[;{,]$/.test(t);
 }
 
-/** The hunks of a patch, each `{ jsdoc, lines }`: `lines` are `{ kind, text }` in order, `kind`
- *  being `" "`, `"-"` or `"+"` and `text` the line without it, and `jsdoc` is whether the
- *  hunk's first line is a JSDoc continuation (see `jsdocFirstLine`, round 5). Blank lines,
- *  `\` lines and any line of another kind are dropped (round 4). */
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
+/** The hunks of a patch, each `{ jsdoc, oldStart, oldCount, newStart, newCount, lines }`. `lines`
+ *  are `{ kind, text, oldNo, newNo }` in order: `kind` is `" "`, `"-"` or `"+"`, `text` the line
+ *  without it, and the numbers its line in the old and new file (absent on the side it is not
+ *  on). `jsdoc` is whether the hunk's first line is a JSDoc continuation (see `jsdocFirstLine`,
+ *  round 5). Blank lines, `\` lines and any line of another kind are dropped (round 4). */
 function hunksOf(patch) {
   const hunks = [];
   let hunk = null;
+  let header = null;
+  let oldNo = 0;
+  let newNo = 0;
   for (const raw of String(patch).split("\n")) {
     if (raw.startsWith("@@")) {
       hunk = null;
+      header = HUNK_HEADER.exec(raw);
+      oldNo = header ? Number(header[1]) : 0;
+      newNo = header ? Number(header[3]) : 0;
       continue;
     }
     if (raw === "" || raw.startsWith("\\") || !" -+".includes(raw[0])) continue;
+    const kind = raw[0];
     const text = raw.slice(1);
     if (hunk === null) {
-      hunk = { jsdoc: jsdocFirstLine(text.trim()), lines: [] };
+      hunk = {
+        jsdoc: jsdocFirstLine(text.trim()),
+        oldStart: oldNo,
+        oldCount: header?.[2] === undefined ? 1 : Number(header[2]),
+        newStart: newNo,
+        newCount: header?.[4] === undefined ? 1 : Number(header[4]),
+        lines: [],
+      };
       hunks.push(hunk);
     }
-    hunk.lines.push({ kind: raw[0], text });
+    const line = { kind, text };
+    if (kind !== "+") line.oldNo = oldNo++;
+    if (kind !== "-") line.newNo = newNo++;
+    hunk.lines.push(line);
   }
   return hunks;
 }
@@ -1531,53 +1551,279 @@ function renamedAway(before, after) {
   return `test file renamed to ${after}: say the runner still collects it`;
 }
 
-/** `GET pulls/N/files` → the flagged test files, `[{ file, reasons }]`, in the API's order.
+// ── exact line states (#1936) ───────────────────────────────────────────────────────────
+
+const LINE_STATE = ["code", "comment", "template"];
+const ASSERTION_START = new RegExp(`^(?:${ASSERTION.source})`);
+
+function scriptKindOf(ts, name) {
+  if (/\.[cm]?tsx$/i.test(name)) return ts.ScriptKind.TSX;
+  if (/\.[cm]?jsx$/i.test(name)) return ts.ScriptKind.JSX;
+  if (/\.[cm]?js$/i.test(name)) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
+}
+
+/** The state each line of `text` starts and ends in, as the TypeScript parser reads the file
+ *  (#1936): one `{ start, end, snapshot, value }` per line, `start` and `end` being `"code"`,
+ *  `"comment"` or `"template"`. `snapshot` is whether the line lies in the template argument of
+ *  `toMatchInlineSnapshot`; `value` whether it lies in an assertion call past the call's first
+ *  line, so it is a value the matcher checks however far the matcher is. `null` when the file
+ *  does not parse without a diagnostic, or TypeScript cannot be loaded: the caller then reads
+ *  the patch alone, as before. */
+export async function lineStatesOf(text, fileName) {
+  let ts;
+  try {
+    ts = (await import("typescript")).default;
+  } catch {
+    return null;
+  }
+  const sf = ts.createSourceFile(
+    fileName,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKindOf(ts, fileName),
+  );
+  if (!Array.isArray(sf.parseDiagnostics) || sf.parseDiagnostics.length > 0) return null;
+  const templates = new Set([
+    ts.SyntaxKind.NoSubstitutionTemplateLiteral,
+    ts.SyntaxKind.TemplateHead,
+    ts.SyntaxKind.TemplateMiddle,
+    ts.SyntaxKind.TemplateTail,
+  ]);
+  const lines = text.split("\n");
+  const starts = [];
+  for (let at = 0, k = 0; k < lines.length; k++) {
+    starts.push(at);
+    at += lines[k].length + 1;
+  }
+  const lineAt = (pos) => sf.getLineAndCharacterOfPosition(pos).line;
+  const cls = new Uint8Array(text.length); // 0 code, 1 comment, 2 template
+  const snapshot = new Array(lines.length).fill(false);
+  const value = new Array(lines.length).fill(false);
+  const visit = (node) => {
+    for (const c of node.getChildren(sf)) {
+      if (c.kind >= ts.SyntaxKind.FirstJSDocNode && c.kind <= ts.SyntaxKind.LastJSDocNode) continue;
+      for (const r of [
+        ...(ts.getLeadingCommentRanges(text, c.pos) ?? []),
+        ...(ts.getTrailingCommentRanges(text, c.end) ?? []),
+      ]) {
+        cls.fill(1, r.pos, r.end);
+      }
+      if (templates.has(c.kind)) cls.fill(2, c.getStart(sf), c.end);
+      if (ts.isCallExpression(c)) {
+        const from = c.getStart(sf);
+        const first = lineAt(from);
+        const last = lineAt(c.end);
+        if (last > first && ASSERTION_START.test(text.slice(from, from + 200))) {
+          for (let k = first + 1; k <= last; k++) value[k] = true;
+        }
+        const arg = c.arguments[0];
+        if (
+          ts.isPropertyAccessExpression(c.expression) &&
+          c.expression.name.text === "toMatchInlineSnapshot" &&
+          arg &&
+          templates.has(arg.kind)
+        ) {
+          for (let k = lineAt(arg.getStart(sf)); k <= lineAt(arg.end); k++) snapshot[k] = true;
+        }
+      }
+      visit(c);
+    }
+  };
+  visit(sf);
+  return lines.map((_, k) => {
+    const from = starts[k];
+    const to = from + lines[k].length;
+    const start = k === 0 ? 0 : cls[from - 1];
+    const end = to < text.length ? cls[to] : cls[Math.max(0, text.length - 1)];
+    return {
+      start: LINE_STATE[start],
+      end: LINE_STATE[end],
+      snapshot: snapshot[k],
+      value: value[k],
+    };
+  });
+}
+
+/** The text a file had before the PR, rebuilt from its text after it (`after`, read at the head)
+ *  and its patch, or `null` when a context or an added line of the patch is not in `after` where
+ *  the patch puts it (#1936). A line number the hunk header gives must also come out right. */
+export function rebuildBefore(after, patch) {
+  const lines = String(after).split("\n");
+  const out = [];
+  let next = 0;
+  for (const h of hunksOf(patch)) {
+    const newIdx = h.newCount === 0 ? h.newStart : h.newStart - 1;
+    if (newIdx < next) return null;
+    while (next < newIdx) out.push(lines[next++]);
+    const oldIdx = h.oldCount === 0 ? h.oldStart : h.oldStart - 1;
+    if (out.length !== oldIdx) return null;
+    const at = next;
+    for (const l of h.lines) {
+      if (l.kind === "-") {
+        out.push(l.text);
+        continue;
+      }
+      if (lines[next] !== l.text) return null;
+      if (l.kind === " ") out.push(l.text);
+      next++;
+    }
+    if (next - at !== h.newCount) return null;
+  }
+  while (next < lines.length) out.push(lines[next++]);
+  return out.join("\n");
+}
+
+/** The exact states a file's `texts` input gives for `hunks`, or `null` when there is no input,
+ *  or it does not cover every line the patch names. `texts` is `{ before, after }`, each the
+ *  `lineStatesOf` result for that side's text. */
+function exactStates(f, hunks) {
+  const t = f?.texts;
+  if (!t || !Array.isArray(t.before) || !Array.isArray(t.after)) return null;
+  for (const h of hunks) {
+    for (const l of h.lines) {
+      if (l.oldNo !== undefined && !t.before[l.oldNo - 1]) return null;
+      if (l.newNo !== undefined && !t.after[l.newNo - 1]) return null;
+    }
+  }
+  return t;
+}
+
+/** A line that starts and ends inside one block comment or one template literal, and is not
+ *  an inline snapshot's value (which a re-added copy does re-add). */
+const exactValue = (s) => s.value || s.snapshot;
+
+const exactlyWholly = (s) => s.start === s.end && s.start !== "code" && !s.snapshot;
+
+/** The block-comment shifts of a patch read from exact states: the same three lists as
+ *  `blockCommentShifts`, but one reading per hunk, from the line states of the file as it is. */
+function exactShifts(hunks, t) {
+  const wrapped = [];
+  const commented = [];
+  const dead = [];
+  for (const h of hunks) {
+    let done = false;
+    for (const l of h.lines) {
+      const o = l.oldNo === undefined ? null : t.before[l.oldNo - 1];
+      const n = l.newNo === undefined ? null : t.after[l.newNo - 1];
+      const text = l.text.trim();
+      if (l.kind === " ") {
+        if (
+          !done &&
+          n.start === "comment" &&
+          o.start !== "comment" &&
+          text !== "" &&
+          !text.startsWith("*/")
+        ) {
+          wrapped.push(text);
+          done = true;
+        }
+      } else if (l.kind === "+") {
+        if (exactlyWholly(n)) commented.push(text);
+      } else if (exactlyWholly(o)) {
+        dead.push(text);
+      }
+    }
+  }
+  return { wrapped, commented, dead };
+}
+
+/** The reasons a runner config's patch gives (#1822). A removed line that is re-added counts as
+ *  unchanged only when both sit in one run of changed lines, with no context line between them (a
+ *  re-indent). Re-added in another run it is moved; a line with no counterpart is changed. A line
+ *  with no code on it is not read. */
+function configReasons(patch) {
+  const runs = [];
+  let run = null;
+  for (const raw of String(patch).split("\n")) {
+    if (raw.startsWith("@@")) {
+      run = null;
+      continue;
+    }
+    if (raw.startsWith("\\") || raw === "" || !" -+".includes(raw[0])) continue;
+    if (raw[0] === " ") {
+      run = null;
+      continue;
+    }
+    if (run === null) {
+      run = { removed: [], added: [] };
+      runs.push(run);
+    }
+    const t = raw.slice(1).trim();
+    if (codeOf(t).code !== "") (raw[0] === "-" ? run.removed : run.added).push(t);
+  }
+  const leftRemoved = [];
+  const leftAdded = [];
+  for (const r of runs) {
+    const addedCounts = lineCounts(r.added);
+    for (const t of r.removed) if (!takeOne(addedCounts, t)) leftRemoved.push(t);
+    const removedCounts = lineCounts(r.removed);
+    for (const t of r.added) if (!takeOne(removedCounts, t)) leftAdded.push(t);
+  }
+  const unmatched = lineCounts(leftAdded);
+  const reasons = [];
+  for (const t of leftRemoved) {
+    if (takeOne(unmatched, t)) reasons.push(`test runner config line moved: ${t}`);
+    else reasons.push(`test runner config changed: -${t}`);
+  }
+  for (const t of leftAdded) {
+    if (takeOne(unmatched, t)) reasons.push(`test runner config changed: +${t}`);
+  }
+  return reasons;
+}
+
+/** Each changed test file with its exact line states (`texts`), read from the head: the head text
+ *  is read once, the old text is rebuilt from it and the patch (`rebuildBefore`), and both are
+ *  parsed (`lineStatesOf`). A file the PR added has no old text. Any step that fails leaves the
+ *  file without `texts`, so it is read from its patch alone, as on `main`. */
+async function withLineStates(ctx, sha, files) {
+  const out = [];
+  for (const f of files) {
+    const name = String(f?.filename ?? "");
+    const hunks = typeof f?.patch === "string" ? hunksOf(f.patch) : [];
+    if (!isTestCode(name) || f.status === "removed" || hunks.length === 0) {
+      out.push(f);
+      continue;
+    }
+    const after = await headText(ctx, sha, name);
+    const before =
+      after === null ? null : f.status === "added" ? "" : rebuildBefore(after, f.patch);
+    const states =
+      before === null
+        ? null
+        : await Promise.all([lineStatesOf(before, name), lineStatesOf(after, name)]);
+    out.push(states?.every(Boolean) ? { ...f, texts: { before: states[0], after: states[1] } } : f);
+  }
+  return out;
+}
+
+/** The text of a file at `sha`, or `null` when GitHub does not give it as base64 text. */
+async function headText(ctx, sha, path) {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  const r = await api(ctx, `contents/${encoded}?ref=${sha}`);
+  if (r.code !== 0) return null;
+  const body = parseJson(r.stdout);
+  if (body?.encoding !== "base64" || typeof body.content !== "string") return null;
+  return Buffer.from(body.content, "base64").toString("utf8");
+}
+
+/** The flagged test files of a PR's files, `[{ file, reasons }]`, in the API's order.
  *
- *  Flagged: a test file deleted or renamed (see `renamedAway`); a removed line holding an
- *  assertion call (see `ASSERTION`), or an assertion's matcher on a line of its own (see
- *  `MATCHER_LINE`), that is not added back, re-indented or moved, as many
- *  times as it was removed, in the same file (so `toBe(3)` → `toBe(4)` is flagged, a moved
- *  assertion is not); an added skip (see `SKIP`) that was not there before; a changed line
- *  too long to scan; and a changed test file whose patch GitHub left out (it does for a
- *  large diff), because nothing here can read it. Only a line's code counts: a
- *  commented-out call is neither (see `codeOf`). A renamed skip is flagged as an added skip.
- *  The first non-blank context line of each hunk that the PR's change puts inside a block comment
- *  is flagged (#1617; round 4: a blank one is not), once for each reading of the hunk (see below),
- *  so a hunk read two ways can flag two lines. A hunk starts inside a block comment only when
- *  its first line is a JSDoc continuation (`*`, as `jsdocFirstLine` reads it, round 5); it is also
- *  read as starting inside one when it removes a line that is `*\/` alone where its old side reads
- *  as code and adds a line that is `*\/` alone below it (`closerMovedDown`, #1946), and then both readings count (see `hunkShifts`); otherwise
- *  a comment opened above a hunk is not seen, nor is a closer with text before it moved down out
- *  of one. An added line wholly inside a block comment or a template literal does not re-add a
- *  removed assertion, and a removed line wholly inside one does not back an added skip (see
- *  `blockCommentShifts`, #1941).
+ *  Flagged: a test file deleted or renamed (see `renamedAway`); a removed assertion, or an
+ *  assertion's matcher on its own line, not added back (re-indented or moved counts as added
+ *  back), as many times as it was removed in the same file; an added skip or `.only` (see
+ *  `SKIP`, `ONLY`) not backed by a removed line; a changed line too long to scan; a changed test
+ *  file whose patch GitHub left out; a runner config line changed, or moved to another run of
+ *  changed lines (`configReasons`).
  *
- *  Never looser than `main` (#1998 round 6): each of those rules only takes credit away (an added
- *  line stops re-adding, a removed line stops backing a skip) or adds a wrap, so no input gets
- *  fewer reasons than `main` gives it. The price is false flags, each costing the author one line
- *  under Test changes. They need a block comment or a template literal that the patch alone can
- *  misread or that holds test code:
- *  - a hunk that starts on a line beginning with `*` is taken to start inside a JSDoc block, so a
- *    Markdown bullet inside a template literal there makes the lines below it text: an added line
- *    there re-adds nothing, and a skip moved there is an added skip;
- *  - a hunk that starts inside a multi-line template literal is read as code, so a glob such as
- *    `src/*` added there can be flagged as a wrap, and the template's closing backtick (or a
- *    code fence added to it) reads as an opener, so the code below it is template text: an
- *    assertion moved, re-indented or edited below an inline snapshot or a `test.each` table
- *    that closes within the hunk's context is flagged as not re-added, and a skip moved there
- *    as added (#1998 round 6);
- *  - a lone backtick read as code opens a template that runs to the end of the hunk, with the
- *    same effect on the lines below it: a backtick inside a regex literal anywhere but right
- *    after its opening `/` (`/[`'"]/`), or an odd backtick (a Markdown fence) in a comment whose
- *    hunk starts on a line `jsdocFirstLine` does not take as JSDoc (#1998 round 7);
- *  - text moved within text: a template literal or a comment holding a test or a skip, moved or
- *    re-indented, is flagged as a lost assertion or an added skip. Telling that from an assertion
- *    taken out of code and parked in a string needs the file's full text; pairing the two copies
- *    from the patch alone let a commented-out assertion through in rounds 3 to 5 of #1998;
- *  - a lone `*\/` removed from a commented-out test put back into use reads as moved down when a
- *    JSDoc is added lower in the same hunk, whose own `*\/` stands in for the re-added closer
- *    (#1998 round 3), and a lone `*\/` moved down inside a template fixture whose comment opened
- *    above the hunk reads the same way (round 4): the line it passes over is flagged as wrapped. */
+ *  Block comments and template literals are read from `f.texts` when the gate has it: `{ before,
+ *  after }`, each the `lineStatesOf` result for that side. Then a line is text exactly where the
+ *  parser reads it, and a value is a line of an assertion call past its first line, or of an
+ *  inline snapshot. Without `texts`, or when it does not cover the patch, the patch alone is
+ *  read, from a guess at each hunk's start state; that guess flags a Markdown bullet or a glob in a
+ *  template literal, and misses a closer moved down past text. Only a line that is code counts.
+ *  `checkTestChanges` gives each changed test file its `texts` (`withLineStates`, #1936). */
 export function testChangeFlags(files) {
   const out = [];
   for (const f of Array.isArray(files) ? files : []) {
@@ -1607,20 +1853,9 @@ export function testChangeFlags(files) {
     if (config) {
       // Any changed line: an include or exclude is often a multi-line array, and
       // Playwright's grep and grepInvert pick tests too, so no keyword list is safe.
-      const { removed, added } = patchLines(f.patch);
-      const addedLeft = lineCounts(added.map(matchKey));
-      const removedLeft = lineCounts(removed.map(matchKey));
-      const changed = [
-        ...removed
-          .filter((t) => codeOf(t).code !== "" && !takeOne(addedLeft, matchKey(t)))
-          .map((t) => `-${t}`),
-        ...added
-          .filter((t) => codeOf(t).code !== "" && !takeOne(removedLeft, matchKey(t)))
-          .map((t) => `+${t}`),
-      ];
       const reasons = [
         ...(f?.status === "renamed" ? [`test runner config renamed from ${before}`] : []),
-        ...changed.map((t) => `test runner config changed: ${t}`),
+        ...configReasons(f.patch),
       ];
       if (reasons.length > 0) out.push({ file: name, reasons });
       continue;
@@ -1643,8 +1878,11 @@ export function testChangeFlags(files) {
     const { removed, added } = patchLines(f.patch);
     const addedLeft = lineCounts(added.map(matchKey));
     const removedLeft = lineCounts(removed.map(matchKey));
-    const valueLeft = lineCounts(valueLines(f.patch));
-    const shifts = blockCommentShifts(f.patch);
+    const hunks = hunksOf(f.patch);
+    const oldNos = hunks.flatMap((h) => h.lines.filter((l) => l.kind === "-").map((l) => l.oldNo));
+    const exact = oldNos.length === removed.length ? exactStates(f, hunks) : null;
+    const valueLeft = exact ? null : lineCounts(valueLines(f.patch));
+    const shifts = exact ? exactShifts(hunks, exact) : blockCommentShifts(f.patch);
     // An added line wholly inside a block comment or a template literal re-adds nothing (#1941
     // item 2). A removed line wholly inside one backs no added skip or .only (#1941 item 1), and
     // that is all it does: it stays in `removedLeft`, and a removed assertion is judged against
@@ -1655,14 +1893,16 @@ export function testChangeFlags(files) {
     for (const d of shifts.dead) takeOne(liveLeft, matchKey(d));
     const reasons = away ? [away] : [];
     const tooLong = (t) => `a changed line of ${t.length} characters, too long to scan: read it`;
-    for (const t of removed) {
+    for (const [i, t] of removed.entries()) {
       if (t.length > MAX_LINE) {
         if (!takeOne(addedLeft, matchKey(t))) reasons.push(tooLong(t));
         continue;
       }
       const assertion =
         hasCall(t, ASSERTION, withoutGenerics) || hasCall(t, MATCHER_LINE, withoutGenerics);
-      if (!takeOne(valueLeft, t) && !assertion) continue;
+      // Exact: a value is a line of an assertion call past its first line, or an inline snapshot's.
+      const value = exact ? exactValue(exact.before[oldNos[i] - 1]) : takeOne(valueLeft, t);
+      if (!value && !assertion) continue;
       if (!takeOne(addedLeft, matchKey(t))) reasons.push(`removed assertion not re-added: ${t}`);
     }
     for (const t of added) {
@@ -1873,7 +2113,8 @@ async function prFiles(ctx, n, changedFiles) {
  *  `pr.body` names every flagged file. Returns the flags' key, so the second check can
  *  print the list only when it changed. */
 async function checkTestChanges(ctx, n, pr, { seen = null, at = "" } = {}) {
-  const flags = testChangeFlags(await prFiles(ctx, n, pr.changedFiles));
+  const files = await withLineStates(ctx, pr.headRefOid, await prFiles(ctx, n, pr.changedFiles));
+  const flags = testChangeFlags(files);
   const key = JSON.stringify(flags);
   if (key !== seen) {
     for (const f of flags) {

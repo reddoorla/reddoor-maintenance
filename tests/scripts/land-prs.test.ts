@@ -20,6 +20,8 @@ import {
   unmetRequiredChecks,
   isTestFile,
   testChangeFlags,
+  lineStatesOf,
+  rebuildBefore,
   testChangesSection,
   unnamedTestChanges,
   type RunResult,
@@ -224,6 +226,8 @@ const methodRoutes: Route[] = [
   [BRANCH(ANY_BRANCH), [CLASSIC_OFF]],
   [FILES(), [ok("[]")]],
   [COMPARE(ANY_BRANCH, SHA), [compared("identical")]],
+  // A test file's head text, unless a test gives one: without it the gate reads the patch alone.
+  [new RegExp(`^gh api ${P}/contents/`), [httpError(404, "Not Found")]],
 ];
 
 // What Netlify posts on this repo's heads, about 2 s before Actions registers `build`
@@ -4128,6 +4132,195 @@ describe("land-prs: test changes", () => {
  * that exists has concluded" as passed. It now also waits for every context the base's
  * `required_status_checks` rule names.
  */
+describe("land-prs: exact line states of a test file (#1936, #2004, #1822)", () => {
+  const T = "tests/scripts/thing.test.ts";
+  const file = (patch: string, texts?: { before: unknown; after: unknown }): PrFile =>
+    ({
+      filename: T,
+      status: "modified",
+      changes: 2,
+      patch,
+      ...(texts === undefined ? {} : { texts }),
+    }) as unknown as PrFile;
+  // The file's text before and after, read by the parser, as the gate gives them.
+  const exact = async (before: string, after: string, patch: string) =>
+    file(patch, { before: await lineStatesOf(before, T), after: await lineStatesOf(after, T) });
+  const reasonsOf = (f: PrFile) => testChangeFlags([f]).flatMap((x) => x.reasons);
+
+  it("a bullet and a glob inside a template literal raise nothing, from the file's real states (#1936)", async () => {
+    // A Markdown bullet opens no JSDoc, and a glob in a template is text, not a comment.
+    const bullet = await exact(
+      [
+        "const out = 'x';",
+        "const md = `# Heading",
+        "",
+        "* item one",
+        "* item two",
+        "`;",
+        "expect(render(md)).toBe(out);",
+      ].join("\n"),
+      [
+        "const out = 'x';",
+        "const md = `# Heading",
+        "",
+        "* item one",
+        "* item two",
+        "`;",
+        "  expect(render(md)).toBe(out);",
+      ].join("\n"),
+      "@@ -5,3 +5,3 @@\n * item two\n `;\n-expect(render(md)).toBe(out);\n+  expect(render(md)).toBe(out);\n",
+    );
+    expect(reasonsOf(bullet)).toEqual([]);
+    // Without the file's states the guess reads the hunk as JSDoc, and flags the re-indent.
+    expect(reasonsOf(file(bullet.patch!))).toEqual([
+      "removed assertion not re-added: expect(render(md)).toBe(out);",
+    ]);
+    // The hunk starts inside the template, so the guess reads it as code.
+    const glob = await exact(
+      ["const md = `", "Run the linter on", "every file", "and report.", "`;"].join("\n"),
+      ["const md = `", "Run the linter on", "src/* files", "and report.", "`;"].join("\n"),
+      "@@ -2,4 +2,4 @@\n Run the linter on\n-every file\n+src/* files\n and report.\n `;\n",
+    );
+    expect(reasonsOf(glob)).toEqual([]);
+    expect(reasonsOf(file(glob.patch!))).toEqual([
+      "existing line now inside a block comment: and report.",
+    ]);
+  });
+
+  it("a closer moved down, with text on its added line, wraps the line it now hides (#2004)", async () => {
+    for (const closer of ["end of notes */", "**/", "// end */"]) {
+      const f = await exact(
+        ["/* notes", "more notes text", "*/", "const a = 1;"].join("\n"),
+        ["/* notes", "more notes text", "const a = 1;", closer].join("\n"),
+        `@@ -2,3 +2,3 @@\n more notes text\n-*/\n const a = 1;\n+${closer}\n`,
+      );
+      expect(reasonsOf(f), closer).toEqual([
+        "existing line now inside a block comment: const a = 1;",
+      ]);
+      // The guess reads the same hunk as code, as on main: nothing is seen.
+      expect(reasonsOf(file(f.patch!)), closer).toEqual([]);
+    }
+  });
+
+  it("a removed line inside an inline snapshot is a value, flagged when not re-added (#1822)", async () => {
+    const gone = await exact(
+      ["expect(out).toMatchInlineSnapshot(`", '  "alpha"', "`);"].join("\n"),
+      ["expect(out).toMatchInlineSnapshot(`", '  "beta"', "`);"].join("\n"),
+      '@@ -1,3 +1,3 @@\n expect(out).toMatchInlineSnapshot(`\n-  "alpha"\n+  "beta"\n `);\n',
+    );
+    expect(reasonsOf(gone)).toEqual(['removed assertion not re-added: "alpha"']);
+    expect(reasonsOf(file(gone.patch!))).toEqual([]);
+    // Re-indented, it is re-added: an inline snapshot's text is the same text.
+    const reindented = await exact(
+      ["expect(out).toMatchInlineSnapshot(`", '  "alpha"', "`);"].join("\n"),
+      ["expect(out).toMatchInlineSnapshot(`", '    "alpha"', "`);"].join("\n"),
+      '@@ -1,3 +1,3 @@\n expect(out).toMatchInlineSnapshot(`\n-  "alpha"\n+    "alpha"\n `);\n',
+    );
+    expect(reasonsOf(reindented)).toEqual([]);
+  });
+
+  it("a value whose matcher is more than three lines below it is flagged (#1822)", async () => {
+    // The matcher line is outside the patch's three context lines, so the guess never sees it.
+    const far = await exact(
+      [
+        "expect(",
+        "  first,",
+        "  second,",
+        "  third,",
+        "  fourth,",
+        "  fifth",
+        ").toBe(value);",
+      ].join("\n"),
+      [
+        "expect(",
+        "  first2,",
+        "  second,",
+        "  third,",
+        "  fourth,",
+        "  fifth",
+        ").toBe(value);",
+      ].join("\n"),
+      "@@ -1,5 +1,5 @@\n expect(\n-  first,\n+  first2,\n   second,\n   third,\n   fourth,\n",
+    );
+    expect(reasonsOf(far)).toEqual(["removed assertion not re-added: first,"]);
+    expect(reasonsOf(file(far.patch!))).toEqual([]);
+  });
+
+  it("a state input that does not parse, or that cannot be rebuilt, is not used", async () => {
+    // Unterminated template: a parse diagnostic, so there are no states at all.
+    expect(await lineStatesOf("const a = `x\nit.skip('a', () => {});", T)).toBeNull();
+    expect(await lineStatesOf("const a = 1;\n", T)).not.toBeNull();
+    const after = ["const out = 1;", "expect(out).toBe(2);"].join("\n");
+    const patch =
+      "@@ -1,2 +1,2 @@\n const out = 1;\n-expect(out).toBe(1);\n+expect(out).toBe(2);\n";
+    expect(rebuildBefore(after, patch)).toBe(["const out = 1;", "expect(out).toBe(1);"].join("\n"));
+    // A context line the head text does not have: the old text cannot be rebuilt.
+    expect(rebuildBefore(after, patch.replace("const out = 1;", "const out = 9;"))).toBeNull();
+    // A hunk header that does not line up with the text: also not rebuilt.
+    expect(rebuildBefore(after, patch.replace("@@ -1,2 +1,2 @@", "@@ -3,2 +3,2 @@"))).toBeNull();
+  });
+
+  it("the gate reads a test file's head text, and a file it cannot read is read from its patch", async () => {
+    const after = ["const md = `", "Run the linter on", "src/* files", "and report.", "`;"].join(
+      "\n",
+    );
+    const patch =
+      "@@ -2,4 +2,4 @@\n Run the linter on\n-every file\n+src/* files\n and report.\n `;\n";
+    const f = file(patch);
+    const files = (...fs: PrFile[]): RunResult => ok(JSON.stringify(fs));
+    const contents = (text: string) =>
+      ok(JSON.stringify({ encoding: "base64", content: Buffer.from(text).toString("base64") }));
+    const CONTENTS = new RegExp(`^gh api ${P}/contents/`);
+    const through = (route: RunResult): Route[] => [
+      [VIEW(5), [view(), view(), merged()]],
+      [FILES(5), [files(f)]],
+      [CONTENTS, [route]],
+      ...green,
+      ...landed(),
+    ];
+    const read = await land([5], through(contents(after)));
+    expect(read.code).toBe(0);
+    expect(read.lines.some((l) => l.startsWith("LAND #5 test change: "))).toBe(false);
+    const unread = await land([5], through(httpError(404, "Not Found")));
+    expect(unread.code).toBe(1);
+    expect(unread.lines).toContain(
+      "LAND #5 test change: tests/scripts/thing.test.ts: existing line now inside a block comment: and report.",
+    );
+  });
+});
+
+describe("land-prs: runner config lines and fit.each (#1822)", () => {
+  const CONFIG = "vitest.config.ts";
+  const config = (patch: string): string[] =>
+    testChangeFlags([{ filename: CONFIG, status: "modified", patch } as PrFile]).flatMap(
+      (x) => x.reasons,
+    );
+
+  it("an exclude moved to another project is flagged; one re-indented in place is not", () => {
+    expect(
+      config(
+        '@@ -1,5 +1,5 @@\n export default {\n-  exclude: ["a"],\n   name: "two",\n+  exclude: ["a"],\n }',
+      ),
+    ).toEqual(['test runner config line moved: exclude: ["a"],']);
+    expect(
+      config('@@ -1,3 +1,3 @@\n export default {\n-  exclude: ["a"],\n+    exclude: ["a"],\n }'),
+    ).toEqual([]);
+  });
+
+  it("a fit.each is not a .only: Vitest has no fit, and the Jest form is not read as one", () => {
+    const one = (line: string) =>
+      testChangeFlags([
+        {
+          filename: "tests/x.test.ts",
+          status: "modified",
+          patch: `@@ -1 +1,2 @@\n keep();\n+${line}`,
+        } as PrFile,
+      ]).flatMap((x) => x.reasons);
+    expect(one('fit.each(rows)("x", () => {});')).toEqual([]);
+    expect(one('fit("x", () => {});')).toEqual([`added .only: fit("x", () => {});`]);
+  });
+});
+
 describe("land-prs: required checks (#2035)", () => {
   // The shape GET rules/branches/{base} gives a required_status_checks rule (GitHub's REST
   // docs); the contexts are what must pass.
