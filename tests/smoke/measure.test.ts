@@ -503,7 +503,7 @@ const LEFTOVERS: Record<string, Fixture & { left?: true }> = {
     expected: "cut",
     html: section(
       line(
-        "width:200px;border-right:100px solid transparent;overflow:clip;overflow-clip-margin:border-box 100px;text-indent:210px",
+        "width:200px;border-right:100px solid transparent;overflow:clip;overflow-clip-margin:border-box 100px;text-indent:310px",
       ),
     ),
   },
@@ -511,7 +511,7 @@ const LEFTOVERS: Record<string, Fixture & { left?: true }> = {
     left: true,
     expected: "cut",
     html: section(
-      `<div style="margin-left:40px;width:300px;overflow:clip;overflow-clip-margin:60px"><p style="margin:0 0 0 -60px;width:300px">${LONG}</p></div>`,
+      `<div style="margin-left:40px;width:300px;overflow:clip;overflow-clip-margin:60px"><p style="margin:0 0 0 -70px">A line.</p></div>`,
     ),
   },
   "a clip margin below the box": {
@@ -531,7 +531,7 @@ const LEFTOVERS: Record<string, Fixture & { left?: true }> = {
   "a clip margin, zoomed": {
     expected: "cut",
     html: section(
-      line("zoom:2;width:120px;overflow:clip;overflow-clip-margin:80px;text-indent:130px"),
+      line("zoom:2;width:120px;overflow:clip;overflow-clip-margin:80px;text-indent:168px"),
     ),
   },
   "a headline set a hair left, its ink inside": {
@@ -761,7 +761,13 @@ describe("measure(): what #1892 left out (#1933)", () => {
   });
 
   it("measures without a root that is gone by the time it is asked for, and ends the session", async () => {
-    await load(LEFTOVERS["text cut in a closed shadow root"]!.html + section(line("")));
+    // Two closed roots: the first is gone, and the cut line in the second still counts.
+    await load(
+      section(
+        `<div></div><div></div><script>document.querySelectorAll("div > div").forEach((d, i) => { d.attachShadow({mode:"closed"}).innerHTML = i ? ${JSON.stringify(line(""))} : "Gone"; })</script>`,
+      ),
+    );
+    let asked = 0;
     let detached = 0;
     const real = page.context();
     const context = {
@@ -769,7 +775,8 @@ describe("measure(): what #1892 left out (#1933)", () => {
         const session = await real.newCDPSession(page);
         return {
           send: async (method: string, params?: object) => {
-            if (method === "DOM.resolveNode") throw new Error("No node with given id found");
+            if (method === "DOM.resolveNode" && asked++ === 0)
+              throw new Error("No node with given id found");
             return session.send(method as "DOM.getDocument", params);
           },
           detach: async () => {
@@ -781,6 +788,7 @@ describe("measure(): what #1892 left out (#1933)", () => {
     };
     const m = await measure({ evaluate: (fn) => page.evaluate(fn), context: () => context });
     expect(m.cut).toHaveLength(1);
+    expect(asked).toBe(2);
     expect(detached).toBe(1);
   });
 
