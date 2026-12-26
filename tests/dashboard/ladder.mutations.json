@@ -414,5 +414,135 @@
     ],
     "test": "tests/scripts/pm-cockpit.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "1774-age-says-days-red",
+    "why": "#1774: undo the first-flagged wording, back to days at this level",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/cockpit/view.ts",
+        "find": "    ? \"first flagged today\"\n    : `first flagged ${days} day${days === 1 ? \"\" : \"s\"} ago`;",
+        "replace": "    ? \"since today\"\n    : `for ${days} day${days === 1 ? \"\" : \"s\"}`;"
+      }
+    ],
+    "test": "tests/dashboard/ladder.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2409-cardless-by-name",
+    "why": "#2409: a hidden row's item is carded by its name again when no card has its id",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "    it.siteId !== undefined ? !cardedIds.has(it.siteId) : !cardedNames.has(it.siteName),",
+        "replace": "    !cardedNames.has(it.siteName),"
+      }
+    ],
+    "test": "tests/dashboard/ladder.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2409-grouped-by-name",
+    "why": "#2409: items with a siteId group by name, as before the fix",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "    const key = it.siteId ?? it.siteName;",
+        "replace": "    const key = it.siteName;"
+      }
+    ],
+    "test": "tests/dashboard/ladder.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2409-no-site-id",
+    "why": "#2409: the collector stops naming the site row, so grouping falls back to the name",
+    "edits": [
+      {
+        "file": "src/alerts/digest-collectors.ts",
+        "find": "      siteId: site.id,\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/dashboard/ladder.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2409-hidden-link-kept",
+    "why": "#2409: the hidden row's item links to the visible namesake's /s/<slug> page",
+    "edits": [
+      {
+        "file": "src/alerts/digest-collectors.ts",
+        "find": "      url: shadowed ? dashboardUrl(baseUrl, \"\") : dashboardUrl(baseUrl, site.name),",
+        "replace": "      url: dashboardUrl(baseUrl, site.name),"
+      }
+    ],
+    "test": "tests/dashboard/ladder.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2409-hidden-ask-names-slug",
+    "why": "#2409: the hidden row's ask says to fix it on the visible namesake's /s/<slug>",
+    "edits": [
+      {
+        "file": "src/alerts/digest-collectors.ts",
+        "find": "    const where = slug && !shadowed ? ` on /s/${slug}` : \"\";",
+        "replace": "    const where = slug ? ` on /s/${slug}` : \"\";"
+      }
+    ],
+    "test": "tests/dashboard/ladder.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1774-rise-not-marked",
+    "why": "#1774: a Renovate PR's rise reads as standing",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "? { ...it, status: \"worse\" }\n    : it;",
+        "replace": "? it\n    : it;"
+      }
+    ],
+    "test": "tests/dashboard/ladder.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1774-worse-every-day-after",
+    "why": "the badge stays on after the day it rose",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "daysFlagged(it.firstFlaggedAt, now) === RENOVATE_ATTENTION_DAYS",
+        "replace": "daysFlagged(it.firstFlaggedAt, now) >= RENOVATE_ATTENTION_DAYS"
+      }
+    ],
+    "test": "tests/dashboard/ladder.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1773-watch-critical-lifts-row",
+    "why": "#1773: a critical Watch item lifts its Attention row",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "it.severity === \"critical\" && itemLevel(it) !== \"watch\"",
+        "replace": "it.severity === \"critical\""
+      }
+    ],
+    "test": "tests/dashboard/ladder.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2409-items-by-id-listed-last",
+    "why": "#2409's two buckets reorder a card's reasons",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": " ||\n        collectedAt.get(a)! - collectedAt.get(b)!",
+        "replace": ""
+      }
+    ],
+    "test": "tests/dashboard/page-data-waves.test.ts",
+    "expect": "red"
   }
 ]

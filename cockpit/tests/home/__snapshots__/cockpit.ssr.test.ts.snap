@@ -126,7 +126,7 @@ exports[`/ parity with renderCockpitHtml > broken: an attention site beside a he
   "          "Acme Co"",
   "        " — 2 critical/high vulns"",
   "        <span class="muted feed-age">",
-  "          " · since today"",
+  "          " · first flagged today"",
   "      " "",
   "      <a class="feed-open" href="/s/acme-co">",
   "        "Open →"",
@@ -138,7 +138,7 @@ exports[`/ parity with renderCockpitHtml > broken: an attention site beside a he
   "| Audit fleet",
   "| Needs you (1)",
   "| Attention",
-  "| Acme Co — 2 critical/high vulns · since today Open →",
+  "| Acme Co — 2 critical/high vulns · first flagged today Open →",
 ]
 `;
 
@@ -172,7 +172,7 @@ exports[`/ parity with renderCockpitHtml > cardless dead letters 1`] = `
   "    <span class="muted">",
   "      "2 leads dead-lettered for 'ghost-co', which resolves to NO fleet site — leads are being dropped; run \`ensure-site ghost-co\` then \`db replay-deadletters\`"",
   "    <span class="muted feed-age">",
-  "      " · since today"",
+  "      " · first flagged today"",
   "--- text flow ---",
   "| Reddoor fleet cockpit",
   "| 1 site on the Reddoor stack. Sites →",
@@ -180,7 +180,7 @@ exports[`/ parity with renderCockpitHtml > cardless dead letters 1`] = `
   "| 1 healthy · fleet last audited 2w ago",
   "| Audit fleet",
   "| Not on any site card (1)",
-  "| Broken (unknown site: ghost-co) 2 leads dead-lettered for 'ghost-co', which resolves to NO fleet site — leads are being dropped; run \`ensure-site ghost-co\` then \`db replay-deadletters\` · since today",
+  "| Broken (unknown site: ghost-co) 2 leads dead-lettered for 'ghost-co', which resolves to NO fleet site — leads are being dropped; run \`ensure-site ghost-co\` then \`db replay-deadletters\` · first flagged today",
 ]
 `;
 

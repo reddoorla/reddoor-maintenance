@@ -18,6 +18,7 @@ import { makeWebsiteRow } from "../_helpers/website-row.js";
 import {
   assertReadOnly,
   buildPmCockpit,
+  comparePmEntries,
   formatPmCockpit,
   loadCockpitInputs,
   openReadOnlyDb,
@@ -108,6 +109,39 @@ describe("pm-cockpit — the formatter lists exactly the site that needs the ope
   });
 });
 
+describe("pm-cockpit — the Needs-you order (#1773)", () => {
+  const entry = (
+    group: "broken" | "attention" | "watch" | "approval",
+    siteName: string,
+    hasCritical: boolean,
+  ) => ({
+    group,
+    siteName,
+    slug: siteName.toLowerCase().replace(/ /g, "-"),
+    url: "/s/x",
+    reasons: [],
+    isNew: false,
+    hasCritical,
+  });
+  it("puts a critical attention row above a warning one, by name otherwise", () => {
+    const rows = [entry("attention", "Alpha Co", false), entry("attention", "Zulu Co", true)].sort(
+      comparePmEntries,
+    );
+    expect(rows.map((r) => r.siteName)).toEqual(["Zulu Co", "Alpha Co"]);
+  });
+  it("keeps watch and approval rows in name order, whatever their critical flag", () => {
+    const watch = [entry("watch", "Alpha Co", false), entry("watch", "Zulu Co", true)].sort(
+      comparePmEntries,
+    );
+    expect(watch.map((r) => r.siteName)).toEqual(["Alpha Co", "Zulu Co"]);
+    const approval = [
+      entry("approval", "Alpha Co", false),
+      entry("approval", "Zulu Co", true),
+    ].sort(comparePmEntries);
+    expect(approval.map((r) => r.siteName)).toEqual(["Alpha Co", "Zulu Co"]);
+  });
+});
+
 describe("pm-cockpit — what the cockpit's own feed leaves out is still listed", () => {
   it("lists a site whose only problem is a failed production deploy", () => {
     const dead = site({
@@ -142,8 +176,8 @@ describe("pm-cockpit — what the cockpit's own feed leaves out is still listed"
     };
     const since = new Date(NOW.getTime() - 86_400_000).toISOString();
     const out = formatPmCockpit(buildPmCockpit({ ...base, prior }, NOW, since));
-    const today = NOW.toISOString().slice(0, 10);
     expect(out).toContain("- NEW Reno Co · attention · /s/reno-co");
+    const today = NOW.toISOString().slice(0, 10);
     expect(out).toContain(`1 Renovate PR failing CI (escalated ${today})`);
   });
 
@@ -535,11 +569,107 @@ describe("pm-cockpit --since", () => {
           prior: { ...PRIOR, "vuln:recLATE": { metric: 1, firstFlaggedAt: "2026-10-02" } },
         }),
         NOW,
-        "2026-10-06T12:00:00Z",
+        "2026-10-05T12:00:00Z",
       ),
     );
     expect(out).toContain("- NEW Late Co · attention · /s/late-co");
     expect(out).toContain("(escalated 2026-10-06)");
+  });
+  it("compares a known instant as an instant: earlier on the since day, it is not NEW (#1798)", () => {
+    const late = site({
+      id: "recLATE2",
+      name: "Late Two",
+      url: "https://late2.example.com",
+      securityVulnsCritical: 1,
+    });
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          websites: [HEALTHY, late],
+          prior: { ...PRIOR, "vuln:recLATE2": { metric: 1, firstFlaggedAt: "2026-10-02" } },
+        }),
+        NOW,
+        "2026-10-06T12:00:00Z",
+      ),
+    );
+    // Escalated at 00:00Z on 10-06, before this 12:00Z pass: the pass has seen it.
+    expect(out).toContain("- Late Two · attention · /s/late-two");
+    expect(out).not.toContain("NEW Late Two");
+  });
+  it("a known instant earlier on the since day is not NEW, though its day is the since day (#1798)", () => {
+    const zed = site({ id: "recZED2", name: "Zed Two", status: "archived" });
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          websites: [BROKEN, HEALTHY, WAITING, zed],
+          deadLetters: new Map([["zed-two", 1]]),
+          // The hold ends 20:00Z on 10-06, an hour before --since on the same day.
+          deadLetterOldest: new Map([["zed-two", "2026-10-06T08:00:00.000Z"]]),
+        }),
+        NOW,
+        "2026-10-06T21:00:00.000Z",
+      ),
+    );
+    expect(out).toContain("Zed Two");
+    expect(out).not.toContain("NEW Zed Two");
+  });
+  it("an item first flagged on the since day reads NEW on its first morning and not on the next (#1798)", () => {
+    const prior = (day: string | null) => ({
+      "vuln:recWAIT": { metric: 1, firstFlaggedAt: "2026-10-06" },
+      ...(day === null
+        ? {}
+        : {
+            "lighthouse:recBROKEN:performance": {
+              metric: 40,
+              firstFlaggedAt: day,
+              firstFlaggedTs: `${day}T07:40:00.000Z`,
+            },
+          }),
+    });
+    const morning1 = formatPmCockpit(
+      buildPmCockpit(
+        inputs({ prior: prior(null) }),
+        new Date("2026-10-26T16:00:00Z"),
+        "2026-10-26T08:00:00Z",
+      ),
+    );
+    expect(morning1).toContain("- NEW Broken Co · attention · /s/broken-co");
+    expect(morning1).toContain("Lighthouse Performance 60 (below 75) (first flagged 2026-10-26)");
+    const morning2 = formatPmCockpit(
+      buildPmCockpit(
+        inputs({ prior: prior("2026-10-26") }),
+        new Date("2026-10-27T16:00:00Z"),
+        "2026-10-26T16:00:00Z",
+      ),
+    );
+    expect(morning2).toContain("- Broken Co · attention · /s/broken-co");
+    expect(morning2).not.toContain("NEW Broken Co");
+    expect(morning2.split("\n")[0]).toContain(" new=0 ");
+  });
+
+  it("an item the digest first flagged after that day's pass is NEW on the next (#1798)", () => {
+    // 2026-12-16: the pass ran at 12:58Z and the late digest at 15:00Z.
+    const at = (firstFlaggedTs?: string) =>
+      formatPmCockpit(
+        buildPmCockpit(
+          inputs({
+            prior: {
+              ...PRIOR,
+              "lighthouse:recBROKEN:performance": {
+                metric: 40,
+                firstFlaggedAt: "2026-12-16",
+                ...(firstFlaggedTs === undefined ? {} : { firstFlaggedTs }),
+              },
+            },
+          }),
+          new Date("2026-12-17T12:50:00Z"),
+          "2026-12-16T12:58:11Z",
+        ),
+      );
+    expect(at("2026-12-16T15:00:00.000Z")).toContain("- NEW Broken Co");
+    expect(at("2026-12-16T07:40:00.000Z")).not.toContain("NEW Broken Co");
+    // Flagged before the instant was kept: shown again rather than never.
+    expect(at()).toContain("- NEW Broken Co");
   });
 
   it("marks an item first flagged on or after the since day, and not an older one", () => {
@@ -592,6 +722,56 @@ describe("pm-cockpit --since", () => {
     expect(out).toContain("Watch Co · /s/watch-co · Performance 80 (undated)");
   });
 
+  it("footnotes an undated cockpit-only Watch row (#1799)", () => {
+    const dw = site({ id: "recDW", name: "Deps Watch Co", url: "https://dw.example.com" });
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          websites: [HEALTHY, dw],
+          deps: {
+            night: "2026-10-06",
+            sites: {
+              recDW: {
+                name: "Deps Watch Co",
+                packages: ["svelte@4"],
+                at: NOW.toISOString(),
+                firstSeen: { "svelte@4": "2026-10-05" },
+              },
+            },
+          },
+        }),
+        NOW,
+        "2026-10-05T00:00:00Z",
+      ),
+    );
+    expect(out).toContain("Deps Watch Co · /s/deps-watch-co · ");
+    expect(out).toContain("(undated)");
+    expect(out).toContain(
+      "(undated): the digest never collects this kind, so it has no first-flagged day.",
+    );
+  });
+  it("prints no Watch footnote when every undated Watch row is an ordinary reason (#1799)", () => {
+    const watch = site({
+      id: "recW2",
+      name: "Watch Two",
+      url: "https://watch2.example.com",
+      pScore: 80,
+    });
+    const out = formatPmCockpit(
+      buildPmCockpit(inputs({ websites: [HEALTHY, watch] }), NOW, "2026-10-05T00:00:00Z"),
+    );
+    expect(out).toContain("Watch Two · /s/watch-two · Performance 80 (undated)");
+    expect(out).not.toContain("(undated): the digest never collects");
+    // Broken Co's row is not here, so nothing is dated and no line explains the days.
+    expect(out).not.toContain("Days are UTC dates");
+  });
+  it("says which calendar the days are on whenever a dated row prints (#1798)", () => {
+    const out = formatPmCockpit(buildPmCockpit(inputs(), NOW, "2026-10-05T00:00:00Z"));
+    expect(out).toContain("(first flagged ");
+    expect(out).toContain(
+      "Days are UTC dates, except a dead letter's escalation and a transitive vuln's, which are Pacific.",
+    );
+  });
   it("lists a Setup-only site under Setup, never counted as watch (#672 step 2)", () => {
     const gaps = site({
       id: "recGAP",
@@ -645,6 +825,78 @@ describe("pm-cockpit --since", () => {
     expect(parseArgs(["--since", "2026-10-06T11:48:00Z"]).since).toBe("2026-10-06T11:48:00Z");
     expect(() => parseArgs(["--since", "2026-10-06"])).toThrow(/ISO/);
     expect(() => parseArgs(["--bogus"])).toThrow(/unknown/);
+  });
+});
+
+describe("pm-cockpit — a transitive-only vuln's dates (#1906, #1921)", () => {
+  const transitiveSite = (id: string, name: string) =>
+    site({
+      id,
+      name,
+      url: `https://${id.toLowerCase()}.example.com`,
+      securityVulnsCritical: 1,
+      securityVulnsHigh: 2,
+      securityAdvisories: [
+        {
+          module: "a",
+          severity: "critical",
+          title: "",
+          cves: [],
+          url: null,
+          relationship: "transitive",
+        },
+        {
+          module: "b",
+          severity: "high",
+          title: "",
+          cves: [],
+          url: null,
+          relationship: "transitive",
+        },
+        {
+          module: "c",
+          severity: "high",
+          title: "",
+          cves: [],
+          url: null,
+          relationship: "transitive",
+        },
+      ],
+    });
+  it("past its first window it reads 'past its window' and is never NEW (#1906)", () => {
+    const t = transitiveSite("recTRANS", "Transit Co");
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          websites: [HEALTHY, t],
+          prior: { ...PRIOR, "vuln:recTRANS": { metric: 3, firstFlaggedAt: "2026-09-27" } },
+        }),
+        NOW,
+        "2026-10-01T00:00:00Z",
+      ),
+    );
+    expect(out).toContain("Transit Co · /s/transit-co");
+    expect(out).toContain("(past its window 2026-09-30)");
+    expect(out).not.toContain("(escalated");
+    expect(out).not.toContain("NEW Transit Co");
+    expect(out).toMatch(/new=0/);
+  });
+  it("a stuck transitive vuln pins its rise day and is NEW on it (#1921)", () => {
+    const t = transitiveSite("recSTUCK", "Stuck Co");
+    // The window closes 2026-09-16 18:00Z (the 4th window plus the settle days).
+    const rise = new Date("2026-09-16T19:00:00Z");
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          websites: [HEALTHY, t],
+          prior: { ...PRIOR, "vuln:recSTUCK": { metric: 3, firstFlaggedAt: "2026-08-20" } },
+        }),
+        rise,
+        "2026-09-16T00:00:00Z",
+      ),
+    );
+    expect(out).toContain("(escalated 2026-09-16)");
+    expect(out).toContain("- NEW Stuck Co · attention · /s/stuck-co");
   });
 });
 
