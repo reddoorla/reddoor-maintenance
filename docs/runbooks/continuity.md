@@ -178,12 +178,12 @@ It no longer does, but it now needs someone to finish the recovery.
 [#785](https://github.com/reddoorla/reddoor-maintenance/pull/785), merged 2026-09-14). A public
 form POST reaches `src/forms/ingest.ts`. If the site lookup **throws** (the store is down) or
 **resolves to null** (a real fleet site with no row — a half-finished `ensure-site`, a deleted
-row), the one writer `captureDeadLetter` (`src/forms/ingest.ts:192–203`) writes the whole raw
+row), the one writer `captureDeadLetter` (`src/forms/ingest.ts:206–217`) writes the whole raw
 payload, the Turnstile verification and the error into the `submission_deadletter` table and
 logs `[ingest] lead for '<slug>' dead-lettered as <id>`. The throw path returns an honest
 `accepted`; the unknown-slug path keeps its `unknown-site` status so the submitting site still
 learns its slug does not resolve, but **the lead now exists somewhere**
-(`src/forms/ingest.ts:209–238`). Probes (`testMode`) are never dead-lettered.
+(`src/forms/ingest.ts:223–252`). Probes (`testMode`) are never dead-lettered.
 
 **What a week-long break looks like now.** The queue grows and the alarm gets louder, not
 quieter. `collectDeadLetterAlerts` (`src/alerts/digest-collectors.ts:601–635`) raises one

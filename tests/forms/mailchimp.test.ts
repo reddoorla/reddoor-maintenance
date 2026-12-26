@@ -81,6 +81,24 @@ describe("addMailchimpMember", () => {
     expect(JSON.parse(init.body as string).status_if_new).toBe("pending");
   });
 
+  it.each([
+    "abc-169.254.169.254/",
+    "abc-evil.example/x",
+    "abc-us21.evil.example#",
+    "abc-21",
+    "abc-US21",
+  ])("never calls fetch when the key's datacenter is not one: %s (#1982)", async (apiKey) => {
+    const fetchImpl = vi.fn();
+    const res = await addMailchimpMember({
+      apiKey,
+      audienceId: "aud1",
+      email: "a@b.co",
+      fetch: fetchImpl as unknown as typeof fetch,
+    });
+    expect(res).toEqual({ ok: false, status: 0 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("returns ok:false status:0 and never calls fetch when the apiKey has no datacenter", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200 });
     const res = await addMailchimpMember({
