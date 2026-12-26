@@ -1,6 +1,6 @@
 # 2026-12-26: the usage ledger takes server assistant events as per-agent rows
 
-On branch `claude/ic-ledger` for reddoorla/reddoor-maintenance#1901 (follow-up to #1900), not yet a PR. Model-bakeoff ledger only; no `src/` change, so no changeset.
+On branch `claude/ic-ledger` for reddoorla/reddoor-maintenance#1901 (follow-up to #1900). Model-bakeoff ledger only; no `src/` change, so no changeset.
 
 Before this, per-agent rows came only from container transcripts, so a cloud session whose container had gone had no agent split. The server's `assistant` events carry `agent_id` and `subagent_type` beside each message, so the split can be kept. `assistantEventRows` already read them correctly from #1900 but nothing called it.
 
@@ -19,3 +19,5 @@ Tests: `usage-ledger.test.ts` and `usage-report.test.ts` pass in full, including
 Assertions changed: the `assistantEventRows` test that pinned agent `a1` now pins `agent-a1`, because the ID format changed (from the earlier commit). The record-keys test gained `parent_tool_use_id`, and the record test now pins the server's raw `agent_id`. The "names each agent" test moved from `eventRecords` to the rows it feeds, since records no longer resolve. The mergeEvents tie test that let the stored reading name the agent is replaced: a tie now takes the non-empty agent and the same answer in either order.
 
 Round 2 (review findings on 64bdb8ae). Harvesting the same page twice rewrote `events.jsonl`: a message seen once was stored with `session_id` first, and a merged one with `message_id` first, so the second harvest changed the bytes. The merged record now starts with `session_id`, the order `eventRecords` gives. The CLI test harvests one page twice, and a reverse-order harvest then a repeat, comparing the bytes of all five output files; it went red on the old order. The byte fuzz of the reviewer (44 cases, three harvests in every order plus a repeat) gives 0 order-dependent cases on the fix and 13 on the old code. Nine mutations are in `tests/model-bakeoff/usage-ledger.mutations.json` and all went red: the key order, transcribed messages dropped before owners resolve, owners resolved across sessions, an agent's last type wins, the model and session_id keeping the stored value, no text tie-break in `pickLater`, `cmpReading` on output only, and `cmpReading` ignoring thinking and search counts. Test changes: none; the new tests only add cases.
+
+Usage: see ledger, session_013FT5PBnhxfAawUbij3fMTC
