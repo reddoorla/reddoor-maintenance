@@ -157,6 +157,25 @@ describe("createIngestEndpoint", () => {
     expect(res.status).toBe(502);
   });
 
+  it.each([
+    [undefined, /wait a minute/i],
+    ["Try again shortly.", /^Try again shortly\.$/],
+  ])("tells a rate-limited visitor to wait, distinctly (#906): %s", async (custom, copy) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const endpoint = createIngestEndpoint({
+      getConfig: okConfig,
+      buildPayload: (body) => ({ formType: body.formType as string, email: "a@b.co" }),
+      errorMessage: "Something else broke.",
+      ...(custom === undefined ? {} : { rateLimitedMessage: custom }),
+    });
+    const limited = vi.fn().mockResolvedValue(new Response("Too Many Requests", { status: 429 }));
+    const res = await endpoint(fakeEvent({ formType: "contact" }, limited));
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toMatch(copy);
+    expect(log.mock.calls.flat().join(" ")).toMatch(/429.*not stored/);
+    log.mockRestore();
+  });
+
   it("bundles a buildPayload `extra` object into the forwarded payload", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { ok: true, id: "recE" }));
     const endpoint = createIngestEndpoint({

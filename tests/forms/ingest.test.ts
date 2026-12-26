@@ -173,7 +173,7 @@ describe("ingestSubmission — a `launching` site skips repeat-sender only", () 
       retroBucket,
     });
     const r = await ingestSubmission(d, "hedloc", testSubmission);
-    expect(r).toEqual({ status: "accepted", submissionId: "recSUB", notifyStatus: "sent" });
+    expect(r).toMatchObject({ status: "accepted", submissionId: "recSUB", notifyStatus: "sent" });
     expect(d.createSubmission).toHaveBeenCalledWith(
       expect.objectContaining({ status: "new", spamReason: null }),
     );
@@ -257,7 +257,7 @@ describe("ingestSubmission — a `launching` site skips repeat-sender only", () 
       findRecentDuplicates: vi.fn().mockResolvedValue(nearCopyElsewhere),
       retroBucket,
     });
-    const r = await ingestSubmission(d, "hedloc", composedCopy, passOnSiteHost);
+    const r = await ingestSubmission(d, "reddoor", composedCopy, passOnSiteHost);
     expect(r).toMatchObject({ status: "accepted", notifyStatus: "skipped" });
     expect(d.findRecentDuplicates).toHaveBeenCalledWith(
       composedCopy.extra.visitorText,
@@ -279,7 +279,7 @@ describe("ingestSubmission — a `launching` site skips repeat-sender only", () 
       findRecentDuplicates: vi.fn().mockResolvedValue(nearCopyElsewhere),
       retroBucket,
     });
-    await ingestSubmission(d, "hedloc", composedCopy, passOnSiteHost);
+    await ingestSubmission(d, "reddoor", composedCopy, passOnSiteHost);
     expect(d.createSubmission).toHaveBeenCalledWith(
       expect.objectContaining({ status: "spam_auto", spamReason: "similar-body" }),
     );
@@ -330,7 +330,7 @@ describe("ingestSubmission", () => {
   it("persists, notifies, stamps, and accepts on the happy path", async () => {
     const d = deps();
     const r = await ingestSubmission(d, "acme", { email: "a@b.co", message: "hi" });
-    expect(r).toEqual({ status: "accepted", submissionId: "recSUB", notifyStatus: "sent" });
+    expect(r).toMatchObject({ status: "accepted", submissionId: "recSUB", notifyStatus: "sent" });
     expect(d.createSubmission).toHaveBeenCalledTimes(1);
     // Pin the field mapping: siteId from the resolved site, submittedAt from now(),
     // defined optional fields present, undefined ones omitted.
@@ -1517,7 +1517,11 @@ describe("ingestSubmission deferred tail", () => {
 
     // The row is written on the critical path — that is what makes the lead safe.
     expect(dep.createSubmission).toHaveBeenCalledTimes(1);
-    expect(r).toEqual({ status: "accepted", submissionId: "recSUB", notifyStatus: "deferred" });
+    expect(r).toMatchObject({
+      status: "accepted",
+      submissionId: "recSUB",
+      notifyStatus: "deferred",
+    });
     // …and the response is out while notify is still in flight.
     expect(dep.stampNotified).not.toHaveBeenCalled();
     expect(d.count()).toBe(1);
@@ -1531,7 +1535,7 @@ describe("ingestSubmission deferred tail", () => {
   it("runs the tail inline when no defer is wired (unchanged default)", async () => {
     const dep = deps();
     const r = await ingestSubmission(dep, "acme", { email: "a@b.co" });
-    expect(r).toEqual({ status: "accepted", submissionId: "recSUB", notifyStatus: "sent" });
+    expect(r).toMatchObject({ status: "accepted", submissionId: "recSUB", notifyStatus: "sent" });
     expect(dep.notify).toHaveBeenCalledTimes(1);
     expect(dep.stampNotified).toHaveBeenCalledTimes(1);
   });

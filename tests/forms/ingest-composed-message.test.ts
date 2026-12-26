@@ -114,6 +114,20 @@ describe("ingestSubmission — a site-composed message on a Turnstile-gated site
     expect(retroBucket).toHaveBeenCalledTimes(1);
   });
 
+  it("does not scan as composed a flagged post from a gated site whose server composes nothing (#1930)", async () => {
+    const { d, findRecentDuplicates, retroBucket } = setup();
+    await ingestSubmission(
+      d,
+      "other-gated-site",
+      payload({ composedMessage: true, visitorText: "" }),
+      pass(),
+    );
+    expect(findRecentDuplicates).toHaveBeenCalledWith(STEP_ONE, expect.any(Date));
+    expect(stored(d)).toMatchObject({ status: "spam_auto", spamReason: "duplicate-body" });
+    expect(stored(d).extraFields).not.toHaveProperty("composedMessage");
+    expect(retroBucket).not.toHaveBeenCalled();
+  });
+
   it("only a literal `true` counts as the flag", async () => {
     const { d } = setup();
     await ingestSubmission(d, "reddoor", payload({ composedMessage: "true" }), pass());
