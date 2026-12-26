@@ -3022,8 +3022,18 @@ export type OverviewView = {
   nightsCollected: string | null;
 };
 
+/** The snapshot with its nightly rows only up to the night expected by now (#2066). A row
+ *  for a later night (before 6am Pacific, the night after the expected one) is left out
+ *  until 6am, so every reader on the page names the same newest night. */
+function nightsToExpected(snapshot: CockpitSnapshot, now: Date): CockpitSnapshot {
+  if (snapshot.nights === null) return snapshot;
+  const expected = expectedNight(now);
+  return { ...snapshot, nights: snapshot.nights.filter((n) => n.night <= expected) };
+}
+
 /** The overview from the snapshot. Pure: every number is a test against fixture rows. */
-export function overviewFromSnapshot(s: CockpitSnapshot, now: Date): OverviewView {
+export function overviewFromSnapshot(snapshot: CockpitSnapshot, now: Date): OverviewView {
+  const s = nightsToExpected(snapshot, now);
   const model = cockpitModelFromSnapshot(s, now);
   const names = new Map((s.sites ?? []).map((x) => [x.id, x.name]));
   const status = (r: SubmissionRow) => storedStatus(s, r);
@@ -3050,7 +3060,9 @@ export function overviewFromSnapshot(s: CockpitSnapshot, now: Date): OverviewVie
     trends,
     lately: latelyView(s, nameOf, now),
     ticker: tickerView(model, s.slugById, now),
-    cycle: cycleView(s, now, NIGHTLY_STEPS, outcomeText),
+    // The bar reads its own run's night, which can be the newest row before 6am (the run
+    // is written at 6:07am UTC), so it takes the snapshot as it is, not the filtered nights.
+    cycle: cycleView(snapshot, now, NIGHTLY_STEPS, outcomeText),
     // The reader takes the newest OVERVIEW_NIGHTS rows, so a full read is a floor.
     nightsCollected:
       s.nights === null
