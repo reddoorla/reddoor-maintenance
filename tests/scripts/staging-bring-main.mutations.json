@@ -562,5 +562,70 @@
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "M47-patches-input-dropped",
+    "why": "patches/** is not a resolution input: a side whose patches differ from the merged tree's still seeds the retry",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  \":(glob)patches/**\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M48-npmrc-input-dropped",
+    "why": ".npmrc is not a resolution input: a side whose .npmrc differs from the merged tree's still seeds the retry",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  \".npmrc\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M49-pnpmfile-cjs-input-dropped",
+    "why": ".pnpmfile.cjs is not a resolution input: a side whose pnpmfile differs from the merged tree's still seeds the retry",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  \".pnpmfile.cjs\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M50-pnpmfile-mjs-input-dropped",
+    "why": ".pnpmfile.mjs is not a resolution input: a side whose pnpmfile differs from the merged tree's still seeds the retry",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  \".pnpmfile.mjs\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M51-package-json-input-dropped",
+    "why": "the package.json files are not resolution inputs: a side whose package.json differs from the merged tree's still seeds the retry",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  \":(glob)**/package.json\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
   }
 ]

@@ -7,7 +7,7 @@ import { describe, it, expect, afterAll } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import {
   bringMain,
@@ -789,7 +789,10 @@ function regressFixture(f: {
   git(dir, "init", "-q", "-b", "main");
   commit("base", f.base, pkg({}));
   git(dir, "branch", "staging");
-  if (f.mainFile) writeFileSync(join(dir, f.mainFile[0]), f.mainFile[1]);
+  if (f.mainFile) {
+    mkdirSync(dirname(join(dir, f.mainFile[0])), { recursive: true });
+    writeFileSync(join(dir, f.mainFile[0]), f.mainFile[1]);
+  }
   commit("main", f.main, pkg({ description: f.mainPkg ? "main moved" : undefined }));
   git(dir, "checkout", "-q", "staging");
   commit("staging", f.staging, pkg({ extra: f.stagingPkg }));
@@ -920,6 +923,27 @@ describe("staging-bring-main: what pnpm chose", () => {
       status: "regressed",
       seeds: [{ side: "main", regressions: [{ name: "cookie", side: "staging" }] }],
       skipped: [{ side: "staging", reason: expect.stringMatching(/pnpm-workspace.yaml/) }],
+    });
+  });
+
+  it.each([
+    ["patches/cookie@2.0.1.patch", "diff --git a/index.js b/index.js\n"],
+    [".npmrc", "x=1\n"],
+    [".pnpmfile.cjs", "module.exports = { hooks: {} };\n"],
+    [".pnpmfile.mjs", "export default { hooks: {} };\n"],
+  ])("a %s one side changed keeps the other side's lockfile from seeding", (file, text) => {
+    const f = regressFixture({
+      base: { cookie: "2.0.0" },
+      main: { cookie: "2.0.1" },
+      staging: { cookie: "2.0.2" },
+      bad: { cookie: "2.0.1" },
+      mainFile: [file, text],
+    });
+    const r = bringMain(opts(f.dir, { pnpm: f.pnpm }));
+    expect(r).toMatchObject({
+      status: "regressed",
+      seeds: [{ side: "main", regressions: [{ name: "cookie", side: "staging" }] }],
+      skipped: [{ side: "staging", reason: expect.stringMatching(/not staging's/) }],
     });
   });
 
