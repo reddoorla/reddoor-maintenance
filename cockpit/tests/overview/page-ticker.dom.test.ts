@@ -181,6 +181,38 @@ describe("the ticker's still layout, event by event", () => {
     expect(isStill()).toBe(false);
   });
 
+  it("only the dragging pointer's own hover is doubted after a drop: another's is believed (#2134)", async () => {
+    await mountTicker();
+    pressed();
+    startDrag();
+    drop("outside");
+    fire(link, "pointerover", { pointerType: "pen" });
+    key();
+    expect(isStill()).toBe(false);
+  });
+
+  it("once the pointer has moved after a drag, a hover with no move is believed again: the page scrolled under it (#2134)", async () => {
+    await mountTicker();
+    pressed();
+    startDrag();
+    drop("outside");
+    fire(document.body, "pointermove", { pointerType: "mouse" });
+    fire(link, "pointerover", { pointerType: "mouse" });
+    key();
+    expect(isStill()).toBe(false);
+  });
+
+  it("a touch drag longer than the tap's 1000 ms does not still the row until it ends (#2138)", async () => {
+    await mountTicker();
+    fire(link, "pointerdown", { pointerType: "touch" });
+    focus();
+    startDrag("touch");
+    frame(1_100);
+    expect(isStill(), "the finger still drags").toBe(false);
+    drop("outside");
+    expect(isStill(), "the drop").toBe(true);
+  });
+
   it("a touch drag dropped inside marks no pointer as over the row (#2135)", async () => {
     await mountTicker();
     fire(link, "pointerdown", { pointerType: "touch" });
