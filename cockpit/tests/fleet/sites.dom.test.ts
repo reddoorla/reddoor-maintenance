@@ -33,13 +33,15 @@ const plain = (v: unknown): unknown =>
       ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)]))
       : v;
 
-/** The four-card model the browse panel's filter test used. */
-function render(model = cases()[10]![1]) {
+/** The four-card model the browse panel's filter test used. The table's sites default to
+ *  the model's cards; a test may pass its own sites and query. */
+function render(
+  model = cases()[10]![1],
+  sites = model.cards.map((c) => c.site),
+  query = new URLSearchParams(),
+) {
   const data = {
-    model: buildFleetTableModel(
-      model.cards.map((c) => c.site),
-      parseFleetTableQuery(new URLSearchParams()),
-    ),
+    model: buildFleetTableModel(sites, parseFleetTableQuery(query)),
     sites: buildSitesView(model, NOW),
   };
   const wire = JSON.parse(JSON.stringify(data));
@@ -271,15 +273,7 @@ describe("Sites — two sites with the same name (review round 5)", () => {
       name: "Foo",
       status: "archived" as const,
     };
-    const data = {
-      model: buildFleetTableModel(
-        [maintained, archived],
-        parseFleetTableQuery(new URLSearchParams({ status: ALL_STATUSES_FILTER })),
-      ),
-      sites: buildSitesView(model, NOW),
-    };
-    app = mount(Page, { target, props: { data: JSON.parse(JSON.stringify(data)) } });
-    flushSync();
+    render(model, [maintained, archived], new URLSearchParams({ status: ALL_STATUSES_FILTER }));
     expect(rowsShown()).toEqual(["Foo", "Foo"]);
   });
 });

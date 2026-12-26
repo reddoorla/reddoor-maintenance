@@ -33,9 +33,9 @@ const after = snapshot({
   ],
 });
 
-async function dataOf(snap: ReturnType<typeof snapshot>): Promise<Data> {
+async function dataOf(snap: ReturnType<typeof snapshot>, search = ""): Promise<Data> {
   const data = (await (load as unknown as (e: unknown) => Promise<Data>)({
-    url: new URL("/fleet", "https://dash.example"),
+    url: new URL(`/fleet${search}`, "https://dash.example"),
     parent: async () => ({ snapshot: snap, failure: null, clockOffsetMs: 0 }),
   })) as Data;
   return JSON.parse(JSON.stringify(data)) as Data;
@@ -79,5 +79,26 @@ describe("Sites rows follow a re-read of the page's data (P1-165)", () => {
     expect(fresh[0], "the fixture changes Acme's row").not.toBe(first[0]);
     expect(fresh[1], "the fixture leaves Bravo's row as it was").toBe(first[1]);
     expect(rows(target)).toEqual(fresh);
+  });
+
+  // A row keyed by its position would keep the first row's node for whichever site
+  // now sits there, so a sort would show the wrong site under the kept node.
+  it("moves each kept row to its site's new place when a sort reorders them", async () => {
+    fleet.data = (await dataOf(before, "?sort=name&dir=asc")) as unknown as Record<string, unknown>;
+    const target = mountInto(fleet);
+    const acmeNode = target.querySelectorAll<HTMLElement>("tr.fleet-row")[0]!;
+    expect(acmeNode.textContent).toContain("Acme");
+
+    fleet.data = (await dataOf(before, "?sort=name&dir=desc")) as unknown as Record<
+      string,
+      unknown
+    >;
+    flushSync();
+
+    const now = target.querySelectorAll<HTMLElement>("tr.fleet-row");
+    expect(now).toHaveLength(2);
+    expect(now[0]!.textContent).toContain("Bravo");
+    expect(now[1], "the Acme row node moved with Acme").toBe(acmeNode);
+    expect(acmeNode.textContent).toContain("Acme");
   });
 });
