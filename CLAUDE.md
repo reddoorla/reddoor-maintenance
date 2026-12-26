@@ -126,16 +126,22 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
 - **Minors go on one rolling open issue per area, never an issue each** (the
   operator, 2026-12-26, the workspace's
   `decisions/2026-12-26-1554-issue-cleanup-scope.md`). A minor that is not
-  folded into its PR is one checklist line in the issue titled
-  `<area>: minors`, in the PR's repo: what is wrong, the file, and the PR it
-  came from. Search the open issues for that title first and open the list
-  only when there is none. An issue of its own is for a real defect. When a
-  fix lands, its worker ticks the line, and closes the list when no line is
-  left; the next minor opens a new one. The areas here are `cockpit`,
-  `reports`, `forms`, `audits`, `nightlies`, `prospect` and `scripts`. A site
-  repo or starter has one list, `site: minors` or `starter: minors`. Why: on
-  2026-12-26 this repo had 370 open issues, 332 of them review follow-ups and
-  minors, and closed about one for every ten filed.
+  folded into its PR is one unticked checklist line in the body of the issue
+  titled `<area>: minors`, in the PR's repo: what is wrong, the file, and the
+  PR it came from. Search the open issues for that exact title first and open
+  the list only when there is none. An edit replaces the whole body, and other
+  sessions edit these lists too, so read it again just before you write and
+  check afterwards that your line and theirs are there. An issue of its own is
+  for a real defect, or for the content case under `decision` below. When a
+  fix lands on `main` (on `staging` where the site has one), its worker ticks
+  the line, and closes the list when no unticked line is left; the next minor
+  opens a new one. A PR refers to the list as `Refs #N`, never `Closes #N`,
+  which would close it over the lines still open. The areas here are
+  `cockpit`, `reports`, `forms`, `audits`, `nightlies`, `prospect` and
+  `scripts`; anything else goes in `scripts`, and no area is added. Every
+  other repo has one list, titled `minors`. Why: on 2026-12-26 this repo had
+  370 open issues, 332 of them review follow-ups and minors, and closed about
+  one for every ten filed.
 
 - **From round 3, a round reviews the previous fix; when that fix caused the
   finding, offer a cut first** (the operator, 2026-12-14: "take all 3", R1 of

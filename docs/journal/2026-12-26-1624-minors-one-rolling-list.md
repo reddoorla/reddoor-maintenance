@@ -8,6 +8,8 @@ His answer (`decisions/2026-12-26-1554-issue-cleanup-scope.md`, 7:53am PT) was o
 
 **What the brief did not say, and this adds:** when a list ends. A rolling issue that never closes would keep every repo above zero for good, so a list with no open line is closed and the next minor opens a new one.
 
+**What the review added** (one round, no real defect, six minors, all folded in): a PR says `Refs`, not `Closes`, or merging one fix would close the list over the rest; the line goes in the body, read again just before writing, because several sessions edit the same list; and anything outside the seven areas goes in `scripts`, so the number of lists cannot grow.
+
 **Left as it was:** a finding that needs content no live page has is still filed as its own issue. His answer covers minors, and that case is labelled `decision`, not `minor`.
 
 Nothing enforces this. A session that files a minor as its own issue will not be stopped, so the count of new follow-up issues is the check.
