@@ -1,0 +1,197 @@
+[
+  {
+    "id": "1-no-retry",
+    "why": "One failed `pnpm view` puts the package back in Watch (#1956)",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "  const second = await viewNewest(pkg, range, sitePath, spawn);",
+        "replace": "  const second = first;"
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-no-line",
+    "why": "A cap that could not be read prints nothing",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "  if (second === null) {\n    console.warn(",
+        "replace": "  if (second === null) {\n    void ("
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-no-fetch-timeout",
+    "why": "A stalled preset read is not cut off (#1957)",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": ", { signal: AbortSignal.timeout(15_000) }",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4-depth-1",
+    "why": "Only one preset below the site's is followed",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "const PRESET_DEPTH = 5;",
+        "replace": "const PRESET_DEPTH = 1;"
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-no-backoff",
+    "why": "The retries come at once",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "    if (attempt > 0) await sleep(2_000 * attempt);\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-flat-backoff",
+    "why": "The third attempt waits 2 s, not 4",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "sleep(2_000 * attempt)",
+        "replace": "sleep(2_000)"
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "7-name-midglob",
+    "why": "An extglob after the first letters passes as a plain name (#1958)",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*$/i;",
+        "replace": "const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~+()-]*$/i;"
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "8-name-scope-glob",
+    "why": "An extglob after an @ passes as a plain name",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*$/i;",
+        "replace": "const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\\/)?@?\\(?[a-z0-9][a-z0-9._~)-]*$/i;"
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "9-legacy-dependencies",
+    "why": "A top-level dependencies block is not seen as a rule",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "  \"dependencies\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "10-legacy-packageName",
+    "why": "packageName is not seen as a rule",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "  \"packageName\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "11-legacy-packagePattern",
+    "why": "packagePattern is not seen as a rule",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "  \"packagePattern\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "12-legacy-packageFiles",
+    "why": "packageFiles is not seen as a rule",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "  \"packageFiles\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "13-nested-ignorePresets",
+    "why": "A nested ignorePresets is not seen",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "new Set([\"extends\", \"ignorePresets\", \"packageRules\"])",
+        "replace": "new Set([\"extends\", \"packageRules\"])"
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "14-nests-one-level",
+    "why": "The nested scan stops after one level",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "  if (depth > 20) return true;",
+        "replace": "  if (depth > 1) return false;"
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "15-nests-no-arrays",
+    "why": "The nested scan does not look inside arrays",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "  if (Array.isArray(v)) return v.some((x) => nests(x, keys, depth + 1));",
+        "replace": "  if (Array.isArray(v)) return false;"
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  }
+]
