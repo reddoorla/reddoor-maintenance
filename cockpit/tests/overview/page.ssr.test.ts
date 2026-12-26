@@ -1082,7 +1082,6 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
     }
     expect(checked).toBeGreaterThan(150);
     const allowed = sentinelDigits(ST.at);
-    const n = ST.view.reports.checks.length;
     expect(boundNumbers(doc).filter((d) => !allowed.has(d))).toEqual([]);
   });
 
