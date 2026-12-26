@@ -12,7 +12,8 @@ import Layout from "../../src/routes/+layout.svelte";
  * the signed-in fragment.
  */
 
-const page = createRawSnippet(() => ({ render: () => "<main>page body</main>" }));
+// The layout wraps the page in the one <main>, so the page itself adds none (P1-87 minors, #2069).
+const page = createRawSnippet(() => ({ render: () => "<p>page body</p>" }));
 
 function shell(path: string, email: string | null = "op@example.com") {
   const { body, head } = render(Layout, { props: { data: { email, path }, children: page } });
@@ -35,6 +36,14 @@ describe("the shell", () => {
       ["Audits", "/audits"],
     ]);
     expect(root.querySelector("main")?.text).toBe("page body");
+  });
+
+  it("wraps the page in exactly one main, outside the nav (#2069)", () => {
+    const { root } = shell("/");
+    const mains = root.querySelectorAll("main");
+    expect(mains).toHaveLength(1);
+    expect(mains[0]!.querySelector("nav")).toBeNull();
+    expect(root.querySelector("header")!.querySelector("main")).toBeNull();
   });
 
   it.each([

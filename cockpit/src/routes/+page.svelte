@@ -26,6 +26,7 @@
     trendKey,
     trendReadout,
   } from "../lib/overview/motion.js";
+  import { setBarWindow } from "../lib/freshness.js";
   import PageStyles from "../lib/PageStyles.svelte";
   import healthCss from "../lib/cockpit/health.css?inline";
   import overviewCss from "../lib/overview/overview.css?inline";
@@ -34,7 +35,7 @@
   // P1-78g, P1-87 PR 3: the overview. The first screen is the status strip and two
   // panels (fleet health, and how much is happening); the leads, client reports and
   // trends follow. Every string and number comes decided from lib/overview/view.ts.
-  let { data }: { data: { view: OverviewView } } = $props();
+  let { data }: { data: { view: OverviewView; clockOffsetMs: number } } = $props();
   const v = $derived(data.view);
   const allOk = $derived(
     v.health.tiers.watch + v.health.tiers.attention + v.health.tiers.broken === 0,
@@ -83,6 +84,22 @@
     keySel[ci] = k;
     hoverSel[ci] = null;
   };
+  // A preview is a place, so it ends when a chart's nights change length, and when the charts go back
+  // to collecting: the same place then names another night under a resting pointer (#2209). A window
+  // that only moves on keeps its preview (#2174), so a first night that changes is not a reset.
+  let trendLengths: number[] | null = null;
+  $effect(() => {
+    const next = v.trends.charts?.map((c) => c.nights.length) ?? null;
+    const prev = trendLengths;
+    trendLengths = next;
+    if (next === null) {
+      hoverSel = {};
+      return;
+    }
+    next.forEach((n, ci) => {
+      if (prev === null || prev[ci] !== n) hoverSel[ci] = null;
+    });
+  });
   // An action, not onkeydown: Svelte delegates onkeydown to the document, which would add a
   // document listener on the first overview visit that outlives it (the ticker's listener count).
   const trendKeys = (node: SVGElement, handler: (e: KeyboardEvent) => void) => {
@@ -157,9 +174,16 @@
       document.removeEventListener("mouseout", onDocOut, true);
     };
     const onDragEnd = (e: DragEvent) => {
-      // Chromium was never seen reporting a dragend at 0,0 (0 of 1021 logged). The guard stays as a
-      // safety for an unknown position: the flag stays as it is there.
-      if (e.clientX !== 0 || e.clientY !== 0) {
+      // A drop point outside the viewport, or at 0,0, is an unknown position: the flag stays as it is
+      // there. Firefox reports a drop above the page at (0, -86), where elementFromPoint finds nothing
+      // (#2136); Chromium was never seen reporting 0,0 (0 of 1021 logged), and that stays unknown too.
+      const inView =
+        (e.clientX !== 0 || e.clientY !== 0) &&
+        e.clientX >= 0 &&
+        e.clientY >= 0 &&
+        e.clientX <= innerWidth &&
+        e.clientY <= innerHeight;
+      if (inView) {
         const drop = document.elementFromPoint(e.clientX, e.clientY);
         finePointerOver = drop !== null && el !== undefined && el.contains(drop);
       }
@@ -285,11 +309,15 @@
   // P1-87 PR 5a: the nightly bar's clock. Until the page mounts, the view's own instant
   // is the clock, so the server render says what the view says; then the clock moves the
   // marker once a minute and the bar re-reads the snapshot while the run is writing.
-  // The view is made on the server's clock, so the page's clock carries the offset
-  // between the two, read once at mount (P1-87 PR 5a, review round 1).
+  // The view is made on the server's clock, so the page's clock carries the offset between the two:
+  // the layout's offset for the snapshot in hand, read live so a re-read's offset applies (#2091).
   let clock = $state<number | null>(null);
-  let offsetMs = 0;
+  const pageNow = () => Date.now() + data.clockOffsetMs;
   const nowMs = $derived(clock ?? Date.parse(v.cycle.nowIso));
+  // The wait's one phrase, "Next run, 10:07pm PT in 22 hours" (#2094): the countdown joins it once the clock is read.
+  const nextWords = $derived(
+    `Next run, ${v.cycle.next.startsAt}${clock === null ? "" : ` ${untilWords(v.cycle.next.startIso, nowMs)}`}`,
+  );
   const marker = $derived(
     v.cycle.marker === null
       ? null
@@ -308,10 +336,17 @@
     // for while the intro is on (a tab shown with its view due, which the clock re-reads on that
     // show, or due within the intro) waits for the intro's end, so a re-read never inserts a row
     // or a figure under it (F2: a refresh plays no intro on what it inserts).
+    // The intro's timer runs only while the tab is visible (#2217): hiding the tab stops it with the
+    // time left, and the next show runs the rest. So the intro ends on a visible tab, and a held
+    // re-read runs there too.
     let introTimer: ReturnType<typeof setTimeout> | undefined;
+    let introLeft = INTRO_MS;
+    let introStartedAt = 0;
     let rereadHeld = false;
     const endIntro = () => {
+      introTimer = undefined;
       intro = false;
+      document.removeEventListener("visibilitychange", startIntro);
       if (rereadHeld) {
         rereadHeld = false;
         // As the clock does: a read's failure is not waited for and never thrown.
@@ -319,17 +354,28 @@
       }
     };
     const startIntro = () => {
-      if (document.visibilityState !== "visible") return;
-      document.removeEventListener("visibilitychange", startIntro);
-      introTimer = setTimeout(endIntro, INTRO_MS);
+      if (document.visibilityState === "visible") {
+        if (introTimer !== undefined) return;
+        introStartedAt = Date.now();
+        introTimer = setTimeout(endIntro, introLeft);
+      } else if (introTimer !== undefined) {
+        clearTimeout(introTimer);
+        introTimer = undefined;
+        introLeft -= Date.now() - introStartedAt;
+      }
     };
     document.addEventListener("visibilitychange", startIntro);
     startIntro();
-    offsetMs = Date.parse(v.cycle.nowIso) - Date.now();
-    clock = Date.now() + offsetMs;
+    clock = pageNow();
+    // The notice is not raised inside the bar's refresh window: the bar's own re-read brings that
+    // data in (#2086). Cleared on unmount, as the own-write wrap is.
+    setBarWindow(() => {
+      const t = pageNow();
+      return Date.parse(v.cycle.refresh.fromIso) <= t && t < Date.parse(v.cycle.refresh.untilIso);
+    });
     const cycle = startCycleClock({
       getView: () => v.cycle,
-      nowMs: () => Date.now() + offsetMs,
+      nowMs: pageNow,
       isVisible: () => document.visibilityState === "visible",
       listenVisible: (handler) => {
         document.addEventListener("visibilitychange", handler);
@@ -348,6 +394,7 @@
     });
     return () => {
       cycle.stop();
+      setBarWindow(null);
       document.removeEventListener("visibilitychange", startIntro);
       clearTimeout(introTimer);
       for (const t of freshTimers.values()) clearTimeout(t);
@@ -365,7 +412,11 @@
 <section class="ov-status {v.status.cls}" aria-labelledby="ov-status">
   <h2 id="ov-status" class="visually-hidden">Status</h2>
   <p class="ov-line">
-    {#each v.status.parts as p, i (i)}{i > 0 ? " " : ""}<span data-term={p.term}>
+    <span class="ov-status-mark" aria-hidden="true"></span>
+    {#each v.status.parts as p, i (i)}{i > 0 ? " " : ""}<span
+        data-term={p.term}
+        class={p.muted ? "muted" : undefined}
+      >
         {#if p.href}<a href={p.href}>{p.text}</a>{:else}{p.text}{/if}
       </span>{/each}
   </p>
@@ -429,8 +480,10 @@
       </span>
       <span class="ov-check-count">
         {c.pass}{" "}<span class="visually-hidden">of {c.total}</span>{c.fail > 0
-          ? ` · ${c.fail} failing`
-          : ""}{c.testFailed > 0
+          ? " · "
+          : ""}{#if c.fail > 0}<span class="ov-check-failing">
+            {c.fail} failing
+          </span>{/if}{c.testFailed > 0
           ? ` · ${c.testFailed} test failed, not yet a verdict`
           : ""}{c.noVerdict > 0 ? ` · ${c.noVerdict} no verdict` : ""}{c.notChecked > 0
           ? ` · ${c.notChecked} not checked`
@@ -461,7 +514,7 @@
       {#each v.reports.lighthouse as l (l.label)}
         <div>
           <dt>{l.label}</dt>
-          <dd>{l.median}</dd>
+          <dd class={l.measured ? undefined : "unknown"}>{l.median}</dd>
         </div>
       {/each}
     </dl>
@@ -473,10 +526,18 @@
 
   <section class="ov-happening" aria-labelledby="ov-happening-h">
     <h2 id="ov-happening-h">How much is happening</h2>
+    {#if v.nightly.noNight}
+      <p class="muted">
+        The nightly has not recorded a night yet, so the figures that come from it are not collected
+        yet.
+      </p>
+    {/if}
     <div class="ov-tiles" data-intro={intro ? "" : undefined} style="--spark-ms: {SPARK_MS}ms">
       {#each v.numbers as n (n.key)}
         {const long = $derived(n.measured && n.value.length > 7)}
-        <div class="ov-tile">
+        <!-- A tile is one group, named by its label, so a figure and its label read together
+             in the accessibility tree (P1-87 minors, #2112). -->
+        <div class="ov-tile" role="group" aria-labelledby="ov-tile-{n.key}-label">
           <!-- The model's value, for assistive tech from the first render: the figure below counts up
                and is hidden from readers while it does (P1-87 PR 8a, item 4). -->
           <p class="visually-hidden">{n.value}</p>
@@ -489,15 +550,18 @@
             <span class="ov-num-final">
               {#if long}
                 {const parts = $derived(n.value.split(","))}
+                <!-- One text node per group, its comma on it: a reader and a copy get three runs of
+                     text for a long figure, not five nodes (#2112). -->
                 <span>
-                  {#each parts as part, i (i)}{#if i > 0},<wbr />{/if}{part}{/each}
+                  {#each parts as part, i (i)}{#if i > 0}<wbr
+                      />{/if}{`${part}${i < parts.length - 1 ? "," : ""}`}{/each}
                 </span>
               {:else}
                 {n.value}
               {/if}
             </span><span class="ov-num-count"></span>
           </p>
-          <p class="ov-label">{n.label}</p>
+          <p class="ov-label" id="ov-tile-{n.key}-label">{n.label}</p>
           {#if n.context}<p class="muted ov-context">{n.context}</p>{/if}
           {#if n.spark}
             {const g = $derived(sparkGeometry(n.spark))}
@@ -510,7 +574,11 @@
               {#each g.lines as l, li (li)}<polyline
                   points={l}
                   pathLength="1"
-                />{/each}{#each g.dots as d, di (di)}<circle cx={d.x} cy={d.y} r="1.5" />{/each}
+                />{/each}{#each g.dots as d, di (di)}<path
+                  class="ov-spark-end"
+                  stroke-linecap="round"
+                  d={`M${d.x} ${d.y}h0`}
+                />{/each}
             </svg>
           {/if}
         </div>
@@ -525,17 +593,18 @@
     {:else if v.lately.lines.length === 0}
       <p class="muted">Nothing recorded in the last 7 days.</p>
     {/if}
+    {#if v.lately.backupNote !== null}<p class="muted">{v.lately.backupNote}</p>{/if}
     {#if v.lately.lines.length > 0}
       <ol data-term="Lately" style="--feed-ms: {FEED_MS}ms">
         {#each v.lately.lines as l (l.key)}
           <li data-new={fresh.has(l.key) ? "" : undefined}>
             <time datetime={l.atIso}><span>{l.whenDate}</span> <span>{l.whenTime}</span></time>
             <span>
-              {l.text}{#if l.site !== null}<span aria-hidden="true">{" · "}</span><span
-                  class="visually-hidden"
-                >
+              {l.text}{#if l.site !== null}<span class="visually-hidden ov-lately-sep">
                   {", "}
-                </span>{l.site}{/if}
+                </span><span class="ov-lately-site">
+                  {l.site}
+                </span>{/if}
             </span>
           </li>
         {/each}
@@ -548,17 +617,19 @@
     <p class="ov-cycle-line">{v.cycle.line}</p>
     {#if cycleRunning}
       <!-- One pattern per page: the running bars fill with it (decision 1, an SVG pattern,
-           not a gradient). -->
+           not a gradient). The tile is unrotated, 8 * sqrt(2) on a side, so its diagonal runs corner
+           to corner and the next tile carries it on across each edge; the stroke runs 2 units past
+           each corner, and the two neighbouring corners it meets are drawn too, so no seam shows
+           a dot (#2088). Stripes stay 8 apart. -->
       <svg class="ov-cycle-defs" width="0" height="0" aria-hidden="true" focusable="false">
         <defs>
           <pattern
             id="ov-cycle-stripes"
-            width="8"
-            height="8"
+            width="11.3137"
+            height="11.3137"
             patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
           >
-            <line x1="0" y1="0" x2="0" y2="8" />
+            <path d="M -2 13.3137 L 13.3137 -2 M -2 2 L 2 -2 M 9.3137 13.3137 L 13.3137 9.3137" />
           </pattern>
         </defs>
       </svg>
@@ -566,6 +637,11 @@
     <ol class="ov-cycle-track">
       {#each v.cycle.steps as step, i (i)}
         <li class="ov-cycle-seg {step.state}">
+          <!-- One phrase, "Backup: finished", is what a screen reader reads. The visible name,
+               time and bar are aria-hidden, so nothing is read twice. The phrase is not split
+               around the name: a hidden span is block-level, and that puts a space before the
+               colon in the accessible name (#2094). -->
+          <span class="visually-hidden">{step.short}: {step.words}</span>
           <span class="ov-cycle-bar" aria-hidden="true">
             {#if step.state === "running"}<svg
                 class="ov-cycle-stripes"
@@ -576,20 +652,22 @@
                 <rect width="100%" height="100%" fill="url(#ov-cycle-stripes)" />
               </svg>{/if}
           </span>
-          <span class="ov-cycle-name">{step.short}</span><span class="visually-hidden">
-            : {step.words}
+          <span class="ov-cycle-label" aria-hidden="true">
+            <span class="ov-cycle-name">{step.short}</span>
           </span>
-          <!-- The time is read once, in the hidden words after the name (P1-87 PR 5a). -->
           <span class="ov-cycle-time" aria-hidden="true">{step.time ?? ""}</span>
         </li>
       {/each}
       <li class="ov-cycle-seg wait">
+        <span class="visually-hidden">{nextWords}</span>
         <span class="ov-cycle-bar" aria-hidden="true">
           {#if marker !== null}<span class="ov-cycle-marker" style="left: {marker * 100}%"
             ></span>{/if}
         </span>
-        <span class="ov-cycle-name">Next run</span><span class="visually-hidden">,</span>
-        <span class="ov-cycle-time">
+        <span class="ov-cycle-label" aria-hidden="true">
+          <span class="ov-cycle-name">Next run</span>
+        </span>
+        <span class="ov-cycle-time" aria-hidden="true">
           <span class="ov-cycle-when">{v.cycle.next.startsAt}</span>
           {#if clock !== null}<span class="ov-cycle-until">
               {untilWords(v.cycle.next.startIso, nowMs)}
@@ -662,7 +740,7 @@
       <span data-term="Client notified">
         and the client was notified of {v.leads.allTime.notified}.
       </span>
-      {#if v.leads.biggest}<span data-term="Biggest share">
+      {#if v.leads.biggest}<span data-term="Site with the most submissions">
           Of the {v.leads.allTime.submissions} submissions, {v.leads.biggest.submissions} ({v.leads
             .biggest.share}%) came from one site, {v.leads.biggest.siteName}, through {v.leads
             .biggest.formKind}; {v.leads.biggest.accepted} of the {v.leads.allTime.accepted} accepted
@@ -670,33 +748,63 @@
           below.
         </span>{/if}
     </p>
-    <table class="ov-table ov-leads-totals">
-      <thead><tr><td></td><th>This month</th><th>All time</th></tr></thead>
-      <tbody>
-        <tr data-term="Accepted as real">
-          <th scope="row">Accepted as real</th><td data-label="This month">
+    <!-- svelte-ignore a11y_no_redundant_roles -->
+    <table role="table" class="ov-table ov-leads-totals">
+      <!-- svelte-ignore a11y_no_redundant_roles -->
+      <thead role="rowgroup">
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <tr role="row">
+          <td role="cell"></td><th role="columnheader">This month</th><th role="columnheader">
+            All time
+          </th>
+        </tr>
+      </thead>
+      <!-- svelte-ignore a11y_no_redundant_roles -->
+      <tbody role="rowgroup">
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <tr role="row" data-term="Accepted as real">
+          <th scope="row" role="rowheader">Accepted as real</th><td
+            role="cell"
+            data-label="This month"
+          >
             {v.leads.thisMonth?.accepted}
-          </td><td data-label="All time">{v.leads.allTime.accepted}</td>
+          </td><td role="cell" data-label="All time">{v.leads.allTime.accepted}</td>
         </tr>
-        <tr data-term="Client notified">
-          <th scope="row">Client notified</th><td data-label="This month">
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <tr role="row" data-term="Client notified">
+          <th scope="row" role="rowheader">Client notified</th><td
+            role="cell"
+            data-label="This month"
+          >
             {v.leads.thisMonth?.notified}
-          </td><td data-label="All time">{v.leads.allTime.notified}</td>
+          </td><td role="cell" data-label="All time">{v.leads.allTime.notified}</td>
         </tr>
-        <tr data-term="Screened as spam">
-          <th scope="row">Screened as spam</th><td data-label="This month">
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <tr role="row" data-term="Screened as spam">
+          <th scope="row" role="rowheader">Screened as spam</th><td
+            role="cell"
+            data-label="This month"
+          >
             {v.leads.thisMonth?.screened}
-          </td><td data-label="All time">{v.leads.allTime.screened}</td>
+          </td><td role="cell" data-label="All time">{v.leads.allTime.screened}</td>
         </tr>
-        <tr data-term="Marked spam by hand">
-          <th scope="row">Marked spam by hand</th><td data-label="This month">
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <tr role="row" data-term="Marked spam by hand">
+          <th scope="row" role="rowheader">Marked spam by hand</th><td
+            role="cell"
+            data-label="This month"
+          >
             {v.leads.thisMonth?.byHand}
-          </td><td data-label="All time">{v.leads.allTime.byHand}</td>
+          </td><td role="cell" data-label="All time">{v.leads.allTime.byHand}</td>
         </tr>
-        <tr data-term="Stopped before storage">
-          <th scope="row">Stopped before storage</th><td data-label="This month">
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <tr role="row" data-term="Stopped before storage">
+          <th scope="row" role="rowheader">Stopped before storage</th><td
+            role="cell"
+            data-label="This month"
+          >
             {v.leads.stoppedThisMonth}
-          </td><td data-label="All time">
+          </td><td role="cell" data-label="All time">
             {v.leads.stoppedAllTime}{#if v.leads.stoppedAsOf}<span class="muted">
                 , as of {v.leads.stoppedAsOf}
               </span>{/if}
@@ -704,24 +812,35 @@
         </tr>
       </tbody>
     </table>
-    <h3 data-term="Per site">Per site</h3>
-    <table class="ov-table ov-leads-sites" data-term="Per site">
-      <thead>
-        <tr>
-          <th>Site</th><th>Submissions</th><th>Accepted</th><th>Notified</th><th>Screened</th><th>
+    <h3 data-term="Per site">Per site, all time</h3>
+    <!-- svelte-ignore a11y_no_redundant_roles -->
+    <table role="table" class="ov-table ov-leads-sites" data-term="Per site">
+      <!-- svelte-ignore a11y_no_redundant_roles -->
+      <thead role="rowgroup">
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <tr role="row">
+          <th role="columnheader">Site</th><th role="columnheader">Submissions</th><th
+            role="columnheader"
+          >
+            Accepted
+          </th><th role="columnheader">Notified</th><th role="columnheader">Screened</th><th
+            role="columnheader"
+          >
             By hand
           </th>
         </tr>
       </thead>
-      <tbody>
+      <!-- svelte-ignore a11y_no_redundant_roles -->
+      <tbody role="rowgroup">
         {#each v.leads.perSite as s (s.siteId)}
-          <tr>
-            <th scope="row">{s.siteName}</th>
-            <td data-label="Submissions">{s.submissions}</td>
-            <td data-label="Accepted">{s.accepted}</td>
-            <td data-label="Notified">{s.notified}</td>
-            <td data-label="Screened">{s.screened}</td>
-            <td data-label="By hand">{s.byHand}</td>
+          <!-- svelte-ignore a11y_no_redundant_roles -->
+          <tr role="row">
+            <th scope="row" role="rowheader">{s.siteName}</th>
+            <td role="cell" data-label="Submissions">{s.submissions}</td>
+            <td role="cell" data-label="Accepted">{s.accepted}</td>
+            <td role="cell" data-label="Notified">{s.notified}</td>
+            <td role="cell" data-label="Screened">{s.screened}</td>
+            <td role="cell" data-label="By hand">{s.byHand}</td>
           </tr>
         {/each}
       </tbody>
@@ -738,25 +857,28 @@
       {v.reports.sent.real}
       {v.reports.sent.real === 1 ? "report" : "reports"} sent to clients: {v.reports.sent
         .approvedFirst} approved by one of us before sending, and {v.reports.sent.aroundGate} without
-      that yes.
+      that yes. {#if v.reports.bounced}{v.reports.bounced} bounced, not counted as sent.{/if}
     </p>
   {/if}
-  <table class="ov-table ov-due">
-    <thead>
-      <tr>
-        <th>Site</th><th data-term="Next report due">Next report due</th><th
-          data-term="Waiting for your yes"
-        >
-          Waiting for your yes
-        </th>
+  <!-- svelte-ignore a11y_no_redundant_roles -->
+  <table role="table" class="ov-table ov-due">
+    <!-- svelte-ignore a11y_no_redundant_roles -->
+    <thead role="rowgroup">
+      <!-- svelte-ignore a11y_no_redundant_roles -->
+      <tr role="row">
+        <th role="columnheader">Site</th><th role="columnheader" data-term="Next report due">
+          Next report due
+        </th><th role="columnheader" data-term="Waiting for your yes"> Waiting for your yes </th>
       </tr>
     </thead>
-    <tbody>
+    <!-- svelte-ignore a11y_no_redundant_roles -->
+    <tbody role="rowgroup">
       {#each v.reports.perSite as r (r.siteId)}
-        <tr>
-          <th scope="row">{r.siteName}</th>
-          <td data-label="Next due" data-term="Next report due">{r.nextDue}</td>
-          <td data-label="Waiting" data-term="Waiting for your yes">{r.waiting}</td>
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <tr role="row">
+          <th scope="row" role="rowheader">{r.siteName}</th>
+          <td role="cell" data-label="Next due" data-term="Next report due">{r.nextDue}</td>
+          <td role="cell" data-label="Waiting" data-term="Waiting for your yes">{r.waiting}</td>
         </tr>
       {/each}
     </tbody>
@@ -801,7 +923,7 @@
             patternUnits="userSpaceOnUse"
             patternTransform="rotate(45)"
           >
-            <line x1="0" y1="0" x2="0" y2="6" />
+            <line x1="0" y1="0" x2="0" y2="6" stroke-width="2" />
           </pattern>
         </defs>
       </svg>
@@ -896,6 +1018,11 @@
             <text class="ov-tick" x={g.plotRight} y={g.height - 4} text-anchor="end">
               {c.nights.at(-1)}
             </text>
+            {#if g.midNight !== null}
+              <text class="ov-tick" x={g.midNight.x} y={g.height - 4} text-anchor="middle">
+                {g.midNight.label}
+              </text>
+            {/if}
             {#each g.bars as b, bi (bi)}
               <path class="ov-bar{b.partial ? ' partial' : ''}" d={b.d} />
             {/each}
@@ -909,21 +1036,23 @@
                 height={g.baseline - g.top}
               />
             {/each}
-            {#each g.lines as l, li (li)}
-              <path
-                class="ov-line-mark {l.broken ? 'broken' : ''} {l.series > 0 ? 'second' : ''}"
-                d={l.d}
-                stroke-linejoin="round"
-                stroke-linecap="round"
-              />
-            {/each}
-            {#each g.dots as d, di (di)}
-              <circle
-                class="ov-dot {d.broken ? 'broken' : ''} {d.series > 0 ? 'second' : ''}"
-                cx={d.x}
-                cy={d.y}
-                r="4"
-              />
+            {#each g.marks as m, mi (mi)}
+              {#if m.d !== null}
+                <path
+                  class="ov-line-mark {m.broken ? 'broken' : ''} {m.series > 0 ? 'second' : ''}"
+                  d={m.d}
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                />
+              {/if}
+              {#each m.dots as d, di (di)}
+                <circle
+                  class="ov-dot {m.broken ? 'broken' : ''} {m.series > 0 ? 'second' : ''}"
+                  cx={d.x}
+                  cy={d.y}
+                  r="4"
+                />
+              {/each}
             {/each}
             <!-- P1-87 minors: a mouse's or a pen's hover previews its night (#2169: a pen is a pointer, as a
                  mouse is; a touch has no hover, and its tap is the click). Leaving a night ends its own
@@ -977,19 +1106,28 @@
           {#if c.note}<p class="muted ov-trend-note">{c.note}</p>{/if}
           <details class="ov-trend-table">
             <summary>As a table</summary>
-            <table class="ov-table">
-              <thead>
-                <tr>
-                  <th>{c.slotHeading}</th>{#each c.series as s (s.name)}<th>{s.name}</th>{/each}
+            <!-- svelte-ignore a11y_no_redundant_roles -->
+            <table role="table" class="ov-table">
+              <!-- svelte-ignore a11y_no_redundant_roles -->
+              <thead role="rowgroup">
+                <!-- svelte-ignore a11y_no_redundant_roles -->
+                <tr role="row">
+                  <th role="columnheader">{c.slotHeading}</th>{#each c.series as s (s.name)}<th
+                      role="columnheader"
+                    >
+                      {s.name}
+                    </th>{/each}
                 </tr>
               </thead>
-              <tbody>
+              <!-- svelte-ignore a11y_no_redundant_roles -->
+              <tbody role="rowgroup">
                 {#each c.nights as night, pi (pi)}
-                  <tr>
-                    <th scope="row">{night}</th>
+                  <!-- svelte-ignore a11y_no_redundant_roles -->
+                  <tr role="row">
+                    <th scope="row" role="rowheader">{night}</th>
                     {#each c.series as s (s.name)}
                       {const q = $derived(s.points[pi]!)}
-                      <td data-label={s.name} class={q.value === null ? "unknown" : ""}>
+                      <td role="cell" data-label={s.name} class={q.value === null ? "unknown" : ""}>
                         {q.value === null ? q.note : q.note ? `${q.value}, ${q.note}` : q.value}
                       </td>
                     {/each}

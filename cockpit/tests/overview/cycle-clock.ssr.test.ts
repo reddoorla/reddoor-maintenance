@@ -304,3 +304,73 @@ describe("the bar's clock re-reads every 2 minutes whatever the tick jitter (P1-
     r.clock.stop();
   });
 });
+
+/**
+ * P1-87 PR 5a, review round 4 (#2095): a visibility tick keeps the full 2 minutes, so a tab made
+ * visible never re-reads sooner than an interval tick would. The interval's half-tick slack
+ * covers jitter only, and its size is pinned here by a jitter bigger than any test before it.
+ */
+describe("the bar's clock: the 2-minute gap (P1-87 PR 5a, #2095)", () => {
+  it("a jitter of up to 1 s on every tick never skips a re-read, and never adds one", async () => {
+    // Each tick's reading of the clock is late by a different amount, 0 to 1 000 ms.
+    const r = rig({
+      refresh: NOT_DUE,
+      staleAfterIso: "2026-10-27T00:00:00.000Z",
+      lateMs: (t) => (t * 379) % 1001,
+    });
+    await vi.advanceTimersByTimeAsync(9.5 * MIN);
+    expect(r.reads).toEqual([1, 3, 5, 7, 9].map((m) => START + m * MIN));
+    r.clock.stop();
+  });
+
+  it("a tick 1 s early for the read before it still re-reads 2 minutes on, but a late one does not re-read a minute on", async () => {
+    // The read at 1 minute reads "1 s late"; the tick at 3 minutes reads on time: 119 s apart by
+    // the clock's own reading. A gap of 119 s is a read, not a skip.
+    const r = rig({
+      refresh: NOT_DUE,
+      staleAfterIso: "2026-10-27T00:00:00.000Z",
+      lateMs: (t) => (t === 1 ? 1000 : 0),
+    });
+    await vi.advanceTimersByTimeAsync(3.5 * MIN);
+    expect(r.reads).toEqual([START + 1 * MIN, START + 3 * MIN]);
+    r.clock.stop();
+  });
+
+  it("the tick is 60 s apart: a read one tick after the last is not made, even with a 1 s jitter", async () => {
+    const r = rig({
+      refresh: NOT_DUE,
+      staleAfterIso: "2026-10-27T00:00:00.000Z",
+      lateMs: (t) => (t === 2 ? 1000 : 0),
+    });
+    await vi.advanceTimersByTimeAsync(2.5 * MIN);
+    expect(r.reads).toEqual([START + 1 * MIN]);
+    r.clock.stop();
+  });
+
+  it("a tab made visible 119 s after a read does not re-read, and the next interval tick does", async () => {
+    const r = rig({ refresh: IN_WINDOW, visible: true });
+    await vi.advanceTimersByTimeAsync(1 * MIN);
+    expect(r.reads).toEqual([START + 1 * MIN]);
+    r.setVisible(false);
+    await vi.advanceTimersByTimeAsync(1 * MIN + 59_000);
+    r.setVisible(true);
+    expect(r.reads, "119 s after the read: no visibility re-read").toEqual([START + 1 * MIN]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(r.reads, "the interval tick at 3 minutes reads").toEqual([
+      START + 1 * MIN,
+      START + 3 * MIN,
+    ]);
+    r.clock.stop();
+  });
+
+  it("a tab made visible 120 s after a read re-reads at once", async () => {
+    const r = rig({ refresh: IN_WINDOW, visible: true });
+    await vi.advanceTimersByTimeAsync(1 * MIN);
+    expect(r.reads).toEqual([START + 1 * MIN]);
+    r.setVisible(false);
+    await vi.advanceTimersByTimeAsync(2 * MIN);
+    r.setVisible(true);
+    expect(r.reads).toEqual([START + 1 * MIN, START + 3 * MIN]);
+    r.clock.stop();
+  });
+});

@@ -38,7 +38,7 @@ const SNAP = snapshot({
       rScore: 97,
       bpScore: 88,
       seoScore: 99,
-      lastLighthouseAuditAt: "2026-10-20T06:30:00.000Z",
+      lastLighthouseAuditAt: FRESH,
     }),
     healthy({ id: "recB", name: "Bravo" }),
   ],
@@ -176,14 +176,14 @@ describe("five chapters, each with its diagram", () => {
     // these moved here from the overview, where no other page now shows them). The
     // smoke step is the one that failed on the newest night.
     expect(steps.map((li) => text(li.querySelector(".how-step-last")!))).toEqual([
-      "Night of Oct 26: ran to the end. Last finished: in the run that started Oct 26, 11:07pm PT (ran to the end). Reached: the whole database, every site's records in one copy.",
+      "Night of Oct 26: ran to the end. Last finished: in the run that started Oct 26, 11:07pm PT. Reached: the whole database, every site's records in one copy.",
       "Night of Oct 26: ran to the end. Last finished: no site stamped yet. Reached: not yet collected.",
-      "Night of Oct 26: ran to the end. Last finished: in the run that started Oct 26, 11:07pm PT (ran to the end). Reached: sites on Prismic, with a pull request only where something changed.",
+      "Night of Oct 26: ran to the end. Last finished: in the run that started Oct 26, 11:07pm PT. Reached: sites on Prismic, with a pull request only where something changed.",
       "Night of Oct 26: ran to the end. Last finished: Oct 26, 11:30pm PT. Reached: 2 sites that night.",
       "Night of Oct 26: ran to the end. Last finished: Oct 26, 11:30pm PT. Reached: 2 sites that night.",
       "Night of Oct 26: failed. Last finished: no site stamped yet. Reached: not yet collected.",
       "Night of Oct 26: ran to the end. Last finished: Oct 26, 11:30pm PT. Reached: 1 site that night.",
-      "Night of Oct 26: ran to the end. Last finished: in the run that started Oct 26, 11:07pm PT (ran to the end). Reached: sites with a report due.",
+      "Night of Oct 26: ran to the end. Last finished: in the run that started Oct 26, 11:07pm PT. Reached: sites with a report due.",
     ]);
   });
 
@@ -297,6 +297,19 @@ describe("five chapters, each with its diagram", () => {
     );
   });
 
+  it("chapter 4's Lighthouse line says not checked lately in lower case, mid-sentence (#1855 minor)", () => {
+    const stale = {
+      ...VIEW,
+      reports: {
+        ...VIEW.reports,
+        lighthouse: VIEW.reports.lighthouse.map((l) => ({ ...l, median: "Not checked lately" })),
+      },
+    };
+    const line = one(parse(pageHtml(stale)), 'p[data-term="Lighthouse"]');
+    expect(line).toContain("Performance not checked lately");
+    expect(line).not.toContain("Not checked lately");
+  });
+
   it("chapter 4's Lighthouse line keeps each area apart", () => {
     expect(one(DOC, 'p[data-term="Lighthouse"]')).toMatch(
       /^Google's Lighthouse audit, the middle score across our sites: Performance 91 · Accessibility 97 · Best practices 88 · SEO 99/,
@@ -352,7 +365,7 @@ describe("the fixture's values, pinned as literals", () => {
     expect(VIEW.nightly.scale).toBe(
       "3 kinds of check ran on the night of Oct 26, reaching up to 2 sites",
     );
-    expect(one(DOC, 'span[data-term="Times"]')).toBe(
+    expect(one(DOC, 'span[data-term="When the nightly runs"]')).toBe(
       "The run starts at 11:07pm PT, and reports go out at 9:07am PT: the ones a person has approved, and most Maintenance reports with nothing wrong, on their due date.",
     );
   });
@@ -369,9 +382,9 @@ describe("the fixture's values, pinned as literals", () => {
   });
 
   it("chapter 4's Lighthouse line, in full, with the date of its oldest audit", () => {
-    expect(VIEW.reports.lighthouseAsOf).toBe("Oct 19");
+    expect(VIEW.reports.lighthouseAsOf).toBe("Oct 26");
     expect(one(DOC, 'p[data-term="Lighthouse"]')).toBe(
-      "Google's Lighthouse audit, the middle score across our sites: Performance 91 · Accessibility 97 · Best practices 88 · SEO 99, from audits as old as Oct 19.",
+      "Google's Lighthouse audit, the middle score across our sites: Performance 91 · Accessibility 97 · Best practices 88 · SEO 99, from audits as old as Oct 26.",
     );
   });
 });
@@ -620,8 +633,8 @@ describe("no count is typed into the page (the sentinel render)", () => {
 
   it("each count sits under its own How-we-count label", () => {
     const expected: Array<[string, string]> = [
-      ["nightly.startsAt", "Times"],
-      ["nightly.sendsAt", "Times"],
+      ["nightly.startsAt", "When the nightly runs"],
+      ["nightly.sendsAt", "When the nightly runs"],
       ["nightly.scale", "Scale"],
       ["nightly.reliability", "Runs completed"],
       ["nightly.steps[a].outcome", "Steps"],
@@ -641,7 +654,7 @@ describe("no count is typed into the page (the sentinel render)", () => {
   });
 
   it("the run's start and send times are each in their own place", () => {
-    expect(one(SDOC, '[data-term="Times"]')).toBe(
+    expect(one(SDOC, '[data-term="When the nightly runs"]')).toBe(
       `The run starts at ${sent("nightly.startsAt")}, and reports go out at ${sent("nightly.sendsAt")}: the ones a person has approved, and most Maintenance reports with nothing wrong, on their due date.`,
     );
   });
@@ -911,5 +924,57 @@ describe("PR 8c round 1 G: the dot under forced colours", () => {
     expect(forced, "a forced-colours rule for .how-dot").not.toBeNull();
     expect(forced![1]).toMatch(/border:\s*0\.375rem solid\s*;/);
     expect(forced![1]).not.toMatch(/#|rgb|canvas|buttontext|currentcolor/i);
+  });
+});
+
+describe("#1855: no night recorded yet", () => {
+  const EMPTY = parse(pageHtml(howFromSnapshot(snapshot({ nights: [] }), NOW)));
+
+  it("says once that the nightly has not recorded a night, and leaves the step cells blank", () => {
+    const said = EMPTY.querySelectorAll("p").filter((p) =>
+      text(p).includes("The nightly has not recorded a night yet"),
+    );
+    expect(said).toHaveLength(1);
+    expect(text(said[0]!)).toBe(
+      "The nightly has not recorded a night yet, so its results for each step are not collected yet.",
+    );
+    const cells = EMPTY.querySelectorAll(".how-step-last");
+    expect(cells).toHaveLength(8);
+    // A step with a fixed reach (the backup, say) keeps it; the rest are empty.
+    for (const c of cells) {
+      expect(c.classList.contains("unknown")).toBe(true);
+      expect(text(c)).not.toContain("Night of");
+      expect(text(c)).not.toContain("not yet collected");
+    }
+  });
+
+  it("with no night recorded, each step still shows the parts it has, and no others (#1855)", () => {
+    const view = howFromSnapshot(snapshot({ nights: [] }), NOW);
+    // Step 1 has a last-finished time only; step 2 has a reached count only.
+    const steps = view.nightly.steps.map((s, i) => ({
+      ...s,
+      outcome: "",
+      lastFinished: i === 0 ? "no site stamped yet" : "",
+      sites: i === 1 ? "3 sites" : "",
+    }));
+    const doc = parse(pageHtml({ ...view, nightly: { ...view.nightly, steps } }));
+    const cells = doc.querySelectorAll(".how-step-last");
+    expect(text(cells[0]!)).toBe("Last finished: no site stamped yet.");
+    expect(text(cells[1]!)).toBe("Reached: 3 sites.");
+    for (const c of cells.slice(2)) expect(text(c)).toBe("");
+    // No separator or empty span is left behind in a part that is not there.
+    expect(cells[0]!.querySelectorAll("span")).toHaveLength(0);
+    expect(cells[1]!.textContent).toBe("Reached: 3 sites.");
+  });
+
+  it("with a night recorded, the line is not said and the cells carry their words", () => {
+    const some = parse(pageHtml(howFromSnapshot(snapshot({ nights: [night("2026-10-26")] }), NOW)));
+    expect(
+      some.querySelectorAll("p").some((p) => text(p).includes("has not recorded a night")),
+    ).toBe(false);
+    for (const c of some.querySelectorAll(".how-step-last")) {
+      expect(c.classList.contains("unknown")).toBe(false);
+      expect(text(c)).not.toBe("");
+    }
   });
 });
