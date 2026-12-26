@@ -357,6 +357,20 @@ describe("a full night", () => {
     expect(c.leads.value?.new).toBe(3);
   });
 
+  it("a re-run started after the next clock still replaces its own night, never adds one", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    // Re-run at 11:20pm PT the next evening, before that evening's own row is written: the
+    // attempt starts in the next night, but the run was created in this one.
+    const out = await write(
+      { ...NIGHT_RUN, attempt: 2, startedAt: "2026-10-27T06:20:00Z" },
+      FULL_LOG,
+      {},
+      new Date("2026-10-27T07:00:00Z"),
+    );
+    expect(out).toEqual({ action: "wrote", night: "2026-10-25" });
+    expect((await only()).run.attempt).toBe(2);
+  });
+
   it("counts leads by status and the notified real ones", async () => {
     await write(NIGHT_RUN, FULL_LOG);
     expect((await only()).leads).toEqual({
@@ -464,6 +478,23 @@ describe("the runs that are not a full night", () => {
     );
     expect(out.action).toBe("none");
     expect(await rows()).toEqual(before);
+  });
+
+  it("the guard's skip run writes nothing when the night has no row yet", async () => {
+    // The fallback finishes in seconds, while the clock's own conductor is still working.
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9002,
+        createdAt: "2026-10-26T07:19:00Z",
+        startedAt: "2026-10-26T07:19:02Z",
+        event: "schedule",
+        conclusion: "success",
+      },
+      SKIP_LOG,
+    );
+    expect(out.action).toBe("none");
+    expect(await rows()).toEqual([]);
   });
 
   it("a guard run that dispatches what the clock's dispatch failed on merges, never replaces the night", async () => {
