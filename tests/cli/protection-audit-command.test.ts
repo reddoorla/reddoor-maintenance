@@ -54,6 +54,16 @@ describe("runProtectionAuditCommand", () => {
     expect(r.output).toContain("skipped: no GH_TOKEN");
   });
 
+  it("keeps a row on one line when its `gh` error has two, so the nightly's grep keeps every gap", async () => {
+    const r = await runProtectionAuditCommand({ org: "reddoorla" }, {
+      listOrgRepos: async () => [{ name: "espada", ...PUBLIC_CLEAN }],
+      listRepoRulesets: async () => {
+        throw new Error("HTTP 403\n  gh: refused | later gap");
+      },
+    } as unknown as ProtectionAuditDeps);
+    expect(r.output).toMatch(/^GAP {5}reddoorla\/espada — .*HTTP 403 gh: refused \| later gap$/m);
+  });
+
   it("full sweep: per-repo lines + machine summary + exit 1 on a gap", async () => {
     const deps: ProtectionAuditDeps = {
       listOrgRepos: async () => [

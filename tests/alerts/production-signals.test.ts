@@ -95,6 +95,19 @@ describe("site down (uptime, Broken)", () => {
     expect(level(it!)).toBe("broken");
   });
 
+  it("names the first of several pages, so the title stays short enough for a subject line", () => {
+    const title = (unreachablePages: string) =>
+      collectUptimeAlerts(
+        [site({ reachableOk: "fail", unreachablePages, browserCheckedAt: FRESH })],
+        BASE,
+        NOW,
+      )[0]!.title;
+    const first = "a sampled page did not answer 2xx or 3xx: https://acme.example/a → 404";
+    expect(title("https://acme.example/a → 404; https://acme.example/b → 500")).toBe(
+      `${first}, and others`,
+    );
+  });
+
   it("an unreachable route never reads healthy: the cockpit card is Broken", () => {
     const m = buildCockpitModel(
       [site({ reachableOk: "fail", browserCheckedAt: FRESH })],

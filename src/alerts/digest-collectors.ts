@@ -12,6 +12,7 @@ import {
 } from "../fleet/site-row.js";
 import type { ReportRow } from "../reports/report-fields.js";
 import { approveBlockers, type PreflightFinding } from "../reports/preflight.js";
+import { searchEnrolled } from "../reports/search-enrolled.js";
 import { heldUntilDue, sendDayLabel } from "../reports/due.js";
 import type { NotifyBounceCounts } from "../db/submissions.js";
 import { TRIAGE_PATH } from "../dashboard/home-path.js";
@@ -932,8 +933,9 @@ export const SEARCH_CONSOLE_STALE_KEY = "search-console-stale";
  * #1339. The nightly Search Console re-check is `continue-on-error` and writes nothing when
  * its control misreads, so a rotated GA key leaves every `no-property` site standing with no
  * red. One fleet item says so, on the pattern of `github-signals-stale`. Scope is the
- * re-check's own: a maintained `no-property` row with a readable stamp. The re-check stamps
- * a row unless its lookup soft-fails, so one row behind the others is said too. PURE.
+ * re-check's own: a maintained `no-property` row with a readable stamp, still enrolled in
+ * Search Console (the re-check skips an opted-out row and never stamps it again). It stamps
+ * every other row unless its lookup soft-fails, so one row behind the rest is said too. PURE.
  */
 export function collectSearchConsoleStale(
   sites: WebsiteRow[],
@@ -941,7 +943,10 @@ export function collectSearchConsoleStale(
   now: Date = new Date(),
 ): AttentionItem[] {
   const ages = sites
-    .filter((s) => s.status === "maintained" && s.searchConsoleOutcome === "no-property")
+    .filter(
+      (s) =>
+        s.status === "maintained" && s.searchConsoleOutcome === "no-property" && searchEnrolled(s),
+    )
     .map((s) => now.getTime() - Date.parse(s.searchConsoleCheckedAt ?? ""))
     .filter((ms) => Number.isFinite(ms));
   const stale = ages.filter((ms) => ms > SEARCH_CONSOLE_STALE_DAYS * MS_PER_DAY).length;

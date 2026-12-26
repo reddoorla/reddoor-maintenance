@@ -18,6 +18,7 @@ const row = (over: Partial<WebsiteRow>) =>
     id: "a",
     name: "Acme",
     status: "maintained",
+    ga4PropertyId: "123",
     searchConsoleOutcome: "no-property",
     searchConsoleCheckedAt: at(100),
     ...over,
@@ -39,6 +40,8 @@ describe("collectSearchConsoleStale (#1339)", () => {
       row({ id: "fresh", searchConsoleCheckedAt: at(5) }),
       row({ id: "resolved", searchConsoleOutcome: "resolved" }),
       row({ id: "building", status: "building" }),
+      row({ id: "opted-out", acceptedWatchConditions: ["no search console"] }),
+      row({ id: "nothing-to-look-up", ga4PropertyId: null }),
       row({ id: "unstamped", searchConsoleCheckedAt: null }),
       row({ id: "unreadable", searchConsoleCheckedAt: "not a date" }),
     );

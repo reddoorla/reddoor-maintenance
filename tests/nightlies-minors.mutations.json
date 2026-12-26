@@ -174,8 +174,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "(s.unreachablePages ? `: ${s.unreachablePages}` : \"\")",
-        "replace": "\"\""
+        "find": "did not answer 2xx or 3xx${page}`",
+        "replace": "did not answer 2xx or 3xx`"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
@@ -213,8 +213,8 @@
     "edits": [
       {
         "file": "src/alerts/digest-collectors.ts",
-        "find": "s.status === \"maintained\" && s.searchConsoleOutcome === \"no-property\"",
-        "replace": "s.searchConsoleOutcome === \"no-property\""
+        "find": "s.status === \"maintained\" && s.searchConsoleOutcome === \"no-property\" && searchEnrolled(s)",
+        "replace": "s.searchConsoleOutcome === \"no-property\" && searchEnrolled(s)"
       }
     ],
     "test": "tests/alerts/search-console-stale.test.ts",
@@ -226,8 +226,8 @@
     "edits": [
       {
         "file": "src/alerts/digest-collectors.ts",
-        "find": "s.status === \"maintained\" && s.searchConsoleOutcome === \"no-property\"",
-        "replace": "s.status === \"maintained\""
+        "find": "s.status === \"maintained\" && s.searchConsoleOutcome === \"no-property\" && searchEnrolled(s)",
+        "replace": "s.status === \"maintained\" && searchEnrolled(s)"
       }
     ],
     "test": "tests/alerts/search-console-stale.test.ts",
@@ -283,6 +283,123 @@
       }
     ],
     "test": "tests/alerts/search-console-stale.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1339-opted-out-counts",
+    "why": "A site the re-check skips on purpose alarms for ever",
+    "edits": [
+      {
+        "file": "src/alerts/digest-collectors.ts",
+        "find": " && searchEnrolled(s)",
+        "replace": ""
+      }
+    ],
+    "test": "tests/alerts/search-console-stale.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1816-all-pages-in-title",
+    "why": "Every page goes in the title and pushes the count out of the subject",
+    "edits": [
+      {
+        "file": "src/alerts/production-signals.ts",
+        "find": "others.length > 0 ? \", and others\" : \"\"",
+        "replace": "others.map((o) => `; ${o}`).join(\"\")"
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2354-fork-holds-count",
+    "why": "A newcomer's fork reds the row",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "(r.headRepo === undefined || r.headRepo === repo)",
+        "replace": "true"
+      }
+    ],
+    "test": "tests/audits/actions-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2354-hold-hidden-by-one-branch",
+    "why": "One branch's own failure to start hides the hold",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "approvalHold(others, repo) ?? {",
+        "replace": "undefined ?? {"
+      }
+    ],
+    "test": "tests/audits/actions-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2353-string-strategy",
+    "why": "A strategy given whole as an expression reads as no matrix",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "typeof strategy === \"string\" ||",
+        "replace": "false ||"
+      }
+    ],
+    "test": "tests/audits/actions-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2357-disabled-hides-trigger",
+    "why": "A disabled file's trigger problem waits until it is enabled",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "prTriggerProblem === undefined\n      ? text",
+        "replace": "true\n      ? text"
+      }
+    ],
+    "test": "tests/audits/actions-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2342-one-failure-drops-all",
+    "why": "One unreadable PR drops the others' count",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      unread.push(pull.number);\n      why = message(e);",
+        "replace": "      waiting.length = 0;\n      why = message(e);"
+      }
+    ],
+    "test": "tests/audits/actions-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "two-line-error",
+    "why": "A two-line gh error pushes later gaps out of the issue",
+    "edits": [
+      {
+        "file": "src/cli/commands/protection-audit.ts",
+        "find": "r.detail.replace(/\\s*[\\r\\n]+\\s*/g, \" \")",
+        "replace": "r.detail"
+      }
+    ],
+    "test": "tests/cli/protection-audit-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2341-raw-ampersand",
+    "why": "A branch named release&x reads the branch release",
+    "edits": [
+      {
+        "file": "src/github/gh.ts",
+        "find": "branch.replace(/[&+]/g, (c) => encodeURIComponent(c))",
+        "replace": "branch"
+      }
+    ],
+    "test": "tests/github/gh.test.ts",
     "expect": "red"
   }
 ]

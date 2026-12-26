@@ -832,7 +832,7 @@ export async function collectProtectionCoverage(
         rows.push({
           repo,
           status: "skipped",
-          detail: acked.join(" | "),
+          detail: [...acked, ...notes].join(" | "),
           renovateOutcome: outcome,
           rulesetBypass: reads.counts(),
         });

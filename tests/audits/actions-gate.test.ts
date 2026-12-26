@@ -2067,6 +2067,49 @@ describe("actionsGateVerdict", () => {
     ]);
   });
 
+  it("the hold still shows when the newest verdict is one branch's own failure to start (#2354)", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/x",
+      fakeDeps({
+        files: [base("ci.yml", "  pull_request:")],
+        required: CI,
+        runs: {
+          "ci.yml:pull_request": [
+            run("action_required", "2026-12-20T02:00:00Z", "p"),
+            run("action_required", "2026-12-20T01:00:00Z", "q"),
+            run("startup_failure", "2026-12-05T00:00:00Z", "a"),
+            run("success", "2026-12-04T00:00:00Z", "b"),
+            run("startup_failure", "2026-12-03T00:00:00Z", "a"),
+          ],
+        },
+      }),
+    );
+    expect(v.gaps).toEqual([expect.stringMatching(/on 2 branches, wait for approval/)]);
+  });
+
+  it("a disabled producer whose PR trigger leaves main out names both (#2357)", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/x",
+      fakeDeps({
+        files: [base("ci.yml", "  pull_request:\n    branches: [develop]")],
+        required: CI,
+        states: { "ci.yml": { present: true, state: "disabled_manually" } },
+      }),
+    );
+    expect(v.gaps).toEqual([
+      expect.stringMatching(
+        /^required check "ci" .* is disabled_manually, .*`gh workflow enable ci\.yml -R reddoorla\/x`\. Its pull request triggers also take no PR into main: .*\.$/,
+      ),
+    ]);
+  });
+
+  it("a strategy given whole as an expression may be a matrix, so its legs are not refused (#2353)", () => {
+    const wf = parseWorkflow(
+      "on: pull_request\njobs:\n  test:\n    strategy: ${{ fromJSON(inputs.s) }}\n    runs-on: x\n    steps: []\n",
+    );
+    expect(wf!.jobs).toEqual([{ name: "test", calls: false, matrix: true }]);
+  });
+
   it("runs waiting for approval on two branches, newer than the last verdict, are a gap (#2354)", async () => {
     const held = (n: number, branch: string) =>
       run("action_required", `2026-12-07T0${n}:00:00Z`, branch, `held-${n}`);
@@ -2085,7 +2128,7 @@ describe("actionsGateVerdict", () => {
       );
     for (const event of ["pull_request", "pull_request_target"]) {
       expect((await verdict(event, [held(3, "a"), held(2, "b"), old])).gaps, event).toEqual([
-        `required check "ci": the newest ${event} runs of .github/workflows/main-gate.yml, on 2 branches, wait for approval (action_required, newest 2026-12-07, held-3), and no run has reached a verdict since, so they post no check and PRs into main wait with no red. Fix: approve the runs, and check the repo's Actions setting "Approval for running fork pull request workflows".`,
+        `required check "ci": the newest ${event} runs of .github/workflows/main-gate.yml, on 2 branches, wait for approval (action_required, newest 2026-12-07, held-3), and no run has reached a verdict since, so they post no check and PRs into main wait with no red. Fix: approve the runs, and check the repo's Settings, Actions, General for the approval rule that holds them.`,
       ]);
       // Nothing decisive at all is the same hold.
       expect((await verdict(event, [held(3, "a"), held(2, "b")])).gaps[0], event).toMatch(
@@ -2098,6 +2141,15 @@ describe("actionsGateVerdict", () => {
           .gaps,
         event,
       ).toEqual([]);
+      // A newcomer's fork is held by GitHub's own default: no gap, from one fork or several.
+      const fork = (n: number, branch: string, headRepo: string | null) => ({
+        ...held(n, branch),
+        headRepo,
+      });
+      const forks = [fork(3, "a", "x/one"), fork(2, "b", "x/one"), fork(1, "c", null)];
+      expect((await verdict(event, [...forks, old])).gaps, event).toEqual([]);
+      const own = [fork(3, "a", "reddoorla/x"), fork(2, "b", "reddoorla/x")];
+      expect((await verdict(event, [...own, old])).gaps[0], event).toMatch(/on 2 branches/);
       // A file that cannot start is the worse news, and keeps its own line.
       const broken = [
         run("startup_failure", "2026-12-06T00:00:00Z", "c"),
@@ -2282,6 +2334,19 @@ describe("actionsGateVerdict", () => {
       expect(v.gaps).toEqual([]);
       expect(v.notes.at(-1)).toBe(
         "2 open PR(s) into main have no run of a required check on their newest commit and wait until one runs (#7, #9)",
+      );
+    });
+
+    it("keep the PRs already counted when one PR's checks cannot be read", async () => {
+      const deps = fakeDeps({ runs: TODAY_RUNS, pulls: { 7: [], 8: [], 9: [] } });
+      const read = deps.checkRunNames;
+      deps.checkRunNames = async (repo, sha) => {
+        if (sha === "sha8") throw new Error("HTTP 502");
+        return read(repo, sha);
+      };
+      const v = await actionsGateVerdict("reddoorla/espada", deps);
+      expect(v.notes.at(-1)).toBe(
+        "2 open PR(s) into main have no run of a required check on their newest commit and wait until one runs (#7, #9); the checks on #8 were not read — HTTP 502",
       );
     });
 

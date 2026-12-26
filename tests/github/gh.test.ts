@@ -1417,6 +1417,8 @@ describe("makeGitHub — P1-140's startup reads", () => {
       "repos/o/r/contents/.github/workflows/ci.yml?ref=staging",
     ]);
     await expect(gh.listWorkflowFiles("o/r", "a&b?c")).rejects.toThrow(/unsafe branch/);
+    await gh.listWorkflowFiles("o/r", "release/a&b+c");
+    expect(JSON.stringify(calls.at(-1))).toContain("?ref=release/a%26b%2Bc");
     await expect(gh.repoTextFile("o/r", "x", "a?c")).rejects.toThrow(/unsafe branch/);
   });
 

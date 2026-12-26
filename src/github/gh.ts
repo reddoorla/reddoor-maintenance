@@ -54,6 +54,11 @@ export function assertUrlSegment(kind: "branch" | "path", value: string): void {
   }
 }
 
+/** A branch that passed `assertUrlSegment`, as a query value: `&` and `+` mean
+ *  something there, so `release&x` would read `release`. */
+const queryBranch = (branch: string): string =>
+  branch.replace(/[&+]/g, (c) => encodeURIComponent(c));
+
 /** Map GitHub's `statusCheckRollup.state` enum to our normalized CiState. */
 function mapRollupState(state: string | null | undefined): CiState {
   switch (state) {
@@ -1034,7 +1039,7 @@ export function makeGitHub(deps: { token: string; spawn?: SpawnFn }): GitHub {
         "gh",
         [
           "api",
-          `repos/${repo}/contents/${path}${ref === undefined ? "" : `?ref=${ref}`}`,
+          `repos/${repo}/contents/${path}${ref === undefined ? "" : `?ref=${queryBranch(ref)}`}`,
           "--jq",
           '.content // ""',
         ],
@@ -1119,7 +1124,7 @@ export function makeGitHub(deps: { token: string; spawn?: SpawnFn }): GitHub {
         "gh",
         [
           "api",
-          `repos/${repo}/contents/.github/workflows${ref === undefined ? "" : `?ref=${ref}`}`,
+          `repos/${repo}/contents/.github/workflows${ref === undefined ? "" : `?ref=${queryBranch(ref)}`}`,
           "--jq",
           '.[] | select(.type=="file") | "\\(.path)\\t\\(.sha)"',
         ],
@@ -1177,7 +1182,7 @@ export function makeGitHub(deps: { token: string; spawn?: SpawnFn }): GitHub {
       const out = await gh([
         "api",
         "--paginate",
-        `repos/${repo}/pulls?state=open&base=${base}&per_page=100`,
+        `repos/${repo}/pulls?state=open&base=${queryBranch(base)}&per_page=100`,
         "--jq",
         '.[] | "\\(.number)\\t\\(.head.sha)"',
       ]);

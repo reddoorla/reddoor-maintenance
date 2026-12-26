@@ -152,12 +152,13 @@ const isDecisive = (r: WorkflowRun) => r.conclusion !== null && DECISIVE.has(r.c
 const headKey = (r: WorkflowRun) => `${r.headRepo ?? ""}:${r.headBranch ?? ""}`;
 
 /** The runs waiting for approval that are newer than every decisive run, when
- *  they come from two or more branches: one branch is that PR's own hold (a
- *  first-time contributor's, or a bot's), two are the repo's approval setting. */
-function approvalHold(sorted: WorkflowRun[]): StartVerdict | undefined {
+ *  they come from two or more of `repo`'s own branches: one branch is that PR's
+ *  own hold. A fork's held run is left out, because GitHub holds any newcomer's
+ *  by default, so anyone could red the row; an open one shows in `waitingPulls`. */
+function approvalHold(sorted: WorkflowRun[], repo?: string): StartVerdict | undefined {
   const decided = sorted.findIndex(isDecisive);
   const held = (decided === -1 ? sorted : sorted.slice(0, decided)).filter(
-    (r) => r.conclusion === "action_required",
+    (r) => r.conclusion === "action_required" && (r.headRepo === undefined || r.headRepo === repo),
   );
   const heads = new Set(held.map(headKey)).size;
   return heads >= 2 ? { state: "awaiting_approval", run: held[0]!, heads } : undefined;
@@ -165,12 +166,12 @@ function approvalHold(sorted: WorkflowRun[]): StartVerdict | undefined {
 
 /** The newest decisive run decides. Sorted here rather than trusting the
  *  page's order; ISO-8601 UTC strings sort lexicographically. */
-export function startVerdict(runs: WorkflowRun[]): StartVerdict {
+export function startVerdict(runs: WorkflowRun[], repo?: string): StartVerdict {
   if (runs.length === 0) return { state: "no_runs" };
   const sorted = newestFirst(runs);
   const decisive = sorted.find(isDecisive);
   if (decisive?.conclusion !== "startup_failure") {
-    const held = approvalHold(sorted);
+    const held = approvalHold(sorted, repo);
     if (held) return held;
   }
   if (!decisive) return { state: "no_verdict", completed: runs.length, run: sorted[0]! };
@@ -189,8 +190,9 @@ export function startVerdict(runs: WorkflowRun[]): StartVerdict {
  *  nothing about it (Renovate re-running one branch daily is one vote). A
  *  break that lands after the other branch's start, on a branch that had
  *  already broken its own copy, still reads as starting; the next run on any
- *  other branch makes it two failing branches, and red. */
-export function startVerdictPerBranch(runs: WorkflowRun[]): StartVerdict {
+ *  other branch makes it two failing branches, and red. Runs held for approval
+ *  since that start outrank it (see `approvalHold`). */
+export function startVerdictPerBranch(runs: WorkflowRun[], repo?: string): StartVerdict {
   if (runs.length === 0) return { state: "no_runs" };
   const sorted = newestFirst(runs);
   const byBranch = new Map<string, WorkflowRun[]>(); // decisive runs, newest first; insertion order = recency
@@ -202,7 +204,7 @@ export function startVerdictPerBranch(runs: WorkflowRun[]): StartVerdict {
   const [firstRuns, secondRuns] = [...byBranch.values()];
   const first = firstRuns?.[0];
   if (first?.conclusion !== "startup_failure") {
-    const held = approvalHold(sorted);
+    const held = approvalHold(sorted, repo);
     if (held) return held;
   }
   if (!first) return { state: "no_verdict", completed: runs.length, run: sorted[0]! };
@@ -216,7 +218,14 @@ export function startVerdictPerBranch(runs: WorkflowRun[]): StartVerdict {
   }
   if (!second || second.createdAt < streakStart)
     return { state: "one_branch", run: first, since: streakStart };
-  return { state: "starts", run: second, past: { run: first, since: streakStart } };
+  const others = sorted.filter((r) => headKey(r) !== headKey(first));
+  return (
+    approvalHold(others, repo) ?? {
+      state: "starts",
+      run: second,
+      past: { run: first, since: streakStart },
+    }
+  );
 }
 
 /** What one event's trigger lets through: its branch filters (raw patterns)
@@ -297,7 +306,10 @@ export function parseWorkflow(text: string): ParsedWorkflow | null {
         checkJobs.push({
           name,
           calls: "uses" in j,
-          matrix: strategy !== null && typeof strategy === "object" && "matrix" in strategy,
+          // `strategy: ${{ … }}` may hold a matrix, and nothing here can tell.
+          matrix:
+            typeof strategy === "string" ||
+            (strategy !== null && typeof strategy === "object" && "matrix" in strategy),
         });
     }
   }
@@ -738,6 +750,8 @@ export async function actionsGateVerdict(
   return { gaps, notes: waiting === undefined ? notes : [...notes, waiting] };
 }
 
+const PULL_READS_AT_ONCE = 6;
+
 /** Open PRs whose head commit has no check run for a required context. One good
  *  run after a fix reads as "starts" while PRs from before it still wait for
  *  something to run them again (31 of them on 2026-12-06). A note, not a gap: a
@@ -749,20 +763,41 @@ async function waitingPulls(
   deps: ActionsGateDeps,
 ): Promise<string | undefined> {
   if (contexts.length === 0) return undefined;
+  const list = (ns: number[]) => ns.map((n) => `#${n}`).join(", ");
+  let pulls: OpenPull[];
   try {
-    const waiting: number[] = [];
-    for (const pull of await deps.openPullsInto(repo, branch)) {
-      const names = new Set(await deps.checkRunNames(repo, pull.headSha));
-      if (contexts.some((c) => !names.has(c))) waiting.push(pull.number);
-    }
-    if (waiting.length === 0) return undefined;
-    return (
-      `${waiting.length} open PR(s) into ${branch} have no run of a required check on their ` +
-      `newest commit and wait until one runs (${waiting.map((n) => `#${n}`).join(", ")})`
-    );
+    pulls = await deps.openPullsInto(repo, branch);
   } catch (e) {
     return `open PRs still waiting on a required check were not counted — ${message(e)}`;
   }
+  const waiting: number[] = [];
+  const unread: number[] = [];
+  let why = "";
+  const judge = async (pull: OpenPull) => {
+    try {
+      const names = new Set(await deps.checkRunNames(repo, pull.headSha));
+      if (contexts.some((c) => !names.has(c))) waiting.push(pull.number);
+    } catch (e) {
+      unread.push(pull.number);
+      why = message(e);
+    }
+  };
+  // A few at a time: one read per open PR, inside the audit step's 15 minutes.
+  for (let i = 0; i < pulls.length; i += PULL_READS_AT_ONCE)
+    await Promise.all(pulls.slice(i, i + PULL_READS_AT_ONCE).map(judge));
+  const byNumber = (a: number, b: number) => a - b;
+  const said = [
+    ...(waiting.length > 0
+      ? [
+          `${waiting.length} open PR(s) into ${branch} have no run of a required check on their ` +
+            `newest commit and wait until one runs (${list(waiting.sort(byNumber))})`,
+        ]
+      : []),
+    ...(unread.length > 0
+      ? [`the checks on ${list(unread.sort(byNumber))} were not read — ${why}`]
+      : []),
+  ];
+  return said.length > 0 ? said.join("; ") : undefined;
 }
 
 /** Can one workflow post its checks on a PR into `branch`? Its state, its
@@ -780,6 +815,14 @@ async function judgeWorkflow(
   const branchName = (r: WorkflowRun) =>
     (r.headRepo && r.headRepo !== repo ? `${r.headRepo}:` : "") + (r.headBranch ?? "(no branch)");
   const fail = (...lines: Line[]): Outcome => ({ starts: false, lines });
+  // How to get the check from a PR event, for when push is read.
+  const prTriggerProblem = prTriggerFix(wf, file, branch, "its");
+  // A second problem, which repairing the first would only bring to light (#2357).
+  const alsoNoPr = (text: string): string =>
+    prTriggerProblem === undefined
+      ? text
+      : `${text}${text.endsWith(".") ? "" : "."} Its pull request triggers also take no PR into ` +
+        `${branch}: ${prTriggerProblem}.`;
   let health: WorkflowState;
   try {
     health = await deps.workflowState(repo, file);
@@ -787,20 +830,20 @@ async function judgeWorkflow(
     return fail(() => `state of ${path} unreadable — ${message(e)} (unverified, not clean)`);
   }
   if (!health.present)
-    return fail(
-      (n) =>
+    return fail((n) =>
+      alsoNoPr(
         `required check ${n} comes from ${path}, which Actions has not registered ` +
-        `(unverified, not clean)`,
+          `(unverified, not clean)`,
+      ),
     );
   if (health.state !== "active")
-    return fail(
-      (n) =>
+    return fail((n) =>
+      alsoNoPr(
         `required check ${n} comes from ${path}, which is ${health.state}, so it never ` +
-        `reports and PRs into ${branch} wait. Fix: \`gh workflow enable ${file} -R ${repo}\`.`,
+          `reports and PRs into ${branch} wait. Fix: \`gh workflow enable ${file} -R ${repo}\`.`,
+      ),
     );
 
-  // How to get the check from a PR event, for when push is read.
-  const prTriggerProblem = prTriggerFix(wf, file, branch, "its");
   const prFix = prTriggerProblem ?? "post it from a pull_request trigger";
   // A push route that starts, or has no run on a head branch yet: push runs
   // post only on PRs from this repo's own branches, never on a fork's, and
@@ -922,7 +965,7 @@ async function judgeWorkflow(
         continue;
       }
       const perBranch = event !== "pull_request_target"; // each run uses its branch's own copy
-      const v = perBranch ? startVerdictPerBranch(runs) : startVerdict(runs);
+      const v = perBranch ? startVerdictPerBranch(runs, repo) : startVerdict(runs, repo);
       if (v.state === "no_runs") {
         untried++;
         good.push(
@@ -960,8 +1003,8 @@ async function judgeWorkflow(
             `required check ${n}: the newest ${event} runs of ${path}, on ${v.heads} branches, ` +
             `wait for approval (action_required, newest ${day}, ${v.run.url}), and no run has ` +
             `reached a verdict since, so they post no check and PRs into ${branch} wait with no ` +
-            `red. Fix: approve the runs, and check the repo's Actions setting "Approval for ` +
-            `running fork pull request workflows".`,
+            `red. Fix: approve the runs, and check the repo's Settings, Actions, General for the ` +
+            `approval rule that holds them.`,
         );
       } else if (v.state === "no_verdict") {
         bad.push(
@@ -1016,10 +1059,6 @@ async function judgeWorkflow(
   const last = pushOutcome.lines.at(-1)!;
   return {
     ...pushOutcome,
-    lines: [
-      ...pushOutcome.lines.slice(0, -1),
-      (n) =>
-        `${last(n)} Its pull request triggers also take no PR into ${branch}: ${prTriggerProblem}.`,
-    ],
+    lines: [...pushOutcome.lines.slice(0, -1), (n) => alsoNoPr(last(n))],
   };
 }

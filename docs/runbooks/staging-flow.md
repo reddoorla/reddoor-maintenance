@@ -58,6 +58,7 @@ that fails on every read, the gate can run about five minutes before it fails.
 | `staging` branch                                                           | `git push origin <main sha>:refs/heads/staging`                                                                             | a worker (the cloud proxy refuses `POST git/refs`, but a git push works) |
 | Netlify branch deploy                                                      | `PATCH /api/v1/sites/<netlify_id>` with `{"build_settings":{"allowed_branches":["main","staging"]}}`                        | a worker, with `NETLIFY_PAT`; `netlify_id` is on the site's Turso row    |
 | `staging` ruleset: deletion, no force-push, PR, `ci / ci`, no bypass actor | [`staging-flow/staging-ruleset.json`](staging-flow/staging-ruleset.json)                                                    | the operator (red tier; the cloud proxy refuses ruleset writes)          |
+| Actions event policy that allows every event the fleet uses                | org (or repo) Settings → Actions → Policies, see step 3                                                                     | the operator, **before** `main-gate.yml` is relied on                    |
 | `main-gate` workflow                                                       | [`staging-flow/main-gate.yml`](staging-flow/main-gate.yml), copied to `.github/workflows/main-gate.yml`                     | a worker, by PR into `staging`                                           |
 | `main-gate` as a required check on `main`                                  | the `jq` edit below                                                                                                         | the operator, **after** the first promotion                              |
 | Renovate preset                                                            | `renovate-staging-flow.json` in `reddoorla/.github` ([the patch](../patches/2026-10-12-github-renovate-staging-flow.patch)) | the operator, once, for the whole fleet                                  |
@@ -125,13 +126,17 @@ setting or the order below, so this is a runbook rather than a template there.
    the promotion that delivers it. It is pinned to the GitHub Actions app
    (15368), so a commit status named `main-gate` cannot satisfy it.
 
-   **Before requiring it, open a PR into `main` and read the gate's newest run.**
-   Its conclusion must be `success`. A `startup_failure` posts no check at all, so
-   on the PR it reads as "not reported yet", and a required check that never
-   reports blocks every merge. The cause is usually the event policy in step 3.
+   **Before requiring it, read the gate's run on a PR into `main`** opened after
+   the file reached `main`. The next `staging` promotion must conclude `success`.
+   A PR from any other branch concludes `failure`, because refusing it is the
+   gate's job; that proves the gate starts, not that it passes a promotion. A
+   `startup_failure` posts no check at all, so on the PR it reads as "not reported
+   yet", and a required check that never reports blocks every merge. The cause is
+   usually the event policy in step 3. Read the line whose `head_branch` is that
+   PR's; `conclusion` is `null` until the run ends.
 
    ```sh
-   gh api "repos/reddoorla/<repo>/actions/workflows/main-gate.yml/runs?per_page=1" --jq '.workflow_runs[0] | {conclusion, head_branch, html_url}'
+   gh api "repos/reddoorla/<repo>/actions/workflows/main-gate.yml/runs?per_page=5" --jq '.workflow_runs[] | {conclusion, head_branch, html_url}'
    ```
 
    Then:
