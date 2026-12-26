@@ -626,10 +626,17 @@ export function buildSiteView(
       : skipNote === null
         ? a11yCoverage
         : `${a11yCoverage}; ${skipNote}`;
+  // #1953: the packages the shared preset holds on purpose, named beside the behind count.
+  const heldNames = site.depsHeldPackages ?? [];
   const depsSub =
-    site.depsMajorBehind === null || site.depsMajorBehind === 0
-      ? null
-      : `${site.depsMajorBehind} major behind`;
+    [
+      site.depsMajorBehind === null || site.depsMajorBehind === 0
+        ? null
+        : `${site.depsMajorBehind} major behind`,
+      heldNames.length === 0 ? null : `Held by the shared preset: ${heldNames.join(", ")}`,
+    ]
+      .filter((s): s is string => s !== null)
+      .join("; ") || null;
   const securitySub =
     secTotal === null || secTotal === 0
       ? null

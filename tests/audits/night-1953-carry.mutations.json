@@ -1,0 +1,119 @@
+[
+  {
+    "id": "n1953-2-carry-ignores-unread",
+    "why": "#1953: the carry applies on a night the preset was read, so a read night's behind list is rewritten from last night",
+    "edits": [
+      {
+        "file": "src/audits/deps-fields.ts",
+        "find": "if (!outdated || outdated.presetUnread !== true || !storedHeld) return [];",
+        "replace": "if (!outdated || !storedHeld) return [];"
+      }
+    ],
+    "test": "tests/audits/deps-fields.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-2-major-not-reduced",
+    "why": "#1953: a carried package stays in the major count",
+    "edits": [
+      {
+        "file": "src/audits/deps-fields.ts",
+        "find": "const majorOutdated = majorRaw === null ? null : majorRaw - carried.length;",
+        "replace": "const majorOutdated = majorRaw;"
+      }
+    ],
+    "test": "tests/audits/deps-fields.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-2-writer-ignores-stored",
+    "why": "#1953: the write path does not pass the stored held list, so an unread night reads every capped package behind",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "const counts = depsCountsFromResult(deps, target.depsHeldPackages);",
+        "replace": "const counts = depsCountsFromResult(deps);"
+      }
+    ],
+    "test": "tests/audits/write-audits.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-2-no-stdout-line",
+    "why": "#1953: a carried night does not say the preset was unread and last night's list was used",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "    if (carried.length > 0)\n      console.log(",
+        "replace": "    if (false)\n      console.log("
+      }
+    ],
+    "test": "tests/audits/write-audits.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-2-holds-never-unread",
+    "why": "#1953: the holds never say the preset was unread, so no night is carried",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "const presetUnread = (await orgPreset(reader)) === null;",
+        "replace": "const presetUnread = false;"
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-2-scan-drops-flag",
+    "why": "#1953: the outdated scan drops the unread flag, so the writer cannot tell an unread night",
+    "edits": [
+      {
+        "file": "src/audits/deps-outdated.ts",
+        "find": "...(holds.presetUnread ? { presetUnread: true as const } : {}),",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/deps-outdated.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-3-site-line-dropped",
+    "why": "#1953: the site page does not name the held packages",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/site/view.ts",
+        "find": "heldNames.length === 0 ? null :",
+        "replace": "null ? null :"
+      }
+    ],
+    "test": "cockpit/tests/site/deps-held.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-3-db-read-dropped",
+    "why": "#1953: the stored held list is not read from site_health",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "depsHeldPackages: parseStoredPackageList(r.deps_held_packages),",
+        "replace": "depsHeldPackages: null,"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-3-mapper-dropped",
+    "why": "#1953: the Airtable-shaped mapper does not read the held list, so the equivalence test would not see it",
+    "edits": [
+      {
+        "file": "src/fleet/site-fields.ts",
+        "find": "depsHeldPackages: parseStoredPackageList(f[\"Deps Held Packages\"]),",
+        "replace": "depsHeldPackages: null,"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  }
+]

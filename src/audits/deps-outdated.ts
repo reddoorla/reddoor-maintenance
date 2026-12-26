@@ -16,6 +16,10 @@ export type OutdatedCounts = {
    *  `allowedVersions` cap, or `@types/node` at the runtime major), same
    *  `name@installed-major` form, sorted. Recorded, never counted in `major`. */
   held: string[];
+  /** Set only when the org preset was unread for a site that extends it (#1953): the
+   *  capped packages above count as behind for want of it, and the writer may carry last
+   *  night's held list over them. */
+  presetUnread?: true;
 };
 
 /**
@@ -75,7 +79,13 @@ export async function scanOutdated(
     }
     behind.sort();
     held.sort();
-    return { outdated: entries.length, major: behind.length, behind, held };
+    return {
+      outdated: entries.length,
+      major: behind.length,
+      behind,
+      held,
+      ...(holds.presetUnread ? { presetUnread: true as const } : {}),
+    };
   } catch {
     return null;
   }

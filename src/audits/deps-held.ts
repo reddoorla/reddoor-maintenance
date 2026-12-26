@@ -44,9 +44,12 @@ export type HoldRules = {
   caps: ReadonlyMap<string, string>;
   /** The site's Node runtime major; null when it cannot be read. */
   nodeMajor: number | null;
+  /** True when the site extends the org preset and the preset could not be read, so `caps`
+   *  is empty for want of it, not because no cap applies (#1953). */
+  presetUnread?: boolean;
 };
 
-export const NO_HOLDS: HoldRules = { caps: new Map(), nodeMajor: null };
+export const NO_HOLDS: HoldRules = { caps: new Map(), nodeMajor: null, presetUnread: false };
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -227,8 +230,9 @@ export function orgPreset(
         preset = null;
       }
       if (!isObject(preset)) {
-        console.warn(
-          `DEPS_PRESET_UNREAD ${presetUrl(file)}: capped packages count as behind this run`,
+        // Stdout, where the workflow tees it into its audit output and promotes it (#1953).
+        console.log(
+          `DEPS_PRESET_UNREAD ${presetUrl(file)}: capped packages count as behind this run, unless the site's last held list carries them`,
         );
         return null;
       }
@@ -402,7 +406,12 @@ export async function loadHoldRules(
   // Presets are fetched only for a site that extends the org preset.
   if (site === null || !extendsOrgPreset(site)) return { caps: new Map(), nodeMajor };
   const rules = await rulesInOrder(site, reader);
-  return { caps: rules === null ? new Map() : capsFromRules(rules), nodeMajor };
+  const presetUnread = (await orgPreset(reader)) === null;
+  return {
+    caps: rules === null ? new Map() : capsFromRules(rules),
+    nodeMajor,
+    presetUnread,
+  };
 }
 
 export function majorOf(version: string): number {

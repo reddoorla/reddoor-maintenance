@@ -1,0 +1,28 @@
+[
+  {
+    "id": "n1953-1-warn-to-stderr",
+    "why": "#1953: the unread-preset line goes back to stderr, where the workflow never sees it",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "        console.log(\n          `DEPS_PRESET_UNREAD",
+        "replace": "        console.warn(\n          `DEPS_PRESET_UNREAD"
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-1-workflow-not-promoted",
+    "why": "#1953: the workflow no longer promotes DEPS_PRESET_UNREAD to a warning",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-security.yml",
+        "find": "s/^DEPS_PRESET_UNREAD /::warning::fleet security: DEPS_PRESET_UNREAD /",
+        "replace": "s/^DEPS_PRESET_UNREAD /::notice::DEPS_PRESET_UNREAD /"
+      }
+    ],
+    "test": "tests/build/fleet-write-gate-workflows.test.ts",
+    "expect": "red"
+  }
+]

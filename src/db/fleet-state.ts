@@ -50,6 +50,7 @@ import { toSearchConsoleOutcome } from "../fleet/search-console-evidence.js";
 import {
   parseNotifyRouting,
   parseA11ySkippedRoutes,
+  parseStoredPackageList,
   parseSecurityAdvisories,
   parseSecurityLockfileAudit,
   toFrequency,
@@ -150,6 +151,7 @@ function rowFromJoined(r: JoinedRow): WebsiteRow {
     a11yRoutesScanned: num(r.a11y_routes_scanned),
     a11yRoutesTotal: num(r.a11y_routes_total),
     a11yRoutesSkipped: parseA11ySkippedRoutes(r.a11y_routes_skipped),
+    depsHeldPackages: parseStoredPackageList(r.deps_held_packages),
     a11yCheckedAt: str(r.a11y_checked_at),
     depsDrifted: num(r.deps_drifted),
     depsMajorBehind: num(r.deps_major_behind),

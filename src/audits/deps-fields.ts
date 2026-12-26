@@ -9,7 +9,21 @@ export function hasDepsCounts(result: AuditResult): boolean {
   return Array.isArray(d?.entries);
 }
 
-export function depsCountsFromResult(result: AuditResult): {
+/** The packages last night's held list keeps held on a night the org preset is unread: the
+ *  ones the audit counts behind that the stored list holds (#1953). Empty unless the scan
+ *  says the preset was unread and a list is stored, so a read night is written as it is. */
+export function carriedHeld(result: AuditResult, storedHeld: readonly string[] | null): string[] {
+  const outdated = ((result.details ?? {}) as Partial<DepsDetails>).outdated;
+  if (!outdated || outdated.presetUnread !== true || !storedHeld) return [];
+  return (outdated.behind ?? []).filter((k) => storedHeld.includes(k)).sort();
+}
+
+/** The deps counts the write stores. `storedHeld` is the site's last held list, carried over
+ *  the packages a night with an unread preset would otherwise count behind (#1953). */
+export function depsCountsFromResult(
+  result: AuditResult,
+  storedHeld: readonly string[] | null = null,
+): {
   drifted: number;
   majorBehind: number;
   outdated: number | null;
@@ -33,13 +47,17 @@ export function depsCountsFromResult(result: AuditResult): {
   // How many of those outdated installs are a *major* behind the registry's
   // latest — surfaced separately from the total so the cockpit can show
   // "N major" available, distinct from the baseline-drift "major" count. Shares
-  // the outdated signal's null-when-undetermined semantics.
-  const majorOutdated = details.outdated?.major ?? null;
+  // the outdated signal's null-when-undetermined semantics. A held package is not
+  // in this count, so a carried one comes out of it.
+  const carried = carriedHeld(result, storedHeld);
+  const majorRaw = details.outdated?.major ?? null;
+  const majorOutdated = majorRaw === null ? null : majorRaw - carried.length;
   // P1-78a: the packages a major behind, by name. Null with the counts, so a night
   // `pnpm outdated` could not run never clobbers the stored list.
-  const behindPackages = details.outdated ? (details.outdated.behind ?? null) : null;
+  const behindRaw = details.outdated ? (details.outdated.behind ?? null) : null;
+  const behindPackages = behindRaw === null ? null : behindRaw.filter((k) => !carried.includes(k));
   // P1-98: the packages held on purpose, under the same null guard. An older
   // result with no `held` reads as none held.
-  const heldPackages = details.outdated ? (details.outdated.held ?? []) : null;
+  const heldPackages = details.outdated ? [...(details.outdated.held ?? []), ...carried] : null;
   return { drifted, majorBehind, outdated, majorOutdated, behindPackages, heldPackages };
 }

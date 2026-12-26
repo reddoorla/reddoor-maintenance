@@ -41,6 +41,38 @@ describe("hasDepsCounts", () => {
   });
 });
 
+describe("a night the org preset is unread (#1953)", () => {
+  const unread = (behind: string[]) =>
+    depsResult([entry("a", "minor")], {
+      outdated: behind.length,
+      major: behind.length,
+      behind,
+      held: [],
+      presetUnread: true,
+    } as never);
+
+  it("keeps a package last night's held list holds held: out of behind and the major count", () => {
+    const counts = depsCountsFromResult(unread(["typescript@6", "vite@5"]), ["typescript@6"]);
+    expect(counts.behindPackages).toEqual(["vite@5"]);
+    expect(counts.heldPackages).toEqual(["typescript@6"]);
+    expect(counts.majorOutdated).toBe(1);
+  });
+
+  it("behaves as now with no stored list, or when the preset was read", () => {
+    expect(depsCountsFromResult(unread(["typescript@6"]), null).behindPackages).toEqual([
+      "typescript@6",
+    ]);
+    expect(depsCountsFromResult(unread(["typescript@6"]), []).heldPackages).toEqual([]);
+    const read = depsResult([entry("a", "minor")], {
+      outdated: 1,
+      major: 1,
+      behind: ["typescript@6"],
+      held: [],
+    });
+    expect(depsCountsFromResult(read, ["typescript@6"]).behindPackages).toEqual(["typescript@6"]);
+  });
+});
+
 describe("depsCountsFromResult", () => {
   it("counts every entry whose drift is not 'same' as drifted, and surfaces the outdated count", () => {
     // "drifted" = drift !== "same" (incl. "newer", for parity with the CLI summary).

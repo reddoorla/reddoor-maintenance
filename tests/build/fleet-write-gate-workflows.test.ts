@@ -393,6 +393,24 @@ it("fleet smoke: a never-measured site plus a failed write reds, and names the f
   );
 });
 
+it("fleet security: an unread org preset line reaches the run as a warning (#1953)", async () => {
+  // The audit prints DEPS_PRESET_UNREAD on stdout; the step must promote it, as it does the gate's warnings.
+  const canned =
+    "FLEET_WRITE_SUMMARY wrote=8 failed=0 total=8\n" +
+    "FLEET_WRITE_GATE verdict=green\n" +
+    "DEPS_PRESET_UNREAD https://raw.githubusercontent.com/reddoorla/.github/HEAD/renovate-config.json: capped packages count as behind this run\n";
+  const r = await runStep(
+    "fleet-security.yml",
+    "Fleet security + deps audit + write-back",
+    canned,
+    1,
+  );
+  expect(r.code).toBe(0);
+  expect(r.out).toContain(
+    "::warning::fleet security: DEPS_PRESET_UNREAD https://raw.githubusercontent.com/reddoorla/.github/HEAD/renovate-config.json",
+  );
+});
+
 it("every gated step writes its output under RUNNER_TEMP, never a shared /tmp file (#1651)", async () => {
   for (const { file, step } of STEPS) {
     const script = stepRunScript(await readFile(workflowPath(file), "utf-8"), step).replaceAll(
