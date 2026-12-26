@@ -493,6 +493,37 @@ describe("classifySpam — cold-outreach / gibberish / bare-domain tuning (2026-
     }
   });
 
+  it.each([
+    ["a line break", "The specifications are\navailable for your review.", "bid-lure"],
+    ["a CRLF", "The specifications are\r\navailable for your review.", "bid-lure"],
+    ["two spaces", "Please review the  attached RFQ before Friday.", "bid-lure"],
+    ["a no-break space", "Please review the attached\u00a0RFQ before Friday.", "bid-lure"],
+    ["a line break in a seller keyword", "I run a link\nbuilding package", "keywords:1"],
+  ])("matches a phrase across %s (#1914)", (_label, message, reason) => {
+    expect(clean({ message }).reasons).toContain(reason);
+  });
+
+  // "page one" is a seller phrase, and a link plus a keyword reaches the threshold.
+  it.each([
+    [
+      "dashed list items",
+      "We need https://acme.com rebuilt:\n- a landing page\n- one contact form",
+    ],
+    ["capitalised lines", "Our site is https://acme.com. We need a home page\nOne contact form"],
+    ["numbered lines", "Rebuild https://acme.com:\n1. a landing page\n2. one contact form"],
+    ["bulleted lines", "Rebuild https://acme.com:\r\n• a landing page\r\n• one contact form"],
+    ["a blank line", "Our site is https://acme.com, and it needs a home page\n\none contact form"],
+    ["a spaced dash", "Replace our landing page - one that converts. Site: https://acme.com"],
+    ["a dash typed after a word", "Replace our landing page- one that converts. https://acme.com"],
+    ["a dash typed before a word", "Replace our landing page -one that converts. https://acme.com"],
+    ["a double dash", "Replace our landing page--one that converts. https://acme.com"],
+    ["a spaced em dash", "A new home page — one that loads faster than https://acme.com does"],
+  ])("does not join a phrase across %s (#2466 review)", (_label, message) => {
+    const v = clean({ message });
+    expect(v.reasons).toContain("links:1");
+    expect(v.reasons).not.toContain("keywords:1");
+  });
+
   it("folds hyphens before matching — 'link-building' / 'custom-built AI' were live keyword dodges", () => {
     expect(clean({ message: "I run a link-building package that fixes this" }).reasons).toContain(
       "keywords:1",
@@ -757,6 +788,45 @@ describe("classifySpam — threshold 50 and corroborating content families (2026
     expect(v.score >= SPAM_THRESHOLD).toBe(true);
   });
 
+  // Two signals that bucket only as a pair (#1915). The last two can be a real person: a
+  // long German compound, a shop's own question. No stored message was either when the
+  // threshold was lowered.
+  it.each([
+    [
+      "a disposable sender and one buyer phrase",
+      55,
+      ["keywords-buyer:1", "disposable-email"],
+      { email: "pat@mailinator.com", message: "Do you offer a free consultation?" },
+    ],
+    [
+      "link markup and one buyer phrase",
+      50,
+      ["link-markup", "keywords-buyer:1"],
+      { message: 'We need it within 24 hours, see <a href="/plans">the plans</a>' },
+    ],
+    [
+      "a mashed body in all caps",
+      50,
+      ["gibberish-body", "all-caps"],
+      { message: "PLEASE CALL XKCDQWRTZPSDF TODAY" },
+    ],
+    [
+      "a long compound noun and the sender's own bare domain",
+      55,
+      ["bare-domain", "gibberish-body"],
+      { message: "Wir suchen eine Rechtsschutzversicherung. Mehr auf bauer-gmbh.com" },
+    ],
+    [
+      "one seller phrase in a buyer's voice and a bare domain",
+      50,
+      ["bare-domain", "keywords:1"],
+      { message: "Would you be open on Saturdays? My plan is on deltadental.com" },
+    ],
+  ])("%s bucket together at %i", (_name, score, reasons, over) => {
+    expect(clean(over)).toEqual({ score, reasons });
+    expect(score).toBeGreaterThanOrEqual(SPAM_THRESHOLD);
+  });
+
   it("every family phrase fires on its own, as its family, once", () => {
     // Literal sentences, one per phrase, so dropping or misspelling a phrase in the
     // source goes red (a table built from CONTENT_FAMILIES itself could not).
@@ -955,6 +1025,7 @@ describe("bot-rsvp: all three of random name, dotted gmail and a party over 10",
     ["Owlinq", "o.wl.in.q@gmail.com", "87"], // no odd pair; ends on a q
     ["Taqrino", "t.a.q.r.i.n.o@googlemail.com", "51"], // q followed by r
     ["Bgfhte", "bg.f.h.te@GMAIL.com", 20], // a numeric guests field
+    ["Qzvbrta", "q.z.v.brta+news@gmail.com", "13"], // the dots before a plus tag still count
   ])("blocks %s", (name, email, guests) => {
     expect(blocked(rsvp(name, email, guests))).toBe(true);
   });
@@ -970,6 +1041,7 @@ describe("bot-rsvp: all three of random name, dotted gmail and a party over 10",
     ["a real one-word name", "Brianna", "b.r.i.anna@gmail.com", "25", "rsvp"],
     ["a dotless gmail", "Qzvbrta", "qzvbrta@gmail.com", "40", "rsvp"],
     ["only 2 dots", "Qzvbrta", "q.zv.brta@gmail.com", "40", "rsvp"],
+    ["3 dots, one of them in a plus tag", "Qzvbrta", "q.z.brta+a.b@gmail.com", "40", "rsvp"],
     ["a dotted non-gmail address", "Qzvbrta", "q.z.v.brta@outlook.com", "40", "rsvp"],
     ["a party of 2", "Qzvbrta", "q.z.v.brta@gmail.com", "2", "rsvp"],
     ["a party of exactly 10", "Qzvbrta", "q.z.v.brta@gmail.com", "10", "rsvp"],
