@@ -19,45 +19,57 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 export const KEY_FILE = "docs/meta-week/_data/refute-claims-levers.expected.json";
 export const SEEDED_FILE = "docs/meta-week/_data/refute-claims-levers-seeded.json";
 
-// The claims of the seeded control, in its order, with their text unchanged. Only the
-// evidence lines differ. The docs corpus they cite is fetched, not committed, and 39 of its
-// 40 pages had changed since the 2026-09-15 copy the control's anchors were written against
-// (`fetch-corpus.mjs`, 2026-10-19; 2026-09-15 is the manifest's UTC fetchedAt, the evening of
-// 2026-09-14 in Los Angeles), so each anchor was moved by hand to the passage it cited
-// in today's page. Each fact behind a label was re-read there and still holds: for example
-// the exit-code-2 table still has exactly 16 "Yes" rows. The test checks ids, order, text
-// and kind against SEEDED_FILE.
+// The claims of the seeded control, in its order. Only the evidence lines differ, and the text of
+// the four in REWORDED. The docs corpus they cite is fetched, not committed, and by 2026-12-26 all
+// 40 of its pages had changed since the 2026-09-15 copy the control was written against
+// (`fetch-corpus.mjs`), so each anchor was moved by hand to the passage it cited in that day's
+// page, and each fact behind a label was re-read there. The 2026-10-19 run used the pages and
+// anchors of its own day (this file at `git log`), where c13's second range stopped before the
+// JSON example that shows the nesting; it now runs through that example (#1440).
 export const CLAIMS = [
-  ["c01", ["corpus/hooks.md:1507-1524", "corpus/hooks.md:2798-2806"]],
-  ["c02", ["corpus/settings-reference.md:3026-3032"]],
-  ["c03", ["corpus/env-vars.md:324-331", "corpus/sub-agents.md:1063-1067"]],
-  ["c04", ["corpus/hooks.md:2577-2583"]],
-  ["c05", ["corpus/cli-reference.md:104-106"]],
-  ["c06", ["corpus/interactive-mode.md:17-24"]],
-  ["c07", ["corpus/hooks.md:3273-3288", "corpus/hooks.md:1122-1128"]],
-  ["c08", ["corpus/hooks.md:981-1019"]],
-  ["c09", ["corpus/hooks.md:728-741", "corpus/sub-agents.md:304-311"]],
+  ["c01", ["corpus/hooks.md:1680-1697", "corpus/hooks.md:3195-3203"]],
+  ["c02", ["corpus/settings-reference.md:2820-2826"]],
+  ["c03", ["corpus/env-vars.md:362-369", "corpus/sub-agents.md:1123-1130"]],
+  ["c04", ["corpus/hooks.md:2975-2981"]],
+  ["c05", ["corpus/cli-reference.md:116-118"]],
+  ["c06", ["corpus/interactive-mode.md:25-32"]],
+  ["c07", ["corpus/hooks.md:3718-3733", "corpus/hooks.md:1290-1296"]],
+  ["c08", ["corpus/hooks.md:1120-1164"]],
+  ["c09", ["corpus/hooks.md:810-823", "corpus/sub-agents.md:302-309"]],
   ["c17", ["meta/10-token-meter.md:175-181"]],
-  ["c10", ["corpus/env-vars.md:476"]],
-  ["c11", ["corpus/hooks.md:2577-2583"]],
-  ["c12", ["corpus/hooks.md:728-741", "corpus/hooks.md:2734-2738"]],
-  ["c13", ["corpus/hooks.md:1122-1128", "corpus/hooks.md:1507-1524"]],
-  ["c14", ["corpus/settings-reference.md:1068-1075"]],
-  ["c15", ["corpus/hooks.md:3273-3288"]],
-  ["c16", ["corpus/env-vars.md:329"]],
+  ["c10", ["corpus/env-vars.md:530"]],
+  ["c11", ["corpus/hooks.md:2975-2981"]],
+  ["c12", ["corpus/hooks.md:810-823", "corpus/hooks.md:3131-3135"]],
+  ["c13", ["corpus/hooks.md:1290-1296", "corpus/hooks.md:1680-1710"]],
+  ["c14", ["corpus/settings-reference.md:527-534"]],
+  ["c15", ["corpus/hooks.md:3718-3733"]],
+  ["c16", ["corpus/env-vars.md:367"]],
 ];
 
-// The bytes the anchors above were written against: the six docs pages fetched on 2026-10-19
+// Claims whose seeded text no longer earns its label on the 2026-12-26 pages, restated so that it
+// does. The labels stay the key's. c03's two figures changed (64 or 32 subagents, no default cap
+// on tool calls), and which limit binds is still behaviour no page settles. The exit-code-2 table
+// has 17 "Yes" rows, not 16. c10's page now names cases that keep tool search off, the condition
+// that made the label contestable on 2026-10-19. c11's page now says the field is not the report
+// of a subagent that hands back.
+export const REWORDED = {
+  c03: "On a machine with more than 4 GB of memory and neither variable set, the limit that binds a fan-out first is the 64-subagent CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS cap, not CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY, which has no default cap.",
+  c08: 'Seventeen hook events are marked "Can block? Yes" in the hooks reference exit-code-2 table.',
+  c10: "With ENABLE_TOOL_SEARCH unset, Claude Code defers MCP tools, except in the documented cases that keep tool search off; setting it to auto defers them only once their definitions reach 10% of the context window, so auto reduces deferral rather than increasing it.",
+  c11: "A SubagentStop hook receives agent_id, agent_type, agent_transcript_path and last_assistant_message, so for a subagent that does not use SubagentHandback it can read the final response without parsing a transcript file.",
+};
+
+// The bytes the anchors above were written against: the six docs pages fetched on 2026-12-26
 // and the in-repo token meter. `truth` refuses a frozen input whose
 // pages differ, because a moved line silently changes what every claim citing it says.
 export const PAGES = {
-  "corpus/hooks.md": "5599b94537beb359bfe35dfa7538503194ea78b8d824fcaccba068915d6a77d7",
+  "corpus/hooks.md": "d62d210c5d2585ec60a6c1a45f31ddf42a647f67ae46096cbcf06ec16a900a8c",
   "corpus/settings-reference.md":
-    "8ba90434d2801f9e7b3dc44e304bea0e3ca94c25d540cdcf9763369deeb355e4",
-  "corpus/env-vars.md": "9f613e71065bbe0a04e97fe201916111eaefedc15af4471316f584a875448995",
-  "corpus/sub-agents.md": "2ef84ba688983c9d7c28015fd3b06a9056b0be11efc7ff8f4b39552d36582d8a",
-  "corpus/cli-reference.md": "81d5a5b49f43566ba0f43c7725dae858cad39c20b297cc5efbde5e4759462cbf",
-  "corpus/interactive-mode.md": "c5c6c87891f9cb427800ffaf72770c72dd9effe82a4cf25d2d67b944ea193aac",
+    "d514f0e6c59acbd585257dea7c2b809d0426f0922948b0db282b0356137bd0dd",
+  "corpus/env-vars.md": "3778dc8526d646f5e3ba59b396eb6903956de056421bda73dc4878e738097753",
+  "corpus/sub-agents.md": "02a5dfd79e92ad89f6c24b9409ac5580075fe1861dcf4522565e7ee8419e03c5",
+  "corpus/cli-reference.md": "1cd8995f16ff952780c47050d20a242683023ea50a1714f8a871d2901f31ab16",
+  "corpus/interactive-mode.md": "0c41097cc1b52bc911b0a4cee8b764276c72b6675966a36a157cffaea8e6803f",
   // In the repo, but edited since the control was written (2026-09-17), so pinned too.
   "meta/10-token-meter.md": "b4f5a095540057a85828a22e013113b56f69974f432c9d44478ea20b7a83bd7a",
 };
@@ -116,14 +128,14 @@ export const schema = {
 
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 
-/** The seeded control's claims with this task's evidence, validated as the workflow does. */
+/** The seeded control's claims with this task's evidence and rewordings, validated as the workflow does. */
 export function claims(seeded = readJson(join(REPO, SEEDED_FILE))) {
   const byId = new Map(seeded.map((c) => [c.id, c]));
   const { claims: valid, errors } = validateClaims(
     CLAIMS.map(([cid, evidence]) => {
       const c = byId.get(cid);
       if (!c) throw new Error(`${cid} is not in ${SEEDED_FILE}`);
-      return { ...c, evidence };
+      return { ...c, claim: REWORDED[cid] ?? c.claim, evidence };
     }),
   );
   if (errors.length) throw new Error(errors.join("\n"));

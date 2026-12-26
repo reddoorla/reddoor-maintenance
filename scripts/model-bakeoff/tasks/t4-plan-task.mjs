@@ -104,6 +104,11 @@ attribute named by \`CENTRE_ID\` (exported by \`./centreWatch\`); its value is t
 \`node\` (\`pointerleave\`) drops a pending dwell; so does an \`update\` that disables the action, and
 \`destroy\` removes every listener.
 
+The media query is asked when the action is created, not on the first event. The \`pointerType\`
+filter applies to \`pointermove\` only: any \`pointerleave\` on \`node\` drops a pending dwell. The
+tests may dispatch plain \`MouseEvent\`s: a \`pointermove\` with \`pointerType\` set on it, and a
+\`pointerleave\` with none.
+
 ## Tests
 
 \`src/lib/actions/hoverActivate.test.ts\`, unit tests with fake timers and a stubbed \`matchMedia\`:

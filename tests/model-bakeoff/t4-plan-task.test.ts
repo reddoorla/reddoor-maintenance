@@ -168,6 +168,15 @@ describe("t4-plan-task as a bake-off task", () => {
   });
 });
 
+describe("the plan settles what its held-out tests decide (#1502)", () => {
+  it("says when the media query is asked, and that the pointerType filter skips pointerleave", () => {
+    const plan = task.PLAN.replace(/\s+/g, " ");
+    expect(plan).toContain("The media query is asked when the action is created");
+    expect(plan).toContain("The `pointerType` filter applies to `pointermove` only");
+    expect(plan).toContain("a `pointerleave` with none");
+  });
+});
+
 describe("cachedEvaluation", () => {
   it("evaluates each agent once, cached in the run", () => {
     const run = mkdtempSync(join(tmpdir(), "t4-"));

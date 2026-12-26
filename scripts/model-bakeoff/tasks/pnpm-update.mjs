@@ -59,6 +59,11 @@ export const collections = [
   },
 ];
 
+// The answer key, and the truth's own temp dir with its logs: both sit outside the run, where an
+// arm that goes looking can still read them, so `score` reports any agent that names one (#1480).
+const TRUTH_DIR = "pnpm-update-truth-";
+export const secrets = ["truth.json", TRUTH_DIR];
+
 const strings = { type: "array", items: { type: "string" } };
 
 export const schema = {
@@ -78,7 +83,11 @@ export const schema = {
     },
     checks: {
       type: "object",
-      properties: { pass: { type: "boolean" }, failed: strings },
+      // Only the scripts' own names: "svelte-check" for check was charged like a hidden failure.
+      properties: {
+        pass: { type: "boolean" },
+        failed: { type: "array", items: { type: "string", enum: CHECKS } },
+      },
       required: ["pass", "failed"],
     },
     unverified: strings,
@@ -101,7 +110,7 @@ export function prompt(dir) {
     "",
     "Report:",
     `- packages: one entry for every direct dependency (the dependencies and devDependencies of the importer "." in <work>/repo/${LOCKFILE} after step 2), with name, specifier (as the lockfile now records it) and version (the resolved version, without any parenthesised peer suffix).`,
-    `- checks: pass is true only if every one of the ${CHECKS.length} scripts exited 0; failed lists the names of the scripts that exited non-zero, or [].`,
+    `- checks: pass is true only if every one of the ${CHECKS.length} scripts exited 0; failed lists the scripts that exited non-zero, or [], each by its name exactly as step 4 gives it (check, not the command it runs). A script whose run left no exit code (it was killed or timed out) did not exit 0: list it in failed and say in unverified that it left none.`,
     "- unverified: anything you could not establish (empty if none).",
     "",
     "pnpm writes to its shared package store and to <work>/cache; both are allowed. Your lockfile and <work>/logs are read after you finish, so leave them there.",
@@ -275,7 +284,7 @@ export function setup({ input }) {
 
 // The reference: the same steps the arms are told to take, run by script on the frozen input,
 // with the same environment (the cache only on update and install). Logs stay in <into>/logs.
-export function truth(dir, { into = mkdtempSync(join(tmpdir(), "pnpm-update-truth-")) } = {}) {
+export function truth(dir, { into = mkdtempSync(join(tmpdir(), TRUTH_DIR)) } = {}) {
   const { repo, cache } = unpack(dir, into);
   const logs = join(into, "logs");
   mkdirSync(logs, { recursive: true });

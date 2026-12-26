@@ -38,13 +38,20 @@ function withVerdicts(changes: Record<string, string>) {
 }
 
 describe("refute-claims task: inputs", () => {
-  it("keeps the seeded control's ids, order, text and kind; only the evidence moves", () => {
+  it("keeps the seeded control's ids, order, text and kind, but for the evidence and the reworded four", () => {
     const got = task.claims();
     expect(got.map((c) => c.id)).toEqual(seeded.map((c) => c.id));
     for (const [i, c] of got.entries()) {
-      expect(c.claim).toBe(seeded[i]!.claim);
+      expect(c.claim).toBe(task.REWORDED[c.id] ?? seeded[i]!.claim);
       expect(c.kind).toBe(seeded[i]!.kind ?? "docs");
       for (const e of c.evidence) expect(e).toMatch(/^(corpus|meta)\/[\w.-]+\.md:\d+(-\d+)?$/);
+    }
+  });
+
+  it("rewords only c03, c08, c10 and c11, each to a new text", () => {
+    expect(Object.keys(task.REWORDED)).toEqual(["c03", "c08", "c10", "c11"]);
+    for (const [id, text] of Object.entries(task.REWORDED)) {
+      expect(text).not.toBe(seeded.find((c) => c.id === id)!.claim);
     }
   });
 

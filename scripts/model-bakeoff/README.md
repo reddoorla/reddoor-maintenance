@@ -80,7 +80,7 @@ and never inside it: the arms are told `<run>/input` and `<run>/work/<id>`, so a
 or a Grep over the run does not reach the truth file (#1492). `score` reads it there, and refuses
 a run prepared before the move, whose `truth.json` is still inside it. Copy or move the two
 together. A file outside the run is still readable by an arm that goes looking; for a task that
-lists it in `secrets` (below; refute-repo does), `score` reports a read that names it. For the
+lists it in `secrets` (below; refute-repo and pnpm-update do), `score` reports a read that names it. For the
 same reason `collect` writes the agents it read to `<run>.runs.json`, and `score` writes the
 referee's args to `<run>.referee-args.json` and its result to `<run>.result.json`, all beside the
 run: they hold the gold's output, every disagreement's REFERENCE value, and each arm's errors with
