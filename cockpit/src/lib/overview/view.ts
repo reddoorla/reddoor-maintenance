@@ -932,7 +932,10 @@ function reportsView(model: CockpitModel, reports: ReportRow[] | null, now: Date
           return { siteId: site.id, siteName: site.name, nextDue: UNREADABLE, waiting: UNREADABLE };
         const due = (["Maintenance", "Testing"] as const)
           .map((type) => ({ type, at: nextDueDate(site, reports, type, now) }))
-          .filter((d): d is { type: "Maintenance" | "Testing"; at: Date } => d.at !== null)
+          .filter(
+            (d): d is { type: "Maintenance" | "Testing"; at: Date } =>
+              d.at !== null && Number.isFinite(d.at.getTime()),
+          )
           .sort((a, b) => a.at.getTime() - b.at.getTime())[0];
         return {
           siteId: site.id,

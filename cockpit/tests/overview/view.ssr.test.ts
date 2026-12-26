@@ -1097,6 +1097,17 @@ describe("review round 2", () => {
     ]);
   });
 
+  it("a schedule date that cannot be read is none scheduled, and does not throw (#2089)", () => {
+    const site = healthy({
+      id: "recA",
+      name: "Acme",
+      maintenanceFreq: "Monthly",
+      maintenanceDay: "not a date",
+    });
+    const v = overviewFromSnapshot(snapshot({ sites: [site] }), NOW);
+    expect(v.reports.perSite.map((r) => r.nextDue)).toEqual(["none scheduled"]);
+  });
+
   it("a vulnerability count from a stale audit is not open now (C9)", () => {
     const v = overviewFromSnapshot(
       snapshot({
