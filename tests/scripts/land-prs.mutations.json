@@ -108,8 +108,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "if (!takeOne(valueLeft, t) && !assertion) continue;",
-        "replace": "if (!assertion) continue;"
+        "find": "      const guessed = takeOne(valueLeft, t);",
+        "replace": "      const guessed = false;"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
