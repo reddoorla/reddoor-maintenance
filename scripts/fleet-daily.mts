@@ -129,6 +129,11 @@ export function rowOutputLine(out: WriteOutcome): string {
   return `wrote=${out.action === "none" ? "no" : "yes"}\n`;
 }
 
+/** Append the row output to the step's output file, when the workflow gave one. */
+export function appendRowOutput(file: string | undefined, out: WriteOutcome): void {
+  if (file) appendFileSync(file, rowOutputLine(out));
+}
+
 function need(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`${name} must be set`);
@@ -170,7 +175,7 @@ async function main(): Promise<void> {
       now,
       log: (l) => process.stdout.write(`${l}\n`),
     });
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, rowOutputLine(out));
+    appendRowOutput(process.env.GITHUB_OUTPUT, out);
     process.stdout.write(
       `FLEET_DAILY_RESULT action=${out.action} ${"night" in out ? `night=${out.night}` : `why=${JSON.stringify(out.why)}`}\n`,
     );

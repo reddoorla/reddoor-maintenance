@@ -14,7 +14,16 @@ import { nightOf, parseConductorLog, ageDeps } from "../../src/fleet-daily/core.
 import { readRecentRows } from "../../src/fleet-daily/read.js";
 import type { FleetDailyCounts, TrafficCounts } from "../../src/fleet-daily/types.js";
 import type { CockpitModel } from "../../src/dashboard/fleet-cockpit.js";
-import { countFirstParentMerges, githubReads, rowOutputLine } from "../../scripts/fleet-daily.mjs";
+import {
+  appendRowOutput,
+  countFirstParentMerges,
+  githubReads,
+  rowOutputLine,
+} from "../../scripts/fleet-daily.mjs";
+import { skippedCount } from "../../src/fleet-daily/core.js";
+import { readFileSync, mkdtempSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CLOCK_UTC, nightStart } from "../../scripts/nightly-conductor.mjs";
 
 const PLANNED = [
@@ -1336,3 +1345,34 @@ function withPlanOnlyDispatch(): string {
     "",
   ).replace(/\n[^\n]*NIGHTLY_CONDUCTOR_SUMMARY[^\n]*$/, "");
 }
+
+describe("the skipped count and the row output, which the workflow and the cut-run rule read", () => {
+  it("counts a cut log's skipped steps when there is no summary, and the summary's count otherwise", () => {
+    const cut = parseConductorLog(
+      [
+        "NIGHTLY_CONDUCTOR_PLAN total=8",
+        ...PLANNED.slice(0, 3).map(
+          (f, i) =>
+            `${ts}NIGHTLY ${f} skipped: run ${101 + i} (created 2026-10-26T06:07:13Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)`,
+        ),
+      ].join("\n"),
+    );
+    expect(skippedCount(cut)).toBe(3);
+    expect(skippedCount(parseConductorLog(SKIP_LOG))).toBe(8);
+  });
+
+  it("appends wrote=yes or wrote=no to the output file the workflow gave, and nothing without one", () => {
+    const dir = mkdtempSync(join(tmpdir(), "row-output-"));
+    const file = join(dir, "out.txt");
+    appendRowOutput(file, { action: "wrote", night: "2026-10-25" });
+    appendRowOutput(file, { action: "none", why: "x" });
+    expect(readFileSync(file, "utf-8")).toBe("wrote=yes\nwrote=no\n");
+    appendRowOutput(undefined, { action: "wrote", night: "2026-10-25" });
+    expect(existsSync(join(dir, "undefined"))).toBe(false);
+  });
+
+  it("the script hands its outcome to that output file, so the close step can read it", () => {
+    const src = readFileSync(join(__dirname, "../../scripts/fleet-daily.mts"), "utf-8");
+    expect(src).toMatch(/appendRowOutput\(process\.env\.GITHUB_OUTPUT, out\);/);
+  });
+});

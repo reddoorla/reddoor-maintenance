@@ -133,6 +133,14 @@ export function previousRow(rows: readonly StoredRow[], night: string): StoredRo
   );
 }
 
+/** The steps the guard skipped: the summary's count, or counted from the steps when the
+ *  conductor died before its summary. */
+export function skippedCount(log: ConductorLog): number {
+  return (
+    log.summary?.skipped ?? Object.values(log.steps).filter((s) => s.outcome === "skipped").length
+  );
+}
+
 /** The row an `--only` run merges into: the night its own clock names (`nightOf`). Null
  *  = that night has no row; the run writes nothing. */
 export function mergeTarget(rows: readonly StoredRow[], onlyCreatedAt: string): StoredRow | null {

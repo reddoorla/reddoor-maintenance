@@ -518,5 +518,31 @@
     ],
     "test": "tests/fleet-daily/write.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "15-row-output-call-deleted",
+    "why": "review r1 item 5: the GITHUB_OUTPUT append is not called from main, so the close step reads nothing",
+    "edits": [
+      {
+        "file": "scripts/fleet-daily.mts",
+        "find": "    appendRowOutput(process.env.GITHUB_OUTPUT, out);\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "16-no-summary-skipped-zero",
+    "why": "review r1 item 5: a cut log's skipped count forced to 0",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "    log.summary?.skipped ?? Object.values(log.steps).filter((s) => s.outcome === \"skipped\").length",
+        "replace": "    log.summary?.skipped ?? 0"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
   }
 ]

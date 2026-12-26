@@ -27,6 +27,7 @@ import {
   previousRow,
   runningRunIds,
   runningTotal,
+  skippedCount,
   type ConductorLog,
   type StoredRow,
 } from "./core.js";
@@ -183,9 +184,7 @@ export async function writeFleetDaily(i: WriteInputs): Promise<WriteOutcome> {
   // already hold, and stamp the old night with a later night's state.
   if (kind.kind === "full") {
     const night = nightOf(i.run.createdAt);
-    const skipped =
-      log.summary?.skipped ??
-      Object.values(log.steps).filter((s) => s.outcome === "skipped").length;
+    const skipped = skippedCount(log);
     // Read directly: a night older than the recent rows is still the same night.
     const same = await readRow(i.db, night);
     const later = rows.some((r) => r.night > night);
