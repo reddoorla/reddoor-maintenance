@@ -434,8 +434,8 @@
     "edits": [
       {
         "file": "src/audits/form-e2e.ts",
-        "find": "sendsMarkerField(req.body) && holdsProbeEntry(req.body)",
-        "replace": "sendsMarkerField(req.body)"
+        "find": "return holdsProbeEntry(url.search) ||",
+        "replace": "return url.searchParams.has(\"testMode\") || sendsMarkerField(req.body) || holdsProbeEntry(url.search) ||"
       }
     ],
     "test": "tests/audits/form-e2e.test.ts",
@@ -447,8 +447,8 @@
     "edits": [
       {
         "file": "src/audits/form-e2e.ts",
-        "find": "(/monitor|synthetic/i.test(body)",
-        "replace": "(/monitor\\+e2e/.test(body)"
+        "find": "/reddoor(?: |\\+|%20)monitor|",
+        "replace": "/"
       }
     ],
     "test": "tests/audits/form-e2e.test.ts",
@@ -488,6 +488,32 @@
         "file": "src/audits/form-e2e.ts",
         "find": "          if (leftBeforeRefill) return leftBeforeRefill;\n",
         "replace": ""
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1803-one-word",
+    "why": "a word of the entry in a page title stops the retry",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "/reddoor(?: |\\+|%20)monitor|",
+        "replace": "/monitor|"
+      }
+    ],
+    "test": "tests/audits/form-e2e.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1800-flag-after-fills",
+    "why": "a reload during the fills is missed",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "          await page.evaluate(\"window.__formE2eDocument = true\").catch(() => {});\n          const fillStartedAt = Date.now();\n          await fillAll();\n",
+        "replace": "          const fillStartedAt = Date.now();\n          await fillAll();\n          await page.evaluate(\"window.__formE2eDocument = true\").catch(() => {});\n"
       }
     ],
     "test": "tests/audits/form-e2e-live-runner.test.ts",

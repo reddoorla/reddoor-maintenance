@@ -14,7 +14,7 @@ Landed in reddoorla/reddoor-maintenance (this PR), closing #1997, #1999, #2000, 
 
 **Not fixed, on purpose**: the retry does not see a form the site sends to another host in an encoding that hides the field name. Only the site itself could send that twice.
 
-The live-runner test file grew from 84 cases to 108 and takes about four minutes, most of it in cases that must wait out a timeout.
+The live-runner test file grew from 84 cases to 114 and takes about four minutes, most of it in cases that must wait out a timeout.
 
 **What review round 1 changed.** One discovered route that loaded made up for every route the 90 s budget never reached, so a form on an untried route read as n/a: the defect #1997 names, through another door. A routes list cut off by the budget now holds the site uncovered. The dry run could end on the reloaded page before it had parsed, and the form then went out with no second settle, so the page is asked whether it is new and the parse is waited for. A tracking pixel's own form, marked by the guard, no longer stops the retry, and a half-filled form the page saves as it is typed does.
 

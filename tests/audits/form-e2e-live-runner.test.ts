@@ -262,6 +262,8 @@ const lateGatePage = (
   reload: boolean,
   forgets: boolean,
   slow: boolean,
+  onTyped: boolean,
+  hydratesAfterMs: number,
 ) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Contact</title></head>
 <body>
@@ -275,13 +277,18 @@ const lateGatePage = (
     // Enabled 500 ms after the gate mounts, so the probe's click is already
     // waiting on it when the gate lands, as gallerysonder's 3 s gate meets it.
     setTimeout(() => (f.querySelector("button").disabled = false), ${gateAfterMs} + 500);
-    f.addEventListener("submit", async (e) => {
+    const hydrate = () => f.addEventListener("submit", async (e) => {
       e.preventDefault();
       const body = Object.fromEntries(new FormData(f));
       const r = await fetch("/contact", { method: "POST", body: JSON.stringify(body) });
       if (r.ok) document.getElementById("ok").hidden = false;
     });
-    if (!sessionStorage.getItem("answered")) setTimeout(() => {
+    if (${hydratesAfterMs} === 0) hydrate();
+    else setTimeout(() => {
+      hydrate();
+      document.documentElement.dataset.hydrated = "";
+    }, ${hydratesAfterMs});
+    const mountGate = () => setTimeout(() => {
       const gate = document.createElement("div");
       gate.setAttribute("role", "dialog");
       gate.setAttribute("aria-label", "Cookie consent");
@@ -295,6 +302,10 @@ const lateGatePage = (
       });
       document.body.appendChild(gate);
     }, ${gateAfterMs});
+    if (!sessionStorage.getItem("answered")) {
+      if (${onTyped}) f.querySelector("textarea").addEventListener("input", mountGate, { once: true });
+      else mountGate();
+    }
   </script>
   ${slow ? '<script src="/slow.js"></script>' : ""}
 </body></html>`;
@@ -402,7 +413,14 @@ type Fixture = {
   /** A cookie-consent gate mounts over the page 300 ms after load (#1736). */
   consent?: Consent;
   /** Serve lateGatePage instead: its gate mounts after this many ms. */
-  lateGate?: { afterMs: number; reload: boolean; forgets?: boolean; slowScriptMs?: number };
+  lateGate?: {
+    afterMs: number;
+    reload: boolean;
+    forgets?: boolean;
+    slowScriptMs?: number;
+    onTyped?: boolean;
+    hydratesAfterMs?: number;
+  };
   /** The action answers 308 to /act on this host, which gives the real answer (#1817). */
   redirectPost?: "same" | "other";
   /** The role="status" region is visible from the start (#1818). */
@@ -564,6 +582,8 @@ beforeAll(async () => {
             fixture.lateGate.reload,
             fixture.lateGate.forgets ?? false,
             fixture.lateGate.slowScriptMs !== undefined,
+            fixture.lateGate.onTyped ?? false,
+            fixture.lateGate.hydratesAfterMs ?? 0,
           ),
         );
         return;
@@ -1457,18 +1477,34 @@ describe("form-e2e live runner — a cookie-consent gate over the form (#1736)",
     expect(posts.length).toBeGreaterThan(0);
   }, 90_000);
 
+  // The gate mounts once the message is typed, so on a slow runner too it is the dry
+  // run that meets it, not a fill.
   it("a reload that is still parsing is waited for, then hydration and the settle again (#1800)", async () => {
     const out = await submit(
       {
         health: DECLARED,
         banner: true,
-        lateGate: { afterMs: 300, reload: true, slowScriptMs: 1200 },
+        lateGate: { afterMs: 100, onTyped: true, reload: true, slowScriptMs: 1200 },
       },
       { hydrationTimeoutMs: 700, settleMs: 900, submitTimeoutMs: 8000 },
     );
     expect(out).toMatchObject({ success: true, consentAnswered: "Reject" });
     // 700 + 900 after the parse; the fixture writes no hydration marker.
     expect(postedAt - parsedAt).toBeGreaterThan(1550);
+  }, 90_000);
+
+  it("a gate already up when the fills start may reload the page: hydration is waited for again (#1800)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        lateGate: { afterMs: 50, reload: true, hydratesAfterMs: 1500 },
+      },
+      { hydrationTimeoutMs: 8000, settleMs: FAST_SETTLE_MS, submitTimeoutMs: 8000 },
+    );
+    expect(out).toMatchObject({ success: true, consentAnswered: "Reject" });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ email: "monitor+e2e@reddoorla.com", testMode: "true" });
   }, 90_000);
 
   it("a gate that reloads and forgets its answer is named, not reported as answered (#1800)", async () => {

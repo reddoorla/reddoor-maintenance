@@ -1164,6 +1164,10 @@ describe("audits/form-e2e — which requests sent the form (#1820, #1803, #1800)
     expect(may("POST", "https://www.google-analytics.com/g/collect", "en=page_view")).toBe(false);
     // A pixel's own form, which the guard marked.
     expect(may("POST", "https://px.example.com/p", "uid=7&testMode=true")).toBe(false);
+    expect(may("GET", "https://px.example.com/p?uid=7&testMode=true")).toBe(false);
+    // Words of the probe's entry in a page's own text.
+    expect(may("POST", "https://acme.com/t", '{"title":"Contact | Monitor Homes"}')).toBe(false);
+    expect(may("POST", "https://acme.com/t", '{"title":"Synthetic turf"}')).toBe(false);
   });
 
   it("maySendForm: a self-submit has, by POST, by GET, or to another host", () => {
@@ -1181,6 +1185,11 @@ describe("audits/form-e2e — which requests sent the form (#1820, #1803, #1800)
     // A half-filled form saved as it is typed.
     expect(may("POST", "https://acme.com/api/lead", '{"name":"Reddoor Monitor"}')).toBe(true);
     expect(may("POST", "https://acme.com/api/lead", "phone=5555550123")).toBe(true);
+    expect(may("POST", "https://acme.com/api/lead", '{"phone":"(555) 555-0123"}')).toBe(true);
+    expect(may("POST", "https://acme.com/api/lead", "phone=%28555%29+555-0123")).toBe(true);
+    // The same on another host, which no marker need accompany.
+    expect(may("POST", "https://crm.example.com/x", '{"name":"Reddoor Monitor"}')).toBe(true);
+    expect(may("GET", "https://crm.example.com/x?email=monitor%2Be2e%40reddoorla.com")).toBe(true);
     expect(may("POST", "https://acme.com/api/lead", "message=Synthetic+end-to-end")).toBe(true);
     expect(may("POST", "https://forms.example.com/x", `${MULTI} Reddoor Monitor`)).toBe(true);
   });

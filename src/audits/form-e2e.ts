@@ -1442,11 +1442,15 @@ export function sendsMarkerField(postData: string | null): boolean {
 const PROBE_MAILBOX = "monitor";
 const PROBE_PHONE = "5555550123";
 
-/** True when a body holds the name, address, phone number or message the probe types,
- *  in any encoding. A site can save a half-filled form as it is typed. */
-function holdsProbeEntry(body: string | null): boolean {
-  return body !== null && (/monitor|synthetic/i.test(body) || body.includes(PROBE_PHONE));
-}
+/** The name, address, phone number and message the probe types, as JSON, URL-encoded
+ *  and multipart bodies spell them. The whole entry and not a word of it: a page title
+ *  can say "monitor". The phone may have been formatted by the site's own mask. */
+const PROBE_ENTRY =
+  /reddoor(?: |\+|%20)monitor|monitor(?:\+|%2B|\\u002b)e2e|synthetic(?: |\+|%20)end-to-end|555(?:%[0-9A-F]{2}|\D){0,4}555(?:%[0-9A-F]{2}|\D){0,3}0123/i;
+
+/** True when `text` holds something the probe typed. A site can save a half-filled form
+ *  as it is typed. */
+const holdsProbeEntry = (text: string | null): boolean => text !== null && PROBE_ENTRY.test(text);
 
 /** True when a readable body has no trace of the address the probe typed, so it is
  *  not the contact form's: a cookie-consent form, say, which the marker guard marks
@@ -1471,12 +1475,12 @@ export function maySendForm(
   } catch {
     return false;
   }
+  // On another host the marker proves nothing: the guard marks every form the page
+  // submits, a tracking pixel's included. What the probe typed does, marked or not.
+  if (!isSameSitePost(req.url, baseUrl))
+    return holdsProbeEntry(url.search) || (req.method === "POST" && holdsProbeEntry(req.body));
   if (url.searchParams.has("testMode")) return true;
   if (req.method !== "POST") return false;
-  // The marker alone proves nothing on another host: the guard marks every form the
-  // page submits, a tracking pixel's included.
-  if (!isSameSitePost(req.url, baseUrl))
-    return sendsMarkerField(req.body) && holdsProbeEntry(req.body);
   return (
     url.pathname === formPath ||
     carriesProbeMarker(req.body, req.contentType) ||
@@ -2076,6 +2080,9 @@ export async function defaultFormRunner(
             await field("phone", PROBE_PHONE),
             await field("message", SYNTHETIC_TEXT),
           ];
+          // Set before the fills: the first of them can answer a consent gate that was
+          // already up, and so reload the page.
+          await page.evaluate("window.__formE2eDocument = true").catch(() => {});
           const fillStartedAt = Date.now();
           await fillAll();
           const fillMs = Date.now() - fillStartedAt;
@@ -2089,7 +2096,6 @@ export async function defaultFormRunner(
           // answer does it here, so the fresh form is filled below and not sent empty
           // (#1800). Its failure is the real click's to report.
           const submitButton = page.locator('button[type="submit"], input[type="submit"]').first();
-          await page.evaluate("window.__formE2eDocument = true").catch(() => {});
           if ((await submitButton.count().catch(() => 0)) > 0)
             await submitButton
               .click({ trial: true, timeout: Math.min(TRIAL_CLICK_MS, submitTimeoutMs) })
