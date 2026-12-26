@@ -1890,6 +1890,12 @@ describe("land-prs: bring-main PRs merge with a merge commit", () => {
   });
 });
 
+const requireCiRule = rules(pullRequestRule(["merge", "squash", "rebase"]), {
+  type: "required_status_checks",
+  ruleset_id: 2035,
+  parameters: { required_status_checks: [{ context: "ci / ci" }] },
+});
+
 describe("land-prs: --dry-run", () => {
   it("views, prints the plan, and issues no mutating command", async () => {
     const r = await land(
@@ -1908,6 +1914,7 @@ describe("land-prs: --dry-run", () => {
           VIEW(5).test(c) ||
           REPO_META.test(c) ||
           RULES().test(c) ||
+          BRANCH().test(c) ||
           FILES(5).test(c),
       ),
     ).toBe(true);
@@ -1925,6 +1932,51 @@ describe("land-prs: --dry-run", () => {
       dryRun: true,
     });
     expect(fork.lines.some((l) => l.includes("delete branch"))).toBe(false);
+  });
+
+  it("names the required checks the wait holds for, ruleset's and classic protection's", async () => {
+    // #2044: the classic read is made before the dry-run returns, so the plan can name it.
+    const classicLint = ok(
+      JSON.stringify({
+        name: "main",
+        protection: {
+          required_status_checks: { enforcement_level: "non_admins", contexts: ["lint"] },
+        },
+      }),
+    );
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view()]],
+        [RULES(), [requireCiRule]],
+        [BRANCH(), [classicLint]],
+      ],
+      { dryRun: true },
+    );
+    expect(r.lines).toContain(
+      `LAND #5 dry-run would: wait for required checks \`ci / ci\`, \`lint\` (≤ 20 min); require CLEAN; merge --squash pinned to sha=${A}; delete branch feat/something`,
+    );
+  });
+
+  it("a classic protection read that fails is a note on a dry-run, never a stop", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view()]],
+        [RULES(), [requireCiRule]],
+        [BRANCH(), [httpError(500, "Server Error")]],
+      ],
+      { dryRun: true },
+    );
+    expect(r.code).toBe(0);
+    expect(
+      r.lines.some((l) =>
+        l.startsWith("LAND #5 note: classic protection not read for the dry-run"),
+      ),
+    ).toBe(true);
+    expect(r.lines).toContain(
+      `LAND #5 dry-run would: wait for required checks \`ci / ci\` (≤ 20 min); require CLEAN; merge --squash pinned to sha=${A}; delete branch feat/something`,
+    );
   });
 });
 
@@ -4009,7 +4061,11 @@ describe("land-prs: required checks (#2035)", () => {
         requiredRule(["build", "lint"], 2),
         pullRequestRule(["merge"]),
       ]),
-    ).toEqual(["ci / ci", "build", "lint"]);
+    ).toEqual([
+      { context: "ci / ci", appId: null },
+      { context: "build", appId: null },
+      { context: "lint", appId: null },
+    ]);
     // A rule with no list (reddoor-website's `main`, 2026-10-04), malformed entries, no rules.
     expect(
       requiredChecksFrom([
@@ -4022,6 +4078,46 @@ describe("land-prs: required checks (#2035)", () => {
     ).toEqual([]);
     expect(requiredChecksFrom([])).toEqual([]);
     expect(requiredChecksFrom(undefined)).toEqual([]);
+  });
+
+  it("keeps the app a required check must come from, and reads no bypass", () => {
+    const bound = (context: string, integration_id: number) => ({ context, integration_id });
+    expect(
+      requiredChecksFrom([
+        requiredRule(["ci / ci"], 1),
+        {
+          type: "required_status_checks",
+          ruleset_id: 4,
+          parameters: {
+            required_status_checks: [
+              bound("ci / ci", 15368),
+              bound("lint", -1),
+              bound("ci / ci", 15368),
+            ],
+          },
+        },
+      ]),
+    ).toEqual([
+      { context: "ci / ci", appId: null },
+      { context: "ci / ci", appId: 15368 },
+      { context: "lint", appId: null },
+    ]);
+    // Bypass fields, and `do_not_enforce_on_create` (a branch-creation rule), do not drop a
+    // context: land-prs waits for it even when the caller could bypass it, on purpose.
+    expect(
+      requiredChecksFrom([
+        {
+          type: "required_status_checks",
+          ruleset_id: 5,
+          parameters: {
+            do_not_enforce_on_create: true,
+            required_status_checks: [{ context: "ci / ci" }],
+            bypass_actors: [{ actor_id: 1, actor_type: "RepositoryRole", bypass_mode: "always" }],
+            current_user_can_bypass: "always",
+          },
+        },
+      ]),
+    ).toEqual([{ context: "ci / ci", appId: null }]);
   });
 
   it("a required context is met only by a passing, neutral or skipped run or status", () => {
@@ -4053,7 +4149,7 @@ describe("land-prs: required checks (#2035)", () => {
       "status-error",
       "cancelled",
       "ci / ci",
-    ];
+    ].map((context) => ({ context, appId: null }));
     expect(unmetRequiredChecks(required, checks)).toEqual([
       { name: "queued", state: "pending" },
       { name: "running", state: "pending" },
@@ -4064,6 +4160,76 @@ describe("land-prs: required checks (#2035)", () => {
       { name: "ci / ci", state: "missing" },
     ]);
     expect(unmetRequiredChecks([], checks)).toEqual([]);
+  });
+
+  it("a requirement bound to an app is met by that app's run, and a status only by a source that is not GitHub Actions", () => {
+    const bound = (context: string, appId: number | null) => ({ context, appId });
+    const checks = checksFromRest(
+      [
+        { name: "ci / ci", status: "completed", conclusion: "success", app: { id: 15368 } },
+        { name: "lint", status: "completed", conclusion: "success", app: { id: 99 } },
+      ],
+      [
+        { context: "ci / ci", state: "success" },
+        { context: "deploy", state: "success" },
+      ],
+    );
+    // Met: the Actions run; a status for an app other than Actions; an unbound status or run.
+    // Unmet: a run from app 99 is not one bound to Actions; a status is not Actions' run.
+    expect(
+      unmetRequiredChecks(
+        [
+          bound("ci / ci", 15368),
+          bound("ci / ci", 99),
+          bound("ci / ci", null),
+          bound("lint", 15368),
+          bound("deploy", 15368),
+          bound("deploy", null),
+          bound("deploy", 99),
+        ],
+        checks,
+      ),
+    ).toEqual([
+      { name: "lint", state: "missing" },
+      { name: "deploy", state: "missing" },
+    ]);
+    // The issue's input: a status from another source does not meet a requirement bound to Actions.
+    expect(
+      unmetRequiredChecks(
+        [bound("ci / ci", 15368)],
+        checksFromRest([], [{ context: "ci / ci", state: "success" }]),
+      ),
+    ).toEqual([{ name: "ci / ci", state: "missing" }]);
+  });
+
+  it("a skipped run meets a required check only when no other run of that name and app exists", () => {
+    const skipped = { name: "build", status: "completed", conclusion: "skipped" };
+    const req = (appId: number | null) => [{ context: "build", appId }];
+    // The issue's input: a skipped `build` alone is met, as before.
+    expect(unmetRequiredChecks(req(null), checksFromRest([skipped], []))).toEqual([]);
+    // With another run of that name, that run decides: a failure or a pending run is unmet.
+    expect(
+      unmetRequiredChecks(
+        req(null),
+        checksFromRest([skipped, { ...skipped, conclusion: "failure" }], []),
+      ),
+    ).toEqual([{ name: "build", state: "fail" }]);
+    expect(
+      unmetRequiredChecks(
+        req(null),
+        checksFromRest([skipped, { name: "build", status: "in_progress", conclusion: null }], []),
+      ),
+    ).toEqual([{ name: "build", state: "pending" }]);
+    // "No other run" is per app: app 2's queued run does not decide for a requirement on app 1.
+    const perApp = checksFromRest(
+      [
+        { ...skipped, app: { id: 1 } },
+        { name: "build", status: "queued", conclusion: null, app: { id: 2 } },
+      ],
+      [],
+    );
+    expect(unmetRequiredChecks(req(1), perApp)).toEqual([]);
+    expect(unmetRequiredChecks(req(null), perApp)).toEqual([{ name: "build", state: "pending" }]);
   });
 
   it("#142's head: Netlify's runs alone are not 'checks passed' while `ci / ci` has no run", async () => {
@@ -4212,7 +4378,10 @@ describe("land-prs: required checks (#2035)", () => {
           ],
         }),
       ),
-    ).toEqual(["ci / ci", "lint"]);
+    ).toEqual([
+      { context: "ci / ci", appId: 15368 },
+      { context: "lint", appId: null },
+    ]);
     expect(classicRequiredChecksFrom(JSON.parse(CLASSIC_OFF.stdout))).toEqual([]);
     expect(
       classicRequiredChecksFrom(branch({ enforcement_level: "off", contexts: ["ci / ci"] })),
@@ -4325,7 +4494,7 @@ describe("land-prs: required checks (#2035)", () => {
       ],
       [],
     );
-    expect(unmetRequiredChecks(["ci / ci"], checks)).toEqual([
+    expect(unmetRequiredChecks([{ context: "ci / ci", appId: null }], checks)).toEqual([
       { name: "ci / ci", state: "pending" },
     ]);
   });
@@ -4501,6 +4670,76 @@ describe("land-prs: required checks (#2035)", () => {
     );
     expect(r.lines).toContain("LAND #5 skipped reason=merged elsewhere during the checks wait");
     expect(r.lines.some((l) => /stopped/.test(l))).toBe(false);
+  });
+
+  it("a required wait that hands back on every round stops at the round cap, A to B and back to A", async () => {
+    // Each round's required run is cancelled, and the head is seen on B in the wait and back on
+    // A at the gate, so the gate's head is `began` every time. Only the round cap ends it.
+    const r = await land(
+      [5],
+      [
+        [
+          VIEW(5),
+          // the first view; then per round, the view in the wait and the view at the gate
+          [
+            view(),
+            view({ headRefOid: B }),
+            view(),
+            view({ headRefOid: B }),
+            view(),
+            view({ headRefOid: B }),
+            view(),
+          ],
+        ],
+        [RULES(), [requireCi]],
+        [RUNS(A), [WITH_CI("completed", "cancelled")]],
+        [RUNS(B), [WITH_CI("completed", "cancelled")]],
+        [STATUSES(), [statuses()]],
+      ],
+    );
+    expect(r.code).toBe(1);
+    expect(kinds(r.calls).filter((k) => k === "checks")).toHaveLength(3);
+    expect(r.lines.at(-1)).toBe(
+      "LAND #5 stopped reason=head kept moving: 3 check rounds, now aaaaaaa",
+    );
+    expect(r.calls.some((c) => MERGE_CMD(5).test(c))).toBe(false);
+  });
+
+  it("a PR closed, not merged, during a wait held by a required check stops as CLOSED", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view(), view({ state: "CLOSED" })]],
+        [RULES(), [requireCi]],
+        [RUNS(A), [WITH_CI("completed", "cancelled")]],
+        [STATUSES(A), [statuses()]],
+      ],
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines).toContain(
+      "LAND #5 required check `ci / ci` cancelled on aaaaaaa; the PR is now CLOSED",
+    );
+    expect(r.lines.at(-1)).toBe("LAND #5 stopped reason=state=CLOSED after the checks wait");
+    expect(r.calls.some((c) => MERGE_CMD(5).test(c))).toBe(false);
+  });
+
+  it("a required check with no run is not re-viewed while another check is still pending", async () => {
+    // With `build` still running, the wait only polls the checks: the one view is the first.
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view()]],
+        [RULES(), [requireCi]],
+        [RUNS(A), [runs(["build", "in_progress", null], ...NETLIFY)]],
+        [STATUSES(A), [statuses()]],
+      ],
+      { checksTimeoutMin: 1 },
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toBe(
+      "LAND #5 stopped reason=checks still running after 1 min on aaaaaaa: build; required check `ci / ci` has no run on aaaaaaa",
+    );
+    expect(r.calls.filter((c) => VIEW(5).test(c))).toHaveLength(1);
   });
 
   it("a context both a ruleset and classic protection require is waited for and named once", async () => {

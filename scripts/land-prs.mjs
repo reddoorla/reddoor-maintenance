@@ -320,51 +320,95 @@ async function methodFor(ctx, n, pr, base) {
   return picked.method;
 }
 
-/** The contexts the rules in force on the base require to pass before a merge: every
- *  `required_status_checks` rule's `parameters.required_status_checks[].context`, in order,
- *  once each. #2035: GitHub holds a merge BLOCKED until each has passed on the head, and a
- *  required check with no run yet is not in the check-runs list at all. */
+/** GitHub Actions' app id. Its check runs are the only ones it makes; it never posts a
+ *  commit status. */
+const ACTIONS_APP_ID = 15368;
+
+/** A requirement's app: the number in `integration_id` / `app_id`, or null for any source
+ *  (GitHub writes -1 or nothing for any). */
+const boundAppId = (v) => (Number.isInteger(v) && v > 0 ? v : null);
+
+const addRequired = (out, r) => {
+  if (!out.some((o) => o.context === r.context && o.appId === r.appId)) out.push(r);
+};
+
+/** The required checks the rules in force on the base name, as `{ context, appId }` in
+ *  order, once per context and app: every `required_status_checks` rule's
+ *  `parameters.required_status_checks[]`. `appId` is the app its check run must come from
+ *  (`integration_id`), or null for any source. #2035: GitHub holds a merge BLOCKED until
+ *  each has passed on the head, and a required check with no run yet is not in the
+ *  check-runs list at all.
+ *
+ *  Bypass is not read, on purpose. A rule's `bypass_actors`, `current_user_can_bypass` and
+ *  `do_not_enforce_on_create` (which is about creating a branch, not merging a PR) do not
+ *  drop a context: land-prs waits for a required check even when the caller could bypass it,
+ *  because it never lands on a bypass. The CLEAN gate holds the merge either way. */
 export function requiredChecksFrom(rules) {
   const out = [];
   for (const rule of Array.isArray(rules) ? rules : []) {
     if (rule?.type !== "required_status_checks") continue;
     const list = rule.parameters?.required_status_checks;
     for (const c of Array.isArray(list) ? list : []) {
-      if (typeof c?.context === "string" && !out.includes(c.context)) out.push(c.context);
+      if (typeof c?.context === "string") {
+        addRequired(out, { context: c.context, appId: boundAppId(c.integration_id) });
+      }
     }
   }
   return out;
 }
 
-/** Each required context the head's checks do not yet satisfy, as `{ name, state }`:
- *  `missing` (no check run or status by that name), `fail`, `pending` or `cancel`. A
- *  context is satisfied by a run or status in the `pass` or `skipping` bucket, as GitHub
- *  counts success, neutral and skipped as passing a required check. */
+/** Whether a check or status can satisfy a requirement bound to `appId` (null: any). A
+ *  check run must come from that app. A commit status has no app id: it satisfies an
+ *  unbound requirement, or one bound to an app other than GitHub Actions. */
+function bindsTo(check, appId) {
+  if (appId === null) return true;
+  if (check.source === "status") return appId !== ACTIONS_APP_ID;
+  return check.appId === appId;
+}
+
+/** Each required check the head's checks do not yet satisfy, as `{ name, state }`, where
+ *  `name` is the context: `missing` (no check run or status it can be satisfied by), `fail`,
+ *  `pending` or `cancel`. A required check is satisfied by a `pass` run or status, as GitHub
+ *  counts success and neutral as passing a required check. A `skipping` run satisfies it
+ *  only when no other run of that name and app exists: with one, that run decides. */
 export function unmetRequiredChecks(required, checks) {
   const unmet = [];
-  for (const name of required) {
-    const buckets = checks.filter((c) => c.name === name).map((c) => c.bucket);
-    if (buckets.some((b) => b === "pass" || b === "skipping")) continue;
+  for (const { context, appId } of required) {
+    const found = checks.filter((c) => c.name === context && bindsTo(c, appId));
+    const decisive = found.filter((c) => c.bucket !== "skipping");
+    const satisfied =
+      decisive.length > 0 ? decisive.some((c) => c.bucket === "pass") : found.length > 0;
+    if (satisfied) continue;
+    const buckets = found.map((c) => c.bucket);
     const state =
       buckets.length === 0
         ? "missing"
         : (["fail", "pending", "cancel"].find((b) => buckets.includes(b)) ?? "pending");
-    unmet.push({ name, state });
+    unmet.push({ name: context, state });
   }
   return unmet;
 }
 
-/** The contexts classic branch protection requires on a branch, from `GET branches/{b}`
- *  (whose `protection` the App can read; `branches/{b}/protection` answers 403). Private
- *  fleet repos have no rulesets, so `ci / ci` is required there only this way (the
- *  self-updating recipe). Protection that is off, or absent, requires nothing. */
+/** The checks classic branch protection requires on a branch, as `{ context, appId }`, from
+ *  `GET branches/{b}` (whose `protection` the App can read; `branches/{b}/protection` answers
+ *  403). `checks[]` carries each context's app (`app_id`); `contexts[]` names only the rest.
+ *  `enforcement_level: "non_admins"` counts like "everyone": on the App's token it binds, and
+ *  bypass is not read, for the reason given at `requiredChecksFrom`. Private fleet repos have
+ *  no rulesets, so `ci / ci` is required there only this way (the self-updating recipe).
+ *  Protection that is off, or absent, requires nothing. */
 export function classicRequiredChecksFrom(branch) {
   const rsc = branch?.protection?.required_status_checks;
   if (!rsc || typeof rsc !== "object" || rsc.enforcement_level === "off") return [];
   const out = [];
-  const checks = Array.isArray(rsc.checks) ? rsc.checks.map((c) => c?.context) : [];
-  for (const c of [...(Array.isArray(rsc.contexts) ? rsc.contexts : []), ...checks]) {
-    if (typeof c === "string" && !out.includes(c)) out.push(c);
+  for (const c of Array.isArray(rsc.checks) ? rsc.checks : []) {
+    if (typeof c?.context === "string") {
+      addRequired(out, { context: c.context, appId: boundAppId(c.app_id) });
+    }
+  }
+  for (const c of Array.isArray(rsc.contexts) ? rsc.contexts : []) {
+    if (typeof c === "string" && !out.some((o) => o.context === c)) {
+      addRequired(out, { context: c, appId: null });
+    }
   }
   return out;
 }
@@ -600,13 +644,22 @@ export function checkBucket(state) {
   }
 }
 
+/** The check runs and commit statuses of a head as `{ name, bucket, source, appId }`: a run
+ *  carries the app that made it (`app.id`, null when GitHub gives none), a status none. */
 export function checksFromRest(checkRuns, statuses) {
   return [
     ...checkRuns.map((c) => ({
       name: c.name,
       bucket: checkBucket(c.status === "completed" ? c.conclusion : c.status),
+      source: "run",
+      appId: Number.isInteger(c.app?.id) ? c.app.id : null,
     })),
-    ...statuses.map((s) => ({ name: s.context, bucket: checkBucket(s.state) })),
+    ...statuses.map((s) => ({
+      name: s.context,
+      bucket: checkBucket(s.state),
+      source: "status",
+      appId: null,
+    })),
   ];
 }
 
@@ -666,9 +719,7 @@ async function baseRulesFor(ctx, n, branch) {
 /** `required` with classic protection's required contexts on `branch` added, once each. */
 async function withClassicRequired(ctx, n, branch, required) {
   const all = [...required];
-  for (const c of await classicRequiredFor(ctx, n, branch)) {
-    if (!all.includes(c)) all.push(c);
-  }
+  for (const c of await classicRequiredFor(ctx, n, branch)) addRequired(all, c);
   return all;
 }
 
@@ -770,8 +821,11 @@ async function waitForChecks(ctx, n, sha, required = []) {
     }
     const pending = named("pending");
     const unmet = unmetRequiredChecks(required, checks);
-    const cancelled = unmet.filter((u) => u.state === "cancel").map((u) => `\`${u.name}\``);
-    const missing = unmet.filter((u) => u.state === "missing").map((u) => u.name);
+    // A context a ruleset and classic protection both require, with two apps, is named once.
+    const cancelled = [
+      ...new Set(unmet.filter((u) => u.state === "cancel").map((u) => `\`${u.name}\``)),
+    ];
+    const missing = [...new Set(unmet.filter((u) => u.state === "missing").map((u) => u.name))];
     // Waiting on a required check alone (cancelled, or with no run yet) is where the old head
     // can be left behind: a push mid-wait cancels its run under `cancel-in-progress`, or its
     // queued run never starts. Look at the PR, and hand a PR that moved on back to the gate,
@@ -1952,7 +2006,23 @@ async function landOne(ctx, n) {
   if (ctx.dryRun) {
     const steps = [];
     if (pr.mergeStateStatus === "BEHIND") steps.push("update-branch and wait for the new head");
-    steps.push(`wait for checks (≤ ${ctx.checksTimeoutMin} min)`, "require CLEAN");
+    // The dry-run makes only reads, and this one is made before it returns, so the steps can
+    // name every required check the wait holds for. A classic read that fails is a note.
+    let holds = rulesetRequired;
+    try {
+      holds = await withClassicRequired(ctx, n, pr.baseRefName, rulesetRequired);
+    } catch (e) {
+      ctx.log(
+        `LAND #${n} note: classic protection not read for the dry-run: ${firstLine(e.message)}`,
+      );
+    }
+    const named = [...new Set(holds.map((r) => `\`${r.context}\``))].join(", ");
+    steps.push(
+      holds.length > 0
+        ? `wait for required checks ${named} (≤ ${ctx.checksTimeoutMin} min)`
+        : `wait for checks (≤ ${ctx.checksTimeoutMin} min)`,
+      "require CLEAN",
+    );
     steps.push(
       `merge --${method} pinned to sha=${pr.mergeStateStatus === "BEHIND" ? "<the new head>" : pr.headRefOid}`,
     );
