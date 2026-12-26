@@ -557,5 +557,31 @@
     ],
     "test": "tests/fleet-daily/write.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "44-merge-running-over-completed-without-summary-check",
+    "why": "review r2 item 1: a re-run still running at its wait's end must replace the night's older result; the refusal is for a cut log only",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "s.outcome === \"running\" && log.summary === null && target.steps[f]?.outcome === \"completed\")",
+        "replace": "s.outcome === \"running\" && target.steps[f]?.outcome === \"completed\")"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "45-merge-drops-cut-log-refusal",
+    "why": "review r2 item 1: a cut log (no summary) with a running step overwrites a completed step",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "    if (s.outcome === \"running\" && log.summary === null && target.steps[f]?.outcome === \"completed\")\n      return false;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
   }
 ]

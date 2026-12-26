@@ -24,5 +24,18 @@
     ],
     "test": "tests/scripts/cli-lib.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "20-pipe-test-fallback-zero",
+    "why": "#2100 review r2 item 2: the 1 MB late-reader case with a 0 ms fallback must lose bytes",
+    "edits": [
+      {
+        "file": "tests/scripts/cli-lib.test.ts",
+        "find": "childWithLateReader(FAILS_AFTER_1MB.replace(\"FALLBACK\", \"10_000\"))",
+        "replace": "childWithLateReader(FAILS_AFTER_1MB.replace(\"FALLBACK\", \"0\"))"
+      }
+    ],
+    "test": "tests/scripts/cli-lib.test.ts",
+    "expect": "red"
   }
 ]

@@ -558,6 +558,71 @@ describe("the runs that are not a full night", () => {
     });
   });
 
+  it("a slow --only re-run reads as running after its write, and the next night fills its conclusion", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const slow = logOf(
+      [
+        "NIGHTLY fleet-smoke.yml dispatched run=201 at=2026-10-26T16:51:10Z",
+        "NIGHTLY fleet-smoke.yml run=201 still in_progress after 30 min; moving on, it files its own issue if it fails",
+      ],
+      "NIGHTLY_CONDUCTOR_SUMMARY dispatched=1 completed=0 wait_exceeded=1 skipped=0 dispatch_failed=0 total=1",
+    );
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9003,
+        createdAt: "2026-10-26T16:51:00Z",
+        startedAt: "2026-10-26T16:51:05Z",
+      },
+      slow,
+    );
+    expect(out).toEqual({ action: "merged", night: "2026-10-25" });
+    expect((await only()).steps["fleet-smoke.yml"]).toEqual({
+      outcome: "running",
+      runId: 201,
+      conclusion: null,
+    });
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 9101,
+        createdAt: "2026-10-27T06:07:05Z",
+        startedAt: "2026-10-27T06:07:10Z",
+      },
+      FULL_LOG,
+      { runConclusion: async (id) => (id === 201 ? "success" : null) },
+      new Date("2026-10-27T08:20:00Z"),
+    );
+    const night = (await rows()).find((r) => r.night === "2026-10-25")!;
+    expect(night.counts.steps["fleet-smoke.yml"]).toEqual({
+      outcome: "completed",
+      runId: 201,
+      conclusion: "success",
+    });
+  });
+
+  it("a cut --only log with no summary never overwrites a step the night already completed", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const before = await rows();
+    const cut = `${ts}##[group]Run node scripts/nightly-conductor.mjs --ref main\n${ts}NIGHTLY_CONDUCTOR_PLAN total=1\n${ts}NIGHTLY fleet-smoke.yml dispatched run=201 at=2026-10-26T16:51:10Z`;
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9003,
+        createdAt: "2026-10-26T16:51:00Z",
+        startedAt: "2026-10-26T16:51:05Z",
+      },
+      cut,
+    );
+    expect(out.action).toBe("none");
+    expect(await rows()).toEqual(before);
+    expect((await only()).steps["fleet-smoke.yml"]).toEqual({
+      outcome: "completed",
+      runId: 106,
+      conclusion: "failure",
+    });
+  });
+
   it("a daytime --only run never makes a row of its own date", async () => {
     await write(NIGHT_RUN, FULL_LOG);
     await write(
