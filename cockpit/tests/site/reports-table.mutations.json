@@ -14,7 +14,7 @@
   },
   {
     "id": "2-reports-wrapper-removed",
-    "why": "The Reports and leads tables lose their scroll region",
+    "why": "The Reports table loses its scroll region",
     "edits": [
       {
         "file": "cockpit/src/routes/s/[slug]/+page.svelte",

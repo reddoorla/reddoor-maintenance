@@ -8,7 +8,7 @@ import { join } from "node:path";
 // shrinks to a bare fill next to its bordered siblings.
 const SRC = join(import.meta.dirname, "../../src");
 const SHEETS = [join(SRC, "lib/cockpit/health.css"), join(SRC, "routes/s/[slug]/site.css")];
-const MARKERS = [".pill.broken", ".pill.attention", ".chip.broken"];
+const MARKERS = [".pill.broken", ".pill.attention", ".chip.broken", ".chip.attention"];
 
 /** The declarations of every rule whose selector list names exactly this selector. */
 function bodiesOf(css: string, selector: string): string[] {
@@ -26,10 +26,14 @@ describe("forced colours keep each Broken and Attention marker's border", () => 
       it(`${name}: ${marker} has a border`, () => {
         const bodies = bodiesOf(css, marker);
         expect(bodies.length, `${marker} is styled in ${name}`).toBeGreaterThan(0);
-        for (const body of bodies) {
-          expect(body).toMatch(/(^|;|\s)border\s*:\s*1px\s+solid\s+transparent\s*;/);
-        }
+        expect(bodies[0]).toMatch(/(^|;|\s)border\s*:\s*1px\s+solid\s+transparent\s*;/);
+        for (const body of bodies.slice(1)) expect(body.trim()).toBe("border-width: 2px;");
       });
     }
+    it(`${name}: a Broken chip's box is heavier than an Attention chip's`, () => {
+      expect(css).toMatch(
+        /@media \(forced-colors: active\) \{\s*\.chip\.broken \{\s*border-width: 2px;/,
+      );
+    });
   }
 });

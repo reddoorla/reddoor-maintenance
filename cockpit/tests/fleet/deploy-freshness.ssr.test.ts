@@ -41,6 +41,20 @@ describe("the Sites Deploy badge reads a stale check as unknown", () => {
     });
   });
 
+  it("keeps the link to a stale deploy's log", () => {
+    const row = site({
+      deployStatus: "error",
+      deployCheckedAt: ago(5),
+      deployLogUrl: "https://app.netlify.example/deploys/1",
+    });
+    expect(cardDeploy(row)).toEqual({
+      kind: "link",
+      cls: "deploy unknown",
+      label: "Not checked lately",
+      href: "https://app.netlify.example/deploys/1",
+    });
+  });
+
   it("says Not checked lately for a status with no check stamp", () => {
     expect(cardDeploy(site({ deployCheckedAt: null, deployStatus: "ready" }))).toEqual({
       kind: "text",
@@ -70,7 +84,7 @@ describe("the Sites badge and the overview's Deploy cell agree on freshness", ()
       const row = site({ deployCheckedAt: stamp, lastDeployAt: ago(2) });
       const cell = deployCell(row, NOW);
       const badge = cardDeploy(row);
-      const badgeFresh = !(badge.kind === "text" && badge.label === "Not checked lately");
+      const badgeFresh = !("label" in badge && badge.label === "Not checked lately");
       expect(badgeFresh).toBe(cell.fresh);
     });
   }

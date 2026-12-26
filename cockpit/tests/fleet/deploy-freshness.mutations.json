@@ -5,7 +5,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/cockpit/view.ts",
-        "find": "  if (!freshWithin(site.deployCheckedAt, PRODUCTION_STALE_DAYS, now))\n    return { kind: \"text\", cls: \"deploy unknown\", label: \"Not checked lately\" };\n",
+        "find": "  if (!freshWithin(site.deployCheckedAt, PRODUCTION_STALE_DAYS, now))\n    return shown(\"deploy unknown\", \"Not checked lately\");\n",
         "replace": ""
       }
     ],
@@ -20,6 +20,19 @@
         "file": "cockpit/src/lib/cockpit/view.ts",
         "find": "  if (!freshWithin(site.deployCheckedAt, PRODUCTION_STALE_DAYS, now))\n",
         "replace": "  if (freshWithin(site.deployCheckedAt, PRODUCTION_STALE_DAYS, now))\n"
+      }
+    ],
+    "test": "cockpit/tests/fleet/deploy-freshness.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-stale-loses-log-link",
+    "why": "A stale failed deploy has no link to its log beside its red alarm",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/cockpit/view.ts",
+        "find": "    return shown(\"deploy unknown\", \"Not checked lately\");",
+        "replace": "    return { kind: \"text\", cls: \"deploy unknown\", label: \"Not checked lately\" };"
       }
     ],
     "test": "cockpit/tests/fleet/deploy-freshness.ssr.test.ts",

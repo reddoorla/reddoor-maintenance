@@ -119,6 +119,12 @@ a.metric.deploy:hover {
   font-weight: var(--weight-bold);
   border: 1px solid transparent;
 }
+/* Forced colours drop the fills, so Broken keeps a heavier box than Attention. */
+@media (forced-colors: active) {
+  .chip.broken {
+    border-width: 2px;
+  }
+}
 .chip.stuck {
   border: 1px solid var(--rule);
   color: var(--ink);

@@ -263,9 +263,13 @@ function securityDisplay(
 function deployView(site: WebsiteRow, now: Date): DeployView {
   const state = site.deployStatus;
   if (state === null) return { kind: "unknown" };
+  const url = site.deployLogUrl ? safeUrl(site.deployLogUrl) : "#";
+  const shown = (cls: string, label: string): DeployView =>
+    url !== "#" ? { kind: "link", cls, label, href: url } : { kind: "text", cls, label };
   // The same freshness rule as the overview's Deploy cell: an old reading is not a verdict.
+  // It keeps its link, the one way from here to the deploy its alarm is about.
   if (!freshWithin(site.deployCheckedAt, PRODUCTION_STALE_DAYS, now))
-    return { kind: "text", cls: "deploy unknown", label: "Not checked lately" };
+    return shown("deploy unknown", "Not checked lately");
   const cls = isReadyDeployStatus(state)
     ? "deploy ready"
     : isFailedDeployStatus(state)
@@ -273,8 +277,7 @@ function deployView(site: WebsiteRow, now: Date): DeployView {
       : "deploy building";
   const when = relativeTimeFromNow(site.lastDeployAt, now);
   const label = `${state}${when !== DASH ? ` · ${when}` : ""}`;
-  const url = site.deployLogUrl ? safeUrl(site.deployLogUrl) : "#";
-  return url !== "#" ? { kind: "link", cls, label, href: url } : { kind: "text", cls, label };
+  return shown(cls, label);
 }
 
 const PILL_LABEL: Record<Tier, string> = {
