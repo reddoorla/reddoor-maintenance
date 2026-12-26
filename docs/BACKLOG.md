@@ -366,7 +366,7 @@ Revogen both resolving to `accounting@revogenbiologics.com` is intended, and
   (`src/audits/util/hydration-wait.ts`) before its first fill: `load`, then
   `html[data-hydrated]`, capped at 5 s, which on a site without the marker is
   the settle. (1) is the natural follow-on, still unranked, and should share that helper: the a11y spec is
-  generated text, so it emits `isHydrated`'s own source (#1947) into a
+  generated text, so it emits `HYDRATED_EXPR` into a
   `page.waitForFunction(…, null, { timeout: HYDRATION_TIMEOUT_MS }).catch(() => {})`
   after each `page.goto(path)` in `src/audits/a11y.ts`, before `runAxe`. Its
   proof is #948's: a fixture route whose contrast count differs before and
