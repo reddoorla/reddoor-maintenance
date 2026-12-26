@@ -457,6 +457,32 @@ describe("loadCockpitSnapshot on a batchReads Db", () => {
     }
   });
 
+  it("charges the kept email against the budget, so an oversized address cannot evade it", async () => {
+    // Each email is 30,000 `<` characters (six bytes each once serialised), so one
+    // kept address costs about 120,000 bytes. The budget of 1.5 MB fits about 13 of them.
+    const db = await openDb({ url });
+    for (let i = 0; i < 40; i++) {
+      await db
+        .insertInto("submissions")
+        .values({
+          id: `mail${String(i).padStart(2, "0")}`,
+          site_id: "recA",
+          form_type: "contact",
+          status: "new",
+          notify_status: "sent",
+          submitted_at: new Date(NOW.getTime() - i * 60_000).toISOString(),
+          name: "Mail",
+          email: `${"<".repeat(30_000)}@x.example`,
+        } as never)
+        .execute();
+    }
+    const s = await loadCockpitSnapshot(db, NOW, "https://dash.example");
+    await db.destroy();
+    const inBudget = (s.submissions ?? []).filter((r) => r.email.length > 1_000);
+    expect(inBudget.length).toBeGreaterThanOrEqual(12);
+    expect(inBudget.length).toBeLessThanOrEqual(14);
+  });
+
   it("bounds the whole snapshot however many crafted leads arrive", async () => {
     // The shape round 2 of the review found: every free-text field full of `<`,
     // which the serialiser writes as six bytes, each field distinct so nothing is
