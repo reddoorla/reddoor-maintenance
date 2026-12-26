@@ -16,7 +16,8 @@
  * - every captured page to carry the site's `data-wf-site` id (the capture is
  *   of the reference, not of something that answered in its place);
  * - every page's and file's sha256 to equal the manifest's (the bytes are the
- *   ones fetched: a page cut short would otherwise lose its references quietly);
+ *   ones stored, which are the fetched bytes after redaction (#2387): a page cut
+ *   short would otherwise lose its references quietly);
  * - a page `/` (the crawl root, which the site id is read from);
  * - no two references or pages to clash on one path (lib.mjs pathConflict), no
  *   collection pagination, and no download or page failure recorded in the

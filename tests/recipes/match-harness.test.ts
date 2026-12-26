@@ -527,6 +527,133 @@ describe("recipes/match-harness", () => {
     expect(await read(cwd, "matching/harness.json")).toBe(before);
   });
 
+  // #2382: an option the caller gives that the site's harness.json does not hold
+  // is named, never silently dropped. The file is the site's, so the note says
+  // which key to set by hand.
+  describe("a flag the site's harness.json does not hold is named (#2382)", () => {
+    const harnessNotes = (r: { notes?: string }) =>
+      (r.notes ?? "").split("; ").filter((n) => n.includes("harness.json"));
+    // A site's own edit is committed, as a site's is: a run refuses a dirty tree.
+    const editCommitted = async (cwd: string, patch: Record<string, unknown>) => {
+      await patchHarness(cwd, patch);
+      await run("git", ["commit", "-qam", "site edit"], { cwd });
+    };
+
+    it("names --scroll-page-time when the installed site has no key, and leaves the file alone", async () => {
+      const cwd = await install();
+      const before = await read(cwd, "matching/harness.json");
+      const r = await matchHarness(
+        { path: cwd },
+        { ref: "https://ref.test", scrollPageTime: 250 },
+        { spawn: noopSpawn },
+      );
+      expect(await read(cwd, "matching/harness.json")).toBe(before);
+      const [note] = harnessNotes(r);
+      expect(note).toMatch(/scrollPageTime none/);
+      expect(note).toMatch(/--scroll-page-time asks for 250/);
+      expect(note).toMatch(/site's own file/);
+      expect(note).toMatch(/by hand/);
+    });
+
+    it("names a different value already in the site's file, for each option given", async () => {
+      const cwd = await install();
+      await editCommitted(cwd, { scrollPageTime: 100 });
+      const r = await matchHarness(
+        { path: cwd },
+        {
+          ref: "https://ref.test/other",
+          cand: "http://localhost:4173",
+          matrix: [1280, 768],
+          scrollPageTime: 250,
+        },
+        { spawn: noopSpawn },
+      );
+      const notes = harnessNotes(r).join("\n");
+      expect(notes).toMatch(
+        /ref "https:\/\/ref\.test" but --ref asks for "https:\/\/ref\.test\/other"/,
+      );
+      expect(notes).toMatch(
+        /cand "http:\/\/localhost:5173" but --cand asks for "http:\/\/localhost:4173"/,
+      );
+      expect(notes).toMatch(/matrix \[1440,834,390\] but --matrix asks for \[1280,768\]/);
+      expect(notes).toMatch(/scrollPageTime 100 but --scroll-page-time asks for 250/);
+    });
+
+    it("says nothing for a value that is already there, or for a default the caller did not give", async () => {
+      const cwd = await install();
+      await editCommitted(cwd, { scrollPageTime: 250 });
+      const r = await matchHarness(
+        { path: cwd },
+        { ref: "https://ref.test", scrollPageTime: 250 },
+        { spawn: noopSpawn },
+      );
+      expect(harnessNotes(r)).toEqual([]);
+      const bare = await matchHarness(
+        { path: cwd },
+        { ref: "https://ref.test" },
+        { spawn: noopSpawn },
+      );
+      expect(harnessNotes(bare)).toEqual([]);
+    });
+
+    it("reads a trailing slash on the site's ref as the same ref", async () => {
+      const cwd = await install();
+      await editCommitted(cwd, { ref: "https://ref.test/" });
+      const r = await matchHarness(
+        { path: cwd },
+        { ref: "https://ref.test" },
+        { spawn: noopSpawn },
+      );
+      expect(harnessNotes(r)).toEqual([]);
+    });
+
+    it("says nothing for --scroll-page-time 0 on a site with no key, since no key means 0", async () => {
+      const cwd = await install();
+      const r = await matchHarness(
+        { path: cwd },
+        { ref: "https://ref.test", scrollPageTime: 0 },
+        { spawn: noopSpawn },
+      );
+      expect(harnessNotes(r)).toEqual([]);
+    });
+
+    it("names --scroll-page-time 0 against a site that has a non-zero value", async () => {
+      const cwd = await install();
+      await editCommitted(cwd, { scrollPageTime: 250 });
+      const r = await matchHarness(
+        { path: cwd },
+        { ref: "https://ref.test", scrollPageTime: 0 },
+        { spawn: noopSpawn },
+      );
+      expect(harnessNotes(r).join("\n")).toMatch(
+        /scrollPageTime 250 but --scroll-page-time asks for 0/,
+      );
+    });
+
+    it("says it could not compare when the site's harness.json does not parse", async () => {
+      const cwd = await install();
+      await writeFile(join(cwd, "matching/harness.json"), "{ not json", "utf-8");
+      await run("git", ["commit", "-qam", "site edit"], { cwd });
+      const r = await matchHarness(
+        { path: cwd },
+        { ref: "https://ref.test", matrix: [1280] },
+        { spawn: noopSpawn },
+      );
+      expect(harnessNotes(r).join("\n")).toMatch(/could not be (parsed|compared)/);
+    });
+
+    it("writes no scrollPageTime key on a new install for --scroll-page-time 0", async () => {
+      const cwd = await copyFixtureToTmp(pristine);
+      await matchHarness(
+        { path: cwd },
+        { ref: "https://ref.test", scrollPageTime: 0 },
+        { spawn: noopSpawn },
+      );
+      const cfg = JSON.parse(await read(cwd, "matching/harness.json")) as Record<string, unknown>;
+      expect("scrollPageTime" in cfg).toBe(false);
+    });
+  });
+
   it("refuses without a usable --ref, and writes nothing", async () => {
     const cwd = await copyFixtureToTmp(pristine);
     for (const ref of ["", "ref.test", "ftp://ref.test"]) {
@@ -2985,10 +3112,12 @@ export const ACCEPTED = [
         ...arm.meta,
       });
       const { code, out } = await runIn(cwd, "node", ["matching/next.mjs"]);
-      // whatever the arm, the run must not reach the score. Two shapes are
-      // legal: the schema arm blanks the page by name, every other arm leaves
-      // no parseable run at all.
-      expect(out).toMatch(/no parseable gate run|no run at report schema/);
+      // whatever the arm, the run must not reach the score, and the page is
+      // named with the reason uncountable() gave: no arm falls back to "no
+      // parseable gate run" while a report sits under matching/.
+      expect(out).toMatch(arm.why);
+      expect(out).toMatch(/gate\.sh <tag> home/);
+      expect(out).not.toMatch(/no parseable gate run/);
       expect(out).not.toMatch(/SCORE /);
       expect(code).toBe(2);
     });
@@ -3094,11 +3223,119 @@ export const ACCEPTED = [
         ...arm.meta,
       });
       const { code, out } = await runIn(cwd, "node", ["matching/next.mjs"]);
-      expect(out).toMatch(/no parseable gate run/);
+      // #2380: a run refused for its scroll page time is named, not reported
+      // as an empty corpus
+      expect(out).toMatch(arm.why);
+      expect(out).toMatch(/gate\.sh <tag> home/);
+      expect(out).not.toMatch(/no parseable gate run/);
       expect(out).not.toMatch(/SCORE /);
       expect(code).toBe(2);
     });
   }
+
+  it("next.mjs names a blanked page for a scroll refusal, next to a schema refusal, in one block (#2380 review)", async () => {
+    const cwd = await install();
+    await patchHarnessPages(cwd, ["about"]);
+    await patchHarness(cwd, { scrollPageTime: 250 });
+    await withAnchors(cwd, "home", ["Section A"]);
+    await withAnchors(cwd, "about", ["Section A"]);
+    await writeReport(cwd, "out-old-home", allPass(CORPUS_ANCHORED), { schemaVersion: 99 });
+    await writeReport(cwd, "out-slow-about", allPass(CORPUS_ANCHORED), {
+      scrollPageTimeMs: 0,
+      scrollSteps: 80,
+    });
+    const { code, out } = await runIn(cwd, "node", ["matching/next.mjs"]);
+    expect(out).toMatch(/home: report schema is not/);
+    expect(out).toMatch(/about: scroll-page-time 0ms != 250ms/);
+    expect(out.match(/^\s+about: /gm)?.length).toBe(1);
+    expect(out).not.toMatch(/came from a different page-diff/);
+    expect(code).toBe(2);
+  });
+
+  it("next.mjs names a page whose old run was a schema mismatch and whose newest run was refused for scroll time (#2380 review)", async () => {
+    const cwd = await install();
+    await patchHarness(cwd, { scrollPageTime: 250 });
+    await writeReport(cwd, "out-old-home", allPass(CORPUS_ANCHORED), { schemaVersion: 99 });
+    await writeReport(cwd, "out-slow-home", allPass(CORPUS_ANCHORED), {
+      scrollPageTimeMs: 0,
+      scrollSteps: 80,
+    });
+    const { code, out } = await runIn(cwd, "node", ["matching/next.mjs"]);
+    expect(out).toMatch(/home: report schema is not .*scroll-page-time 0ms != 250ms/);
+    expect(out).not.toMatch(/came from a different page-diff/);
+    expect(code).toBe(2);
+  });
+
+  it("next.mjs still stops the score for a schema refusal beside a page that counts (#2380 review)", async () => {
+    const cwd = await install();
+    await patchHarnessPages(cwd, ["about"]);
+    await withAnchors(cwd, "home", ["Section A"]);
+    await withAnchors(cwd, "about", ["Section A"]);
+    await writeReport(cwd, "out-old-home", allPass(CORPUS_ANCHORED), { schemaVersion: 99 });
+    await writeReport(cwd, "out-good-about", allPass(CORPUS_ANCHORED));
+    const { code, out } = await runIn(cwd, "node", ["matching/next.mjs"]);
+    expect(out).toMatch(/home: report schema is not/);
+    expect(out).not.toMatch(/SCORE /);
+    expect(code).toBe(2);
+  });
+
+  it("next.mjs still scores a page while naming a blanked page beside it (#2380 review)", async () => {
+    const cwd = await install();
+    await patchHarnessPages(cwd, ["about"]);
+    await patchHarness(cwd, { scrollPageTime: 250 });
+    await withAnchors(cwd, "home", ["Section A"]);
+    await withAnchors(cwd, "about", ["Section A"]);
+    await writeReport(cwd, "out-good-home", allPass(CORPUS_ANCHORED), {
+      scrollPageTimeMs: 250,
+      scrollSteps: 80,
+    });
+    await writeReport(cwd, "out-slow-about", allPass(CORPUS_ANCHORED), {
+      scrollPageTimeMs: 0,
+      scrollSteps: 80,
+    });
+    const { out } = await runIn(cwd, "node", ["matching/next.mjs"]);
+    expect(out).toMatch(/about: scroll-page-time 0ms != 250ms/);
+    expect(out).toMatch(/SCORE /);
+  });
+
+  it("next.mjs names the refused scroll page time of a page that still has a counted run (#2380)", async () => {
+    const cwd = await install();
+    await patchHarness(cwd, { scrollPageTime: 250 });
+    await writeReport(cwd, "out-smoke-home", allPass(CORPUS), {
+      generatedAt: new Date().toISOString(),
+      viewports: [1440, 834, 390],
+      sections: [],
+      scrollPageTimeMs: 250,
+      scrollSteps: 80,
+    });
+    await writeReport(cwd, "out-arm-home", allPass(CORPUS), {
+      generatedAt: new Date().toISOString(),
+      viewports: [1440, 834, 390],
+      sections: [],
+    });
+    const { out } = await runIn(cwd, "node", ["matching/next.mjs"]);
+    expect(out).toMatch(/home: 1 run\(s\) not counted — scroll-page-time 0ms != 250ms \(1 run\)/);
+    expect(out).toMatch(/SCORE /);
+    expect(out).not.toMatch(/no parseable gate run/);
+  });
+
+  it("next.mjs keeps a masked probe out of the named reasons while the page still counts (#2380)", async () => {
+    const cwd = await install();
+    await writeReport(cwd, "out-smoke-home", allPass(CORPUS), {
+      generatedAt: new Date().toISOString(),
+      viewports: [1440, 834, 390],
+      sections: [],
+    });
+    await writeReport(cwd, "out-probe-home", allPass(CORPUS), {
+      generatedAt: new Date().toISOString(),
+      viewports: [1440, 834, 390],
+      sections: [],
+      mask: ["hero"],
+    });
+    const { out } = await runIn(cwd, "node", ["matching/next.mjs"]);
+    expect(out).toMatch(/SCORE /);
+    expect(out).not.toMatch(/mask=/);
+  });
 
   it("--check-run GRANTS a report taken at the configured scroll page time and steps", async () => {
     // Without this the refusals above are satisfied by a guard that refuses

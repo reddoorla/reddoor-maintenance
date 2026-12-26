@@ -25,6 +25,12 @@ export interface AgentTranscript {
   cost: number | null;
   longPrompt: number;
   bash: string[];
+  /** The working directory of each `bash` command, null where the transcript records none. */
+  bashCwd?: (string | null)[];
+  /** The tool name of each `reads` entry. */
+  readTools?: string[];
+  /** The working directory of each `reads` entry, null where the transcript records none. */
+  readCwd?: (string | null)[];
   writes: string[];
   reads?: string[];
   otherTools: string[];

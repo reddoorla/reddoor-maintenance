@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -5,8 +6,13 @@ import { describe, it, expect } from "vitest";
 import { AGENT_TYPE, armMarker, refereeMarker } from "../../scripts/model-bakeoff/lib/arms.mjs";
 import {
   RULINGS_IN_TEXT,
+  combineItems,
   extractArgs,
   launches,
+  manifest,
+  resultPath,
+  runsPath,
+  truthPath,
   verifyRan,
   withTextOutputs,
 } from "../../scripts/model-bakeoff/bakeoff.mjs";
@@ -231,5 +237,115 @@ describe("launching a text-output task by hand", () => {
       kind: "referee",
       id: "r1-1",
     });
+  });
+});
+
+describe("the observe-tasks question (#1792)", () => {
+  it("excludes declarations from the question, as def-format-cost does", () => {
+    const prompt = task.prompt("/r/input");
+    expect(prompt).toContain(
+      "exports a function named `observe` (its implementation, not a `.d.ts` or `.d.mts` declaration)",
+    );
+  });
+});
+
+describe("an Explore-typed run scored from its text answer (#1793)", () => {
+  const CLI = fileURLToPath(new URL("../../scripts/model-bakeoff/bakeoff.mjs", import.meta.url));
+  const ANSWER = {
+    scalars: [{ id: "pnpm-version", value: "11.11.0" }],
+    lists: [{ id: "src-dirs", values: ["a", "b"] }],
+    unverified: [],
+  };
+  const text = `Done.\n\n\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``;
+  const agent = (model: string, effort: string) => ({
+    transcript: `/t/${model}.jsonl`,
+    marker: { kind: "arm", id: model },
+    markerError: null,
+    structured: null,
+    finalText: text,
+    models: [model],
+    efforts: [effort],
+    requests: 1,
+    repeats: 0,
+    cost: 0.01,
+    longPrompt: 0,
+    bash: [],
+    writes: [],
+    reads: [],
+    otherTools: [],
+    forbidden: [],
+    prompt: "",
+    agentType: "Explore",
+  });
+  const build = () => {
+    const run = mkdtempSync(join(tmpdir(), "explore-score-"));
+    const input = join(run, "input");
+    mkdirSync(input);
+    const arm = { id: "haiku-low-1", model: "haiku", effort: "low" };
+    const args = extractArgs(task, input, [arm], join(run, "work"));
+    const runs = {
+      gold: agent("claude-opus-5-5", "high"),
+      [arm.id]: agent("claude-haiku-5-5", "low"),
+      "referee:r1-1": {
+        ...agent("claude-opus-5-5", "high"),
+        marker: { kind: "referee", id: "r1-1" },
+        structured: { rulings: [] },
+      },
+    };
+    writeFileSync(join(run, "manifest.json"), JSON.stringify(manifest(input)));
+    writeFileSync(truthPath(run), JSON.stringify({ scalars: ANSWER.scalars, lists: ANSWER.lists }));
+    writeFileSync(join(run, "workflow-args.json"), JSON.stringify(args));
+    writeFileSync(runsPath(run), JSON.stringify(runs));
+    return run;
+  };
+  const score = (run: string) => {
+    try {
+      execFileSync(process.execPath, [CLI, "score", "--run", run], {
+        encoding: "utf8",
+        stdio: "pipe",
+      });
+    } catch {
+      // A problem exits 1; the result file is what is checked.
+    }
+    return JSON.parse(readFileSync(resultPath(run), "utf8"));
+  };
+
+  it("reads the text answer as the arm's output, and runs every agent as Explore", () => {
+    const r = score(build());
+    expect(r.problems).toEqual([]);
+    expect(r.arms.map((a: { id: string; score: string }) => [a.id, a.score])).toEqual([
+      ["gold", "6/6"],
+      ["haiku-low-1", "6/6"],
+    ]);
+  });
+});
+
+describe("combining an item run of an Explore-typed task (#1793)", () => {
+  it("checks each item agent as the task's own type, not the default", () => {
+    const arm = { id: "haiku-low-1", model: "haiku", effort: "low" };
+    const item = {
+      models: ["claude-haiku-5-5"],
+      efforts: ["low"],
+      requests: 1,
+      cost: 0,
+      longPrompt: 0,
+      bash: [],
+      reads: [],
+      writes: [],
+      otherTools: [],
+      forbidden: [],
+      structured: { scalars: [], lists: [] },
+      agentType: "Explore",
+    };
+    const args = { work: "/w", dir: "/d", items: [{ id: "q" }] };
+    const agents = { [`${arm.id}/q`]: item };
+    const explore = { agentType: "Explore", assemble: (o: unknown) => o };
+    expect(combineItems(explore as never, args as never, agents as never, arm).problems).toEqual(
+      [],
+    );
+    const untyped = { assemble: (o: unknown) => o };
+    expect(combineItems(untyped as never, args as never, agents as never, arm).problems).toEqual([
+      "haiku-low-1: ran as agent type Explore, not bakeoff-readonly",
+    ]);
   });
 });

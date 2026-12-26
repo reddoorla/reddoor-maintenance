@@ -190,10 +190,26 @@ setting or the order below, so this is a runbook rather than a template there.
   new now. A dependent the merged lockfile moved up its own line (`main`'s
   Renovate took `foo` 1.0.0 to 1.0.1) still counts: each newer copy in that line
   must resolve the dependency at least as new within the side's own line of it
-  (a newer copy that resolves another major, as an override's dependent does
-  once its own range catches up, changed its range). An `npm:` alias (`foo: npm:bar@^1`) is checked as the package it names, under its alias. It lets
-  through a dependent the merged lockfile no longer has in that line
-  (nothing depends on that copy now), a downgrade on purpose (the merged
+  (a newer copy that resolves another major changed its range, as an override's
+  dependent does once its own range catches up). The one exception is a lower
+  major: a bumped dependent whose dependency resolves to a lower major is a
+  put-back, unless an `overrides` key in either lockfile names that dependency
+  (the package is the key's last `>` part, with its range cut off, so
+  `parent@1>lib@<3` names `lib`), or the alias key the dependent gave it names
+  it (`foo: npm:bar@^1` is checked as `bar`, under its alias `foo`). A
+  lower-major resolution the side already held under that same copy of the dependent is
+  kept by the merge, so it is not listed. A dependent whose range spans two
+  majors may truly ask for the lower one, and the refusal says so: check that
+  dependent's own range before accepting it. A dependent the merge put back
+  (`rolldown` 1.3.0 became 1.2.16) is held to the merged copy in its line that
+  replaced it, and its own dependencies (`@oxc-project/types` 0.157.0 became
+  0.156.0 under it) are listed beside it, but only when it is itself listed, so
+  they never decide the refusal alone. It lets through a dependent the merged
+  lockfile no longer has when no copy in its line replaced it (nothing depends
+  on that copy now). A deliberate rollback the merge replaced in its line (an
+  `express` pinned back beside a copy of its line) also passes, because the
+  rollback is not listed, so nothing under it is. It lets through a downgrade on
+  purpose (the merged
   `package.json` range, a `catalog:` one read through the lockfile's catalogs,
   rejects the version the side had, or an `overrides`
   pin that is not scoped under a parent), peers (they follow the site's own choice, which
