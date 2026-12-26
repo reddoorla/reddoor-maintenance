@@ -2961,17 +2961,43 @@ describe("audits/a11y — a route scanned with localStorage set (reddoorla/julia
     expect(served).not.toContain("reddoor-a11y-storage");
   });
 
-  it("says why such a route did not load, as it does for one without", async () => {
-    const dropped = await makeFixtureSite({
-      pages: { ...SITE_INTRO.pages, "/show": "DROPPED" },
-      reddoor: { a11yRoutes: [{ path: "/show", localStorage: { "intro-seen": "1" } }] },
-    });
-    try {
-      const failed = await a11yAudit({ site: { path: dropped }, spawn: livePlaywright });
-      expect(failed.status).toBe("fail");
-      expect(failed.summary).toMatch(/ERR_EMPTY_RESPONSE at \S+\/show/);
-    } finally {
-      await rm(dropped, { recursive: true, force: true });
-    }
-  }, 120_000);
+  // Chromium may still be on its way to about:blank after a failed load, and then the restore
+  // fails too. Only sometimes, so here the restore always fails.
+  const restoreFails: SpawnFn = async (cmd, args, opts) => {
+    const path = join(
+      opts!.cwd!,
+      args.find((a) => a.endsWith(".spec.ts"))!,
+    );
+    const spec = await readFile(path, "utf-8");
+    const from = "const seedLocalStorage = ";
+    expect(spec.split(from)).toHaveLength(2);
+    const failing = `${from}async () => async () => { throw new Error("not restored"); };\nvoid `;
+    await writeFile(path, spec.replace(from, failing));
+    return livePlaywright(cmd, args, opts);
+  };
+
+  it.each([
+    [
+      "the load error of such a route, not the failed restore after it",
+      "DROPPED",
+      /ERR_EMPTY_RESPONSE at \S+\/show/,
+    ],
+    ["a restore that failed after a good scan", SITE_INTRO.pages["/show"]!, /not restored/],
+  ])(
+    "reports %s",
+    async (_what, page, summary) => {
+      const path = await makeFixtureSite({
+        pages: { ...SITE_INTRO.pages, "/show": page },
+        reddoor: { a11yRoutes: [{ path: "/show", localStorage: { "intro-seen": "1" } }] },
+      });
+      try {
+        const failed = await a11yAudit({ site: { path }, spawn: restoreFails });
+        expect(failed.status).toBe("fail");
+        expect(failed.summary).toMatch(summary);
+      } finally {
+        await rm(path, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
 });
