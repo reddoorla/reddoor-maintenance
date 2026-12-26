@@ -159,8 +159,41 @@ const PAGES: Record<string, string> = {
   ),
 };
 
+Object.assign(PAGES, {
+  // A modal that opens 300 ms after the click and mounts its widget 150 ms later.
+  "/late-widget": page(
+    `${NAV}<script>
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest('a[href$="#inquire"]')) return;
+        e.preventDefault();
+        setTimeout(() => {
+          document.body.insertAdjacentHTML("beforeend",
+            '<div role="dialog"><form><input type="email" name="email"></form></div>');
+          setTimeout(() => document.querySelector('[role="dialog"]')
+            .insertAdjacentHTML("beforeend", '<div class="cf-turnstile"></div>'), 150);
+        }, 300);
+      }, true);
+    </script>${HYDRATED}`,
+  ),
+  // The first trigger is gone from every load after the first.
+  "/keyed-vanishing": page(
+    `${keyed([
+      ["once", null],
+      ["a", false],
+      ["b", true],
+    ])}<script>
+      if (sessionStorage.getItem("seen")) document.querySelector('[data-inquire="once"]').remove();
+      sessionStorage.setItem("seen", "1");
+    </script>`,
+  ),
+  // A closed dialog whose form already has its widget, with nothing that opens it.
+  "/closed-dialog-covered": page(
+    `<dialog><form><input type="email" name="email"><div class="cf-turnstile"></div></form></dialog>${HYDRATED}`,
+  ),
+});
+
 /** Served with a CSP that has no 'unsafe-eval', like the starter's. */
-const CSP_PAGES = new Set(["/late-modal"]);
+const CSP_PAGES = new Set(["/late-modal", "/late-widget"]);
 
 let server: Server;
 let base: string;
@@ -277,6 +310,22 @@ describe("turnstile coverage, in a real browser", () => {
     const c = await run(["/keyed-first", "/keyed-both", "/keyed-covered"]);
     expect(uncoveredPaths(c)).toEqual(["/keyed-first", "/keyed-both"]);
     expect(c.pages[2]).toMatchObject({ modalForm: true, modalCovered: true });
+  });
+
+  it("waits for a widget that mounts just after its modal opens (#2465 review)", async () => {
+    const c = await run(["/late-widget"]);
+    expect(c.pages[0]).toMatchObject({ modalForm: true, modalCovered: true });
+    expect(uncoveredPaths(c)).toEqual([]);
+  });
+
+  it("clicks each trigger by its key when a reload drops one", async () => {
+    expect(uncoveredPaths(await run(["/keyed-vanishing"]))).toEqual(["/keyed-vanishing"]);
+  });
+
+  it("still counts a closed dialog's covered form", async () => {
+    const c = await run(["/closed-dialog-covered"]);
+    expect(c.pages[0]).toMatchObject({ modalForm: true, modalCovered: true });
+    expect(c.pages[0]?.unjudged).toBeUndefined();
   });
 
   it("names a page whose triggers it had no time to finish", async () => {

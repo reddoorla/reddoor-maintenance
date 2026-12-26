@@ -5,8 +5,8 @@
     "edits": [
       {
         "file": "src/audits/turnstile-coverage.ts",
-        "find": "if (state || Date.now() >= end) return state;",
-        "replace": "return state;"
+        "find": "if (last?.modalCovered || Date.now() >= end) return last;",
+        "replace": "return last;"
       }
     ],
     "test": "tests/audits/turnstile-coverage.test.ts",
@@ -70,8 +70,8 @@
     "edits": [
       {
         "file": "src/audits/turnstile-coverage.ts",
-        "find": "n < triggers; n++",
-        "replace": "n < Math.min(1, triggers); n++"
+        "find": "of triggers.entries()) {",
+        "replace": "of triggers.slice(0, 1).entries()) {"
       }
     ],
     "test": "tests/audits/turnstile-coverage.test.ts",
@@ -83,8 +83,8 @@
     "edits": [
       {
         "file": "src/audits/turnstile-coverage.ts",
-        "find": "(${n})`",
-        "replace": "(0)`"
+        "find": "(${JSON.stringify(key)})`",
+        "replace": "(${JSON.stringify(triggers[0])})`"
       }
     ],
     "test": "tests/audits/turnstile-coverage.test.ts",
@@ -124,6 +124,32 @@
         "file": "src/audits/turnstile-coverage.ts",
         "find": "if (new URL(page.url()).pathname !== path) return null;",
         "replace": ""
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "late-widget-first-sight",
+    "why": "a dialog with no widget yet is final at first sight",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": "if (last?.modalCovered || Date.now() >= end) return last;",
+        "replace": "if (last || Date.now() >= end) return last;"
+      }
+    ],
+    "test": "tests/audits/turnstile-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "closed-covered-dropped",
+    "why": "a covered form in a closed dialog leaves the summary",
+    "edits": [
+      {
+        "file": "src/audits/turnstile-coverage.ts",
+        "find": "modalForm: closedCovered };",
+        "replace": "};"
       }
     ],
     "test": "tests/audits/turnstile-coverage.test.ts",

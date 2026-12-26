@@ -12,4 +12,6 @@ The pass exists to find a lead form with no Turnstile widget, because on a gated
 
 Whether any live site's modal opens late was not measured here. The next nightly run will say.
 
+**No widget at first sight is not a verdict.** The first version judged the dialog the moment it appeared. Review opened a modal that mounted its widget 150 ms later and got a false critical, a new one under the CSP. A dialog with no widget is now watched to the end of the 5 s, and only a covered one ends the wait early.
+
 Usage: see ledger, session_013FT5PFzJppNh2bguATroLU

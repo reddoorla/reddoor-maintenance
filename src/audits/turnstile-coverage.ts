@@ -162,7 +162,7 @@ const TRIGGERS = `(() => {
     const key = t.getAttribute("data-inquire") || "";
     if (!byKey.has(key)) byKey.set(key, t);
   }
-  return [...byKey.values()];
+  return [...byKey];
 })()`;
 
 /** The page as loaded; also marks every dialog already showing, so a popup that
@@ -172,13 +172,18 @@ export const PAGE_STATE_EXPR = `(() => {
   const judge = ${JUDGE_FN};
   const inClosed = ${IN_CLOSED};
   const closedGaps = [];
+  let closedCovered = false;
   ${DIALOGS}.forEach((d, i) => {
     if (!inClosed(d)) {
       d.setAttribute('data-turnstile-coverage-seen', "");
       return;
     }
     const j = judge(d, true);
-    if (!j.form || j.covered) return;
+    if (!j.form) return;
+    if (j.covered) {
+      closedCovered = true;
+      return;
+    }
     d.setAttribute('data-turnstile-coverage-closed', String(i));
     closedGaps.push(String(i));
   });
@@ -187,14 +192,16 @@ export const PAGE_STATE_EXPR = `(() => {
     pageForm: judged.form,
     pageCovered: judged.covered,
     closedGaps,
-    triggers: ${TRIGGERS}.length,
+    closedCovered,
+    triggers: ${TRIGGERS}.map(([key]) => key),
   };
 })()`;
 
-/** Click the nth of TRIGGERS with a real click event, visible or not (the modal
- *  listens on `document` in the capture phase). A function of n. */
-export const CLICK_TRIGGER_FN = `((n) => {
-  const t = ${TRIGGERS}[n];
+/** Click the trigger with this key with a real click event, visible or not (the modal
+ *  listens on `document` in the capture phase). A function of the key and not of a
+ *  position: a reloaded page may no longer have every trigger. */
+export const CLICK_TRIGGER_FN = `((key) => {
+  const t = new Map(${TRIGGERS}).get(key);
   if (!t) return false;
   t.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
   return true;
@@ -249,7 +256,9 @@ type PageState = {
   pageForm: boolean;
   pageCovered: boolean;
   closedGaps: string[];
-  triggers: number;
+  /** A closed `<dialog>` has a lead form with its widget already in place. */
+  closedCovered: boolean;
+  triggers: string[];
 };
 type DialogState = { modalCovered: boolean; opened: string[] };
 
@@ -258,6 +267,10 @@ type DialogState = { modalCovered: boolean; opened: string[] };
  * the click left the page. Polled from here and not by `waitForFunction`, which
  * re-`eval`s a string predicate in the page: a CSP without 'unsafe-eval' (the
  * starter's) refuses that, so a modal that opened late passed unjudged (#1943).
+ *
+ * A covered dialog is final at once. One with no widget is watched to the end of
+ * `timeoutMs`, since a component may mount its widget a moment after it opens, and
+ * calling it bare at first sight is an alarm nobody can mute (#2465 review).
  */
 async function openedDialog(
   page: CoveragePage,
@@ -265,13 +278,16 @@ async function openedDialog(
   timeoutMs: number,
 ): Promise<DialogState | null> {
   const end = Date.now() + timeoutMs;
+  let last: DialogState | null = null;
   for (;;) {
     // A navigation destroys the context mid-evaluate; the path check below reads it.
     const state = await page.evaluate<DialogState | null>(DIALOG_STATE_EXPR).catch(() => null);
     // A trigger that navigated (a nav CTA on a page with no modal) opened the
     // form of ANOTHER page; that page is judged on its own visit.
     if (new URL(page.url()).pathname !== path) return null;
-    if (state || Date.now() >= end) return state;
+    // Kept if the dialog then closes itself: it was seen.
+    last = state ?? last;
+    if (last?.modalCovered || Date.now() >= end) return last;
     await new Promise((resolve) => setTimeout(resolve, OPEN_POLL_MS));
   }
 }
@@ -304,11 +320,11 @@ export async function inspectPage(
   try {
     let loaded = await load();
     if (!loaded) return { path, ...none, unreachable: true };
-    const { pageForm, pageCovered, closedGaps, triggers } = loaded.state;
-    result = { path, ...none, pageForm, pageCovered };
+    const { pageForm, pageCovered, closedGaps, closedCovered, triggers } = loaded.state;
+    result = { path, ...none, pageForm, pageCovered, modalForm: closedCovered };
     const unopened = new Set(closedGaps);
 
-    for (let n = 0; n < triggers; n++) {
+    for (const [n, key] of triggers.entries()) {
       if (n > 0) {
         // Each further trigger gets a fresh page: an open modal covers the rest,
         // and may answer the next click by doing nothing.
@@ -320,7 +336,10 @@ export async function inspectPage(
         }
       }
       const before = new URL(page.url()).pathname;
-      await page.evaluate<boolean>(`${CLICK_TRIGGER_FN}(${n})`);
+      if (!(await page.evaluate<boolean>(`${CLICK_TRIGGER_FN}(${JSON.stringify(key)})`))) {
+        result.unjudged ??= "modal";
+        continue;
+      }
       const dialog = await openedDialog(page, before, opts.openTimeoutMs ?? OPEN_TIMEOUT_MS);
       if (dialog) {
         result.modalForm = true;
