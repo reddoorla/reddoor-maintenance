@@ -585,6 +585,11 @@ const LEFTOVERS: Record<string, Fixture & { left?: true }> = {
     html: `<a style="position:fixed;left:-10px;top:-60px">Skip to main content</a><div style="height:3000px"></div><script>scrollTo(0,900)</script>`,
     invisible: true,
   },
+  "text an app shell has scrolled wholly past the left edge": {
+    left: true,
+    expected: "fine",
+    html: `<main id="s" style="height:100vh;overflow:auto"><p style="margin:0">Short line.</p><div style="width:1200px;height:2000px"></div></main><script>document.getElementById("s").scrollLeft=500</script>`,
+  },
   "a right-to-left app shell's own scroller": {
     left: true,
     expected: "cut",

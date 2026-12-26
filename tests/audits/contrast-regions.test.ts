@@ -203,6 +203,10 @@ describe("screenEqualNode, in Chromium", () => {
       .replace("</p>", "</p></template></div>");
     expect(await verdict(hosted)).toBe("invisible");
     expect(await verdict(low("#123"))).toBe("drawn");
+    const far = (ground: string) =>
+      `<div style="overflow: auto; width: 100px; background: ${ground}"><p id="t" style="margin: 0; padding-left: 3000px; width: 80px; color: #fff">Far</p></div>`;
+    expect(await verdict(far("#fff"))).toBe("invisible");
+    expect(await verdict(far("#123"))).toBe("drawn");
   });
 
   it.each([

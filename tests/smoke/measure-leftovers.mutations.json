@@ -31,8 +31,8 @@
     "edits": [
       {
         "file": "src/smoke/measure.ts",
-        "find": "...(n.shadowRoots ?? []), ",
-        "replace": "...(n.shadowRootType ? [] : (n.shadowRoots ?? [])), "
+        "find": "for (const child of [...(n.shadowRoots ?? []), ...(n.children ?? [])]) walk(child);",
+        "replace": "for (const child of n.shadowRootType ? [] : [...(n.shadowRoots ?? []), ...(n.children ?? [])])\n        walk(child);"
       }
     ],
     "test": "tests/smoke/measure.test.ts",
@@ -58,7 +58,7 @@
       {
         "file": "src/smoke/measure.ts",
         "find": "if (!m || !applies) return",
-        "replace": "if (true as boolean) return"
+        "replace": "if (!m || applies || !applies) return"
       }
     ],
     "test": "tests/smoke/measure.test.ts",
