@@ -1071,7 +1071,7 @@ describe("redatedRerenderDeps (#2157)", () => {
   it("renders the row with the new due date and stores body and date through the conditional write", async () => {
     const rendered: Array<string | null> = [];
     const plainStores: string[] = [];
-    const writes: Array<{ id: string; dueOn: string; html: string }> = [];
+    const writes: Array<{ id: string; html: string }> = [];
     const bound = redatedRerenderDeps(
       deps({
         getReport: async () => report({ dueOn: "2026-06-01" }),
@@ -1082,8 +1082,8 @@ describe("redatedRerenderDeps (#2157)", () => {
         store: async (id) => plainStores.push(id) > 0,
       }),
       "2026-06-02",
-      async (id, dueOn, html) => {
-        writes.push({ id, dueOn, html });
+      async (id, html) => {
+        writes.push({ id, html });
         return true;
       },
     );
@@ -1092,7 +1092,7 @@ describe("redatedRerenderDeps (#2157)", () => {
     expect(r.status).toBe("rendered");
     expect(rendered).toEqual(["2026-06-02"]);
     expect(plainStores).toEqual([]);
-    expect(writes).toEqual([{ id: "recREP", dueOn: "2026-06-02", html: "<p>2026-06-02</p>" }]);
+    expect(writes).toEqual([{ id: "recREP", html: "<p>2026-06-02</p>" }]);
     expect(bound.stored()).toBe(true);
   });
 
@@ -1102,7 +1102,7 @@ describe("redatedRerenderDeps (#2157)", () => {
     const bound = redatedRerenderDeps(
       deps({ render: async () => ({ html: "<p>x</p>", previewHeader: HEADER }) }),
       "2026-06-02",
-      async (_id, _dueOn, _html, header) => {
+      async (_id, _html, header) => {
         headers.push(header);
         return true;
       },
@@ -1116,7 +1116,7 @@ describe("redatedRerenderDeps (#2157)", () => {
     const bound = redatedRerenderDeps(
       deps({ render: async () => ({ html: "<p>x</p>" }) }),
       "2026-06-02",
-      async (_id, _dueOn, _html, header) => {
+      async (_id, _html, header) => {
         headers.push(header);
         return true;
       },

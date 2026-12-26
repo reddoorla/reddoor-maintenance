@@ -3,6 +3,7 @@ import type { ReportRow } from "../../reports/report-fields.js";
 import { redatedBy, redatedMove } from "../../reports/report-row.js";
 import {
   cycleBase,
+  dueFromReportDay,
   findDueReports,
   heldUntilDue,
   nextDueDate,
@@ -22,7 +23,7 @@ import type { ScheduleMirror } from "../../audits/health-mirror.js";
 import type { ReportMirror } from "../../reports/report-mirror.js";
 import type { SiteMirror } from "../../db/site-mirror.js";
 import type { Db } from "../../db/client.js";
-import type { RedatedMarker } from "../../db/fleet-state.js";
+import type { RedatedMark } from "../../db/fleet-state.js";
 import type { RerenderDeps } from "../../reports/send/rerender.js";
 import { operatorEmail } from "../../util/operator.js";
 import { lazyFleetDb } from "../../db/lazy-fleet-db.js";
@@ -442,14 +443,18 @@ export async function bindRedateDeps(
   getDb: () => Promise<Db>,
   bindBase: (db: Db) => Promise<RerenderDeps> = bindRerender,
 ): Promise<RedateDeps> {
-  const { unapproveReportIfUnsent, storeRedatedBody } = await import("../../db/fleet-state.js");
+  const { unapproveReportIfUnsent, remarkRedatedReport, storeRedatedBody } =
+    await import("../../db/fleet-state.js");
   const { rerenderReport, redatedRerenderDeps } = await import("../../reports/send/rerender.js");
   return {
-    unapprove: async (id, at, by) => unapproveReportIfUnsent(await getDb(), id, at, by),
-    rerender: async (id, dueOn, marker) => {
+    now: () => new Date(),
+    unapprove: async (id, at, by, dueOn) =>
+      unapproveReportIfUnsent(await getDb(), id, at, by, dueOn),
+    remark: async (id, dueOn, was, now) => remarkRedatedReport(await getDb(), id, dueOn, was, now),
+    rerender: async (id, move, mark) => {
       const db = await getDb();
-      const bound = redatedRerenderDeps(await bindBase(db), dueOn, (rid, d, html, header) =>
-        storeRedatedBody(db, rid, d, html, marker, header),
+      const bound = redatedRerenderDeps(await bindBase(db), move.to, (rid, html, header) =>
+        storeRedatedBody(db, rid, move, html, mark, header),
       );
       const result = await rerenderReport(bound.deps, id);
       return { status: result.status, stored: bound.stored() };
@@ -630,24 +635,26 @@ export type DraftDueDeps = {
 
 /** #2157 (the operator, 2026-11-21: "Re-draft on new date"). */
 export type RedateDeps = {
+  /** The clock, read again before each row (#2229): the drafting before it can run
+   *  past Pacific midnight, onto a held row's own due date. */
+  now: () => Date;
   /** Take back the row's approval, conditioned on it being approved, unsent,
-   *  unwithdrawn and unclaimed (`unapproveReportIfUnsent`); false when the
-   *  write matched nothing: a send, a claim or a withdraw won, the operator
-   *  unapproved it himself, or another run took it back first. */
-  unapprove: (reportId: string, at: Date, by: string) => Promise<boolean>;
+   *  unwithdrawn, unclaimed and still due on `dueOn` (`unapproveReportIfUnsent`);
+   *  false when the write matched nothing: a send, a claim or a withdraw won, the
+   *  operator unapproved it himself, or another run took it back or moved it first. */
+  unapprove: (reportId: string, at: Date, by: string, dueOn: string) => Promise<boolean>;
+  /** Rewrite the mark of an earlier take-back to name this move
+   *  (`remarkRedatedReport`); false when the mark, the date or the row's state changed. */
+  remark: (reportId: string, dueOn: string, was: string, now: string) => Promise<boolean>;
   /** Re-render the row's body on the send's own path (`rerenderReport`, which
-   *  refreshes an unapproved row's scores, visits and evidence first), with
-   *  `dueOn` in memory, then store the body and `dueOn` in one write
-   *  conditioned on the row being draft-ready, unapproved, unsent, unwithdrawn
-   *  and unclaimed (`storeRedatedBody`). With `marker`, the same write rewrites
-   *  the nightly's take-back marker from `was` to `now`, conditioned on it still
-   *  reading `was`; with `{ nightlyOnly }`, it keeps the marker and is refused
-   *  where the marker is the nightly's for another move. `status` is the render's; `stored` is false when the
-   *  write matched nothing. */
+   *  refreshes an unapproved row's scores, visits and evidence first), with `move.to`
+   *  in memory, then store the body, the date and its period in one conditioned write
+   *  (`storeRedatedBody`, which says what `mark` refuses). `status` is the render's;
+   *  `stored` is false when the write matched nothing. */
   rerender: (
     reportId: string,
-    dueOn: string,
-    marker: RedatedMarker | null,
+    move: { from: string; to: string },
+    mark: RedatedMark,
   ) => Promise<{ status: string; stored: boolean }>;
 };
 
@@ -663,13 +670,14 @@ export async function draftDueReports(
   const websites = await deps.roster();
   const reports = await deps.allReports();
 
-  // #2157: every held early draft whose cycle moved, planned from the rows as
-  // read, before this run changes any of them. Applied after the drafting.
-  const { plan: redates, failed: unplanned } = planRedates(websites, reports, today);
-
-  // Refresh every site's code-owned next-due dates first, so they stay current even on
-  // a run where nothing is due (the early return below).
-  await writeNextDueDates(websites, reports, today, scheduleMirror);
+  // The last step of every run, due or not: move the held drafts whose cycle moved
+  // (#2157), then write every site's next-due dates from the rows as they now stand,
+  // so a moved Testing report's Maintenance date does not lag a night (#2226).
+  const finish = async (): Promise<string[]> => {
+    const redateLines = await redateHeldReports(websites, reports, today, deps);
+    await writeNextDueDates(websites, reports, today, scheduleMirror);
+    return redateLines;
+  };
 
   const due = findDueReports(websites, reports, today);
 
@@ -682,7 +690,7 @@ export async function draftDueReports(
   const isAnalyticsConfigured = (s: WebsiteRow): boolean => gaConfigured && analyticsEnrolled(s);
 
   if (due.length === 0) {
-    const redateLines = [...unplanned, ...(await applyRedates(redates, today, deps))];
+    const redateLines = await finish();
     return {
       output: [...redateLines, "No reports due."].join("\n"),
       code: redateLines.some((l) => l.startsWith("✗")) ? 1 : 0,
@@ -720,7 +728,7 @@ export async function draftDueReports(
       // P1-117: a row that is not draft-ready (half-made, or superseded and
       // waiting) takes the cycle's current due date before it is completed, so its
       // body and its send hold carry the same date. A held ready row's moves
-      // are `planRedates`' and `applyRedates`' (#2157), after this loop.
+      // are `redateHeldReports`' (#2157), after this loop.
       const dueOn = ymd(item.dueDate);
       if (existing.sentAt === null && !existing.draftReady && existing.dueOn !== dueOn) {
         try {
@@ -792,15 +800,17 @@ export async function draftDueReports(
     // Pile-up guard: don't accrue a fresh new-period draft every recurrence for a
     // site nobody ever approves. The period key follows the DUE month, so each
     // recurrence wants a new (later-period) draft — but if a PRIOR draft is still
-    // pending approval, a new one just stacks. Skip creating the new one while an
-    // earlier-period draft for this (site, type) sits ready-but-unsent.
+    // pending approval, a new one just stacks. Skip creating the new one while a
+    // draft of another period for this (site, type) sits ready-but-unsent. A later
+    // period counts too (#2221): a report day moved back a month would otherwise
+    // draft a second report beside the one that is about to be moved.
     //
     // `r.draftReady` is load-bearing: a draft a higher tier SUPERSEDED has
     // draftReady=false and never gets a Sent at, so without this clause it would
-    // match (sentAt null + earlier period) and block EVERY future draft for the
+    // match (sentAt null + another period) and block EVERY future draft for the
     // site forever. Pending-approval means draftReady=true AND sentAt=null. A
     // withdrawn draft (P1-28) is the operator's "skip that one" and never blocks.
-    const pendingEarlier = reports.find(
+    const pendingOther = reports.find(
       (r) =>
         r.siteId === item.site.id &&
         r.reportType === item.reportType &&
@@ -808,12 +818,12 @@ export async function draftDueReports(
         r.sentAt === null &&
         r.withdrawnAt === null &&
         r.period !== null &&
-        r.period < period,
+        r.period !== period,
     );
-    if (pendingEarlier) {
+    if (pendingOther) {
       skipped++;
       lines.push(
-        `• skipped: ${item.site.name} ${item.reportType} already has an unsent ${pendingEarlier.period} draft pending approval`,
+        `• skipped: ${item.site.name} ${item.reportType} already has an unsent ${pendingOther.period} draft pending approval`,
       );
       continue;
     }
@@ -842,7 +852,7 @@ export async function draftDueReports(
       lines.push(`✗ failed: ${item.site.name} ${item.reportType} — ${(e as Error).message}`);
     }
   }
-  lines.push(...unplanned, ...(await applyRedates(redates, today, deps)));
+  lines.push(...(await finish()));
   if (skipped > 0) {
     lines.push(`• ${skipped} already drafted or pending this period`);
   }
@@ -882,65 +892,102 @@ export async function draftDueReports(
  *    arrives it is sending on this cycle, and is left to;
  *  - its cycle has a base (a send, a withdrawn draft or an anchor). With none
  *    the cycle says "due today", which moves every day;
- *  - the new date is in the row's period. A move into another period is not
- *    covered here (#2221).
+ *  - the new date is in the row's month, or (#2221, the operator, 2026-12-26) the
+ *    site's report day or frequency was edited, the only thing that moved it, and no
+ *    other report of its type has the new month. Where one has, or where the new
+ *    month is not the one before or after the row's, the draft is left as it is and
+ *    the run says so: carried months out, a ready Testing report would keep every
+ *    Maintenance report for the site from being drafted until it was sent, and an
+ *    approval would send this month's numbers then. A send mid-cycle or a Testing push into another month
+ *    is not a move of this draft but of the cycle after it.
  *
  * The new date may be today or earlier (an anchor moved back): it is taken as
  * it is, as a half-made row's is in the draft loop, and the row is then due as
  * soon as it is approved again.
  *
  * Checked against the cycle directly, not the 7-day draft window, so a move to a
- * date weeks out is caught too. Every move is planned from the rows as read,
- * before any is applied, so one row's move never changes another's in the same
- * run, whatever order the rows come in.
+ * date weeks out is caught too.
  */
 type PlannedRedate = { row: ReportRow; from: string; to: string; site: WebsiteRow };
+
+function monthsBetween(a: string, b: string): number {
+  const count = (period: string) => Number(period.slice(0, 4)) * 12 + Number(period.slice(5, 7));
+  return count(b) - count(a);
+}
 
 function planRedates(
   websites: WebsiteRow[],
   reports: ReportRow[],
+  type: "Maintenance" | "Testing",
   today: Date,
-): { plan: PlannedRedate[]; failed: string[] } {
+): { plan: PlannedRedate[]; lines: string[] } {
   const sites = new Map(websites.map((w) => [w.id, w]));
   const plan: PlannedRedate[] = [];
-  const failed: string[] = [];
+  const lines: string[] = [];
   for (const row of reports) {
+    if (row.reportType !== type) continue;
     if (!row.draftReady || row.sentAt !== null || row.withdrawnAt !== null) continue;
     if (row.dueOn === null || row.period === null) continue;
-    if (row.reportType !== "Maintenance" && row.reportType !== "Testing") continue;
     if (!heldUntilDue(row, today)) continue;
     const site = sites.get(row.siteId);
     if (!site) continue;
     // One row's bad data (a base date that does not parse) costs that row
     // alone, as it does in `writeNextDueDates`: the rest of the fleet drafts.
     try {
-      if (cycleBase(site, reports, row.reportType) === null) continue;
-      const next = nextDueDate(site, reports, row.reportType, today);
-      if (next === null || reportPeriodKey(next) !== row.period) continue;
+      if (cycleBase(site, reports, type) === null) continue;
+      const next = nextDueDate(site, reports, type, today);
+      if (next === null) continue;
       const to = ymd(next);
       if (to === row.dueOn) continue;
+      const period = reportPeriodKey(next);
+      if (period !== row.period) {
+        if (!dueFromReportDay(site, reports, type, next)) continue;
+        if (Math.abs(monthsBetween(row.period, period)) > 1) {
+          lines.push(
+            `• due date ${row.dueOn} → ${to}: ${site.name} ${type} — left as it is: a waiting draft moves one month at most, so it sends on ${row.dueOn} once approved`,
+          );
+          continue;
+        }
+        const taken =
+          findExistingForPeriod(reports, site.id, type, period) !== undefined ||
+          plan.some((p) => p.site.id === site.id && p.to.startsWith(period));
+        if (taken) {
+          lines.push(
+            `• due date ${row.dueOn} → ${to}: ${site.name} ${type} — left as it is: the site already has a ${period} report`,
+          );
+          continue;
+        }
+      }
       plan.push({ row, from: row.dueOn, to, site });
     } catch (e) {
-      failed.push(
-        `✗ ${site.name} ${row.reportType} (due ${row.dueOn}): its cycle could not be read, so a due-date move was not checked (${String(e)})`,
+      lines.push(
+        `✗ ${site.name} ${type} (due ${row.dueOn}): its cycle could not be read, so a due-date move was not checked (${String(e)})`,
       );
     }
   }
-  return { plan, failed };
+  return { plan, lines };
 }
 
-/** Apply {@link planRedates}' moves, one line each. */
-async function applyRedates(
-  plan: PlannedRedate[],
+/** Plan and apply the moves, one line each. Testing goes first and its rows are
+ *  updated in `reports` as they move, because a Maintenance date is pushed past the
+ *  Testing report near it: planned from the old Testing date, it would be a night
+ *  behind (#2226). Rows of one type never change each other's plan. */
+async function redateHeldReports(
+  websites: WebsiteRow[],
+  reports: ReportRow[],
   today: Date,
   deps: DraftDueDeps,
 ): Promise<string[]> {
-  const lines: string[] = [];
-  for (const p of plan) lines.push(await redateReadyRow(p, today, deps));
-  return lines;
+  const out: string[] = [];
+  for (const type of ["Testing", "Maintenance"] as const) {
+    const { plan, lines } = planRedates(websites, reports, type, today);
+    out.push(...lines);
+    for (const p of plan) out.push(await redateReadyRow(p, today, deps));
+  }
+  return out;
 }
 
-/** One row of {@link applyRedates}. The approval comes back first. Then the
+/** One row of {@link redateHeldReports}. The approval comes back first. Then the
  *  preview is re-rendered with the new date, on the send's path (which
  *  refreshes the row's data first), and the body and the date are stored in one
  *  write conditioned on the row still being unapproved, so an approval given
@@ -948,53 +995,58 @@ async function applyRedates(
  *  not held back: `rerenderReport` writes it first, as `report --rerender`
  *  does). A failed render leaves the date and body as they were.
  *
- *  The take-back marker always names the latest move: a row the nightly took
- *  back on an earlier night, and that moves again before the operator approves
- *  it, has its marker rewritten in the same write, conditioned on the marker it
- *  read (so a run that re-dated it first, or an approve and unapprove, refuses
- *  this run's write). An unapprove that matches nothing (the operator
- *  unapproved it himself meanwhile, another run took it back, or it was sent,
- *  claimed or withdrawn) still goes on to the re-render. Its write refuses a
- *  send, a claim, a withdraw, and another run's take-back for another move; it
- *  goes ahead over his own mark (kept), over no mark, and over a take-back for
- *  this same move. */
+ *  An approval is taken back once per move (#2224, the operator, 2026-12-26). A row
+ *  whose mark already names this move and that is approved was approved again after
+ *  its re-render failed: that approval stands, and the report sends on its old date
+ *  with the preview he saw.
+ *
+ *  The mark always names the latest move: a row the nightly took back on an
+ *  earlier night, and that moves again before the operator approves it, has its
+ *  mark rewritten first. An unapprove or a rewrite that matches nothing (the
+ *  operator unapproved it himself meanwhile, another run took it back or moved it,
+ *  or it was sent, claimed or withdrawn) still goes on to the re-render, whose
+ *  write refuses all but his own mark, no mark, and a take-back for this same
+ *  move. */
 async function redateReadyRow(
   { row, from, to, site }: PlannedRedate,
   today: Date,
   deps: DraftDueDeps,
 ): Promise<string> {
   const moved = `due date ${from} → ${to}: ${site.name} ${row.reportType}`;
-  const offered = row.approvedToSend
-    ? row.sendOverride
-      ? "approval and send-anyway override taken back"
-      : "approval taken back"
-    : null;
-  const by = redatedBy(from, to);
-  let marker: RedatedMarker | null = null;
-  let took = offered;
-  if (took) {
-    let ok: boolean;
-    try {
-      ok = await deps.redate.unapprove(row.id, today, by);
-    } catch (e) {
-      return `✗ ${moved} — approval not taken back: ${String(e)}`;
-    }
-    // A miss: a send, a claim or a withdraw won, or another run took it back
-    // for another move (the store refuses all of those), or the operator
-    // unapproved it himself (the store goes ahead and keeps his marker).
-    if (ok) marker = { was: by, now: by };
-    else {
-      took = null;
-      marker = { nightlyOnly: true, now: by };
-    }
-  } else if (row.unapprovedBy !== null && redatedMove(row) !== null) {
-    marker = { was: row.unapprovedBy, now: by };
+  if (!heldUntilDue(row, deps.redate.now())) {
+    return `• ${moved} — left as it is: its due date came while this run worked, so it sends on ${from}${row.approvedToSend ? "" : " once approved"}`;
   }
+  const by = redatedBy(from, to);
+  const earlier = redatedMove(row) === null ? null : row.unapprovedBy;
+  if (row.approvedToSend && earlier === by) {
+    return `• ${moved} — left as it is: approved again after the nightly took the approval back for this move, so it sends on ${from}`;
+  }
+  let took: string | null = null;
+  let ours = false;
+  try {
+    if (row.approvedToSend) {
+      const override = row.sendOverride;
+      ours = await deps.redate.unapprove(row.id, today, by, from);
+      if (ours) {
+        took = override ? "approval and send-anyway override taken back" : "approval taken back";
+        row.approvedToSend = false;
+        row.approvedAt = null;
+        row.sendOverride = false;
+        row.unapprovedAt = today.toISOString();
+      }
+    } else if (earlier !== null) {
+      ours = earlier === by || (await deps.redate.remark(row.id, from, earlier, by));
+    }
+  } catch (e) {
+    const failed = row.approvedToSend ? "approval not taken back" : "not re-dated";
+    return `✗ ${moved} — ${failed}: ${String(e)}`;
+  }
+  if (ours) row.unapprovedBy = by;
   const after = took ? `${took}, but ` : "";
-  const kept = `its date and preview are unchanged; the next nightly tries again only while it is still held (before ${from})`;
+  const kept = `its date and preview are unchanged; the next nightly tries again only while it is still held (before ${from}) and not approved again`;
   let result: { status: string; stored: boolean };
   try {
-    result = await deps.redate.rerender(row.id, to, marker);
+    result = await deps.redate.rerender(row.id, { from, to }, { by, ours });
   } catch (e) {
     return `✗ ${moved} — ${after}preview not re-rendered (${String(e)}); ${kept}`;
   }
@@ -1005,14 +1057,13 @@ async function redateReadyRow(
     return `✗ ${moved} — ${after}preview not re-rendered (${result.status}); ${kept}`;
   }
   if (!result.stored) {
-    const also =
-      marker === null
-        ? ""
-        : "was" in marker
-          ? ", or approved and unapproved again, or another run re-dated it"
-          : ", or another run took its approval back for another move";
-    return `⚠ ${moved} — ${after}not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked${also}`;
+    const also = ours
+      ? "or approved and unapproved again, or another run re-dated it"
+      : "or another run took its approval back or re-dated it";
+    return `⚠ ${moved} — ${after}not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, ${also}`;
   }
+  row.dueOn = to;
+  row.period = to.slice(0, 7);
   return took
     ? `• ${moved} — ${took}, preview re-rendered; approve again`
     : `• ${moved} — preview re-rendered`;

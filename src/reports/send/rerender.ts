@@ -243,22 +243,16 @@ export async function rerenderReport(
  * #2157: the deps a nightly re-date renders with. The row is read with the
  * cycle's new due date in memory, so the body shows the date it will send on,
  * and the body is stored by `storeBody`, the one conditional write that sets the
- * body and the due date together (`storeRedatedBody`). `stored()` says whether
+ * body, the due date and the period together (`storeRedatedBody`). `stored()` says whether
  * that write matched: false when an approval, a send claim, a send, a withdraw
  * or a superseding draft landed while the body rendered, or the nightly's mark
- * changed (he approved and unapproved it, or another run re-dated it), or,
- * after a take-back that missed, the mark is another run's for another move;
+ * or its date changed (he approved and unapproved it, or another run re-dated it);
  * the row then keeps its date and body.
  */
 export function redatedRerenderDeps(
   base: RerenderDeps,
   dueOn: string,
-  storeBody: (
-    reportId: string,
-    dueOn: string,
-    html: string,
-    previewHeader: Uint8Array | null,
-  ) => Promise<boolean>,
+  storeBody: (reportId: string, html: string, previewHeader: Uint8Array | null) => Promise<boolean>,
 ): { deps: RerenderDeps; stored: () => boolean } {
   let stored = false;
   return {
@@ -269,7 +263,7 @@ export function redatedRerenderDeps(
         return row && { ...row, dueOn };
       },
       store: async (id, html, previewHeader) => {
-        stored = await storeBody(id, dueOn, html, previewHeader);
+        stored = await storeBody(id, html, previewHeader);
         // `stored()` carries this write's own answer, and the nightly has its own
         // line for it, so the render reads as "rendered" either way.
         return true;
