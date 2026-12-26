@@ -93,5 +93,18 @@
     ],
     "test": "tests/alerts/waiting.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "x8-stuck-not-pinned-to-rise",
+    "why": "#1921: a stuck transitive vuln dates its rise by the first-window rule, not the fourth window",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "        ? transitiveVulnAttentionAt(was.firstFlaggedAt)",
+        "replace": "        ? transitiveVulnEscalatesAt(was.firstFlaggedAt)"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
   }
 ]

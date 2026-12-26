@@ -726,8 +726,7 @@ describe("pm-cockpit — a transitive-only vuln's dates (#1906, #1921)", () => {
           prior: { ...PRIOR, "vuln:recTRANS": { metric: 3, firstFlaggedAt: "2026-09-27" } },
         }),
         NOW,
-        // Before the 09-30 day the reason carries, so only the rose flag keeps it out of NEW.
-        "2026-09-29T00:00:00Z",
+        "2026-10-01T00:00:00Z",
       ),
     );
     expect(out).toContain("Transit Co · /s/transit-co");
@@ -735,6 +734,23 @@ describe("pm-cockpit — a transitive-only vuln's dates (#1906, #1921)", () => {
     expect(out).not.toContain("(escalated");
     expect(out).not.toContain("NEW Transit Co");
     expect(out).toMatch(/new=0/);
+  });
+  it("a stuck transitive vuln pins its rise day and is NEW on it (#1921)", () => {
+    const t = transitiveSite("recSTUCK", "Stuck Co");
+    // The window closes 2026-09-16 18:00Z (the 4th window plus the settle days).
+    const rise = new Date("2026-09-16T19:00:00Z");
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          websites: [HEALTHY, t],
+          prior: { ...PRIOR, "vuln:recSTUCK": { metric: 3, firstFlaggedAt: "2026-08-20" } },
+        }),
+        rise,
+        "2026-09-16T00:00:00Z",
+      ),
+    );
+    expect(out).toContain("(escalated 2026-09-16)");
+    expect(out).toContain("- NEW Stuck Co · attention · /s/stuck-co");
   });
 });
 
