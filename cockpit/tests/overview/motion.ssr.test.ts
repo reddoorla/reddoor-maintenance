@@ -303,7 +303,7 @@ describe("the overview stylesheet's motion rules (P1-87 minors)", () => {
   });
 
   it("grows the sparkline's dot from its own centre (#2163)", () => {
-    const body = ruleBody(css, ".ov-tiles[data-intro] .ov-spark circle");
+    const body = ruleBody(css, ".ov-tiles[data-intro] .ov-spark .ov-spark-end");
     expect(decl(body, "animation")).toMatch(/^ov-spark-dot\b/);
     expect(decl(body, "transform-box"), "the dot's own box, not the svg's").toBe("fill-box");
     expect(decl(body, "transform-origin")).toBe("center");

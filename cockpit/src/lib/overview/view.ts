@@ -51,6 +51,7 @@ import { isLeadFormType } from "../../../../src/forms/types.js";
 import type { WebsiteRow } from "../../../../src/fleet/site-row.js";
 import { siteSlug } from "../../../../src/fleet/site-row.js";
 import type { OverviewNight } from "../../../../src/fleet-daily/read.js";
+import { nightOf } from "../../../../src/fleet-daily/core.js";
 import type { StepResult } from "../../../../src/fleet-daily/types.js";
 import { tickerView, type TickerEntry } from "./ticker.js";
 import { TRIAGE_PATH } from "../../../../src/dashboard/home-path.js";
@@ -163,10 +164,10 @@ export type BrokenRow = {
 
 /** One sentence of the status line. A count links to its group on the Triage page
  *  (an anchor there, not a filter: /triage has none). `term` is its How-we-count line. */
-export type StatusPart = { text: string; term: string; href?: string };
+export type StatusPart = { text: string; term: string; href?: string; muted?: boolean };
 
 export type StatusView = {
-  /** "17 sites in our care. All live at the last check, Oct 26, 11:30pm PT. …" */
+  /** "17 sites in our care. All live. Nothing needs attention. Checked Oct 26, 11:30pm PT." */
   line: string;
   parts: StatusPart[];
   cls: "ok" | "broken" | "attention" | "watch";
@@ -323,13 +324,12 @@ function statusView(
     .map((r) => r.live.atIso)
     .filter((t): t is string => t !== null)
     .sort()[0];
-  const asOf = oldest === undefined ? "" : ` at the last check, ${pacificStamp(oldest)}`;
   const parts: StatusPart[] = [
     { text: `${count(inCare, "site", "sites")} in our care.`, term: "Sites in our care" },
   ];
   if (live.length > 0) {
     if (down === 0 && unknown === 0 && unsampled === 0)
-      parts.push({ text: `${inCare === 1 ? "It was live" : "All live"}${asOf}.`, term: "Live" });
+      parts.push({ text: `${inCare === 1 ? "It was live" : "All live"}.`, term: "Live" });
     else {
       if (down > 0) parts.push({ text: `${down} not live at the last check.`, term: "Live" });
       if (unknown > 0) parts.push({ text: `${unknown} not checked lately.`, term: "Live" });
@@ -338,7 +338,7 @@ function statusView(
           text: `${count(unsampled, "answers at its address, but no page was", "answer at their address, but no page was")} sampled.`,
           term: "Live",
         });
-      if (up.length > 0) parts.push({ text: `${up.length} live${asOf}.`, term: "Live" });
+      if (up.length > 0) parts.push({ text: `${up.length} live.`, term: "Live" });
     }
   }
   // Each count links to its group on the Triage page, and only to a group that is
@@ -395,6 +395,9 @@ function statusView(
       href: "#ov-reports",
     });
   parts.push(...(levels.length > 0 ? levels : [{ text: "Nothing needs attention.", term: LEVEL }]));
+  // The check time closes the strip, muted: the oldest live check across our sites.
+  if (oldest !== undefined)
+    parts.push({ text: `Checked ${pacificStamp(oldest)}.`, term: "Live", muted: true });
   const cls =
     brokenSites + fleetBroken > 0
       ? "broken"
@@ -827,7 +830,7 @@ function leadsView(
         ? UNREADABLE
         : latestScreen === null
           ? NOT_YET
-          : String(latestScreen.value.honeypot + latestScreen.value.tooFast),
+          : WHOLE.format(latestScreen.value.honeypot + latestScreen.value.tooFast),
     stoppedAsOf: latestScreen === null ? null : nightLabel(latestScreen.night),
     stoppedThisMonth:
       s.screenOuts === null
@@ -870,7 +873,8 @@ export const CHECK_PROOF: Record<string, (n: (file: string) => number) => string
 export type ReportsView = {
   checks: Array<{ name: string; proof: string }>;
   /** Four separate medians over maintained sites with a score, one per category. */
-  lighthouse: Array<{ label: string; median: string }>;
+  /** `measured` is false for "not yet collected", which the page sets at the small size (#2077). */
+  lighthouse: Array<{ label: string; median: string; measured: boolean }>;
   /** The oldest Lighthouse audit behind the medians, "Oct 20"; null with none dated. */
   lighthouseAsOf: string | null;
   /** Null when the reports read failed. */
@@ -942,12 +946,13 @@ function reportsView(model: CockpitModel, reports: ReportRow[] | null, now: Date
     }),
     // A score enters the medians only from a fresh audit (#1844): a stale one is left out.
     lighthouse: scores.map(([label, get]) => {
-      if (!maintained.some((x) => get(x) !== null)) return { label, median: NOT_YET };
+      if (!maintained.some((x) => get(x) !== null))
+        return { label, median: NOT_YET, measured: false };
       const fresh = maintained.filter(
         (x) => get(x) !== null && freshWithin(x.lastLighthouseAuditAt, PRODUCTION_STALE_DAYS, now),
       );
       const m = median(fresh.map(get).filter((v): v is number => v !== null));
-      return { label, median: m === null ? "Not checked lately" : String(m) };
+      return { label, median: m === null ? "Not checked lately" : String(m), measured: m !== null };
     }),
     lighthouseAsOf: (() => {
       const scored = maintained.filter(
@@ -2447,7 +2452,7 @@ function checksOverWindow(
   const missing = span - summed.length;
   // One night with no gap is the value itself: a context that repeats it says nothing.
   if (span === 1 && missing === 0) return null;
-  return `${total} over the last ${span} nights${missing > 0 ? `; ${missing} with no count` : ""}`;
+  return `${WHOLE.format(total)} over the last ${WHOLE.format(span)} nights${missing > 0 ? `; ${WHOLE.format(missing)} with no count` : ""}`;
 }
 
 /** P1-87 PR 7a: what a traffic tile says when its series is not shown (a stored reason is
@@ -2549,20 +2554,22 @@ export function numbersView(
     key: "leads",
     label: "leads sent to clients this month",
     measured: leads.leadsSent.thisMonth !== null,
-    value: leads.leadsSent.thisMonth === null ? UNREADABLE : String(leads.leadsSent.thisMonth),
+    value:
+      leads.leadsSent.thisMonth === null ? UNREADABLE : WHOLE.format(leads.leadsSent.thisMonth),
     context:
       leads.leadsSent.allTime === null
         ? null
         : leads.since === null
-          ? `${leads.leadsSent.allTime} all time`
-          : `${leads.leadsSent.allTime} since ${leads.since}`,
+          ? `${WHOLE.format(leads.leadsSent.allTime)} all time`
+          : `${WHOLE.format(leads.leadsSent.allTime)} since ${leads.since}`,
     spark: null,
   };
   // Never added to the screened count (How we count, "Stopped before storage"): the
   // stopped count is as of the newest night and the screened count is live, so a sum
   // would mix two clocks. The tile is the stopped count; screened is said beside it.
   const stopped = leads.stoppedAllTime;
-  const stoppedMeasured = /^\d+$/.test(stopped);
+  // The count is whole-formatted with commas (#2111), so a measured count is digits and commas.
+  const stoppedMeasured = /^[\d,]+$/.test(stopped);
   const spamTile: NumberTile = {
     key: "spam",
     label: "spam submissions stopped before storage, all time",
@@ -2573,7 +2580,7 @@ export function numbersView(
         ...(stoppedMeasured && leads.stoppedAsOf !== null ? [`as of ${leads.stoppedAsOf}`] : []),
         // "More" needs a stopped count to add to: unmeasured, the clause is left out.
         ...(stoppedMeasured && leads.allTime !== null
-          ? [`${leads.allTime.screened} more screened after arriving`]
+          ? [`${WHOLE.format(leads.allTime.screened)} more screened after arriving`]
           : []),
       ].join("; ") || null,
     spark: null,
@@ -2596,7 +2603,7 @@ export function numbersView(
       s.nights === null
         ? UNREADABLE
         : lastValue !== null
-          ? String(lastValue)
+          ? WHOLE.format(lastValue)
           : newestCounted === undefined
             ? NOT_YET
             : NO_LAST_NIGHT_COUNT,
@@ -2605,7 +2612,7 @@ export function numbersView(
         ? checksOverWindow(counted, lastNight)
         : newestCounted === undefined
           ? null
-          : `${newestCounted.v} on the night of ${nightLabel(newestCounted.night)}`,
+          : `${WHOLE.format(newestCounted.v)} on the night of ${nightLabel(newestCounted.night)}`,
     spark: nightSpark(counted, lastNight),
   };
   const deps = windowFigure(s.nights, eventTotal("pr_automerged"), now, lastNight);
@@ -2621,9 +2628,11 @@ export function numbersView(
     key: "reports",
     label: "client reports sent",
     measured: reports.sent !== null,
-    value: reports.sent === null ? UNREADABLE : String(reports.sent.real),
+    value: reports.sent === null ? UNREADABLE : WHOLE.format(reports.sent.real),
     context:
-      reports.sent === null ? null : `${reports.sent.approvedFirst} approved by one of us first`,
+      reports.sent === null
+        ? null
+        : `${WHOLE.format(reports.sent.approvedFirst)} approved by one of us first`,
     spark: null,
   };
   const shipped = windowFigure(s.nights, (c) => c.prsMerged.value, now, lastNight);
@@ -2676,6 +2685,13 @@ export function sparkGeometry(
     run.push(p);
   });
   flush();
+  // A flat line reads as a rule between sections; a dot on its last night marks it as data
+  // (P1-87 minors, #2062). A line that already ends in a dot (a lone point) gets no second.
+  const lastIndex = spark.reduce<number>((at, v, i) => (v === null ? at : i), -1);
+  if (flat && lastIndex >= 0) {
+    const end = { x: Math.round(lastIndex * step * 10) / 10, y: height / 2 };
+    if (!dots.some((d) => d.x === end.x && d.y === end.y)) dots.push(end);
+  }
   return { lines, dots };
 }
 
@@ -2719,7 +2735,7 @@ function backupText(data: unknown): string {
   const d = (data ?? null) as { tables?: unknown; rows?: unknown } | null;
   const whole = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
   if (d && whole(d.tables) && whole(d.rows))
-    return `Backup restored in rehearsal: ${d.tables} tables, ${d.rows.toLocaleString("en-US")} rows`;
+    return `Backup restored in rehearsal: ${WHOLE.format(d.tables)} ${plural(d.tables, "table", "tables")}, ${WHOLE.format(d.rows)} ${plural(d.rows, "row", "rows")}`;
   return "Backup restored in rehearsal";
 }
 
@@ -2745,11 +2761,27 @@ const LATELY_DATED_DAYS = 6;
 /** "Sun 11:45pm": the weekday and the time, Pacific, as the sketch has it; from
  *  `LATELY_DATED_DAYS` before `now`, "Mon Nov 9, 6:07pm". Split into its date and its
  *  time, so the page can wrap the column after the date. */
+/** The zone's short name ("PDT" or "PST") for the instant. */
+const LATELY_ZONE = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Los_Angeles",
+  timeZoneName: "short",
+});
+
 function latelyWhen(iso: string, now: Date): { whenDate: string; whenTime: string } {
   const at = new Date(iso);
   const parts = LATELY_WHEN.formatToParts(at);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  const time = `${get("hour")}:${get("minute")}${get("dayPeriod").toLowerCase()}`;
+  // On the night the clocks go back, the repeated hour reads the same twice: the instant an hour
+  // either side has the same wall time, so both stamps end with the zone (#2072). Found by the
+  // wall time, not the date, so no other stamp changes.
+  const wall = LATELY_WHEN.format(at);
+  const repeated = [-1, 1].some(
+    (h) => LATELY_WHEN.format(new Date(at.getTime() + h * 60 * 60 * 1000)) === wall,
+  );
+  const zone = repeated
+    ? ` ${LATELY_ZONE.formatToParts(at).find((p) => p.type === "timeZoneName")?.value ?? ""}`
+    : "";
+  const time = `${get("hour")}:${get("minute")}${get("dayPeriod").toLowerCase()}${zone}`;
   const days = Math.round(
     (Date.parse(`${pacificYmd(now)}T00:00:00Z`) - Date.parse(`${pacificYmd(at)}T00:00:00Z`)) /
       DAY_MS,
@@ -2773,10 +2805,32 @@ export const listWords = (xs: readonly string[]): string =>
 
 /** The Lately feed as the page reads it: the lines, and the sources whose read failed,
  *  named in the order the page says them ("events", "reports", "leads", "the nightly"). */
-export type Lately = { lines: LatelyLine[]; unreadable: string[] };
+export type Lately = {
+  lines: LatelyLine[];
+  unreadable: string[];
+  /** One line for the panel's heading when no backup rehearsal is recorded lately, else null
+   *  (#2205). Never set while the events read failed: the unreadable line says that instead. */
+  backupNote: string | null;
+};
 
 /** The site a feed line names when the site is no longer listed. */
 const GONE_SITE = "A site no longer listed";
+
+/** The panel's line when the newest backup rehearsal (`ts`, or none in the window) is more than
+ *  two nights before the expected night; null while it is recent enough. */
+function backupRehearsalNote(ts: string | null, now: Date): string | null {
+  if (ts === null) return "No backup rehearsal recorded in the last 7 days.";
+  // The night the writer dates the rehearsal by (nightOf), not the expected night of its
+  // time: a real one at 10pm PT is that night, not the one before (#2205).
+  let night: string;
+  try {
+    night = nightOf(ts);
+  } catch {
+    return "No backup rehearsal recorded in the last 7 days.";
+  }
+  if (night >= shiftNight(expectedNight(now), -2)) return null;
+  return `No backup rehearsal recorded since ${nightLabel(night)}.`;
+}
 
 /** P1-87 PR 4: the Lately feed, the newest `LATELY_LINES` of the last
  *  `RECENT_EVENTS_DAYS` days, from the events, the reports sent, the leads delivered
@@ -2796,7 +2850,12 @@ export function latelyView(
   if (s.nights === null) unreadable.push("the nightly");
   const since = now.getTime() - RECENT_EVENTS_DAYS * DAY_MS;
   // A report or lead names its site as the leads panel does: a site no longer listed.
-  const siteOf = (id: string): string => siteName(id) ?? GONE_SITE;
+  // A blank current name is no name (P1-87 minors, #2079): it falls back as a site gone does.
+  const known = (id: string): string | null => {
+    const n = siteName(id);
+    return n === null || n.trim() === "" ? null : n;
+  };
+  const siteOf = (id: string): string => known(id) ?? GONE_SITE;
   const found: Array<{
     t: number;
     rank: number;
@@ -2828,7 +2887,7 @@ export function latelyView(
   // tested, so a name of spaces is no name.
   const eventSite = (e: FleetEvent): string | null => {
     const stored = e.siteName?.trim() || null;
-    return e.siteId === null ? stored : (siteName(e.siteId) ?? stored ?? GONE_SITE);
+    return e.siteId === null ? stored : (known(e.siteId) ?? stored ?? GONE_SITE);
   };
   for (const e of events)
     push(
@@ -2837,6 +2896,14 @@ export function latelyView(
       eventSite(e),
       0,
     );
+  // The newest rehearsal in the window, and whether it is stale: its night is more than two
+  // before the expected one (#2205). The feed read keeps the newest one, so the cap cannot hide it.
+  const rehearsed = events
+    .filter((e) => e.type === "backup_verified" && isTime(e.ts) && Date.parse(e.ts) >= since)
+    .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts))[0];
+  const backupNote = unreadable.includes("events")
+    ? null
+    : backupRehearsalNote(rehearsed?.ts ?? null, now);
   const named = new Set(events.map(eventReportId).filter((x): x is string => x !== null));
   // Reports sent (rank 1): not a test send, not withdrawn. A bounced one never reached the
   // client, so its line says so (#1852).
@@ -2844,7 +2911,13 @@ export function latelyView(
     if (r.sentAt === null || r.withdrawnAt !== null || isTestSend(r)) continue;
     if (named.has(r.reportId)) continue;
     const how = r.deliveryStatus === "bounced" ? "bounced" : "sent";
-    push(r.sentAt, `${r.reportType} report ${how}`, siteOf(r.siteId), 1);
+    // A report whose override event is not in the feed says so, so the override is not lost (#2075).
+    push(
+      r.sentAt,
+      `${r.reportType} report ${how}${r.sendOverride ? " with an override" : ""}`,
+      siteOf(r.siteId),
+      1,
+    );
   }
   // Leads delivered (rank 2): one line per site per Pacific day, at its newest. A lead
   // outside the window is dropped before it is grouped, and the day is dated, so a
@@ -2915,7 +2988,7 @@ export function latelyView(
       used.add(key);
       return { ...x.line, key };
     });
-  return { lines, unreadable };
+  return { lines, unreadable, backupNote };
 }
 
 export type OverviewView = {
@@ -2949,7 +3022,12 @@ export function overviewFromSnapshot(s: CockpitSnapshot, now: Date): OverviewVie
   const names = new Map((s.sites ?? []).map((x) => [x.id, x.name]));
   const status = (r: SubmissionRow) => storedStatus(s, r);
   const live = liveRows(model, s.submissions, status, now);
-  const leads = leadsView(s, (id) => names.get(id) ?? "A site no longer listed", status, now);
+  // A blank name is no name, here as in the Lately feed (P1-87 minors, #2079).
+  const nameOf = (id: string): string | null => {
+    const n = names.get(id);
+    return n === undefined || n.trim() === "" ? null : n;
+  };
+  const leads = leadsView(s, (id) => nameOf(id) ?? "A site no longer listed", status, now);
   const reports = reportsView(model, s.reports, now);
   const trends = trendsFromDaily(s.nights, now);
   const statusV = statusView(model, live, s.reports !== null, now);
@@ -2964,7 +3042,7 @@ export function overviewFromSnapshot(s: CockpitSnapshot, now: Date): OverviewVie
     upkeep: upkeepView(model, s, now),
     prsMerged: overNights(s.nights, (c) => c.prsMerged.value, now),
     trends,
-    lately: latelyView(s, (id) => names.get(id) ?? null, now),
+    lately: latelyView(s, nameOf, now),
     ticker: tickerView(model, s.slugById, now),
     cycle: cycleView(s, now, NIGHTLY_STEPS, outcomeText),
     // The reader takes the newest OVERVIEW_NIGHTS rows, so a full read is a floor.
@@ -3154,7 +3232,7 @@ export const HOW_WE_COUNT: ReadonlyArray<{ term: string; text: string }> = [
   },
   {
     term: "Lately",
-    text: "The newest 8 lines from the last 7 days, Pacific time: fleet events (a dependency update merged, a vulnerability cleared, a certificate renewed, and the like; a deploy is listed only when no dependency update merged on its site in the hour before it, since that merge's line already says the site changed), reports sent (or bounced, when the email never reached the client), leads delivered, and the night the tiles count (before 6am, the night before last). A lead line names its site and how many, never who sent it. The nightly is one line saying how many of its steps ran to the end, naming up to two steps that did not run to the end and how many more did not; a sweep is shown only as those steps. A line from six Pacific calendar days back carries its date (Wed Oct 21, 12:00pm), so two days with the same weekday never read alike. A test send and a withdrawn report are not listed. When a source could not be read, the panel says so, and does not read as nothing recorded.",
+    text: "The newest 8 lines from the last 7 days, Pacific time: fleet events (a dependency update merged, a vulnerability cleared, a certificate renewed, and the like; a deploy is listed only when no dependency update merged on its site in the hour before it, since that merge's line already says the site changed), reports sent (or bounced, when the email never reached the client), leads delivered, and the night the tiles count (before 6am, the night before last). A lead line names its site and how many, never who sent it. The nightly is one line saying how many of its steps ran to the end, naming up to two steps that did not run to the end and how many more did not; a sweep is shown only as those steps. A line from six Pacific calendar days back carries its date (Wed Oct 21, 12:00pm), so two days with the same weekday never read alike. A test send and a withdrawn report are not listed. A report sent with an override says so. Under the heading, one line says when no backup rehearsal is recorded: since the night of the newest one, when that is more than two nights back, or in the last 7 days when none is. When a source could not be read, the panel says so, and does not read as nothing recorded.",
   },
   {
     term: "The nightly audit bar",

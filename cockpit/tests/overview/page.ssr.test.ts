@@ -287,7 +287,9 @@ describe("the overview's stylesheet (T5)", () => {
     expect(block(".ov-seg.ok")).toMatch(/border:\s*0;\s*border-top:\s*2\.25rem solid/);
     expect(block(".ov-seg.watch")).toMatch(/border-style:\s*dashed/);
     expect(block(".ov-seg.attention")).toMatch(/border-style:\s*dotted/);
-    expect(block(".ov-seg.broken")).toMatch(/border-width:\s*6px;\s*border-style:\s*double/);
+    expect(block(".ov-seg.broken")).toMatch(/outline:\s*2px solid;\s*outline-offset:\s*-6px/);
+    expect(block(".ov-status-mark")).toMatch(/border:\s*0\.3em solid currentColor/);
+    expect(block(".ov-seg.broken")).not.toMatch(/border-width:\s*6px/);
     expect(block(".ov-tier-inside")).toMatch(/display:\s*none/);
     // Review round 4 (tests minor 4): the all-OK counts keep their size under forced colours,
     // so a count is not a 1px clipped box, and the hidden copy reads as it did.
@@ -299,7 +301,7 @@ describe("the overview's stylesheet (T5)", () => {
     expect(hiddenCounts).toMatch(/clip:\s*auto/);
     expect(hiddenCounts).toMatch(/white-space:\s*normal/);
     expect(block(".ov-spark polyline")).toMatch(/stroke:\s*currentColor/);
-    expect(block(".ov-spark circle")).toMatch(/fill:\s*currentColor/);
+    expect(block(".ov-spark .ov-spark-end")).toMatch(/stroke:\s*currentColor/);
   });
 
   it("holds no rule for the sections removed from the page (round 1, item 14)", () => {
@@ -1546,6 +1548,39 @@ describe("the first screen's layout and tones, pinned in the stylesheet (review 
     expect(ruleOf(".ov-seg.attention")).toMatch(/box-shadow:\s*inset 0 0 0 3px var\(--surface\)/);
   });
 
+  it("pins the shared fill and not-checked rule to absolute, so the grey part overlays nothing (P1-87 minors, r5-23)", () => {
+    expect(css.match(/\.ov-check-fill,\s*\.ov-check-unknown\s*\{([^}]*)\}/)?.[1] ?? "").toMatch(
+      /position:\s*absolute/,
+    );
+  });
+
+  it("starts the grey part after a pass and a fail on a row with a not-checked site (P1-87 minors, r5-18)", () => {
+    const mixed = parse(
+      pageHtml(
+        overviewFromSnapshot(
+          snapshot({
+            sites: [
+              // A certificate at 0 days is Broken (a fail); a stale domain check is not checked.
+              healthy({ id: "mxA", name: "Mia", certDaysRemaining: 0 }),
+              healthy({ id: "mxB", name: "Max" }),
+              healthy({ id: "mxC", name: "Moe", domainCheckedAt: STALE }),
+            ],
+          }),
+          NOW,
+        ),
+      ),
+    );
+    const form = mixed
+      .querySelectorAll(".ov-check")
+      .find((r) => text(r).startsWith("Certificate"))!;
+    expect(form.querySelector(".ov-check-fill")!.getAttribute("style")).toMatch(
+      /^width: 33\.3+\d*%$/,
+    );
+    expect(form.querySelector(".ov-check-unknown")!.getAttribute("style")).toMatch(
+      /^left: 33\.3+\d*%; width: 33\.3+\d*%$/,
+    );
+  });
+
   it("separates a dark pass fill from its not-checked part by a 2px gap (I, dark)", () => {
     expect(ruleOf(".ov-check-unknown")).toMatch(/box-shadow:\s*inset 2px 0 0 var\(--surface\)/);
   });
@@ -1683,9 +1718,10 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     expect(VIEW.lately.lines.length).toBeGreaterThan(0);
     const times = DOC.querySelectorAll(".ov-lately li time").map((t) => t.getAttribute("datetime"));
     expect(times).toEqual(VIEW.lately.lines.map((l) => l.atIso));
-    // The comma is for a screen reader only: the page's text reads it as a visually hidden ", ".
+    // The comma is for a screen reader and for a copy: the dot is drawn by CSS, so the text reads
+    // "text, Site" (P1-87 minors, #2076).
     expect(text(lines[0]!)).toBe(
-      `${VIEW.lately.lines[0]!.when} ${VIEW.lately.lines[0]!.text} · , ${VIEW.lately.lines[0]!.site}`,
+      `${VIEW.lately.lines[0]!.when} ${VIEW.lately.lines[0]!.text}, ${VIEW.lately.lines[0]!.site}`,
     );
   });
 
@@ -1716,11 +1752,18 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     expect(html).not.toContain("· null");
   });
 
-  it("shows the separator to a reader as a dot, and to a screen reader as a comma", () => {
-    const sep = DOC.querySelector(".ov-lately li span[aria-hidden='true']")!;
-    expect(sep.textContent).toBe(" · ");
+  it("shows the separator as a dot drawn by CSS, and to a reader and a copy as a comma (#2076)", () => {
+    const site = DOC.querySelector(".ov-lately li .ov-lately-site")!;
+    expect(site.hasAttribute("aria-hidden")).toBe(false);
+    expect(site.textContent).toBe(VIEW.lately.lines[0]!.site);
+    expect(DOC.querySelector(".ov-lately li span[aria-hidden='true']")).toBeNull();
     const comma = DOC.querySelector(".ov-lately li span.visually-hidden")!;
     expect(comma.textContent).toBe(", ");
+    const css = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    ).replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).toMatch(/\.ov-lately-site::before\s*\{[^}]*content:\s*" · " \/ ""/);
   });
 
   it("spans both columns from 60rem to 75rem, and sits in its own column from 75rem", () => {
@@ -1733,12 +1776,29 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     );
   });
 
+  it("keeps the time column's comment directly above the rule it describes (#2080)", () => {
+    const raw = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    );
+    expect(raw).toMatch(/\(#2080\)\. \*\/\n\.ov-lately time \{/);
+  });
+
   it("pins the panel's own rules: the feed does not stretch its row, and each line is ruled below", () => {
     const css = readFileSync(
       new URL("../../src/lib/overview/overview.css", import.meta.url),
       "utf8",
     ).replace(/\/\*[\s\S]*?\*\//g, "");
     expect(css).toMatch(/\.ov-lately\s*\{[^}]*align-self:\s*start/);
+    // A long name breaks at a word and never widens the panel; from 75rem its column is a full fraction
+    // (P1-87 minors, #2074).
+    expect(ruleOfCss(".ov-lately li > span")).toMatch(/overflow-wrap:\s*break-word/);
+    // No hyphens: auto, which split ordinary words across lines (#2074).
+    expect(ruleOfCss(".ov-lately li > span")).not.toMatch(/hyphens:/);
+    expect(ruleOfCss(".ov-lately li > span")).toMatch(/min-width:\s*0/);
+    expect(css).toMatch(
+      /@media \(min-width: 75rem\)\s*\{[^@]*\.ov-first\s*\{\s*grid-template-columns:\s*minmax\(0, 1\.6fr\) minmax\(0, 1fr\) minmax\(0, 1fr\);/,
+    );
     // From 75rem the three first-screen panels align to their own heights, not one row's.
     expect(css).toMatch(
       /@media \(min-width: 75rem\)\s*\{[^@]*\.ov-first\s*\{[^}]*align-items:\s*start/,
@@ -1750,7 +1810,9 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     expect(timeRule).toMatch(/flex:\s*0 0 6rem/);
     expect(timeRule).toMatch(/white-space:\s*normal/);
     expect(timeRule).not.toMatch(/nowrap/);
-    expect(css).toMatch(/\.ov-lately time > span\s*\{[^}]*white-space:\s*nowrap/);
+    // The clock stays whole; the date span may wrap, so the column holds its width (#2080).
+    expect(css).toMatch(/\.ov-lately time > span \+ span\s*\{[^}]*white-space:\s*nowrap/);
+    expect(css).toMatch(/\.ov-lately time\s*\{[^}]*min-width:\s*0/);
     const liRule = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
       ([, sel]) => sel!.trim() === ".ov-lately li",
     )![2]!;
@@ -1803,8 +1865,9 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     );
     expect(paragraph).toBeDefined();
     expect(paragraph!.hasAttribute("class")).toBe(false);
-    // Heading, then the sentence, then the list: a failed read is said before the lines.
-    expect([...panel.children].map((el) => el.tagName)).toEqual(["H2", "P", "OL"]);
+    // Heading, the failed read's sentence, the backup note (#2205), then the list: a failed read is
+    // said before the lines.
+    expect([...panel.children].map((el) => el.tagName)).toEqual(["H2", "P", "P", "OL"]);
     expect(panel.querySelectorAll("ol > li").length).toBeGreaterThan(0);
   });
 
@@ -2989,3 +3052,136 @@ describe("a failing health bar links to the sites that failed it (P1-87, PR 8b)"
     }
   });
 });
+
+describe("the overview's tables keep their semantics at 390px (P1-78g minors, #1848)", () => {
+  // At phone width the tables switch to display: block, which drops their table semantics in
+  // some browsers, so each one names its roles in the markup. Every .ov-table is walked.
+  it("gives every .ov-table explicit roles for its table, row groups, rows, headers and cells", () => {
+    // The page with its trends (their tables sit in a details) and without.
+    const withTrends = parse(
+      pageHtml(
+        overviewFromSnapshot(
+          snapshot({
+            nights: Array.from({ length: 14 }, (_, i) =>
+              night(
+                new Date(Date.parse("2026-10-13T00:00:00Z") + i * 86_400_000)
+                  .toISOString()
+                  .slice(0, 10),
+              ),
+            ),
+          }),
+          NOW,
+        ),
+      ),
+    );
+    const tables = [
+      ...DOC.querySelectorAll("table.ov-table"),
+      ...withTrends.querySelectorAll("table.ov-table"),
+    ];
+    expect(tables.length).toBeGreaterThanOrEqual(4);
+    for (const t of tables) {
+      expect(t.getAttribute("role")).toBe("table");
+      for (const g of t.querySelectorAll("thead, tbody, tfoot"))
+        expect(g.getAttribute("role")).toBe("rowgroup");
+      for (const r of t.querySelectorAll("tr")) {
+        expect(r.getAttribute("role")).toBe("row");
+        for (const c of r.querySelectorAll("th, td")) {
+          if (c.rawTagName === "th" && c.getAttribute("scope") === "row")
+            expect(c.getAttribute("role")).toBe("rowheader");
+          else if (c.rawTagName === "th") expect(c.getAttribute("role")).toBe("columnheader");
+          else expect(c.getAttribute("role")).toBe("cell");
+        }
+      }
+    }
+  });
+});
+
+describe("the first screen's cleanup on the page (P1-87 minors)", () => {
+  it("draws the status strip's bullet and sets the check time muted at its end (#2061)", () => {
+    const status = DOC.querySelector(".ov-status .ov-line")!;
+    expect(status.querySelector(".ov-status-mark")!.getAttribute("aria-hidden")).toBe("true");
+    const parts = status.querySelectorAll("span[data-term]");
+    expect(parts.at(-1)!.getAttribute("class")).toBe("muted");
+    expect(text(parts.at(-1)!)).toBe("Checked Oct 26, 11:30pm PT.");
+    expect(parts.slice(0, -1).some((p) => p.getAttribute("class") === "muted")).toBe(false);
+    expect(ruleOfCss(".ov-status-mark")).toMatch(/border-radius:\s*50%/);
+  });
+
+  it("gives every tile a named group, and the label is its name (#2112)", () => {
+    const tiles = DOC.querySelectorAll(".ov-tile");
+    expect(tiles.length).toBeGreaterThan(0);
+    for (const tile of tiles) {
+      expect(tile.getAttribute("role")).toBe("group");
+      const id = tile.getAttribute("aria-labelledby")!;
+      expect(id).toBeTruthy();
+      const label = DOC.querySelector(`#${id}`)!;
+      expect(label.classList.contains("ov-label")).toBe(true);
+      expect(tile.querySelector(".ov-label")).toBe(label);
+    }
+  });
+
+  it("writes a long figure as one text node per group, the comma kept on it (#2112)", () => {
+    const v = overviewFromSnapshot(snapshot(), NOW);
+    const big = {
+      ...v,
+      numbers: v.numbers.map((n) => (n.key === "leads" ? { ...n, value: "12,345,678" } : n)),
+    };
+    const page = parse(pageHtml(big));
+    const tile = [...page.querySelectorAll(".ov-tile")].find((t) =>
+      t.querySelector(".ov-num.long"),
+    )!;
+    const figure = tile.querySelector(".ov-num-final > span")!;
+    const nodes = figure.childNodes.filter((n) => n instanceof TextNode).map((n) => n.text);
+    expect(nodes).toEqual(["12,", "345,", "678"]);
+    expect(figure.querySelectorAll("wbr")).toHaveLength(2);
+  });
+
+  it("underlines the failing count on a linked row at rest (#2187)", () => {
+    const failing = parse(
+      pageHtml(
+        overviewFromSnapshot(
+          snapshot({ sites: [healthy({ id: "recA", name: "Acme", certDaysRemaining: 0 })] }),
+          NOW,
+        ),
+      ),
+    );
+    const link = failing.querySelector("a.ov-check-link")!;
+    expect(link.querySelector(".ov-check-failing")!.textContent).toBe("1 failing");
+    expect(ruleOfCss(".ov-check-link .ov-check-failing")).toMatch(/text-decoration:\s*underline/);
+  });
+
+  it("holds no empty list in the Lately panel (#2078)", () => {
+    const empty = parse(
+      pageHtml(
+        overviewFromSnapshot(
+          snapshot({ feedEvents: [], feedDeploys: [], reports: [], submissions: [], nights: [] }),
+          NOW,
+        ),
+      ),
+    );
+    expect(empty.querySelector(".ov-lately ol")).toBeNull();
+    expect(empty.querySelector(".ov-lately ol[data-term='Lately']")).toBeNull();
+  });
+
+  it("sets an unmeasured Lighthouse median at the small size, and a measured one at the large (#2077)", () => {
+    // No maintained site, so every median is not yet collected: all four are small.
+    const none = parse(pageHtml(overviewFromSnapshot(snapshot({ sites: [] }), NOW)));
+    const unmeasured = none.querySelectorAll(".ov-medians dd");
+    expect(unmeasured.length).toBe(4);
+    for (const dd of unmeasured) expect(dd.classList.contains("unknown")).toBe(true);
+    const dds = DOC.querySelectorAll(".ov-medians dd");
+    expect(dds.length).toBe(4);
+    for (const dd of dds)
+      expect(dd.classList.contains("unknown")).toBe(dd.text.trim() === "not yet collected");
+    expect(ruleOfCss(".ov-medians dd.unknown")).toMatch(/font-size:\s*0\.95rem/);
+  });
+});
+
+/** The overview's CSS rule for a selector, comments removed (the first match). */
+function ruleOfCss(sel: string): string {
+  const css = readFileSync(
+    new URL("../../src/lib/overview/overview.css", import.meta.url),
+    "utf8",
+  ).replace(/\/\*[\s\S]*?\*\//g, "");
+  return [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(([, s]) => s!.trim() === sel)?.[2] ?? "";
+}

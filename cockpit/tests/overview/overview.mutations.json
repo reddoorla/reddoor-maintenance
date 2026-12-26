@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "          : String(latestScreen.value.honeypot + latestScreen.value.tooFast),",
-        "replace": "          : String(latestScreen.value.honeypot + latestScreen.value.tooFast + (subs === null ? 0 : tally(subs, status).screened)),"
+        "find": "WHOLE.format(latestScreen.value.honeypot + latestScreen.value.tooFast),",
+        "replace": "WHOLE.format(latestScreen.value.honeypot + latestScreen.value.tooFast + (subs === null ? 0 : tally(subs, status).screened)),"
       }
     ],
     "test": "cockpit/tests/overview/view.ssr.test.ts",

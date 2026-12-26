@@ -296,8 +296,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "push(r.sentAt, `${r.reportType} report ${how}`, siteOf(r.siteId), 1);",
-        "replace": "push(r.sentAt, `Maintenance report ${how}`, siteOf(r.siteId), 1);"
+        "find": "`${r.reportType} report ${how}${r.sendOverride ? \" with an override\" : \"\"}`",
+        "replace": "`Maintenance report ${how}`"
       }
     ],
     "test": ["cockpit/tests/overview/view.ssr.test.ts"],
@@ -309,8 +309,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "(siteName(e.siteId) ?? stored ?? GONE_SITE)",
-        "replace": "(stored || siteName(e.siteId) || GONE_SITE)"
+        "find": "(known(e.siteId) ?? stored ?? GONE_SITE)",
+        "replace": "(stored || known(e.siteId) || GONE_SITE)"
       }
     ],
     "test": ["cockpit/tests/overview/view.ssr.test.ts"],
@@ -374,8 +374,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "<span aria-hidden=\"true\">{\" · \"}</span>",
-        "replace": "<span>{\" · \"}</span>"
+        "find": "<span class=\"visually-hidden\">{\", \"}</span>",
+        "replace": "<span>{\", \"}</span>"
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
@@ -520,8 +520,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "(siteName(e.siteId) ?? stored ?? GONE_SITE)",
-        "replace": "(siteName(e.siteId) ?? stored)"
+        "find": "(known(e.siteId) ?? stored ?? GONE_SITE)",
+        "replace": "(known(e.siteId) ?? stored)"
       }
     ],
     "test": ["cockpit/tests/overview/view.ssr.test.ts"],

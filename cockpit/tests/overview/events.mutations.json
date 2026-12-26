@@ -109,7 +109,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "return `Backup restored in rehearsal: ${d.tables} tables, ${d.rows.toLocaleString(\"en-US\")} rows`;",
+        "find": "return `Backup restored in rehearsal: ${WHOLE.format(d.tables)} ${plural(d.tables, \"table\", \"tables\")}, ${WHOLE.format(d.rows)} ${plural(d.rows, \"row\", \"rows\")}`;",
         "replace": "return \"Backup restored in rehearsal\";"
       }
     ],
