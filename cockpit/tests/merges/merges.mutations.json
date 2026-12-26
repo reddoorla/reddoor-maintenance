@@ -109,8 +109,8 @@
     "edits": [
       {
         "file": "src/dashboard/merges-source.ts",
-        "find": "if (err instanceof GitHubReadError && err.status === 404) return null;",
-        "replace": ""
+        "find": "if (await hasStaging(gh, site.gitRepo)) {",
+        "replace": "if ((await hasStaging(gh, site.gitRepo)) || true) {"
       }
     ],
     "test": ["tests/dashboard/merges-source.test.ts"],
