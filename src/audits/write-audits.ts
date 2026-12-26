@@ -137,18 +137,24 @@ const DAY_MS = 86_400_000;
  *  result; it gets until the second. */
 const staleAfterDays = (audit: AuditName): number => (audit === "a11y" ? 10 : 7);
 
-/** Days since the audit last stored a result for this site, when that is too long; null while
- *  it is not, or cannot be told. A site with nothing stored counts from its launch. */
+/** `sinceLaunch`: nothing full is stored since the site launched, so `days` counts from there. */
+type StaleResult = { days: number; sinceLaunch: boolean };
+
+/** Days since the audit last stored a full result for this site, when that is too long; null
+ *  while it is not, or cannot be told. A date from before the launch is the staging site's, and
+ *  no nightly ran in between, so the launch counts instead. A site without a `/health` verdict
+ *  may have been not applicable every night until this one, which stores no date. */
 function staleDays(audit: AuditName, row: WebsiteRow, now: Date): StaleResult | null {
   const column = STORED_AT[audit];
   if (column === undefined) return null;
-  const stored = row[column] as string | null;
-  const days = Math.floor((now.getTime() - Date.parse(stored ?? row.launchedAt ?? "")) / DAY_MS);
-  return days >= staleAfterDays(audit) ? { days, never: stored === null } : null;
+  const time = (at: unknown): number => Date.parse(String(at ?? "")) || 0;
+  const stored = time(row[column]);
+  const launched = time(row.launchedAt);
+  const since = Math.max(stored, launched);
+  if (since === 0 || (audit === "function-health" && stored === 0)) return null;
+  const days = Math.floor((now.getTime() - since) / DAY_MS);
+  return days >= staleAfterDays(audit) ? { days, sinceLaunch: launched > stored } : null;
 }
-
-/** `never`: nothing is stored, and `days` counts from the site's launch. */
-type StaleResult = { days: number; never: boolean };
 
 /** A `/health` that answers 404 is "not adopted yet" only on a row that never had a verdict:
  *  there it is not applicable, so a new site neither warns every night nor counts towards
@@ -463,7 +469,7 @@ export type FleetWriteResult = {
    *  A site can be written (lighthouse landed) while its browser audit measured nothing. */
   unmeasuredAudits?: Partial<Record<string, string[]>>;
   /** Per audit, the sites it measured nothing on whose stored result is too old for that to be
-   *  a flake (#1649). `never`: nothing was ever stored, and `days` counts from the launch. */
+   *  a flake (#1649). See {@link StaleResult}. */
   staleAudits?: Partial<Record<string, Array<{ slug: string } & StaleResult>>>;
   /** Per audit, the sites it applied to: requested and not marked not applicable. The
    *  denominator for that audit's share in the gate, so a fleet where most sites have no
@@ -515,6 +521,9 @@ function fleetWriteTotal(result: FleetWriteResult): number {
  *  stored result instead (`staleAudits`). */
 const PERMANENT_FAILURE =
   /^(no site_health row matched$|no Websites row matched|\d+ Websites rows match )/i;
+
+/** How writeFleetAudits files a site whose audits ran and measured nothing. */
+const NOTHING_MEASURED = /^nothing measured: /;
 
 function permanentFailures(result: FleetWriteResult): string[] {
   return result.failed.filter((f) => PERMANENT_FAILURE.test(f.error)).map((f) => f.slug);
@@ -589,7 +598,11 @@ export function fleetWriteGate(result: FleetWriteResult): FleetWriteGate {
   // annotation silent about exactly the sites that caused it.
   if (failed > 0) warnings.push(`${failed} of ${owed} site(s) not written: ${failedList(result)}`);
   const short = failed + missing.length;
-  if (short * 4 > owed) {
+  // One site that measured nothing is no share of the fleet, however few were tried: in a sweep
+  // of one audit it is filed here too, not only under that audit below (#1649).
+  const oneBlind =
+    short === 1 && result.failed.some((f) => f.audit || NOTHING_MEASURED.test(f.error));
+  if (short * 4 > owed && !oneBlind) {
     reasons.push(`${short} of ${owed} site(s) not written or missing (>25%)`);
   } else if (missing.length > 0) {
     warnings.push(
@@ -615,7 +628,7 @@ export function fleetWriteGate(result: FleetWriteResult): FleetWriteGate {
     if (!sites || sites.length === 0) continue;
     const each = sites.map(
       (s) =>
-        `${s.slug} (${s.never ? `never stored, launched ${s.days} days ago` : `last stored ${s.days} days ago`})`,
+        `${s.slug} (${s.sinceLaunch ? `no full result since its launch ${s.days} days ago` : `last full result ${s.days} days ago`})`,
     );
     reasons.push(`${audit} keeps measuring nothing on ${sites.length} site(s): ${each.join(", ")}`);
   }

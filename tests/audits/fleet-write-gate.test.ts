@@ -600,8 +600,7 @@ describe("#1698: a site that ran and had nothing new to write kept its verdicts"
     });
     const gate = fleetWriteGate(result);
     expect(gate.red).toBe(true);
-    expect(gate.reasons[0]).toBe("1 of 1 site(s) not written or missing (>25%)");
-    expect(gate.reasons[1]).toBe(
+    expect(gate.reasons[0]).toBe(
       `wrote 0 of 8 site(s): 1 not written or missing, 7 had nothing new to write and kept their verdicts — ` +
         `form-e2e: ${unread("x").summary}: site-0, site-1, site-2, site-3, site-4 and 2 more`,
     );
@@ -744,7 +743,7 @@ describe("#1649: a site one audit can never measure", () => {
     "%s: red once the stored result is a week old, a warning before",
     async (audit, column) => {
       expect((await night(audit, { [column]: daysAgo(7) })).reasons).toEqual([
-        `${audit} keeps measuring nothing on 1 site(s): site-0 (last stored 7 days ago)`,
+        `${audit} keeps measuring nothing on 1 site(s): site-0 (last full result 7 days ago)`,
       ]);
       const before = await night(audit, { [column]: daysAgo(6.9) });
       expect(before.reasons).toEqual([]);
@@ -763,20 +762,61 @@ describe("#1649: a site one audit can never measure", () => {
       mirror: recordingMirror().mirror,
       now: NOW,
     });
-    expect(result.staleAudits).toEqual({ domain: [{ slug: "site-0", days: 8, never: false }] });
+    expect(result.staleAudits).toEqual({
+      domain: [{ slug: "site-0", days: 8, sinceLaunch: false }],
+    });
   });
 
   it("a11y runs weekly, so it is red on the second miss in a row, not the first", async () => {
     expect((await night("a11y", { "A11y Checked At": daysAgo(7.4) })).reasons).toEqual([]);
+    expect((await night("a11y", { "A11y Checked At": daysAgo(9.9) })).reasons).toEqual([]);
     expect((await night("a11y", { "A11y Checked At": daysAgo(13.6) })).reasons).toHaveLength(1);
   });
 
   it("a site with nothing stored counts from its launch", async () => {
     expect((await night("security", { "Launched at": daysAgo(30) })).reasons).toEqual([
-      "security keeps measuring nothing on 1 site(s): site-0 (never stored, launched 30 days ago)",
+      "security keeps measuring nothing on 1 site(s): site-0 (no full result since its launch 30 days ago)",
     ]);
     expect((await night("security", { "Launched at": daysAgo(2) })).reasons).toEqual([]);
     expect((await night("security", {})).reasons).toEqual([]);
+  });
+
+  it("a result from before the launch is the staging site's: the launch counts", async () => {
+    const at = (launched: number) => ({
+      "Launched at": daysAgo(launched),
+      "Browser checked at": daysAgo(170),
+    });
+    expect((await night("browser", at(1))).reasons).toEqual([]);
+    expect((await night("browser", at(8))).reasons).toEqual([
+      "browser keeps measuring nothing on 1 site(s): site-0 (no full result since its launch 8 days ago)",
+    ]);
+  });
+
+  it("a site without /health was not applicable until now: one timeout is no gap", async () => {
+    expect((await night("function-health", { "Launched at": daysAgo(30) })).reasons).toEqual([]);
+  });
+
+  it("a stored date that does not parse counts as none", async () => {
+    const fields = { "Launched at": daysAgo(300), "Browser checked at": "not-a-date" };
+    expect((await night("browser", fields)).reasons).toHaveLength(1);
+  });
+
+  it("a partial security night is written, and is still a gap once the last full one is old", async () => {
+    const partial: AuditResult = {
+      ...measured("security", "site-0"),
+      details: {
+        counts: { critical: 0, high: 1, moderate: 0, low: 0 },
+        advisories: [],
+        partial: true,
+      },
+    };
+    const lockfile = { counts: { critical: 0, high: 0, moderate: 0, low: 0 }, advisories: [] };
+    const fields = (d: number) => ({
+      "Last security audit at": daysAgo(d),
+      "Security lockfile audit": JSON.stringify({ ...lockfile, truncated: false }),
+    });
+    expect((await night("security", fields(8), partial)).reasons).toHaveLength(1);
+    expect((await night("security", fields(2), partial)).reasons).toEqual([]);
   });
 
   it("a stored result counts before the launch does", async () => {
@@ -806,6 +846,29 @@ describe("#1649: one miss is not a share of a small fleet", () => {
     expect(one.reasons).toEqual([]);
     expect(one.warnings).toEqual(["smoke measured nothing on 1 of 3 site(s): a"]);
     expect(gateFor(["a", "b"], ["a", "b", "c"]).red).toBe(true);
+  });
+
+  it("in a sweep of that audit alone, where the site also has nothing to write", async () => {
+    const smoke = (blindOnes: number) =>
+      sweep({
+        n: 3,
+        results: (s, i) => [i < blindOnes ? blind("smoke", s, "timed out") : measured("smoke", s)],
+      });
+    expect((await smoke(1)).out).toContain("verdict=green");
+    expect((await smoke(1)).out).toContain("1 of 3 site(s) not written: site-0");
+    expect((await smoke(2)).out).toContain("verdict=red");
+    const lighthouse = await sweep({
+      n: 3,
+      results: (s, i) => [i < 1 ? blind("lighthouse", s, "timed out") : measured("lighthouse", s)],
+    });
+    expect(lighthouse.out).toContain("verdict=green");
+  });
+
+  it("a write that failed, or a site that never arrived, still counts from the first", () => {
+    const written = ["a", "b"].map((siteName) => ({ siteName, writes: [] }));
+    const failed = [{ slug: "c", error: "Turso write failed: down" }];
+    expect(fleetWriteGate({ written, failed }).red).toBe(true);
+    expect(fleetWriteGate({ written, failed: [], missing: ["c"] }).red).toBe(true);
   });
 });
 

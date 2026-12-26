@@ -260,32 +260,6 @@
     "expect": "red"
   },
   {
-    "id": "1649-stale-no-launch",
-    "why": "A site never measured warns for ever",
-    "edits": [
-      {
-        "file": "src/audits/write-audits.ts",
-        "find": "stored ?? row.launchedAt ?? \"\"",
-        "replace": "stored ?? \"\""
-      }
-    ],
-    "test": "tests/audits/fleet-write-gate.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "1649-stale-launch-first",
-    "why": "A launch date outranks the stored result",
-    "edits": [
-      {
-        "file": "src/audits/write-audits.ts",
-        "find": "stored ?? row.launchedAt ?? \"\"",
-        "replace": "row.launchedAt ?? stored ?? \"\""
-      }
-    ],
-    "test": "tests/audits/fleet-write-gate.test.ts",
-    "expect": "red"
-  },
-  {
     "id": "1649-stale-lighthouse",
     "why": "A site Lighthouse can never score warns for ever",
     "edits": [
@@ -422,6 +396,123 @@
       {
         "file": "src/audits/write-audits.ts",
         "find": "  domain: \"domainCheckedAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-no-launch",
+    "why": "A site never measured warns for ever",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "Math.max(stored, launched);",
+        "replace": "stored;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-old-launch",
+    "why": "An old launch outranks a fresh result",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "Math.max(stored, launched);",
+        "replace": "launched || stored;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-staging",
+    "why": "A staging date reds a new launch on one flake",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "Math.max(stored, launched);",
+        "replace": "stored || launched;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-health",
+    "why": "The first timeout of a site without /health reds the night",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": " || (audit === \"function-health\" && stored === 0)",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-partial",
+    "why": "Partial security nights hide the gap for ever",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "...unmeasured.map((u) => u.audit),",
+        "replace": "...unmeasured.map((u) => u.audit).filter((a) => !wroteAudits.has(a as \"security\")),"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-floor-one-audit",
+    "why": "One timeout reds a sweep of one audit",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "short * 4 > owed && !oneBlind",
+        "replace": "short * 4 > owed"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-floor-lighthouse",
+    "why": "One Lighthouse miss of three reds the night",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "f.audit || NOTHING",
+        "replace": "NOTHING"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-floor-any",
+    "why": "One failed write of three passes",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "short === 1 && result.failed.some((f) => f.audit || NOTHING_MEASURED.test(f.error))",
+        "replace": "short === 1"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-floor-two",
+    "why": "Two blind sites of three pass",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "short === 1 &&",
         "replace": ""
       }
     ],
