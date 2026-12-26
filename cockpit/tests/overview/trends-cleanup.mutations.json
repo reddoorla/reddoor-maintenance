@@ -148,7 +148,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "const blank = s.some((x) => x.points.some((p) => p.value === null && !p.earlier));",
+        "find": "const blank = s.some((x) => x.points.some((p) => p.value === null && !p.earlier && !p.lag));",
         "replace": "const blank = s.some((x) => x.points.some((p) => p.note === NO_VERSION));"
       }
     ],
@@ -187,7 +187,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "y: p.value === 0 ? zero - MIN_LINE : yAt(p.value)",
+        "find": "y: Math.min(yAt(p.value), zero - MIN_LINE)",
         "replace": "y: yAt(p.value)"
       }
     ],

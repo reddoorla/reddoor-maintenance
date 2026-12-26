@@ -200,8 +200,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "        dots.push({ series: si, broken: s.broken, ...only });",
-        "replace": ""
+        "find": "        marks.push({ series: si, broken: s.broken, d: null, dots: [only] });",
+        "replace": "        marks.push({ series: si, broken: s.broken, d: null, dots: [] });"
       }
     ],
     "test": "cockpit/tests/overview/trends.ssr.test.ts",
