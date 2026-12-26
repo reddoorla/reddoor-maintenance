@@ -115,7 +115,7 @@ export function renderSiteDashboardHtml(
   alarm: SiteAlarmContext | null = null,
   operatorEmail: string | null = null,
 ): string {
-  const view = buildSiteView(site, reports, submissions, spam, now, alarm);
+  const view = buildSiteView(site, reports, submissions, spam, now, alarm, null);
   return documentOf(SitePage, { view }, `/s/${site.name}`, operatorEmail);
 }
 

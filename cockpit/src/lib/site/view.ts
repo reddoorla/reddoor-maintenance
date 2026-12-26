@@ -600,8 +600,9 @@ export function buildSiteView(
   siteAlarm: SiteAlarmContext | null,
   /** The stored `sites.slug` the page was addressed by. The action endpoints look the
    *  site up by it (`getSiteBySlug`), and a rename leaves it while the Name-derived slug
-   *  moves, so the URLs must use it (#1887). Absent only where no stored slug was read. */
-  storedSlug?: string,
+   *  moves, so the URLs must use it (#1887). Null only where no stored slug was read;
+   *  the URLs then fall back to the slug of the name. */
+  storedSlug: string | null,
 ): SiteView {
   const allScoresNull =
     site.pScore === null && site.rScore === null && site.bpScore === null && site.seoScore === null;

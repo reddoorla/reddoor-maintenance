@@ -712,7 +712,7 @@ describe("no emoji in any rendered page", () => {
 
   it("/s/:slug, every site case", () => {
     for (const [, i] of SITE_CASES) {
-      const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+      const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
       expect(glyphs(canonical(renderPage(SitePage, { data: { view } })))).toEqual([]);
     }
   });
@@ -948,7 +948,7 @@ describe("a Broken item renders a red chip on the pages", () => {
   // survived. The fixtures now carry a real Broken item (an uptime fail).
   it("/s/:slug: the Broken item is a red chip and the critical vulnerability is not", () => {
     const [, i] = SITE_CASES.find(([n]) => n.startsWith("alarm: attention items"))!;
-    const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+    const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
     const html = renderPage(SitePage, { data: { view } });
     expect(html).toMatch(/<span class="chip broken">(?:\s|<!--[^>]*-->)*Site down/);
     expect(html).toMatch(/<span class="chip">(?:\s|<!--[^>]*-->)*Critical vuln/);

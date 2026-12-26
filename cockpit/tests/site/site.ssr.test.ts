@@ -18,7 +18,7 @@ import { CASES, input, pending, siteRow, type SiteInput } from "./fixtures.js";
  * snapshots are keyed on them.
  */
 function rendered(i: SiteInput): string[] {
-  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
   return canonical(renderPage(Page, { data: { view } }));
 }
 

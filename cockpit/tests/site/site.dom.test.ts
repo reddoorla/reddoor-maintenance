@@ -33,7 +33,7 @@ function json(body: unknown, status = 200): Response {
 /** Mount the page with its load data as the client receives it: serialized and
  *  parsed. JSON is stricter than SvelteKit's devalue, so this proves both. */
 function render(i: SiteInput): HTMLElement {
-  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
   const wire = JSON.parse(JSON.stringify(view)) as SiteView;
   expect(wire).toEqual(view);
   app = mount(Page, { target, props: { data: { view: wire } } });

@@ -132,7 +132,7 @@ describe("/s/:slug — the site's checklist", () => {
   const sitePage = (site: typeof GAPS) => {
     const alarm = buildSiteAlarmContext(site, [], BASE, NOW);
     return renderPage(SitePage, {
-      data: { view: buildSiteView(site, [], [], null, NOW, alarm) },
+      data: { view: buildSiteView(site, [], [], null, NOW, alarm, null) },
     });
   };
 
@@ -163,7 +163,7 @@ describe("the onboarding score never says complete beside an open gap", () => {
   it("on /s/:slug, a full score with a gap points at the checklist", () => {
     const alarm = buildSiteAlarmContext(GIT_ONLY, [], BASE, NOW);
     const html = renderPage(SitePage, {
-      data: { view: buildSiteView(GIT_ONLY, [], [], null, NOW, alarm) },
+      data: { view: buildSiteView(GIT_ONLY, [], [], null, NOW, alarm, null) },
     });
     expect(html).toMatch(
       /Setup 6\/6 — (<!--[^>]*-->)*<span class="setup-missing">1 roster gap open, below<\/span>/,
@@ -174,7 +174,7 @@ describe("the onboarding score never says complete beside an open gap", () => {
   it("on /s/:slug, a full score with no gap still says complete (the positive control)", () => {
     const alarm = buildSiteAlarmContext(CLEAN, [], BASE, NOW);
     const html = renderPage(SitePage, {
-      data: { view: buildSiteView(CLEAN, [], [], null, NOW, alarm) },
+      data: { view: buildSiteView(CLEAN, [], [], null, NOW, alarm, null) },
     });
     expect(html).toContain('<span class="setup-ok">complete</span>');
   });
@@ -187,7 +187,7 @@ describe("the onboarding score never says complete beside an open gap", () => {
   it("on /s/:slug, the gaps still show when the site's alarm data failed to load", () => {
     // page-data passes a null alarm when building it threw; the gaps come from the row.
     const html = renderPage(SitePage, {
-      data: { view: buildSiteView(GIT_ONLY, [], [], null, NOW, null) },
+      data: { view: buildSiteView(GIT_ONLY, [], [], null, NOW, null, null) },
     });
     expect(html).toContain("Git repo not recorded");
     expect(html).not.toContain('class="setup-ok"');
@@ -203,7 +203,7 @@ describe("the onboarding score never says complete beside an open gap", () => {
     });
     const alarm = buildSiteAlarmContext(both, [], BASE, NOW);
     const html = renderPage(SitePage, {
-      data: { view: buildSiteView(both, [], [], null, NOW, alarm) },
+      data: { view: buildSiteView(both, [], [], null, NOW, alarm, null) },
     });
     expect(html).toMatch(/<span class="setup-missing">Missing: GA4 property/);
     expect(html).toContain("Git repo not recorded");

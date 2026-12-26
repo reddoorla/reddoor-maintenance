@@ -438,7 +438,7 @@ for (const [label, now] of [
         // Not vacuous: the busiest site has leads on both paths to agree on (#2296).
         if (site === "acme") expect(loaded.leads?.allTime).toBeGreaterThan(0);
         const view = (d: typeof loaded) =>
-          buildSiteView(d.site, d.reports, d.submissions, d.spamTotals, now, d.alarm);
+          buildSiteView(d.site, d.reports, d.submissions, d.spamTotals, now, d.alarm, null);
         expect(view(derived)).toEqual(view(loaded));
       });
     }
