@@ -1,0 +1,301 @@
+[
+  {
+    "id": "2221-any-cross-month",
+    "why": "a send or a Testing push carries the draft into another month",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "if (!dueFromReportDay(site, reports, type, next)) continue;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2221-no-cross-month",
+    "why": "an edited report day no longer moves the draft",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "if (!dueFromReportDay(site, reports, type, next)) continue;",
+        "replace": "continue;"
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2221-taken-month",
+    "why": "a draft moves into a month that already has a report",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "findExistingForPeriod(reports, site.id, type, period) !== undefined ||",
+        "replace": ""
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2221-two-into-one",
+    "why": "two drafts move into the same month",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "plan.some((p) => p.site.id === site.id && p.to.startsWith(period))",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2221-second-draft",
+    "why": "a move to an earlier month drafts a second report",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "r.period !== period,",
+        "replace": "r.period < period,"
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2221-period-kept",
+    "why": "the draft keeps its old month",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "      period: move.to.slice(0, 7),\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/redate-report.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2224-again",
+    "why": "an approval given again is taken back every night",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "if (row.approvedToSend && earlier === by) {",
+        "replace": "if (false) {"
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2224-any-move",
+    "why": "an approval stands against a different move",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "if (row.approvedToSend && earlier === by) {",
+        "replace": "if (row.approvedToSend && earlier !== null) {"
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2229-clock",
+    "why": "the row is moved on its own due date",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "if (!heldUntilDue(row, deps.redate.now())) {",
+        "replace": "if (!heldUntilDue(row, today)) {"
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2229-take-back-date",
+    "why": "the take-back lands on a row moved meanwhile",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "if (dueOn !== undefined) q = q.where(\"due_on\", \"=\", dueOn);",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/redate-report.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2229-store-date",
+    "why": "the store lands on a row moved meanwhile",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "    .where(\"due_on\", \"=\", move.from)\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/redate-report.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2230-marked-row-line",
+    "why": "a marked row's refusal names the wrong cause",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "const also = ours\n",
+        "replace": "const also = ours && took\n"
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2230-unmarked-store",
+    "why": "an unmarked row's store lands over another run's take-back",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "        eb(\"unapproved_by\", \"not like\", REDATED_BY_LIKE),",
+        "replace": "        eb(\"unapproved_by\", \"is not\", null),"
+      }
+    ],
+    "test": "tests/db/redate-report.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2230-flap",
+    "why": "a move's ask that flapped with its row is news",
+    "edits": [
+      {
+        "file": "src/alerts/digest-send.ts",
+        "find": "return log.sent[key.slice(0, at)]?.gone !== was.gone;",
+        "replace": "return true;"
+      }
+    ],
+    "test": "tests/alerts/digest-send.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2230-moved-away",
+    "why": "a move away and back is not news",
+    "edits": [
+      {
+        "file": "src/alerts/digest-send.ts",
+        "find": "return log.sent[key.slice(0, at)]?.gone !== was.gone;",
+        "replace": "return false;"
+      }
+    ],
+    "test": "tests/alerts/digest-send.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2226-blank-day",
+    "why": "a blank report day chases today",
+    "edits": [
+      {
+        "file": "src/reports/due.ts",
+        "find": "(type === \"Maintenance\" ? site.maintenanceDay : site.testingDay) || null",
+        "replace": "(type === \"Maintenance\" ? site.maintenanceDay : site.testingDay) ?? null"
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2226-schedule-lag",
+    "why": "the next-due dates are written from the old Testing date",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "  row.dueOn = to;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2226-remark",
+    "why": "an unfinished second move leaves the first one's mark",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "(await deps.redate.remark(row.id, from, earlier, by))",
+        "replace": "true"
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2226-remark-guard",
+    "why": "the mark is rewritten on a row moved meanwhile",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "    .where(\"due_on\", \"=\", dueOn)\n    .where(\"approved_to_send\", \"=\", 0)\n",
+        "replace": "    .where(\"approved_to_send\", \"=\", 0)\n"
+      }
+    ],
+    "test": "tests/db/redate-report.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2226-regex-end",
+    "why": "a mark with text after it is read as a move",
+    "edits": [
+      {
+        "file": "src/reports/report-row.ts",
+        "find": "\\d{1,2})$/u",
+        "replace": "\\d{1,2})/u"
+      }
+    ],
+    "test": "tests/reports/report-row.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2228-regex-start",
+    "why": "a mark with text before it is read as a move",
+    "edits": [
+      {
+        "file": "src/reports/report-row.ts",
+        "find": "/^nightly: due date moved",
+        "replace": "/nightly: due date moved"
+      }
+    ],
+    "test": "tests/reports/report-row.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2228-unpadded",
+    "why": "a hand-typed date's mark is not read",
+    "edits": [
+      {
+        "file": "src/reports/report-row.ts",
+        "find": "moved (\\d{4}-\\d{1,2}-\\d{1,2})",
+        "replace": "moved (\\d{4}-\\d{2}-\\d{2})"
+      }
+    ],
+    "test": "tests/reports/report-row.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2228-age",
+    "why": "the age counts from the first draft",
+    "edits": [
+      {
+        "file": "src/reports/digest.ts",
+        "find": "sendLog.readySince, dayKey, backOn)",
+        "replace": "sendLog.readySince, dayKey)"
+      }
+    ],
+    "test": "tests/reports/digest-run.test.ts",
+    "expect": "red"
+  }
+]

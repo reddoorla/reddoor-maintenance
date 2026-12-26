@@ -148,6 +148,14 @@ describe("day sequences (P1-20 review round 2)", () => {
     expect(replay([there, back, there, there])).toEqual(["first", "added", "added", "skip"]);
   });
 
+  it("a due-date move's ask that left with its row for one run is a flap, not news (#2230)", () => {
+    const moved = [
+      line("ready:r1", 1, ["moved:2026-06-01→2026-06-02@2026-09-19T06:10:00.000Z"]),
+      line("other"),
+    ];
+    expect(replay([moved, [line("other")], moved])).toEqual(["first", "skip", "skip"]);
+  });
+
   it("a fixed ask part that comes back after two runs is news; after one it is not", () => {
     const withAsk = [line("p", 1, ["set Report recipients (To)"])];
     const without = [line("p", 1, ["add a Header image"])];
@@ -255,6 +263,14 @@ describe("ages", () => {
         "2026-09-29",
       ),
     ).toEqual({ "ready:a": "2026-09-18", "ready:b": "2026-09-29" });
+  });
+
+  it("counts from the day the approval came back, when that is later (#2228)", () => {
+    const since = (back: string) =>
+      nextReadySince(["ready:a"], { "ready:a": "2026-09-18" }, "2026-09-29", { "ready:a": back });
+    expect(since("2026-09-27")).toEqual({ "ready:a": "2026-09-27" });
+    expect(since("2026-09-10")).toEqual({ "ready:a": "2026-09-18" });
+    expect(since("2026-10-02")).toEqual({ "ready:a": "2026-09-18" });
   });
 });
 

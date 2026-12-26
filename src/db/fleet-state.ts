@@ -999,14 +999,16 @@ export async function approveUnattended(
  *  unsent, unwithdrawn and unclaimed, so a send that has started wins and this
  *  matches nothing. Clears the approval and the send-anyway flag with it (a later plain
  *  approve must not inherit a health-gate bypass); the override's reason, by and
- *  at stay as its record. Returns whether a row matched. */
+ *  at stay as its record. With `dueOn`, the nightly's take-back (#2229), the row must
+ *  also still have that due date. Returns whether a row matched. */
 export async function unapproveReportIfUnsent(
   db: Db,
   reportId: string,
   at: Date,
   by: string,
+  dueOn?: string,
 ): Promise<boolean> {
-  const res = await db
+  let q = db
     .updateTable("reports")
     .set({
       approved_to_send: 0,
@@ -1020,63 +1022,89 @@ export async function unapproveReportIfUnsent(
     .where("approved_to_send", "=", 1)
     .where("sent_at", "is", null)
     .where("withdrawn_at", "is", null)
-    .where("send_started_at", "is", null)
+    .where("send_started_at", "is", null);
+  if (dueOn !== undefined) q = q.where("due_on", "=", dueOn);
+  const res = await q.executeTakeFirst();
+  return res.numUpdatedRows > 0n;
+}
+
+/** #2157: the nightly's take-back mark for one move (`redatedBy` in
+ *  src/reports/report-row.ts), and whether this run wrote it. {@link storeRedatedBody}
+ *  reads both. */
+export type RedatedMark = { by: string; ours: boolean };
+
+/** #2226: a row the nightly already took back moves again before the operator
+ *  approves it, so its mark names the new move from here on, whether or not the
+ *  re-render that follows works. `unapproved_at` stays: the approval came back then.
+ *  Conditioned on the mark it read and on the row still waiting, unapproved, on the
+ *  date it moves from. Returns whether a row matched. */
+export async function remarkRedatedReport(
+  db: Db,
+  reportId: string,
+  dueOn: string,
+  was: string,
+  now: string,
+): Promise<boolean> {
+  const res = await db
+    .updateTable("reports")
+    .set({ unapproved_by: now })
+    .where("id", "=", reportId)
+    .where("unapproved_by", "=", was)
+    .where("due_on", "=", dueOn)
+    .where("approved_to_send", "=", 0)
+    .where("sent_at", "is", null)
+    .where("withdrawn_at", "is", null)
     .executeTakeFirst();
   return res.numUpdatedRows > 0n;
 }
 
-/** #2157: how {@link storeRedatedBody} treats the nightly's take-back marker. */
-export type RedatedMarker = { was: string; now: string } | { nightlyOnly: true; now: string };
-
-/** #2157: the nightly's re-date, in one write: the re-rendered body and the
- *  cycle's new due date land together, conditioned on the row being
- *  draft-ready, unapproved, unsent, unwithdrawn and unclaimed. An approval
- *  given while the body rendered keeps its date and body (the write matches
- *  nothing), and a run killed before this write leaves the date and body as
- *  they were, so the next nightly sees the move again.
+/** #2157: the nightly's re-date, in one write: the re-rendered body, the cycle's
+ *  new due date and its period land together, conditioned on the row being
+ *  draft-ready, unapproved, unsent, unwithdrawn, unclaimed and still due on
+ *  `move.from`. An approval given while the body rendered keeps its date and body
+ *  (the write matches nothing), and a run killed before this write leaves the date
+ *  and body as they were, so the next nightly sees the move again.
  *
- *  `marker`, when given, rewrites the row's nightly take-back marker
- *  (`unapproved_by`, `redatedBy` in src/reports/report-row.ts) to name this move, and the write is
- *  then also conditioned on the marker still reading `was`: an approve and
- *  unapprove by the operator meanwhile replaces it, and the row is left alone.
- *
- *  `{ nightlyOnly: true, now }` is for a run whose own unapprove matched
- *  nothing, so it cannot know the marker. It leaves the marker as it is, and
- *  the write is refused when the marker is the nightly's for a move other than
- *  `now`: another run took the approval back for that move, and the move is
- *  that run's (the next nightly re-plans it while the row is held). The
- *  operator's own marker, or none, does not refuse it.
- *  Returns whether a row matched. */
+ *  The mark is never written here, only checked. Where this run wrote it
+ *  (`mark.ours`), it must still read so: an approve and unapprove by the operator
+ *  meanwhile replaces it, and the row is left alone. Otherwise the write is refused
+ *  only when the mark is the nightly's for another move: another run took the
+ *  approval back for that move, and the move is that run's (the next nightly
+ *  re-plans it while the row is held). The operator's own mark, or none, does not
+ *  refuse it. Returns whether a row matched. */
 export async function storeRedatedBody(
   db: Db,
   reportId: string,
-  dueOn: string,
+  move: { from: string; to: string },
   html: string,
-  marker: RedatedMarker | null = null,
+  mark: RedatedMark,
   previewHeader: Uint8Array | null = null,
 ): Promise<boolean> {
-  const mark = marker !== null && "was" in marker ? { unapproved_by: marker.now } : {};
-  let q = db
+  const res = await db
     .updateTable("reports")
-    .set({ rendered_html: html, preview_header: previewHeader, due_on: dueOn, ...mark })
+    .set({
+      rendered_html: html,
+      preview_header: previewHeader,
+      due_on: move.to,
+      period: move.to.slice(0, 7),
+    })
     .where("id", "=", reportId)
+    .where("due_on", "=", move.from)
     .where("draft_ready", "=", 1)
     .where("approved_to_send", "=", 0)
     .where("sent_at", "is", null)
     .where("withdrawn_at", "is", null)
-    .where("send_started_at", "is", null);
-  if (marker && "was" in marker) q = q.where("unapproved_by", "=", marker.was);
-  else if (marker) {
-    const now = marker.now;
-    q = q.where((eb) =>
-      eb.or([
+    .where("send_started_at", "is", null)
+    .where((eb) => {
+      const same = eb("unapproved_by", "=", mark.by);
+      if (mark.ours) return same;
+      return eb.or([
+        same,
         eb("unapproved_by", "is", null),
         eb("unapproved_by", "not like", REDATED_BY_LIKE),
-        eb("unapproved_by", "=", now),
-      ]),
-    );
-  }
-  const res = await q.executeTakeFirst();
+      ]);
+    })
+    .executeTakeFirst();
   return res.numUpdatedRows > 0n;
 }
 

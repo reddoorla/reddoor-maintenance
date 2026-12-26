@@ -30,7 +30,7 @@ import { draftDueReports, findExistingForPeriod } from "../../src/cli/commands/r
 import { makeFakeReportWriter } from "../reports/_helpers/fake-report-writer.js";
 import { reportRowsFrom, type RawRow } from "../_helpers/raw-rows.js";
 import type { WebsiteRow } from "../../src/fleet/site-row.js";
-import type { RedatedMarker } from "../../src/db/fleet-state.js";
+import type { RedatedMark } from "../../src/db/fleet-state.js";
 
 /** The fleet, as the batch reads it from Turso (#646 step 4). Set per case. */
 let rosterRows: WebsiteRow[] = [];
@@ -51,11 +51,14 @@ function dueDeps(reports: RawRow[] = [], over: Record<string, unknown> = {}) {
  *  (false = its write matched nothing: a send, claim or withdraw won, he
  *  unapproved it himself, or another run took it back first); `rerender`
  *  answers `status` and `stored` (false = the conditioned write matched
- *  nothing). `ats` records each take-back's time.
+ *  nothing). `remarked` false = the mark changed first. `ats` records each
+ *  take-back's time; `now` is the clock read before each row.
  *  `unapproveThrows` / `rerenderThrows` make that call throw the value given. */
 function fakeRedate(
   opts: {
     took?: boolean;
+    remarked?: boolean;
+    now?: Date;
     status?: string;
     stored?: boolean;
     unapproveThrows?: unknown;
@@ -64,22 +67,27 @@ function fakeRedate(
 ) {
   const calls: string[] = [];
   const unapproves: Array<{ id: string; by: string }> = [];
-  const markers: Array<RedatedMarker | null> = [];
+  const markers: RedatedMark[] = [];
   const ats: Date[] = [];
   return {
     calls,
     unapproves,
     markers,
     ats,
-    unapprove: async (id: string, at: Date, by: string) => {
-      calls.push(`unapprove ${id}`);
+    now: () => opts.now ?? TODAY,
+    remark: async (id: string, dueOn: string, was: string, now: string) => {
+      calls.push(`remark ${id} on ${dueOn}: ${was} => ${now}`);
+      return opts.remarked ?? true;
+    },
+    unapprove: async (id: string, at: Date, by: string, dueOn: string) => {
+      calls.push(`unapprove ${id} on ${dueOn}`);
       ats.push(at);
       unapproves.push({ id, by });
       if (opts.unapproveThrows !== undefined) throw opts.unapproveThrows;
       return opts.took ?? true;
     },
-    rerender: async (id: string, dueOn: string, marker: RedatedMarker | null) => {
-      calls.push(`rerender ${id} ${dueOn}`);
+    rerender: async (id: string, move: { from: string; to: string }, marker: RedatedMark) => {
+      calls.push(`rerender ${id} ${move.from} to ${move.to}`);
       markers.push(marker);
       if (opts.rerenderThrows !== undefined) throw opts.rerenderThrows;
       return { status: opts.status ?? "rendered", stored: opts.stored ?? true };
@@ -858,7 +866,10 @@ describe("draftDueReports — P1-117 early drafts", () => {
     const { res, calls, unapproves, patches } = await redateRun({ maintenanceDay: "2026-05-02" }, [
       readyRow(),
     ]);
-    expect(calls).toEqual(["unapprove rec_drafted", "rerender rec_drafted 2026-06-02"]);
+    expect(calls).toEqual([
+      "unapprove rec_drafted on 2026-06-01",
+      "rerender rec_drafted 2026-06-01 to 2026-06-02",
+    ]);
     expect(unapproves).toEqual([
       { id: "rec_drafted", by: "nightly: due date moved 2026-06-01 → 2026-06-02" },
     ]);
@@ -889,7 +900,7 @@ describe("draftDueReports — P1-117 early drafts", () => {
     const { res, calls } = await redateRun({ maintenanceDay: "2026-05-02" }, [
       readyRow(unapproved),
     ]);
-    expect(calls).toEqual(["rerender rec_drafted 2026-06-02"]);
+    expect(calls).toEqual(["rerender rec_drafted 2026-06-01 to 2026-06-02"]);
     expect(res.output).toContain(`• ${MOVED} — preview re-rendered`);
     expect(res.code).toBe(0);
   });
@@ -900,7 +911,10 @@ describe("draftDueReports — P1-117 early drafts", () => {
       { maintenanceFreq: "None", testingFreq: "Quarterly", testingDay: "2026-03-03" },
       [readyRow({ "Report type": "Testing" })],
     );
-    expect(calls).toEqual(["unapprove rec_drafted", "rerender rec_drafted 2026-06-03"]);
+    expect(calls).toEqual([
+      "unapprove rec_drafted on 2026-06-01",
+      "rerender rec_drafted 2026-06-01 to 2026-06-03",
+    ]);
     expect(res.output).toContain(
       "• due date 2026-06-01 → 2026-06-03: Acme Co Testing — approval taken back, preview re-rendered; approve again",
     );
@@ -909,7 +923,10 @@ describe("draftDueReports — P1-117 early drafts", () => {
   it("catches a move weeks out, past the 7-day draft window", async () => {
     // Anchor 05-20 → due 06-20, same period, nothing due tonight.
     const { res, calls } = await redateRun({ maintenanceDay: "2026-05-20" }, [readyRow()]);
-    expect(calls).toEqual(["unapprove rec_drafted", "rerender rec_drafted 2026-06-20"]);
+    expect(calls).toEqual([
+      "unapprove rec_drafted on 2026-06-01",
+      "rerender rec_drafted 2026-06-01 to 2026-06-20",
+    ]);
     expect(res.output).toBe(
       "• due date 2026-06-01 → 2026-06-20: Acme Co Maintenance — approval taken back, preview re-rendered; approve again\nNo reports due.",
     );
@@ -931,10 +948,107 @@ describe("draftDueReports — P1-117 early drafts", () => {
     expect(calls).toEqual([]);
   });
 
-  it("leaves a move into another period alone (not covered by #2157)", async () => {
-    // Anchor 06-05 → due 07-05, period 2026-07.
-    const { calls } = await redateRun({ maintenanceDay: "2026-06-05" }, [readyRow()]);
+  // #2221 (the operator, 2026-12-26): the same draft takes the new date and month.
+  it.each([
+    ["a later", "2026-06-05", "2026-07-05"],
+    ["an earlier", "2026-04-29", "2026-05-29"],
+  ])(
+    "an edited report day moves the held draft into %s month, and drafts no second report",
+    async (_name, maintenanceDay, to) => {
+      const { res, calls } = await redateRun({ maintenanceDay }, [readyRow()]);
+      expect(calls).toEqual([
+        "unapprove rec_drafted on 2026-06-01",
+        `rerender rec_drafted 2026-06-01 to ${to}`,
+      ]);
+      expect(res.output).toContain(
+        `• due date 2026-06-01 → ${to}: Acme Co Maintenance — approval taken back, preview re-rendered; approve again`,
+      );
+      expect(draftReportForSite).not.toHaveBeenCalled();
+    },
+  );
+
+  it("leaves the draft alone, and says so, when the site already has a report for the new month (#2221)", async () => {
+    const july: RawRow = {
+      id: "rec_july",
+      fields: { Site: ["rec_site_acme"], "Report type": "Maintenance", Period: "2026-07" },
+    };
+    const { res, calls } = await redateRun({ maintenanceDay: "2026-06-05" }, [readyRow(), july]);
     expect(calls).toEqual([]);
+    expect(res.output).toContain(
+      "• due date 2026-06-01 → 2026-07-05: Acme Co Maintenance — left as it is: the site already has a 2026-07 report",
+    );
+    expect(res.code).toBe(0);
+  });
+
+  it("moves only one of two held drafts into the same new month (#2221)", async () => {
+    const other: RawRow = {
+      id: "rec_other",
+      fields: { ...readyRow().fields, Period: "2026-05", "Due on": "2026-05-31" },
+    };
+    const { res, calls } = await redateRun({ maintenanceDay: "2026-06-05" }, [readyRow(), other]);
+    expect(calls.filter((c) => c.startsWith("rerender"))).toEqual([
+      "rerender rec_drafted 2026-06-01 to 2026-07-05",
+    ]);
+    expect(res.output).toContain("due date 2026-05-31 → 2026-07-05: Acme Co Maintenance — left");
+  });
+
+  it("a send mid-cycle that puts the cycle in another month does not carry the draft there (#2221)", async () => {
+    // Quarterly from 03-01 → due 06-01; a report sent by hand on 05-05 makes it 08-05.
+    const sent: RawRow = {
+      id: "rec_sent",
+      fields: { ...readyRow().fields, Period: "2026-05", "Sent at": "2026-05-05T17:00:00Z" },
+    };
+    const { calls } = await redateRun(
+      { maintenanceDay: "2026-03-01", maintenanceFreq: "Quarterly" },
+      [readyRow(), sent],
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("a Testing report that pushes Maintenance into another month does not carry the draft there (#2221)", async () => {
+    const testing: RawRow = {
+      id: "rec_testing",
+      fields: {
+        ...readyRow().fields,
+        "Report type": "Testing",
+        Period: "2026-05",
+        "Sent at": "2026-05-20T17:00:00Z",
+      },
+    };
+    const { res, calls } = await redateRun({ maintenanceDay: "2026-05-01" }, [readyRow(), testing]);
+    expect(calls).toEqual([]);
+    expect(res.output).not.toContain("left as it is");
+  });
+
+  it("a blank report day is no report day: the row is not chased to today (#2226)", async () => {
+    const { calls } = await redateRun({ maintenanceDay: "" }, [
+      readyRow({ Period: "2026-05", "Due on": "2026-05-29" }),
+    ]);
+    expect(calls).toEqual([]);
+  });
+
+  it("writes Maintenance's next date from the Testing date moved in the same run (#2226)", async () => {
+    // Testing moves 06-01 → 06-25. Maintenance is monthly from 05-01, due 06-01: covered by
+    // Testing, it falls a cycle after the later of the two.
+    rosterRows = [
+      siteRow({
+        maintenanceDay: "2026-05-01",
+        testingFreq: "Quarterly",
+        testingDay: "2026-03-25",
+      }),
+    ];
+    const writes: Array<Record<string, unknown>> = [];
+    await draftDueReports(
+      TODAY,
+      dueDeps([readyRow({ "Report type": "Testing" })], {
+        scheduleMirror: async (_id: string, fields: Record<string, unknown>) => {
+          writes.push(fields);
+          return true;
+        },
+      }),
+    );
+    expect(writes).toHaveLength(1);
+    expect(JSON.stringify(writes[0])).toContain("2026-07-25");
   });
 
   it("leaves a held row alone when its cycle has not moved", async () => {
@@ -996,7 +1110,10 @@ describe("draftDueReports — P1-117 early drafts", () => {
         },
       },
     ]);
-    expect(calls).toEqual(["unapprove rec_drafted", "rerender rec_drafted 2026-06-05"]);
+    expect(calls).toEqual([
+      "unapprove rec_drafted on 2026-06-01",
+      "rerender rec_drafted 2026-06-01 to 2026-06-05",
+    ]);
   });
 
   it("fails the run when a re-date fails on a night with nothing due", async () => {
@@ -1014,7 +1131,7 @@ describe("draftDueReports — P1-117 early drafts", () => {
   it("marks the take-back with this move, and checks the mark it wrote", async () => {
     const { markers } = await redateRun({ maintenanceDay: "2026-05-02" }, [readyRow()]);
     const by = "nightly: due date moved 2026-06-01 → 2026-06-02";
-    expect(markers).toEqual([{ was: by, now: by }]);
+    expect(markers).toEqual([{ by, ours: true }]);
   });
 
   it("rewrites an earlier nightly take-back's mark when the row moves again before he approves it", async () => {
@@ -1025,20 +1142,92 @@ describe("draftDueReports — P1-117 early drafts", () => {
         "Unapproved by": "nightly: due date moved 2026-05-30 → 2026-06-01",
       }),
     ]);
-    expect(calls).toEqual(["rerender rec_drafted 2026-06-02"]);
-    expect(markers).toEqual([
-      {
-        was: "nightly: due date moved 2026-05-30 → 2026-06-01",
-        now: "nightly: due date moved 2026-06-01 → 2026-06-02",
-      },
+    // The mark moves on before the render, so a render that fails does not leave the
+    // digest naming the earlier move as the one that finished (#2226).
+    const now = "nightly: due date moved 2026-06-01 → 2026-06-02";
+    expect(calls).toEqual([
+      `remark rec_drafted on 2026-06-01: nightly: due date moved 2026-05-30 → 2026-06-01 => ${now}`,
+      "rerender rec_drafted 2026-06-01 to 2026-06-02",
+    ]);
+    expect(markers).toEqual([{ by: now, ours: true }]);
+  });
+
+  it("retries an unfinished move without rewriting the mark it already has", async () => {
+    const by = "nightly: due date moved 2026-06-01 → 2026-06-02";
+    const { calls, markers } = await redateRun({ maintenanceDay: "2026-05-02" }, [
+      readyRow({ ...unapproved, "Unapproved by": by }),
+    ]);
+    expect(calls).toEqual(["rerender rec_drafted 2026-06-01 to 2026-06-02"]);
+    expect(markers).toEqual([{ by, ours: true }]);
+  });
+
+  it("a mark that changed before the rewrite leaves the store to decide", async () => {
+    const { markers } = await redateRun(
+      { maintenanceDay: "2026-05-02" },
+      [
+        readyRow({
+          ...unapproved,
+          "Unapproved by": "nightly: due date moved 2026-05-30 → 2026-06-01",
+        }),
+      ],
+      fakeRedate({ remarked: false }),
+    );
+    expect(markers[0]!.ours).toBe(false);
+  });
+
+  it("names every cause a marked row's store can be refused for, when this run took nothing back (#2230)", async () => {
+    const { res } = await redateRun(
+      { maintenanceDay: "2026-05-02" },
+      [
+        readyRow({
+          ...unapproved,
+          "Unapproved by": "nightly: due date moved 2026-05-30 → 2026-06-01",
+        }),
+      ],
+      fakeRedate({ stored: false }),
+    );
+    expect(res.output).toContain(
+      `⚠ ${MOVED} — not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, or approved and unapproved again, or another run re-dated it`,
+    );
+  });
+
+  it("an approval given again after the take-back stands: the report sends on its old date (#2224)", async () => {
+    const back = { "Unapproved by": "nightly: due date moved 2026-06-01 → 2026-06-02" };
+    const { res, calls } = await redateRun({ maintenanceDay: "2026-05-02" }, [readyRow(back)]);
+    expect(calls).toEqual([]);
+    expect(res.output).toContain(
+      `• ${MOVED} — left as it is: approved again after the nightly took the approval back for this move, so it sends on 2026-06-01`,
+    );
+    expect(res.code).toBe(0);
+  });
+
+  it("takes the approval back again for a different move (#2224: once per move)", async () => {
+    const back = { "Unapproved by": "nightly: due date moved 2026-06-01 → 2026-06-02" };
+    const { calls } = await redateRun({ maintenanceDay: "2026-05-03" }, [readyRow(back)]);
+    expect(calls).toEqual([
+      "unapprove rec_drafted on 2026-06-01",
+      "rerender rec_drafted 2026-06-01 to 2026-06-03",
     ]);
   });
 
-  it("leaves the operator's own take-back mark alone", async () => {
+  it("leaves a row whose due date came while the run worked: that is its send day (#2229)", async () => {
+    // 07:30Z on 06-01 is 12:30am Pacific on the row's own due date.
+    const { res, calls } = await redateRun(
+      { maintenanceDay: "2026-05-02" },
+      [readyRow()],
+      fakeRedate({ now: new Date("2026-06-01T07:30:00Z") }),
+    );
+    expect(calls).toEqual([]);
+    expect(res.output).toContain(`• ${MOVED} — left as it is: its due date came`);
+  });
+
+  it("never claims the operator's own take-back mark, so the store still refuses another run's move (#2230)", async () => {
     const { markers } = await redateRun({ maintenanceDay: "2026-05-02" }, [
       readyRow({ ...unapproved, "Unapproved by": "Reddoor" }),
     ]);
-    expect(markers).toEqual([null]);
+    expect(markers).toEqual([
+      { by: "nightly: due date moved 2026-06-01 → 2026-06-02", ours: false },
+    ]);
   });
 
   it("an unapprove that matches nothing still re-renders, and the conditioned write decides", async () => {
@@ -1051,9 +1240,12 @@ describe("draftDueReports — P1-117 early drafts", () => {
       [readyRow()],
       fakeRedate({ took: false }),
     );
-    expect(calls).toEqual(["unapprove rec_drafted", "rerender rec_drafted 2026-06-02"]);
+    expect(calls).toEqual([
+      "unapprove rec_drafted on 2026-06-01",
+      "rerender rec_drafted 2026-06-01 to 2026-06-02",
+    ]);
     expect(markers).toEqual([
-      { nightlyOnly: true, now: "nightly: due date moved 2026-06-01 → 2026-06-02" },
+      { by: "nightly: due date moved 2026-06-01 → 2026-06-02", ours: false },
     ]);
     expect(res.output).toContain(`• ${MOVED} — preview re-rendered`);
     expect(res.output).not.toContain("approval taken back");
@@ -1068,7 +1260,10 @@ describe("draftDueReports — P1-117 early drafts", () => {
       [readyRow()],
       fakeRedate({ stored: false }),
     );
-    expect(calls).toEqual(["unapprove rec_drafted", "rerender rec_drafted 2026-06-02"]);
+    expect(calls).toEqual([
+      "unapprove rec_drafted on 2026-06-01",
+      "rerender rec_drafted 2026-06-01 to 2026-06-02",
+    ]);
     expect(res.output).toContain(
       `⚠ ${MOVED} — approval taken back, but not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, or approved and unapproved again`,
     );
@@ -1092,10 +1287,9 @@ describe("draftDueReports — P1-117 early drafts", () => {
       fakeRedate({ took: false, stored: false }),
     );
     expect(res.output).toContain(
-      `⚠ ${MOVED} — not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, or another run took its approval back for another move`,
+      `⚠ ${MOVED} — not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, or another run took its approval back or re-dated it`,
     );
     expect(res.output).not.toContain("approved and unapproved again");
-    expect(res.output).not.toContain("re-dated it");
   });
 
   it("names only what can refuse a never-approved row's store", async () => {
@@ -1105,10 +1299,9 @@ describe("draftDueReports — P1-117 early drafts", () => {
       fakeRedate({ stored: false }),
     );
     expect(res.output).toContain(
-      `⚠ ${MOVED} — not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked`,
+      `⚠ ${MOVED} — not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, or another run took its approval back or re-dated it`,
     );
     expect(res.output).not.toContain("approved and unapproved again");
-    expect(res.output).not.toContain("another run");
   });
 
   it("an unreadable cycle on a night with nothing due still prints ✗ and fails the run", async () => {
@@ -1136,7 +1329,10 @@ describe("draftDueReports — P1-117 early drafts", () => {
       [readyRow()],
       fakeRedate({ status: "no-header" }),
     );
-    expect(calls).toEqual(["unapprove rec_drafted", "rerender rec_drafted 2026-06-02"]);
+    expect(calls).toEqual([
+      "unapprove rec_drafted on 2026-06-01",
+      "rerender rec_drafted 2026-06-01 to 2026-06-02",
+    ]);
     expect(res.output).toContain(
       `✗ ${MOVED} — approval taken back, but preview not re-rendered (no-header); its date and preview are unchanged; the next nightly tries again only while it is still held (before 2026-06-01)`,
     );
@@ -1181,7 +1377,10 @@ describe("draftDueReports — P1-117 early drafts", () => {
     vi.mocked(draftReportForSite).mockClear();
     const b = await redateRun(site, [maint, testing]);
     for (const run of [a, b]) {
-      expect(run.calls).toEqual(["unapprove rec_drafted", "rerender rec_drafted 2026-06-03"]);
+      expect(run.calls).toEqual([
+        "unapprove rec_drafted on 2026-06-01",
+        "rerender rec_drafted 2026-06-01 to 2026-06-03",
+      ]);
     }
     // And the draft loop drafted no Maintenance report beside them.
     expect(draftReportForSite).not.toHaveBeenCalled();

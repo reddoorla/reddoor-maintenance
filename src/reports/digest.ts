@@ -871,6 +871,7 @@ export async function runDigest(
 
     const readyForYourYes: ReadyItem[] = [];
     const readyKeys: string[] = [];
+    const backOn: Record<string, string> = {};
     // #2157: a ready row's move, as an ask on its line, so a take-back or a
     // later move is news to the send decision though the row's key is not. The
     // take-back's time is part of it: a second take-back for the same move
@@ -886,6 +887,7 @@ export async function runDigest(
       // somewhere usable instead of a 404.
       const slug = siteSlug(site.name);
       readyKeys.push(`ready:${r.id}`);
+      if (r.unapprovedAt !== null) backOn[`ready:${r.id}`] = r.unapprovedAt.slice(0, 10);
       // #2157: named while the row is on either end of the move the nightly
       // took its approval back for: on "to", the move finished; on "from", it
       // did not (the next nightly retries it while the row is still held). A
@@ -959,7 +961,7 @@ export async function runDigest(
       });
 
     const { log: sendLog, read: sendLogRead } = await readSendLogSafely(options);
-    const readySince = nextReadySince(readyKeys, sendLog.readySince, dayKey);
+    const readySince = nextReadySince(readyKeys, sendLog.readySince, dayKey, backOn);
     readyForYourYes.forEach((it, i) => {
       const since = readySince[readyKeys[i]!];
       if (since) it.ageDays = daysBetween(since, dayKey);
