@@ -61,10 +61,12 @@ export type PageCoverage = {
   modalCovered: boolean;
   /** Nothing was judged: the page did not load, or threw. */
   unreachable?: boolean;
-  /** The modal half was not judged: a trigger existed but the page never said it
-   *  had hydrated, so a click could not be told from a plain link; or the pass
-   *  ran out of time before reaching the page. */
-  unjudged?: "hydration" | "deadline";
+  /** Something on the page was not judged. `hydration`: a trigger existed but the
+   *  page never said it had hydrated, so a click could not be told from a plain
+   *  link. `modal`: a trigger was left unclicked for time, or a closed `<dialog>`
+   *  holds a form with no mount and no trigger opened it. `deadline`: the pass ran
+   *  out of time before reaching the page. */
+  unjudged?: "hydration" | "modal" | "deadline";
 };
 
 export type TurnstileCoverage = { pages: PageCoverage[] };
@@ -87,7 +89,9 @@ export function coverageSummary(coverage: TurnstileCoverage): string {
   const withForm = formPaths(coverage);
   const looked = coverage.pages.filter((p) => !p.unreachable && p.unjudged !== "deadline");
   const unreachable = coverage.pages.filter((p) => p.unreachable).map((p) => p.path);
-  const unjudged = coverage.pages.filter((p) => p.unjudged === "hydration").map((p) => p.path);
+  const unjudged = coverage.pages
+    .filter((p) => p.unjudged === "hydration" || p.unjudged === "modal")
+    .map((p) => p.path);
   const unreached = coverage.pages.filter((p) => p.unjudged === "deadline").map((p) => p.path);
   const caveats =
     (unreachable.length ? `; did not load: ${unreachable.join(", ")}` : "") +
@@ -106,6 +110,11 @@ const PAGE_TIMEOUT_MS = 45_000;
 /** How long a clicked trigger has to open its form. The modal opens on the click;
  *  this is headroom for a cold page, not an animation window. */
 const OPEN_TIMEOUT_MS = 5_000;
+const OPEN_POLL_MS = 50;
+/** How long into a page a further trigger may still be started. Each costs a
+ *  reload: a load, the hydration wait and OPEN_TIMEOUT_MS at the worst, 25 s,
+ *  which must end inside PAGE_TIMEOUT_MS or the page's verdict is lost with it. */
+const TRIGGER_BUDGET_MS = 18_000;
 /** The whole pass, so a slow gated site cannot eat the nightly's 30-minute step. */
 export const COVERAGE_BUDGET_MS = 180_000;
 
@@ -114,16 +123,21 @@ export const COVERAGE_BUDGET_MS = 180_000;
 // JSON.stringify interpolation, 2026-11-03). `turnstile-coverage.test.ts` holds
 // the literals and the constants in step.
 
+/** Inside a native `<dialog>` that is not open. Its form is judged when a trigger
+ *  opens it, because a component may mount the widget only then (#1903). */
+const IN_CLOSED = `((el) => el.closest('dialog:not([open])') !== null)`;
+
 /**
  * Whether every judged lead form inside `root` has its own mount: inside the form,
  * or inside the dialog that holds it. A hand-off form (its action ends `#inquire`,
- * or it holds a trigger) is judged by the modal it opens, and an exempt form is
- * not judged at all. Browser-side, so it is a string: this package does not
+ * or it holds a trigger) is judged by the modal it opens, a form in a closed
+ * `<dialog>` only when `closedToo` is set, and an exempt form not at all. Browser-side, so it is a string: this package does not
  * compile against the DOM lib.
  */
-export const JUDGE_FN = `(root) => {
+export const JUDGE_FN = `(root, closedToo) => {
   const forms = [...root.querySelectorAll('form:has(input[type="email"], input[name="email"])')].filter(
     (f) =>
+      (closedToo || f.closest('dialog:not([open])') === null) &&
       !f.hasAttribute('data-turnstile-exempt') &&
       !(f.getAttribute("action") || "").endsWith("#inquire") &&
       !f.querySelector("[data-inquire]"),
@@ -139,33 +153,68 @@ export const JUDGE_FN = `(root) => {
 export const SEEN_ATTR = "data-turnstile-coverage-seen";
 const DIALOGS = `[...document.querySelectorAll('[role="dialog"], dialog')]`;
 
-/** The page as loaded; also marks every dialog already present, so a popup that
- *  was there before the click is never mistaken for the one the click opened. */
+/** The first trigger for each distinct `data-inquire` value, a link without one
+ *  counting as unkeyed. The first trigger alone is not enough: its key may name a
+ *  modal this page does not have (#1903). */
+const TRIGGERS = `(() => {
+  const byKey = new Map();
+  for (const t of document.querySelectorAll('[data-inquire], a[href$="#inquire"]')) {
+    const key = t.getAttribute("data-inquire") || "";
+    if (!byKey.has(key)) byKey.set(key, t);
+  }
+  return [...byKey];
+})()`;
+
+/** The page as loaded; also marks every dialog already showing, so a popup that
+ *  was there before the click is never mistaken for the one the click opened, and
+ *  numbers each closed `<dialog>` whose form has no mount yet. */
 export const PAGE_STATE_EXPR = `(() => {
-  ${DIALOGS}.forEach((d) => d.setAttribute('data-turnstile-coverage-seen', ""));
-  const judged = (${JUDGE_FN})(document);
+  const judge = ${JUDGE_FN};
+  const inClosed = ${IN_CLOSED};
+  const closedGaps = [];
+  let closedCovered = false;
+  ${DIALOGS}.forEach((d, i) => {
+    if (!inClosed(d)) {
+      d.setAttribute('data-turnstile-coverage-seen', "");
+      return;
+    }
+    const j = judge(d, true);
+    if (!j.form) return;
+    if (j.covered) {
+      closedCovered = true;
+      return;
+    }
+    d.setAttribute('data-turnstile-coverage-closed', String(i));
+    closedGaps.push(String(i));
+  });
+  const judged = judge(document);
   return {
     pageForm: judged.form,
     pageCovered: judged.covered,
-    hasTrigger: document.querySelector('[data-inquire], a[href$="#inquire"]') !== null,
+    closedGaps,
+    closedCovered,
+    triggers: ${TRIGGERS}.map(([key]) => key),
   };
 })()`;
 
-/** Click the first inquiry trigger with a real click event, visible or not (the
- *  modal listens on `document` in the capture phase). */
-export const CLICK_TRIGGER_EXPR = `(() => {
-  const t = document.querySelector('[data-inquire], a[href$="#inquire"]');
+/** Click the trigger with this key with a real click event, visible or not (the modal
+ *  listens on `document` in the capture phase). A function of the key and not of a
+ *  position: a reloaded page may no longer have every trigger. */
+export const CLICK_TRIGGER_FN = `((key) => {
+  const t = new Map(${TRIGGERS}).get(key);
   if (!t) return false;
   t.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
   return true;
-})()`;
+})`;
 
 /** A dialog the click opened (unmarked) holding a lead form, judged; null while
- *  none has appeared. */
+ *  none has appeared. `opened` names the numbered closed dialogs among them. */
 export const DIALOG_STATE_EXPR = `(() => {
   const judge = ${JUDGE_FN};
+  const opened = [];
   let found = false;
   let covered = true;
+  // judge() skips a form in a dialog that is still closed.
   // Every new dialog with a lead form, not the first: a marked dialog the
   // framework re-created after marking carries no mark, and must not stand in
   // for the modal (a covered copy would hide its gap).
@@ -175,9 +224,11 @@ export const DIALOG_STATE_EXPR = `(() => {
     if (j.form) {
       found = true;
       covered = covered && j.covered;
+      const id = d.getAttribute('data-turnstile-coverage-closed');
+      if (id !== null) opened.push(id);
     }
   }
-  return found ? { modalCovered: covered } : null;
+  return found ? { modalCovered: covered, opened } : null;
 })()`;
 
 /** The slice of a Playwright Page this pass uses. */
@@ -189,11 +240,7 @@ type CoveragePage = {
   url: () => string;
   evaluate: <T>(expr: string) => Promise<T>;
   waitForLoadState: (state: "load", opts: { timeout: number }) => Promise<unknown>;
-  waitForFunction: (
-    expr: string | (() => boolean),
-    arg: unknown,
-    opts: { timeout: number },
-  ) => Promise<unknown>;
+  waitForFunction: (fn: () => boolean, arg: unknown, opts: { timeout: number }) => Promise<unknown>;
 };
 
 export type CoverageOpts = {
@@ -201,7 +248,49 @@ export type CoverageOpts = {
   openTimeoutMs?: number;
   /** Total budget for the pass (default COVERAGE_BUDGET_MS). */
   budgetMs?: number;
+  /** How long into a page a further trigger may be started (default TRIGGER_BUDGET_MS). */
+  triggerBudgetMs?: number;
 };
+
+type PageState = {
+  pageForm: boolean;
+  pageCovered: boolean;
+  closedGaps: string[];
+  /** A closed `<dialog>` has a lead form with its widget already in place. */
+  closedCovered: boolean;
+  triggers: string[];
+};
+type DialogState = { modalCovered: boolean; opened: string[] };
+
+/**
+ * The dialog a click opened, judged, or null when none did within `timeoutMs` or
+ * the click left the page. Polled from here and not by `waitForFunction`, which
+ * re-`eval`s a string predicate in the page: a CSP without 'unsafe-eval' (the
+ * starter's) refuses that, so a modal that opened late passed unjudged (#1943).
+ *
+ * A covered dialog is final at once. One with no widget is watched to the end of
+ * `timeoutMs`, since a component may mount its widget a moment after it opens, and
+ * calling it bare at first sight is an alarm nobody can mute (#2465 review).
+ */
+async function openedDialog(
+  page: CoveragePage,
+  path: string,
+  timeoutMs: number,
+): Promise<DialogState | null> {
+  const end = Date.now() + timeoutMs;
+  let last: DialogState | null = null;
+  for (;;) {
+    // A navigation destroys the context mid-evaluate; the path check below reads it.
+    const state = await page.evaluate<DialogState | null>(DIALOG_STATE_EXPR).catch(() => null);
+    // A trigger that navigated (a nav CTA on a page with no modal) opened the
+    // form of ANOTHER page; that page is judged on its own visit.
+    if (new URL(page.url()).pathname !== path) return null;
+    // Kept if the dialog then closes itself: it was seen.
+    last = state ?? last;
+    if (last?.modalCovered || Date.now() >= end) return last;
+    await new Promise((resolve) => setTimeout(resolve, OPEN_POLL_MS));
+  }
+}
 
 /** Load `url` and report what it carries. Never throws: a page that cannot be
  *  read is `unreachable`, which judges nothing. */
@@ -212,53 +301,60 @@ export async function inspectPage(
 ): Promise<PageCoverage> {
   const path = new URL(url).pathname;
   const none = { pageForm: false, pageCovered: true, modalForm: false, modalCovered: true };
-  // Set once the page itself was judged, so a throw after the click (a late
-  // navigation destroying the context) keeps that verdict instead of
-  // reporting the page as never loaded.
-  let judged: PageCoverage | undefined;
-  try {
+  const startedAt = Date.now();
+  /** Load the page, wait for it to hydrate, and read it; null when it did not load. */
+  const load = async () => {
     const resp = await page.goto(url, { waitUntil: "domcontentloaded", timeout: GOTO_TIMEOUT_MS });
-    if (!resp || !resp.ok()) return { path, ...none, unreachable: true };
+    if (!resp || !resp.ok()) return null;
     // A trigger clicked before hydration is a plain link to /contact, which would
     // read as "no form here": wait for the site to say it hydrated (capped).
     const hydration = await waitForHydration(page, {
       timeoutMs: opts.hydrationTimeoutMs ?? HYDRATION_TIMEOUT_MS,
     });
-    const own = await page.evaluate<{
-      pageForm: boolean;
-      pageCovered: boolean;
-      hasTrigger: boolean;
-    }>(PAGE_STATE_EXPR);
-    const result: PageCoverage = {
-      path,
-      ...none,
-      pageForm: own.pageForm,
-      pageCovered: own.pageCovered,
-    };
-    judged = result;
-    if (!own.hasTrigger) return result;
+    return { hydration, state: await page.evaluate<PageState>(PAGE_STATE_EXPR) };
+  };
+  // Set once the page itself was judged, so a throw after a click (a late
+  // navigation destroying the context) keeps what was judged instead of
+  // reporting the page as never loaded.
+  let result: PageCoverage | undefined;
+  try {
+    let loaded = await load();
+    if (!loaded) return { path, ...none, unreachable: true };
+    const { pageForm, pageCovered, closedGaps, closedCovered, triggers } = loaded.state;
+    result = { path, ...none, pageForm, pageCovered, modalForm: closedCovered };
+    const unopened = new Set(closedGaps);
 
-    const before = new URL(page.url()).pathname;
-    await page.evaluate<boolean>(CLICK_TRIGGER_EXPR);
-    const opened = await page
-      .waitForFunction(`${DIALOG_STATE_EXPR} !== null`, undefined, {
-        timeout: opts.openTimeoutMs ?? OPEN_TIMEOUT_MS,
-      })
-      .then(() => true)
-      .catch(() => false);
-    // A trigger that navigated (a nav CTA on a page with no modal) opened the
-    // form of ANOTHER page; that page is judged on its own visit.
-    const stayed = new URL(page.url()).pathname === before;
-    if (!opened || !stayed) {
-      // Unconfirmed hydration means the click may have been a plain link only
-      // because the listener was not attached yet: say so rather than pass it.
-      return hydration === "marker" ? result : { ...result, unjudged: "hydration" };
+    for (const [n, key] of triggers.entries()) {
+      if (n > 0) {
+        // Each further trigger gets a fresh page: an open modal covers the rest,
+        // and may answer the next click by doing nothing.
+        const spent = Date.now() - startedAt >= (opts.triggerBudgetMs ?? TRIGGER_BUDGET_MS);
+        loaded = spent ? null : await load();
+        if (!loaded) {
+          result.unjudged ??= "modal";
+          break;
+        }
+      }
+      const before = new URL(page.url()).pathname;
+      if (!(await page.evaluate<boolean>(`${CLICK_TRIGGER_FN}(${JSON.stringify(key)})`))) {
+        result.unjudged ??= "modal";
+        continue;
+      }
+      const dialog = await openedDialog(page, before, opts.openTimeoutMs ?? OPEN_TIMEOUT_MS);
+      if (dialog) {
+        result.modalForm = true;
+        result.modalCovered &&= dialog.modalCovered;
+        dialog.opened.forEach((id) => unopened.delete(id));
+      } else if (loaded.hydration !== "marker") {
+        // Unconfirmed hydration means the click may have been a plain link only
+        // because the listener was not attached yet: say so rather than pass it.
+        result.unjudged = "hydration";
+      }
     }
-    const dialog = await page.evaluate<{ modalCovered: boolean } | null>(DIALOG_STATE_EXPR);
-    if (!dialog) return result;
-    return { ...result, modalForm: true, modalCovered: dialog.modalCovered };
+    if (unopened.size > 0) result.unjudged ??= "modal";
+    return result;
   } catch {
-    return judged ? { ...judged, unjudged: "hydration" } : { path, ...none, unreachable: true };
+    return result ? { ...result, unjudged: "hydration" } : { path, ...none, unreachable: true };
   }
 }
 
