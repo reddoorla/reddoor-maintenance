@@ -151,6 +151,16 @@ describe("formatWriteSummary: the values a run may leave empty (#1716)", () => {
         summary: { accessibility: 0.95, "best-practices": 1, seo: 0.92 },
       }),
       result("domain", { resolved: false, certDaysRemaining: null, checkedAt: at }),
+      // #1797: a run that sampled nothing measured nothing; "fail" would mislead a reader.
+      result("browser", {
+        desktopOk: null,
+        mobileOk: null,
+        linksOk: null,
+        reachableOk: null,
+        titleMetaOk: null,
+        brokenLinks: 0,
+        checkedAt: at,
+      }),
       result("netlify-deploy", { state: null, deployedAt: null, logUrl: null, checkedAt: at }),
       result("function-health", { ok: false, prismic: "skipped", forms: null, checkedAt: at }),
       result("form-e2e", { ok: null, checkedAt: at, turnstileWidget: null }),
@@ -158,6 +168,7 @@ describe("formatWriteSummary: the values a run may leave empty (#1716)", () => {
     expect(formatWriteSummary(summary).split("\n").slice(1)).toEqual([
       "  lighthouse: P=n/a A=95 BP=100 SEO=92",
       "  domain: certificate unknown",
+      "  browser: desktop not measured, mobile not measured, links not measured, reachable not measured, title/meta not measured, 0 broken link(s)",
       "  netlify-deploy: no deploy",
       "  function-health: fail, cms n/a, turnstile n/a",
       "  form-e2e: n/a (no form), turnstile n/a",

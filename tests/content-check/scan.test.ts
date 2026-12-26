@@ -1561,3 +1561,38 @@ export function safeHref(url, fallback) {
     ).toEqual([]);
   });
 });
+
+describe("a TypeScript enum's values (#2233)", () => {
+  it("are judged by the member's name, as an object's are by its key", () => {
+    const members = `title: "Hello world there", "cta": "Book a visit", A: "(208) 724-4034", B: "in-progress"`;
+    const asObject = ts(`const E = { ${members} };`);
+    expect(asObject.map(([, text]) => text)).toEqual([
+      "Hello world there",
+      "Book a visit",
+      "(208) 724-4034",
+    ]);
+    expect(ts(`export enum E { ${members.replaceAll(":", " =")} }`)).toEqual(asObject);
+  });
+
+  it("used only as a fallback, or only declared, is no content", () => {
+    const use = "export const load = (doc) => ({ heading: doc.title || E.title });";
+    expect(ts(`enum E { title = "Hello world there" } ${use}`)).toEqual([]);
+    expect(ts(`const E = { title: "Hello world there" }; ${use}`)).toEqual([]);
+    expect(ts(`declare enum E { title = "Hello world there" }`)).toEqual([]);
+    expect(ts(`declare namespace N { enum E { title = "Hello world there" } }`)).toEqual([]);
+    // A member that shares a constant's name is not a read of the constant.
+    expect(
+      ts(
+        `const title = "Hello world there"; enum E { title = 1 } ${use.replace("E.title", "title")}`,
+      ),
+    ).toEqual([]);
+    // One plain read, and it is.
+    expect(ts(`enum E { title = "Hello world there" } ${use} export const t = E.title;`)).toEqual([
+      ["heading", "Hello world there"],
+    ]);
+  });
+
+  it("a type inside the enum's file is still no content", () => {
+    expect(ts(`type T = { title: "Hello world there" };`)).toEqual([]);
+  });
+});

@@ -19,8 +19,10 @@ export type RouteResult = {
    *  landmark. `status` = the HTTP status of THAT engine's navigation (null = the nav threw:
    *  timeout/crash); optional because it wasn't always captured — undefined is never excusable.
    *  NOTE: `ok` may be an EXCUSAL, not proof of a render — excuseChallengedEngineChecks flips a
-   *  WAF-challenged entry to ok:true on a reachable route (see details.excusedEngineChecks). */
-  desktop: Array<{ engine: string; ok: boolean; status?: number | null }>;
+   *  WAF-challenged entry to ok:true on a reachable route (see details.excusedEngineChecks).
+   *  `reason` names a failure's measured cause (#2402): the first JS error, no visible main, or
+   *  the navigation's own error. Absent when the status says it all. */
+  desktop: Array<{ engine: string; ok: boolean; status?: number | null; reason?: string }>;
   /** Per mobile device: loaded with no JS error, a visible main landmark and no horizontal
    *  overflow past the device's width once styles apply (probeMobile). Same `status` semantics as
    *  desktop, and the same excusal caveat on `ok`. `reason` names a failure's measured cause
@@ -143,8 +145,10 @@ export async function canonicalizeBaseUrl(
 }
 
 export type BrowserSummary = {
-  desktopOk: boolean;
-  mobileOk: boolean;
+  /** null = no route was sampled (not measured, #1815): stored as a fail, it read as Broken. */
+  desktopOk: boolean | null;
+  /** null = no route was sampled (not measured, #1815). */
+  mobileOk: boolean | null;
   /** Every checked internal link resolves. null = no link was checked (not measured, P1-78c). */
   linksOk: boolean | null;
   /** Every sampled route returned a 2xx/3xx status (point-in-time uptime). null = no route was
@@ -529,6 +533,31 @@ export async function reverifyLinks(
 const fmtEntryStatus = (s?: number | null): string =>
   typeof s === "number" && !isOkStatus(s) ? ` → ${s}` : "";
 
+const fmtReason = (reason?: string): string => (reason ? ` (${reason})` : "");
+
+const REASON_MAX = 160;
+
+/** An error as one short line of a fail's reason: its first line, without Playwright's prefix. */
+function errorLine(e: unknown): string {
+  const text = e instanceof Error ? e.message || e.name : String(e);
+  const line = (text.trim().split(/[\r\n]/)[0] ?? "").replace(/^page\.\w+: /, "").trim();
+  return line.length > REASON_MAX ? `${line.slice(0, REASON_MAX)}…` : line;
+}
+
+/**
+ * Why a page that answered did not render, or null when it did. PURE. Both causes are named
+ * when both hold (#2414): the errors are read once the wait for `<main>` ends, so a page that
+ * never shows one collects errors for the whole wait, and an error alone would hide that. An
+ * error thrown while an intro still holds `<main>` hidden is a real one, so it counts.
+ */
+export function renderFailure(errors: string[], hasMain: boolean): string | null {
+  const causes = [
+    ...(hasMain ? [] : ["no visible <main>"]),
+    ...(errors.length > 0 ? [`js error: ${errorLine(errors[0])}`] : []),
+  ];
+  return causes.length > 0 ? causes.join("; ") : null;
+}
+
 const TITLE_WARN_MAX = 70;
 const TITLE_SEPARATORS = [" | ", " — ", " – ", " - ", " · ", " :: "];
 
@@ -573,7 +602,8 @@ export function sharedTitleSuffix(titles: string[]): string | null {
  *   excused by excuseChallengedEngineChecks counts as clean — see its caveat below).
  * - mobileOk: EVERY route loaded cleanly (no overflow / error) on EVERY mobile device.
  * - linksOk: NO internal link is broken.
- * Empty observations (a probe that produced nothing) → not ok (fail-safe: prove, don't assume).
+ * A route with no observations (a probe that produced nothing) → not ok (fail-safe: prove, don't
+ * assume). No route at all → null, not measured, which is never a pass either.
  * Every fail names its offenders (desktopFailures/mobileFailures/brokenLinkUrls, mirroring
  * unreachableUrls) so a red box is actionable, never a bare "fail".
  */
@@ -582,7 +612,10 @@ export function sharedTitleSuffix(titles: string[]): string | null {
 export function browserStatus(
   summary: Pick<BrowserSummary, "desktopOk" | "mobileOk" | "linksOk" | "templateOk">,
 ): AuditResult["status"] {
-  return summary.desktopOk && summary.mobileOk && summary.linksOk === true && summary.templateOk
+  return summary.desktopOk === true &&
+    summary.mobileOk === true &&
+    summary.linksOk === true &&
+    summary.templateOk
     ? "pass"
     : "warn";
 }
@@ -597,10 +630,16 @@ export function summarizeBrowser(
   // Per-route completeness: EVERY route must carry observations AND every observation must be ok.
   // (Guarding only the flattened array would excuse a route that produced no observations at all —
   // a false green.) A route with an empty desktop[]/mobile[] (never rendered) → not ok.
+  // No route sampled at all → null, not measured (#1815), as linksOk and reachableOk below:
+  // stored as a fail it would read as "pages fail to render", a Broken alarm.
   const desktopOk =
-    routes.length > 0 && routes.every((r) => r.desktop.length > 0 && r.desktop.every((d) => d.ok));
+    routes.length === 0
+      ? null
+      : routes.every((r) => r.desktop.length > 0 && r.desktop.every((d) => d.ok));
   const mobileOk =
-    routes.length > 0 && routes.every((r) => r.mobile.length > 0 && r.mobile.every((m) => m.ok));
+    routes.length === 0
+      ? null
+      : routes.every((r) => r.mobile.length > 0 && r.mobile.every((m) => m.ok));
   // The named offenders behind desktopOk/mobileOk=false, one string per failing engine/device
   // check (or per observation-less route — the fail-safe above already failed it).
   const desktopFailures = routes.flatMap((r) =>
@@ -608,17 +647,14 @@ export function summarizeBrowser(
       ? [`${r.url}: no desktop observations`]
       : r.desktop
           .filter((d) => !d.ok)
-          .map((d) => `${r.url} [${d.engine}]${fmtEntryStatus(d.status)}`),
+          .map((d) => `${r.url} [${d.engine}]${fmtEntryStatus(d.status)}${fmtReason(d.reason)}`),
   );
   const mobileFailures = routes.flatMap((r) =>
     r.mobile.length === 0
       ? [`${r.url}: no mobile observations`]
       : r.mobile
           .filter((m) => !m.ok)
-          .map(
-            (m) =>
-              `${r.url} [${m.device}]${fmtEntryStatus(m.status)}${m.reason ? ` (${m.reason})` : ""}`,
-          ),
+          .map((m) => `${r.url} [${m.device}]${fmtEntryStatus(m.status)}${fmtReason(m.reason)}`),
   );
   const brokenLinkUrls = links
     .filter((l) => isBroken(l.status))
@@ -933,15 +969,40 @@ async function waitForVisibleMain(page: Page): Promise<boolean> {
   }
 }
 
-/** The served HTML with its comments removed, as a browser's parser would end each one. */
+/** Elements whose content a parser reads as text, so a `<!--` inside opens no comment. */
+const RAW_TEXT_ELEMENT = /^<(script|style|textarea|title)$/i;
+/** The next `<!--`, or the next whole start tag. A value quoted after `=` may hold anything. */
+const COMMENT_OR_TAG = /<!--|(<[a-z][^\s/>]*)(?:=(?:\s*"[^"]*"|\s*'[^']*'|(?!\s*["']))|[^>=])*>/gi;
+
+/**
+ * The served HTML with its comments removed, as a browser's parser would end each one. A `<!--`
+ * inside a script, style, textarea or title is that element's text, not a comment (#2413):
+ * read as one, a never-closed `<script><!--` ran on to the next hydration comment's `-->` and
+ * took a leaked placeholder with it. Inside an `<svg>` those names are ordinary elements, which
+ * hold comments and may close themselves.
+ */
 export function stripHtmlComments(html: string): string {
   let kept = "";
   let at = 0;
+  let svgEnd = -1;
+  const next = new RegExp(COMMENT_OR_TAG);
   for (;;) {
-    const open = html.indexOf("<!--", at);
-    if (open === -1) return kept + html.slice(at);
-    kept += html.slice(at, open);
-    const body = open + 4;
+    next.lastIndex = at;
+    const found = next.exec(html);
+    if (!found) return kept + html.slice(at);
+    const body = found.index + found[0].length;
+    if (found[1] !== undefined) {
+      if (/^<svg$/i.test(found[1]) && !found[0].endsWith("/>") && found.index > svgEnd) {
+        svgEnd = body + html.slice(body).search(/<\/svg[\s/>]/i);
+      }
+      const raw = found.index < svgEnd ? null : RAW_TEXT_ELEMENT.exec(found[1]);
+      const end = raw ? html.slice(body).search(new RegExp(`</${raw[1]}[\\s/>]`, "i")) : 0;
+      if (end === -1) return kept + html.slice(at);
+      kept += html.slice(at, body + end);
+      at = body + end;
+      continue;
+    }
+    kept += html.slice(at, found.index);
     if (html.startsWith(">", body)) {
       at = body + 1;
       continue;
@@ -953,7 +1014,7 @@ export function stripHtmlComments(html: string): string {
     const close = /--!?>/g;
     close.lastIndex = body;
     const end = close.exec(html);
-    if (!end) return kept + html.slice(open);
+    if (!end) return kept + html.slice(found.index);
     at = end.index + end[0].length;
   }
 }
@@ -1064,15 +1125,12 @@ async function probeMobileOnce(
       .catch(() => null)) as number | null;
     const width = descriptor.viewport.width;
     const reason =
-      errors.length > 0
-        ? "js error"
-        : !hasMain
-          ? "no visible <main>"
-          : scrollWidth === null
-            ? "width not measured"
-            : scrollWidth > width + OVERFLOW_TOLERANCE_PX
-              ? `overflow ${scrollWidth}px > ${width}px`
-              : null;
+      renderFailure(errors, hasMain) ??
+      (scrollWidth === null
+        ? "width not measured"
+        : scrollWidth > width + OVERFLOW_TOLERANCE_PX
+          ? `overflow ${scrollWidth}px > ${width}px`
+          : null);
     return reason ? { device, ok: false, status, reason } : { device, ok: true, status };
   } catch {
     return { device, ok: false, status, reason: "load failed" };
@@ -1098,6 +1156,8 @@ export type DesktopProbe = {
   status: number | null;
   /** True when the navigation threw: the only case probeDesktop retries. */
   threw: boolean;
+  /** Why it failed, when the status does not say (#2402). */
+  reason?: string;
   /** Read on chromium only, and only from a load that did not throw. */
   page?: DesktopPageFacts;
 };
@@ -1145,8 +1205,12 @@ async function probeDesktopOnce(
     navigated = true;
     navStatus = resp ? resp.status() : null;
     const hasMain = await waitForVisibleMain(page);
-    const ok = !!resp && resp.ok() && errors.length === 0 && hasMain;
-    if (engine !== "chromium") return { ok, status: navStatus, threw: false };
+    // An answer that is not ok is its own cause, printed as the status.
+    const answered = !!resp && resp.ok();
+    const reason = answered ? renderFailure(errors, hasMain) : null;
+    const ok = answered && reason === null;
+    const verdict = { ok, status: navStatus, threw: false, ...(reason ? { reason } : {}) };
+    if (engine !== "chromium") return verdict;
     const title = ((await page.title().catch(() => "")) as string).trim() || null;
     const metaDescription =
       (
@@ -1189,9 +1253,7 @@ async function probeDesktopOnce(
     // alternates, for the duplicate-title check's translation exemption (#1872).
     const { lang, alternates } = extractLocale(html, resp?.url() || url);
     return {
-      ok,
-      status: navStatus,
-      threw: false,
+      ...verdict,
       page: {
         status: navStatus,
         title,
@@ -1202,9 +1264,10 @@ async function probeDesktopOnce(
         alternates,
       },
     };
-  } catch {
+  } catch (e) {
     // Only a navigation that threw is retried; anything after a load stands as a fail.
-    return { ok: false, status: navStatus, threw: !navigated };
+    const reason = `${navigated ? "probe failed" : "load failed"}: ${errorLine(e)}`;
+    return { ok: false, status: navStatus, threw: !navigated, reason };
   } finally {
     await ctx.close().catch(() => {});
   }
@@ -1235,7 +1298,12 @@ export async function probeRoutes(urls: string[], site: SiteBrowsers): Promise<R
     let alternates: string[] = [];
     for (const { engine, browser } of site.desktop) {
       const r = await probeDesktop(browser, url, engine, budget);
-      desktop.push({ engine, ok: r.ok, status: r.status });
+      desktop.push({
+        engine,
+        ok: r.ok,
+        status: r.status,
+        ...(r.reason ? { reason: r.reason } : {}),
+      });
       if (r.page) {
         status = r.page.status;
         title = r.page.title;

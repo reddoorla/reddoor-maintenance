@@ -2,8 +2,8 @@ import type { AuditResult } from "../types.js";
 import type { BrowserAuditFields } from "../fleet/site-fields.js";
 
 type BrowserDetails = {
-  desktopOk: boolean;
-  mobileOk: boolean;
+  desktopOk: boolean | null;
+  mobileOk: boolean | null;
   linksOk: boolean | null;
   reachableOk: boolean | null;
   titleMetaOk: boolean | null;
@@ -31,9 +31,9 @@ export function browserFieldsFromAudit(result: AuditResult): BrowserAuditFields 
   }
   const d = result.details as BrowserDetails | undefined;
   return {
-    desktopOk: d?.desktopOk === true,
-    mobileOk: d?.mobileOk === true,
-    // P1-78c: null (nothing sampled) stays null, "not measured"; only a stored false is a fail.
+    desktopOk: verdictOf(d?.desktopOk),
+    mobileOk: verdictOf(d?.mobileOk),
+    // P1-78c, #1815: null (nothing sampled) stays null, "not measured"; only a stored false is a fail.
     linksOk: verdictOf(d?.linksOk),
     reachableOk: verdictOf(d?.reachableOk),
     titleMetaOk: verdictOf(d?.titleMetaOk),

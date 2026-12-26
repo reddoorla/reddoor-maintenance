@@ -6,11 +6,15 @@ import {
   formE2eHealthUnreadableSummary,
   findFormPath,
   formDiscoveryPaths,
+  formE2eRoutesUnreadSummary,
   formE2eUndeclaredFormSummary,
   FORM_DISCOVERY_ROUTE_CAP,
   isSameSitePost,
   actionFailureStatus,
   carriesProbeMarker,
+  lacksProbeEmail,
+  maySendForm,
+  sendsMarkerField,
   noBannerDetail,
   CONTACT_PATHS,
   BUDGET_WARN_RATIO,
@@ -488,6 +492,54 @@ describe("audits/form-e2e route discovery", () => {
       formRunner: runner({ submit: async () => ({ formPresent: false, discoveredLooked: 0 }) }),
     });
     expect(zero.summary).toContain("nor on 0 discovered route(s)");
+    const some = await formE2eAudit({
+      site,
+      now: NOW,
+      formRunner: runner({
+        submit: async () => ({ formPresent: false, discoveredLooked: 6, discoveredTotal: 8 }),
+      }),
+    });
+    expect(some.summary).toContain("nor on 6 of 8 discovered route(s) (the others did not load)");
+  });
+
+  it("skips and writes nothing when a route that may hold the form did not load (#1997)", async () => {
+    const r = await formE2eAudit({
+      site,
+      now: NOW,
+      formRunner: runner({ submit: async () => ({ routesUnread: ["/contact"] }) }),
+    });
+    expect(r).toMatchObject({ status: "skip", summary: formE2eRoutesUnreadSummary(["/contact"]) });
+    expect(r.notApplicable).toBeUndefined();
+    expect(r.details).toEqual({ checkedAt: NOW.toISOString() });
+  });
+
+  it("names the declared routes it loaded without submitting (#2002)", async () => {
+    const r = await formE2eAudit({
+      site,
+      now: NOW,
+      formRunner: runner({
+        submit: async () => ({ formPresent: true, success: true, declaredSeen: ["/careers"] }),
+      }),
+    });
+    expect(r.summary).toContain("the form(s) declared at /careers also rendered, not submitted");
+  });
+
+  it("keeps the widget fail on a testMode site that also claims no form (#1991)", async () => {
+    const widget = async (testMode: boolean) => {
+      const r = await formE2eAudit({
+        site,
+        now: NOW,
+        formRunner: runner({
+          submit: async () => ({
+            formPresent: false,
+            formsHealth: { testMode, turnstile: false, none: true },
+          }),
+        }),
+      });
+      return (r.details as { turnstileWidget?: unknown }).turnstileWidget;
+    };
+    expect(await widget(true)).toBe("fail");
+    expect(await widget(false)).toBeNull();
   });
 });
 
@@ -1073,6 +1125,82 @@ describe("audits/form-e2e carriesProbeMarker", () => {
     expect(carriesProbeMarker("v=2&tid=G-XXXX&en=page_view")).toBe(false);
     expect(carriesProbeMarker('{"event":"submit_click"}')).toBe(false);
     expect(carriesProbeMarker("")).toBe(false);
+  });
+
+  it("does not take an unreadable multipart body for a form with no file field (#1820)", () => {
+    expect(carriesProbeMarker(null, "multipart/form-data; boundary=----b", false)).toBe(false);
+  });
+});
+
+describe("audits/form-e2e — which requests sent the form (#1820, #1803, #1800)", () => {
+  const MULTI = 'Content-Disposition: form-data; name="testMode"\r\n\r\ntrue';
+
+  it("sendsMarkerField reads the field in every encoding, and not a page snapshot", () => {
+    for (const sent of [
+      "testMode=true",
+      "name=x&testMode=true",
+      MULTI,
+      '{"testMode":"true"}',
+      '{"body":"{\\"testMode\\": \\"true\\"}"}',
+    ])
+      expect(sendsMarkerField(sent)).toBe(true);
+    for (const not of [
+      '<input type="hidden" name="testMode" value="true">',
+      '{"html":"<input name=\\"testMode\\" value=\\"true\\">"}',
+      '{"attributes":{"name":"testMode","value":"true"}}',
+      "",
+      null,
+    ])
+      expect(sendsMarkerField(not)).toBe(false);
+  });
+
+  const may = (method: string, url: string, body: string | null = null, contentType?: string) =>
+    maySendForm({ method, url, body, contentType }, "https://www.acme.com/", "/contact");
+
+  it("maySendForm: a beacon has not sent the form", () => {
+    expect(may("POST", "https://acme.com/_vercel/insights/view", '{"o":"/contact"}')).toBe(false);
+    expect(may("POST", "https://acme.com/beacon")).toBe(false);
+    expect(may("GET", "https://acme.com/contact")).toBe(false);
+    expect(may("POST", "https://www.google-analytics.com/g/collect", "en=page_view")).toBe(false);
+    // A pixel's own form, which the guard marked.
+    expect(may("POST", "https://px.example.com/p", "uid=7&testMode=true")).toBe(false);
+    expect(may("GET", "https://px.example.com/p?uid=7&testMode=true")).toBe(false);
+    // Words of the probe's entry in a page's own text.
+    expect(may("POST", "https://acme.com/t", '{"title":"Contact | Monitor Homes"}')).toBe(false);
+    expect(may("POST", "https://acme.com/t", '{"title":"Synthetic turf"}')).toBe(false);
+  });
+
+  it("maySendForm: a self-submit has, by POST, by GET, or to another host", () => {
+    expect(may("POST", "https://acme.com/api/lead", '{"email":"monitor+e2e@reddoorla.com"}')).toBe(
+      true,
+    );
+    expect(may("POST", "https://acme.com/api/lead", "email=monitor%2Be2e%40reddoorla.com")).toBe(
+      true,
+    );
+    expect(may("POST", "https://acme.com/contact", "AAEC")).toBe(true);
+    expect(may("POST", "https://acme.com/api/lead", null, "multipart/form-data; boundary=b")).toBe(
+      true,
+    );
+    expect(may("GET", "https://acme.com/thanks?name=x&testMode=true")).toBe(true);
+    // A half-filled form saved as it is typed.
+    expect(may("POST", "https://acme.com/api/lead", '{"name":"Reddoor Monitor"}')).toBe(true);
+    expect(may("POST", "https://acme.com/api/lead", "phone=5555550123")).toBe(true);
+    expect(may("POST", "https://acme.com/api/lead", '{"phone":"(555) 555-0123"}')).toBe(true);
+    expect(may("POST", "https://acme.com/api/lead", "phone=%28555%29+555-0123")).toBe(true);
+    // A serialized form inside a field of another.
+    expect(may("POST", "https://acme.com/ajax", "data=email%3Dmonitor%252Be2e%2540x")).toBe(true);
+    expect(may("POST", "https://acme.com/ajax", "data=name%3DReddoor%2BMonitor")).toBe(true);
+    // The same on another host, which no marker need accompany.
+    expect(may("POST", "https://crm.example.com/x", '{"name":"Reddoor Monitor"}')).toBe(true);
+    expect(may("GET", "https://crm.example.com/x?email=monitor%2Be2e%40reddoorla.com")).toBe(true);
+    expect(may("POST", "https://acme.com/api/lead", "message=Synthetic+end-to-end")).toBe(true);
+    expect(may("POST", "https://forms.example.com/x", `${MULTI} Reddoor Monitor`)).toBe(true);
+  });
+
+  it("lacksProbeEmail tells a consent form's body from the contact form's", () => {
+    expect(lacksProbeEmail("cookies=no&testMode=true")).toBe(true);
+    expect(lacksProbeEmail("email=monitor%2Be2e%40reddoorla.com&testMode=true")).toBe(false);
+    expect(lacksProbeEmail(null)).toBe(false);
   });
 });
 
