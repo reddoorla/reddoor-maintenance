@@ -70,13 +70,13 @@
     "edits": [
       {
         "file": "cockpit/src/app.html",
-        "find": "    <script>\n      (function () {\n        try {\n          var t = localStorage.getItem(\"cockpit-theme\");\n          if (t === \"light\" || t === \"dark\") document.documentElement.setAttribute(\"data-theme\", t);\n        } catch (e) {}\n      })();\n    </script>\n",
+        "find": "    <script>\n      (function () {\n        try {\n          var t = localStorage.getItem(\"cockpit-theme\");\n          if (t === \"light\" || t === \"dark\") document.documentElement.setAttribute(\"data-theme\", t);\n        } catch (e) {}\n        // P1-87 PR 8a, item 4: the overview's figures hide until their count-up starts, when motion\n        // is allowed; a page without script never gets the class, so its figures show at once.\n        try {\n          if (matchMedia(\"(prefers-reduced-motion: no-preference)\").matches)\n            document.documentElement.classList.add(\"motion-intro\");\n        } catch (e) {}\n      })();\n    </script>\n",
         "replace": ""
       },
       {
         "file": "cockpit/src/app.html",
         "find": "  <body>\n",
-        "replace": "  <body>\n    <script>\n      (function () {\n        try {\n          var t = localStorage.getItem(\"cockpit-theme\");\n          if (t === \"light\" || t === \"dark\") document.documentElement.setAttribute(\"data-theme\", t);\n        } catch (e) {}\n      })();\n    </script>\n"
+        "replace": "  <body>\n    <script>\n      (function () {\n        try {\n          var t = localStorage.getItem(\"cockpit-theme\");\n          if (t === \"light\" || t === \"dark\") document.documentElement.setAttribute(\"data-theme\", t);\n        } catch (e) {}\n        // P1-87 PR 8a, item 4: the overview's figures hide until their count-up starts, when motion\n        // is allowed; a page without script never gets the class, so its figures show at once.\n        try {\n          if (matchMedia(\"(prefers-reduced-motion: no-preference)\").matches)\n            document.documentElement.classList.add(\"motion-intro\");\n        } catch (e) {}\n      })();\n    </script>\n"
       }
     ],
     "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
@@ -621,8 +621,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/cockpit/health.css",
-        "find": ".chip.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n  font-weight: var(--weight-bold);\n}",
-        "replace": ".chip.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n}"
+        "find": ".chip.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n  font-weight: var(--weight-bold);\n  border: 1px solid transparent;\n}",
+        "replace": ".chip.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n  border: 1px solid transparent;\n}"
       }
     ],
     "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
