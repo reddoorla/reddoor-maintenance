@@ -26,6 +26,8 @@ function runStep(
     ghJobs?: string;
     ghLog?: string;
     ghLogFail?: boolean;
+    /** The log prints what arrived, then the read fails (#1822). */
+    ghLogPartial?: boolean;
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "nightly-step-"));
@@ -37,13 +39,18 @@ function runStep(
   };
   stub("node", `printf 'node %s\\n' "$*" >> "${log}"`);
   writeFileSync(join(dir, "job.log"), fakes.ghLog ?? "");
+  const logCmd = fakes.ghLogFail
+    ? "exit 1"
+    : fakes.ghLogPartial
+      ? `cat "${join(dir, "job.log")}"; exit 1`
+      : `cat "${join(dir, "job.log")}"`;
   stub(
     "gh",
     `printf 'gh %s\\n' "$*" >> "${log}"
 ${fakes.ghFail ? "exit 1" : ""}
 case "$1" in
   api) case "$2" in
-    */logs) ${fakes.ghLogFail ? "exit 1" : `cat "${join(dir, "job.log")}"`} ;;
+    */logs) ${logCmd} ;;
     */jobs) printf '%s\\n' "${fakes.ghJobs ?? ""}" ;;
     *) printf '%s\\n' "${fakes.ghOut ?? "0 0"}" ;;
   esac ;;
@@ -205,6 +212,21 @@ describe("daily-reports — the send step, run as GitHub runs it", () => {
       "gh api repos/reddoorla/reddoor-maintenance/actions/runs/98765/jobs --jq .jobs[].id",
     );
     expect(r.calls).toContain("gh api repos/reddoorla/reddoor-maintenance/actions/jobs/4321/logs");
+  });
+
+  it("keeps the part of a failed run's log that arrived, so the stuck approval is still named", async () => {
+    const line = await stuckLine("Acme Co — Testing — 2026-10");
+    const r = fallback({
+      hhmm: "1900",
+      ghOut: "1 0 98765",
+      ghJobs: "4321",
+      ghLog: jobLog(line),
+      ghLogPartial: true,
+    });
+    expect(sends(r.calls)).toEqual([]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("unqueued-approval");
+    expect(r.out).not.toContain("send-run-failed");
   });
 
   it("two stuck approvals are both named", async () => {
