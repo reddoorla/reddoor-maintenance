@@ -645,7 +645,7 @@
       {
         "file": "src/audits/browser.ts",
         "find": "summary.desktopOk === true &&",
-        "replace": ""
+        "replace": "true &&"
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
