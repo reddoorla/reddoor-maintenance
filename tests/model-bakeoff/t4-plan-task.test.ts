@@ -168,6 +168,22 @@ describe("t4-plan-task as a bake-off task", () => {
   });
 });
 
+describe("the plan settles what its held-out tests decide (#1502)", () => {
+  it("says when the media query is asked, and that the pointerType filter skips pointerleave", () => {
+    const plan = task.PLAN.replace(/\s+/g, " ");
+    expect(plan).toContain("The media query is asked when the action is created");
+    expect(plan).toContain("The `pointerType` filter applies to `pointermove` only");
+    expect(plan).toContain("any `pointerleave` on `node` drops a pending dwell");
+    expect(plan).toContain("a `pointerleave` with none");
+  });
+
+  it("says which coordinates are the position, and that the first move counts", () => {
+    const plan = task.PLAN.replace(/\s+/g, " ");
+    expect(plan).toContain("The pointer's position is `clientX` and `clientY`");
+    expect(plan).toContain("the first `pointermove` counts as a move");
+  });
+});
+
 describe("cachedEvaluation", () => {
   it("evaluates each agent once, cached in the run", () => {
     const run = mkdtempSync(join(tmpdir(), "t4-"));
@@ -1200,8 +1216,8 @@ describe("score's reference disputes (#1787)", () => {
       seeded[id] = { key: task.evaluationKey(structured, agent), value };
       runs[id] = agent;
     };
-    one("gold", "claude-opus-5-5", "high", false);
-    for (const a of arms) one(a.id, "claude-opus-5-5", a.effort, failing.includes(a.id));
+    one("gold", "claude-opus-5-6", "high", false);
+    for (const a of arms) one(a.id, "claude-opus-5-6", a.effort, failing.includes(a.id));
     mkdirSync(join(run, "work"));
     writeFileSync(join(run, "evaluated.json"), JSON.stringify(seeded));
     writeFileSync(join(run, "manifest.json"), JSON.stringify(manifest(input)));
