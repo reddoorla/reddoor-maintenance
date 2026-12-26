@@ -21,6 +21,7 @@ import { CASES as SITE_CASES } from "../site/fixtures.js";
 import { model as submissionsModel } from "../submissions/fixtures.js";
 import { AUDITS, NOW as AUDITS_NOW } from "../audits/fixtures.js";
 import { healthy, snapshot, NOW as HOW_NOW } from "../overview/fixtures.js";
+import { renderLoginPageHtml } from "../../../src/dashboard/auth/render.js";
 
 /**
  * P1-78e: the Reddoor style guide across the cockpit (workspace
@@ -1057,5 +1058,85 @@ describe("a chip is red by its ladder level, never its severity", () => {
     );
     // A hand-built item with no level set takes the ladder's: deploy is Broken.
     expect(chipClass(item({ kind: "deploy", severity: "warning" }))).toBe("chip broken");
+  });
+});
+
+// #1829: the sign-in page is rendered outside the app's shell, so the gate reads its
+// markup too: the same tokens, the stored theme, the same fonts as app.html.
+describe("the sign-in page follows the tokens and the stored theme (#1829)", () => {
+  const TOKENS_CSS = read(TOKENS);
+  const APP_HTML = read(join(SRC, "app.html"));
+  const squash = (x: string) => x.replace(/\s+/g, " ");
+  const page = (tokensCss: string) =>
+    renderLoginPageHtml({
+      tokensCss,
+      returnTo: "/",
+      basicFallbackAvailable: true,
+      denied: true,
+    });
+  /** The page's own rules, with the token sheet left out. */
+  const pageRules = () =>
+    [...page("").matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]!).join("\n");
+  const COLOUR_DECL =
+    /(^|-)(color|background|border(?!-(radius|collapse|spacing|width|style)))(-|$)/;
+  const TOKEN_OR_KEYWORD =
+    /^(var\(--[\w-]+\)|transparent|currentcolor|inherit|initial|unset|none|0|solid|auto|[\d.]+(px|rem|em|%)?|400|300|700|600|normal|bold|underline|pointer)$/i;
+
+  it("its own rules carry no raw colour", () => {
+    const hits = stripComments(pageRules())
+      .split("\n")
+      .filter((line) => RAW_COLOUR.test(line));
+    expect(hits).toEqual([]);
+  });
+
+  it("every colour its rules declare is a token", () => {
+    const hits = [...stripComments(pageRules()).matchAll(/([a-z-]+)\s*:\s*([^;{}]+);/g)]
+      .filter((m) => COLOUR_DECL.test(m[1]!))
+      .filter((m) =>
+        m[2]!
+          .split(/\s+/)
+          .filter(Boolean)
+          .some((w) => !TOKEN_OR_KEYWORD.test(w.replace(/[,/]$/, ""))),
+      )
+      .map((m) => `${m[1]}: ${m[2]!.trim()}`);
+    expect(hits).toEqual([]);
+  });
+
+  it("has no prefers-color-scheme block of its own, which a stored 'light' could not override", () => {
+    expect(pageRules()).not.toMatch(/prefers-color-scheme/);
+  });
+
+  it("inlines the token sheet ahead of its own rules, so every token is defined when they apply", () => {
+    const html = page(TOKENS_CSS);
+    expect(html).toContain(TOKENS_CSS);
+    expect(html.indexOf(TOKENS_CSS)).toBeLessThan(html.indexOf("body {"));
+  });
+
+  it("runs the stored theme script before any stylesheet, the one app.html runs", () => {
+    const html = squash(page(TOKENS_CSS));
+    const first =
+      'try { var t = localStorage.getItem("cockpit-theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}';
+    expect(html).toContain(first);
+    expect(squash(APP_HTML)).toContain(first);
+    expect(html.indexOf("<script>")).toBeLessThan(html.indexOf("<style>"));
+  });
+
+  it("loads the same two font families as app.html", () => {
+    const html = page(TOKENS_CSS);
+    for (const href of [
+      "https://use.typekit.net/noj4tji.css",
+      "https://fonts.googleapis.com/css2?family=Besley:wght@400&display=swap",
+    ]) {
+      expect(html).toContain(href);
+      expect(APP_HTML).toContain(href);
+    }
+  });
+
+  it("sets its text in the tokens' sans and serif, on the paper ground and in ink", () => {
+    const rules = pageRules();
+    expect(rules).toContain("var(--font-sans)");
+    expect(rules).toContain("var(--font-serif)");
+    expect(rules).toContain("background: var(--ground)");
+    expect(rules).toContain("color: var(--ink)");
   });
 });
