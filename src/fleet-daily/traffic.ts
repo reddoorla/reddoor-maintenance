@@ -11,6 +11,7 @@
  *   and at most `concurrency` reads are in flight at once.
  */
 import type { Measured, TrafficCounts, TrafficSite, TrafficWindow } from "./types.js";
+import { maskAddresses } from "../reports/ga/failover.js";
 import { NoPropertyForSubjectError } from "../reports/search/client.js";
 
 /** A site as the block needs it: its id, URL, and the properties recorded for it. */
@@ -85,7 +86,7 @@ function reasonOf(e: unknown): string {
   // fixed reason, never that text (P1-87, PR 6 review r2, Group C).
   if (e instanceof SyntaxError && /JSON/.test(e.message)) return "GA key file unreadable";
   const msg = e instanceof Error ? e.message : String(e);
-  return (msg.trim().replace(/\S+@\S+/g, "<account>") || "read failed").slice(0, REASON_MAX);
+  return (maskAddresses(msg.trim()) || "read failed").slice(0, REASON_MAX);
 }
 
 /** Reject if `p` has not settled within `ms`. */

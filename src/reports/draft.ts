@@ -21,7 +21,7 @@ import { queueDraft, type QueueOutcome } from "./queue.js";
 import { autoTickChecklist } from "./auto-tick.js";
 import { passedAutomatedTests } from "./automated-tests.js";
 import { readGaConfig } from "./ga/config.js";
-import { isForbidden } from "./ga/failover.js";
+import { isForbidden, maskAddresses } from "./ga/failover.js";
 import { searchEnrolled } from "./search-enrolled.js";
 import { fetchReportVisits, measuredHostnames, REPORT_WINDOW_DAYS } from "./ga/client.js";
 import { leadPeriods } from "./lead-periods.js";
@@ -553,7 +553,7 @@ export async function fetchGaVisits(
     );
     return { value, softFailed: false };
   } catch (e) {
-    console.warn(`⚠ GA skipped for ${siteRow.name}: ${(e as Error).message}`);
+    console.warn(`⚠ GA skipped for ${siteRow.name}: ${maskAddresses((e as Error).message)}`);
     return { value: null, softFailed: true };
   }
 }
@@ -708,7 +708,9 @@ export async function fetchSearch(
         : { outcome: "resolved", property: value.property ?? null },
     };
   } catch (e) {
-    console.warn(`⚠ Search presence skipped for ${siteRow.name}: ${(e as Error).message}`);
+    console.warn(
+      `⚠ Search presence skipped for ${siteRow.name}: ${maskAddresses((e as Error).message)}`,
+    );
     return {
       value: null,
       softFailed: true,
