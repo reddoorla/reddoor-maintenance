@@ -43,6 +43,8 @@ function siteRow(over: Partial<WebsiteRow> = {}): WebsiteRow {
     searchConsoleOutcome: "resolved",
     searchConsoleResolved: "sc-domain:acme.example.com",
     searchConsoleCheckedAt: new Date().toISOString(),
+    // The nightly deploy check read this just now, so the badge is a verdict (#2055).
+    deployCheckedAt: new Date().toISOString(),
     // The roster identities the sweeps need (#889); without them a maintained
     // row watches for "Git repo / Netlify ID not recorded".
     gitRepo: "reddoorla/acme",

@@ -24,6 +24,7 @@ import {
 import type { WebsiteRow } from "../../../../src/fleet/site-row.js";
 import { siteSlug } from "../../../../src/fleet/site-row.js";
 import { safeUrl } from "../../../../src/util/html.js";
+import { freshWithin, PRODUCTION_STALE_DAYS } from "../../../../src/alerts/production-signals.js";
 
 /**
  * The cockpit page (`/`) as render-ready data. Every string the page shows is
@@ -262,6 +263,9 @@ function securityDisplay(
 function deployView(site: WebsiteRow, now: Date): DeployView {
   const state = site.deployStatus;
   if (state === null) return { kind: "unknown" };
+  // The same freshness rule as the overview's Deploy cell: an old reading is not a verdict.
+  if (!freshWithin(site.deployCheckedAt, PRODUCTION_STALE_DAYS, now))
+    return { kind: "text", cls: "deploy unknown", label: "Not checked lately" };
   const cls = isReadyDeployStatus(state)
     ? "deploy ready"
     : isFailedDeployStatus(state)

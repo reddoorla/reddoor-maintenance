@@ -1,0 +1,28 @@
+[
+  {
+    "id": "1-drop-deploy-freshness",
+    "why": "The Sites Deploy badge stops saying Not checked lately for an old reading",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/cockpit/view.ts",
+        "find": "  if (!freshWithin(site.deployCheckedAt, PRODUCTION_STALE_DAYS, now))\n    return { kind: \"text\", cls: \"deploy unknown\", label: \"Not checked lately\" };\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/fleet/deploy-freshness.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-invert-deploy-freshness",
+    "why": "The Sites Deploy badge calls a fresh reading stale and a stale one green",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/cockpit/view.ts",
+        "find": "  if (!freshWithin(site.deployCheckedAt, PRODUCTION_STALE_DAYS, now))\n",
+        "replace": "  if (freshWithin(site.deployCheckedAt, PRODUCTION_STALE_DAYS, now))\n"
+      }
+    ],
+    "test": "cockpit/tests/fleet/deploy-freshness.ssr.test.ts",
+    "expect": "red"
+  }
+]
