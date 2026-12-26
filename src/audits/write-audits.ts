@@ -92,6 +92,8 @@ export type AuditWritePlan = {
    *  were not applicable (#1605): an install that failed, an unreadable lockfile, a runner
    *  that threw. Lighthouse is left out when `lighthouseMiss` already files the site. */
   unmeasured: Array<{ audit: AuditName; summary: string }>;
+  /** Audits that measured nothing here and whose stored result is too old for a flake (#1649). */
+  stale: Array<{ audit: AuditName } & StaleResult>;
   /** Lighthouse categories missing from scores that otherwise landed, as
    *  `lighthouse.<category>` (#1609). Their written cells are null; the gate counts them. */
   missingCategories: string[];
@@ -114,6 +116,40 @@ const PERSISTED_AUDITS: ReadonlySet<AuditName> = new Set<AuditName>([
   "form-e2e",
 ]);
 
+/** When each audit last stored a result for a site. deps has no date of its own, so a site it
+ *  can never measure stays a warning. */
+const STORED_AT: Partial<Record<AuditName, keyof WebsiteRow>> = {
+  lighthouse: "lastLighthouseAuditAt",
+  a11y: "a11yCheckedAt",
+  security: "lastSecurityAuditAt",
+  domain: "domainCheckedAt",
+  browser: "browserCheckedAt",
+  "netlify-deploy": "deployCheckedAt",
+  "function-health": "functionHealthCheckedAt",
+  smoke: "lastSmokeAt",
+  "form-e2e": "formE2eCheckedAt",
+};
+
+const DAY_MS = 86_400_000;
+
+/** How old the stored result may get before one site's miss is a gap and not a flake: 7 days
+ *  (the operator, 2026-12-26). a11y runs weekly, so its first miss already finds a week-old
+ *  result; it gets until the second. */
+const staleAfterDays = (audit: AuditName): number => (audit === "a11y" ? 10 : 7);
+
+/** Days since the audit last stored a result for this site, when that is too long; null while
+ *  it is not, or cannot be told. A site with nothing stored counts from its launch. */
+function staleDays(audit: AuditName, row: WebsiteRow, now: Date): StaleResult | null {
+  const column = STORED_AT[audit];
+  if (column === undefined) return null;
+  const stored = row[column] as string | null;
+  const days = Math.floor((now.getTime() - Date.parse(stored ?? row.launchedAt ?? "")) / DAY_MS);
+  return days >= staleAfterDays(audit) ? { days, never: stored === null } : null;
+}
+
+/** `never`: nothing is stored, and `days` counts from the site's launch. */
+type StaleResult = { days: number; never: boolean };
+
 /** A `/health` that answers 404 is "not adopted yet" only on a row that never had a verdict:
  *  there it is not applicable, so a new site neither warns every night nor counts towards
  *  reding the fleet (#1649). On a row that has one, the endpoint has gone missing, and that
@@ -132,8 +168,9 @@ export function planAuditWrite(args: {
   websites: WebsiteRow[];
   slug: string;
   results: AuditResult[];
+  now?: Date;
 }): AuditWritePlan {
-  const { websites, slug } = args;
+  const { websites, slug, now = new Date() } = args;
   const target = websites.find((w) => siteSlug(w.name) === slug);
   if (!target) {
     throw Object.assign(new Error(`No Websites row matched slug "${slug}"`), { exitCode: 2 });
@@ -255,7 +292,7 @@ export function planAuditWrite(args: {
       ...(audits.domain !== undefined ? { domain: audits.domain } : {}),
       ...(audits.netlifyDeploy !== undefined ? { netlifyDeploy: audits.netlifyDeploy } : {}),
     },
-    new Date().toISOString(),
+    now.toISOString(),
   );
 
   // Lighthouse-miss flag: only when lighthouse WAS requested (in results) but produced no scores —
@@ -293,7 +330,17 @@ export function planAuditWrite(args: {
   if (secToWrite && isPartialSecurityResult(secToWrite) && sec)
     unmeasured.push({ audit: "security", summary: sec.summary });
 
+  const stale: AuditWritePlan["stale"] = [];
+  for (const audit of new Set([
+    ...unmeasured.map((u) => u.audit),
+    ...(lighthouseMiss ? (["lighthouse"] as const) : []),
+  ])) {
+    const old = staleDays(audit, target, now);
+    if (old) stale.push({ audit, ...old });
+  }
+
   return {
+    stale,
     summary: { siteName: target.name, writes, events, siteId: target.id, fields },
     results,
     lighthouseMiss,
@@ -415,6 +462,9 @@ export type FleetWriteResult = {
   /** Per audit, the sites where it measured nothing and did not say it was not applicable.
    *  A site can be written (lighthouse landed) while its browser audit measured nothing. */
   unmeasuredAudits?: Partial<Record<string, string[]>>;
+  /** Per audit, the sites it measured nothing on whose stored result is too old for that to be
+   *  a flake (#1649). `never`: nothing was ever stored, and `days` counts from the launch. */
+  staleAudits?: Partial<Record<string, Array<{ slug: string } & StaleResult>>>;
   /** Per audit, the sites it applied to: requested and not marked not applicable. The
    *  denominator for that audit's share in the gate, so a fleet where most sites have no
    *  `test:smoke` script cannot dilute four blind adopters into a green run. */
@@ -461,8 +511,8 @@ function fleetWriteTotal(result: FleetWriteResult): number {
 /** A failure that recurs every night until someone changes a row: no `site_health` row, no
  *  site row for the slug, or (the Prismic sweep) several rows for it. The 25% tolerance
  *  exists for flakes, and one of these would otherwise warn forever while the job stays
- *  green (#1605). A per-site miss that only history could call permanent (one site's
- *  lockfile never readable) stays a warning: a single run cannot tell it from a flake. */
+ *  green (#1605). A site one audit can never measure is told from a flake by the age of its
+ *  stored result instead (`staleAudits`). */
 const PERMANENT_FAILURE =
   /^(no site_health row matched$|no Websites row matched|\d+ Websites rows match )/i;
 
@@ -505,9 +555,10 @@ function failedList(result: FleetWriteResult): string {
  *  so every workflow runs the CLI under `|| true` and reads this verdict instead (#1605).
  *
  *  Red when nothing was written, when failed plus missing sites pass a quarter of the sites
- *  that had anything to measure, when any failure is permanent, or when one audit measured
- *  nothing on more than a quarter of the sites it applied to. Not-applicable sites are in
- *  `total` but in neither denominator. Anything below those lines is a warning, never
+ *  the run owed a write, when any failure is permanent, when one audit measured nothing on
+ *  more than a quarter of the sites it applied to and on two at least, or when it measured
+ *  nothing on a site whose stored result is a week old (#1649). Not-applicable sites, and
+ *  sites with nothing new to write (#1717), are in `total` but in no denominator. Anything below those lines is a warning, never
  *  silence. */
 export function fleetWriteGate(result: FleetWriteResult): FleetWriteGate {
   const wrote = result.written.length;
@@ -517,15 +568,16 @@ export function fleetWriteGate(result: FleetWriteResult): FleetWriteGate {
   const reasons: string[] = [];
   const warnings: string[] = [];
 
-  const owed = total - (result.notApplicable?.length ?? 0);
+  const kept = result.kept ?? [];
+  const applied = total - (result.notApplicable?.length ?? 0);
+  const owed = applied - kept.length;
   // A sweep where every site said "not applicable" established nothing either; it is
   // red, under its own name rather than as a write failure.
-  const kept = result.kept ?? [];
   const wroteNone =
-    owed === 0 && total > 0
+    applied === 0 && total > 0
       ? `every one of ${total} site(s) was not applicable: nothing was measured`
-      : kept.length > 0 && kept.length === owed
-        ? `every one of ${owed} site(s) had nothing new to write and kept its verdicts — ${keptList(kept)}`
+      : kept.length > 0 && owed === 0
+        ? `every one of ${applied} site(s) had nothing new to write and kept its verdicts — ${keptList(kept)}`
         : kept.length > 0
           ? `wrote 0 of ${total} site(s): ${failed + missing.length > 0 ? `${failed + missing.length} not written or missing, ` : ""}${kept.length} had nothing new to write and kept their verdicts — ${keptList(kept)}`
           : `wrote 0 of ${total} site(s)`;
@@ -555,8 +607,17 @@ export function fleetWriteGate(result: FleetWriteResult): FleetWriteGate {
     // A dotted key is one Lighthouse category on sites whose other scores landed (#1609).
     const what = audit.includes(".") ? "missing on" : "measured nothing on";
     const line = `${audit} ${what} ${sites.length} of ${of} site(s): ${sites.join(", ")}`;
-    if (sites.length * 4 > of) reasons.push(`${line} (>25%)`);
+    // One site is never a share of the fleet: it can be a flake (#1649).
+    if (sites.length > 1 && sites.length * 4 > of) reasons.push(`${line} (>25%)`);
     else warnings.push(line);
+  }
+  for (const [audit, sites] of Object.entries(result.staleAudits ?? {})) {
+    if (!sites || sites.length === 0) continue;
+    const each = sites.map(
+      (s) =>
+        `${s.slug} (${s.never ? `never stored, launched ${s.days} days ago` : `last stored ${s.days} days ago`})`,
+    );
+    reasons.push(`${audit} keeps measuring nothing on ${sites.length} site(s): ${each.join(", ")}`);
   }
   return { red: reasons.length > 0, reasons, warnings };
 }
@@ -642,8 +703,9 @@ export async function writeFleetAudits(args: {
    *  is filed under `missing`, so `total` is checked against the roster rather than
    *  derived from whatever reached this function. */
   expectedSites?: string[];
+  now?: Date;
 }): Promise<FleetWriteResult> {
-  const { websites, results, mirror, expectedSites } = args;
+  const { websites, results, mirror, expectedSites, now = new Date() } = args;
 
   const bySlug = new Map<string, AuditResult[]>();
   for (const r of results) {
@@ -662,6 +724,7 @@ export async function writeFleetAudits(args: {
   const kept: Array<{ slug: string; reason: string }> = [];
   const unmeasuredAudits: Partial<Record<string, string[]>> = {};
   const applicableAudits: Partial<Record<string, string[]>> = {};
+  const staleAudits: NonNullable<FleetWriteResult["staleAudits"]> = {};
   const notApplicableAudits: Partial<Record<AuditName, string[]>> = {};
   const note = (into: Partial<Record<string, string[]>>, audit: string, slug: string) => {
     const list = (into[audit] ??= []);
@@ -671,13 +734,14 @@ export async function writeFleetAudits(args: {
   for (const [slug, siteResults] of bySlug) {
     let plan: AuditWritePlan;
     try {
-      plan = planAuditWrite({ websites, slug, results: siteResults });
+      plan = planAuditWrite({ websites, slug, results: siteResults, now });
     } catch (e) {
       failed.push({ slug, error: (e as Error).message });
       continue;
     }
     const { summary } = plan;
     for (const u of plan.unmeasured) note(unmeasuredAudits, u.audit, slug);
+    for (const { audit, ...old } of plan.stale) (staleAudits[audit] ??= []).push({ slug, ...old });
     for (const c of plan.missingCategories) note(unmeasuredAudits, c, slug);
     // A category applies wherever lighthouse scored; an unscored site is a miss. Read
     // off the plan, so a slug pooling two results is judged by the one that was written.
@@ -735,6 +799,7 @@ export async function writeFleetAudits(args: {
     notApplicable,
     kept,
     unmeasuredAudits,
+    staleAudits,
     applicableAudits,
     notApplicableAudits,
     ...(expectedSites !== undefined ? { missing } : {}),

@@ -193,5 +193,239 @@
     ],
     "test": "tests/audits/fleet-write-gate.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "1649-stale-never-red",
+    "why": "A permanent gap only warns",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "    reasons.push(`${audit} keeps",
+        "replace": "    warnings.push(`${audit} keeps"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-sooner",
+    "why": "A flake at six days reds the night",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "audit === \"a11y\" ? 10 : 7",
+        "replace": "audit === \"a11y\" ? 10 : 6"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-later",
+    "why": "A week-old gap still warns",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "audit === \"a11y\" ? 10 : 7",
+        "replace": "audit === \"a11y\" ? 10 : 8"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-a11y-weekly",
+    "why": "The first weekly miss reds",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "audit === \"a11y\" ? 10 : 7",
+        "replace": "audit === \"\" ? 10 : 7"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-a11y-later",
+    "why": "A second weekly miss still warns",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "audit === \"a11y\" ? 10 : 7",
+        "replace": "audit === \"a11y\" ? 14 : 7"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-no-launch",
+    "why": "A site never measured warns for ever",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "stored ?? row.launchedAt ?? \"\"",
+        "replace": "stored ?? \"\""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-launch-first",
+    "why": "A launch date outranks the stored result",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "stored ?? row.launchedAt ?? \"\"",
+        "replace": "row.launchedAt ?? stored ?? \"\""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-lighthouse",
+    "why": "A site Lighthouse can never score warns for ever",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "...(lighthouseMiss ? ([\"lighthouse\"] as const) : []),",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-any",
+    "why": "A site measured tonight is a gap when its old result was old",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "    ...unmeasured.map((u) => u.audit),",
+        "replace": "    ...results.map((r) => r.audit),"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-floor",
+    "why": "One miss of three reds the night",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "sites.length > 1 && sites.length * 4 > of",
+        "replace": "sites.length * 4 > of"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1717-kept-counted",
+    "why": "Kept sites hide failed writes",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "const owed = applied - kept.length;",
+        "replace": "const owed = applied;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-security",
+    "why": "security has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  security: \"lastSecurityAuditAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-browser",
+    "why": "browser has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  browser: \"browserCheckedAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-netlify-deploy",
+    "why": "netlify-deploy has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  \"netlify-deploy\": \"deployCheckedAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-function-health",
+    "why": "function-health has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  \"function-health\": \"functionHealthCheckedAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-smoke",
+    "why": "smoke has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  smoke: \"lastSmokeAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-form-e2e",
+    "why": "form-e2e has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  \"form-e2e\": \"formE2eCheckedAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-domain",
+    "why": "domain has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  domain: \"domainCheckedAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
   }
 ]

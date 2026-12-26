@@ -33,7 +33,7 @@ function measured(audit: AuditName, site: string): AuditResult {
     security: { counts: { critical: 0, high: 0, moderate: 0, low: 0 }, advisories: [] },
     "form-e2e": { ok: "pass", formPresent: true, checkedAt: CHECKED_AT },
     deps: undefined,
-    a11y: undefined,
+    a11y: { totalViolations: 0 },
     lint: undefined,
     analytics: undefined,
   };
@@ -492,10 +492,10 @@ describe("review round 1: the real paths, not hand-built results", () => {
     });
     expect(result.missing).toEqual(["site-3"]);
     expect(result.unmeasuredAudits?.browser).toEqual(["site-0"]);
-    // Counted once as applicable too: 1 of 3 is red, where a double count (1 of 4) is not.
+    // Counted once as applicable too: of 3 sites, not 4.
     expect(result.applicableAudits?.browser).toEqual(["site-0", "site-1", "site-2"]);
-    expect(fleetWriteGate(result).reasons).toContain(
-      "browser measured nothing on 1 of 3 site(s): site-0 (>25%)",
+    expect(fleetWriteGate(result).warnings).toContain(
+      "browser measured nothing on 1 of 3 site(s): site-0",
     );
   });
 });
@@ -600,7 +600,8 @@ describe("#1698: a site that ran and had nothing new to write kept its verdicts"
     });
     const gate = fleetWriteGate(result);
     expect(gate.red).toBe(true);
-    expect(gate.reasons[0]).toBe(
+    expect(gate.reasons[0]).toBe("1 of 1 site(s) not written or missing (>25%)");
+    expect(gate.reasons[1]).toBe(
       `wrote 0 of 8 site(s): 1 not written or missing, 7 had nothing new to write and kept their verdicts — ` +
         `form-e2e: ${unread("x").summary}: site-0, site-1, site-2, site-3, site-4 and 2 more`,
     );
@@ -707,6 +708,124 @@ describe("#1649: which empty results are a miss", () => {
   });
 });
 
+describe("#1649: a site one audit can never measure", () => {
+  const NOW = new Date("2026-12-26T06:30:00.000Z");
+  const daysAgo = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString();
+  /** Ten sites; `audit` measures nothing on site-0, whose row holds `fields`. */
+  const night = async (
+    audit: AuditName,
+    fields: Record<string, string>,
+    miss: AuditResult = blind(audit, "site-0", "cannot run audit"),
+  ) => {
+    const slugs = Array.from({ length: 10 }, (_, i) => `site-${i}`);
+    const result = await writeFleetAudits({
+      websites: websiteRowsFrom(
+        slugs.map((Name, i) => ({ id: `rec${i}`, fields: { Name, ...(i === 0 ? fields : {}) } })),
+      ),
+      results: slugs.flatMap((s, i) => [
+        measured("domain", s),
+        i === 0 ? miss : measured(audit, s),
+      ]),
+      mirror: recordingMirror().mirror,
+      now: NOW,
+    });
+    return fleetWriteGate(result);
+  };
+
+  it.each([
+    ["security", "Last security audit at"],
+    ["lighthouse", "Last lighthouse audit at"],
+    ["browser", "Browser checked at"],
+    ["netlify-deploy", "Deploy checked at"],
+    ["function-health", "Function health checked at"],
+    ["smoke", "Last Smoke At"],
+    ["form-e2e", "Form E2E checked at"],
+  ] as Array<[AuditName, string]>)(
+    "%s: red once the stored result is a week old, a warning before",
+    async (audit, column) => {
+      expect((await night(audit, { [column]: daysAgo(7) })).reasons).toEqual([
+        `${audit} keeps measuring nothing on 1 site(s): site-0 (last stored 7 days ago)`,
+      ]);
+      const before = await night(audit, { [column]: daysAgo(6.9) });
+      expect(before.reasons).toEqual([]);
+      expect(before.warnings).toHaveLength(1);
+    },
+  );
+
+  it("domain, whose own result is the miss", async () => {
+    const miss = blind("domain", "site-0", "no certificate");
+    const websites = websiteRowsFrom([
+      { id: "rec0", fields: { Name: "site-0", "Domain checked at": daysAgo(8) } },
+    ]);
+    const result = await writeFleetAudits({
+      websites,
+      results: [miss],
+      mirror: recordingMirror().mirror,
+      now: NOW,
+    });
+    expect(result.staleAudits).toEqual({ domain: [{ slug: "site-0", days: 8, never: false }] });
+  });
+
+  it("a11y runs weekly, so it is red on the second miss in a row, not the first", async () => {
+    expect((await night("a11y", { "A11y Checked At": daysAgo(7.4) })).reasons).toEqual([]);
+    expect((await night("a11y", { "A11y Checked At": daysAgo(13.6) })).reasons).toHaveLength(1);
+  });
+
+  it("a site with nothing stored counts from its launch", async () => {
+    expect((await night("security", { "Launched at": daysAgo(30) })).reasons).toEqual([
+      "security keeps measuring nothing on 1 site(s): site-0 (never stored, launched 30 days ago)",
+    ]);
+    expect((await night("security", { "Launched at": daysAgo(2) })).reasons).toEqual([]);
+    expect((await night("security", {})).reasons).toEqual([]);
+  });
+
+  it("a stored result counts before the launch does", async () => {
+    const fields = { "Launched at": daysAgo(300), "Last security audit at": daysAgo(1) };
+    expect((await night("security", fields)).reasons).toEqual([]);
+  });
+
+  it("an old result on a site the audit does not apply to, or measured tonight, is no gap", async () => {
+    const old = { "Last Smoke At": daysAgo(90) };
+    const na: AuditResult = { ...blind("smoke", "site-0", "no test:smoke"), notApplicable: true };
+    expect((await night("smoke", old, na)).reasons).toEqual([]);
+    expect((await night("smoke", old, measured("smoke", "site-0"))).reasons).toEqual([]);
+  });
+});
+
+describe("#1649: one miss is not a share of a small fleet", () => {
+  const gateFor = (blindOn: string[], of: string[]) =>
+    fleetWriteGate({
+      written: ["a", "b", "c"].map((siteName) => ({ siteName, writes: [] })),
+      failed: [],
+      unmeasuredAudits: { smoke: blindOn },
+      applicableAudits: { smoke: of },
+    });
+
+  it("one of three warns; two of three is red", () => {
+    const one = gateFor(["a"], ["a", "b", "c"]);
+    expect(one.reasons).toEqual([]);
+    expect(one.warnings).toEqual(["smoke measured nothing on 1 of 3 site(s): a"]);
+    expect(gateFor(["a", "b"], ["a", "b", "c"]).red).toBe(true);
+  });
+});
+
+describe("#1717: sites with nothing new to write are not in the share", () => {
+  const kept = ["a", "b", "c", "d", "e"].map((slug) => ({ slug, reason: "unread" }));
+  const failed = ["f", "g"].map((slug) => ({ slug, error: "Turso write failed: down" }));
+
+  it("two failed writes of three tried is red, whatever was kept", () => {
+    const gate = fleetWriteGate({ written: [{ siteName: "h", writes: [] }], failed, kept });
+    expect(gate.reasons).toEqual(["2 of 3 site(s) not written or missing (>25%)"]);
+  });
+
+  it("control: two failed of eight tried stays a warning", () => {
+    const written = ["h", "i", "j", "k", "l", "m"].map((siteName) => ({ siteName, writes: [] }));
+    const gate = fleetWriteGate({ written, failed, kept });
+    expect(gate.reasons).toEqual([]);
+    expect(gate.warnings[0]).toMatch(/^2 of 8 site\(s\) not written/);
+  });
+});
+
 describe("#1717: the first reason is the one to look at", () => {
   const kept = [
     { slug: "a", reason: "form-e2e: unread" },
@@ -717,7 +836,7 @@ describe("#1717: the first reason is the one to look at", () => {
   it("a store failure leads, and the kept sites follow", () => {
     const failed = ["c", "d"].map((slug) => ({ slug, error: "Turso write failed: down" }));
     expect(fleetWriteGate({ written: [], failed, kept }).reasons).toEqual([
-      "2 of 4 site(s) not written or missing (>25%)",
+      "2 of 2 site(s) not written or missing (>25%)",
       `wrote 0 of 4 site(s): 2 not written or missing, 2 ${KEPT}`,
     ]);
     const noRow = [{ slug: "c", error: "no site_health row matched" }];
@@ -728,7 +847,7 @@ describe("#1717: the first reason is the one to look at", () => {
 
   it("sites missing from write-back lead too", () => {
     const reasons = fleetWriteGate({ written: [], failed: [], missing: ["c", "d"], kept }).reasons;
-    expect(reasons[0]).toBe("2 of 4 site(s) not written or missing (>25%)");
+    expect(reasons[0]).toBe("2 of 2 site(s) not written or missing (>25%)");
     expect(reasons).toHaveLength(2);
   });
 
@@ -736,11 +855,16 @@ describe("#1717: the first reason is the one to look at", () => {
     const many = ["a", "b", "e", "f"].map((slug) => ({ slug, reason: "form-e2e: unread" }));
     const failed = [{ slug: "c", error: "Turso write failed: down" }];
     const line = "1 not written or missing, 4 had nothing new to write and kept their verdicts";
+    const share = "1 of 1 site(s) not written or missing (>25%)";
     expect(fleetWriteGate({ written: [], failed, kept: many }).reasons).toEqual([
+      share,
       expect.stringContaining(`wrote 0 of 5 site(s): ${line}`),
     ]);
     const missing = fleetWriteGate({ written: [], failed: [], missing: ["c"], kept: many });
-    expect(missing.reasons).toEqual([expect.stringContaining(`wrote 0 of 5 site(s): ${line}`)]);
+    expect(missing.reasons).toEqual([
+      share,
+      expect.stringContaining(`wrote 0 of 5 site(s): ${line}`),
+    ]);
   });
 
   it("a night that wrote sites is not red for one kept and one failed", () => {
