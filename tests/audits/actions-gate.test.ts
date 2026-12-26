@@ -2087,6 +2087,26 @@ describe("actionsGateVerdict", () => {
     expect(v.gaps).toEqual([expect.stringMatching(/on 2 branches, wait for approval/)]);
   });
 
+  it("the branch that fails to start still counts as one of the held ones (#2354)", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/x",
+      fakeDeps({
+        files: [base("ci.yml", "  pull_request:")],
+        required: CI,
+        runs: {
+          "ci.yml:pull_request": [
+            run("action_required", "2026-12-20T02:00:00Z", "a"),
+            run("action_required", "2026-12-20T01:00:00Z", "p"),
+            run("startup_failure", "2026-12-05T00:00:00Z", "a"),
+            run("success", "2026-12-04T00:00:00Z", "b"),
+            run("startup_failure", "2026-12-03T00:00:00Z", "a"),
+          ],
+        },
+      }),
+    );
+    expect(v.gaps).toEqual([expect.stringMatching(/on 2 branches, wait for approval/)]);
+  });
+
   it("a disabled producer whose PR trigger leaves main out names both (#2357)", async () => {
     const v = await actionsGateVerdict(
       "reddoorla/x",
@@ -2101,6 +2121,19 @@ describe("actionsGateVerdict", () => {
         /^required check "ci" .* is disabled_manually, .*`gh workflow enable ci\.yml -R reddoorla\/x`\. Its pull request triggers also take no PR into main: .*\.$/,
       ),
     ]);
+  });
+
+  it("a disabled producer with another trigger that takes main is not said to take none (#2357)", async () => {
+    const v = await actionsGateVerdict(
+      "reddoorla/x",
+      fakeDeps({
+        files: [base("ci.yml", "  pull_request:\n    branches: [develop]\n  pull_request_target:")],
+        required: CI,
+        states: { "ci.yml": { present: true, state: "disabled_manually" } },
+      }),
+    );
+    const line = v.gaps.find((g) => g.includes("disabled_manually"))!;
+    expect(line).not.toContain("take no PR into main");
   });
 
   it("a strategy given whole as an expression may be a matrix, so its legs are not refused (#2353)", () => {
@@ -2128,7 +2161,7 @@ describe("actionsGateVerdict", () => {
       );
     for (const event of ["pull_request", "pull_request_target"]) {
       expect((await verdict(event, [held(3, "a"), held(2, "b"), old])).gaps, event).toEqual([
-        `required check "ci": the newest ${event} runs of .github/workflows/main-gate.yml, on 2 branches, wait for approval (action_required, newest 2026-12-07, held-3), and no run has reached a verdict since, so they post no check and PRs into main wait with no red. Fix: approve the runs, and check the repo's Settings, Actions, General for the approval rule that holds them.`,
+        `required check "ci": the newest ${event} runs of .github/workflows/main-gate.yml, on 2 branches, wait for approval (action_required, newest 2026-12-07, held-3), and none has started since, so they post no check and PRs into main wait with no red. Fix: approve the runs, and check the repo's Settings, Actions, General for the approval rule that holds them.`,
       ]);
       // Nothing decisive at all is the same hold.
       expect((await verdict(event, [held(3, "a"), held(2, "b")])).gaps[0], event).toMatch(

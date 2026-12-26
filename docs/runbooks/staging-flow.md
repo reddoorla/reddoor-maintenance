@@ -128,11 +128,11 @@ setting or the order below, so this is a runbook rather than a template there.
 
    **Before requiring it, read the gate's run on a PR into `main`** opened after
    the file reached `main`. The next `staging` promotion must conclude `success`.
-   A PR from any other branch concludes `failure`, because refusing it is the
+   A Renovate fast-track PR may pass too. Any other PR concludes `failure`, because refusing it is the
    gate's job; that proves the gate starts, not that it passes a promotion. A
    `startup_failure` posts no check at all, so on the PR it reads as "not reported
    yet", and a required check that never reports blocks every merge. The cause is
-   usually the event policy in step 3. Read the line whose `head_branch` is that
+   usually the event policy in step 3. Read the newest line whose `head_branch` is that
    PR's; `conclusion` is `null` until the run ends.
 
    ```sh

@@ -489,6 +489,26 @@ describe("collectProtectionCoverage", () => {
     expect(rows[0]!.detail).toContain("accepted until 2026-08-16");
     expect(rows[0]!.detail).toContain("pending decision");
     expect(rows[0]!.rulesetBypass).toEqual({ read: 1, unread: 0 });
+    // The gate's notes ride along: here, that the open PRs could not be counted (#2342).
+    Object.assign(deps, {
+      requiredStatusChecks: async () => [
+        { context: "main-gate", integrationId: GITHUB_ACTIONS_APP_ID },
+      ],
+      listWorkflowFiles: async () => [
+        { path: ".github/workflows/main-gate.yml", sha: MAIN_GATE_TEMPLATE_BLOB },
+      ],
+      repoTextFile: async (_repo: string, path: string) =>
+        path.endsWith("main-gate.yml") ? MAIN_GATE_TEMPLATE_TEXT : null,
+      workflowRuns: async () => [
+        { conclusion: "success", createdAt: FRESH_RUN, url: "u", headBranch: "staging" },
+      ],
+      openPullsInto: async () => {
+        throw new Error("HTTP 502");
+      },
+    });
+    const noted = await collectProtectionCoverage(ORG, deps, NOW, [ack]);
+    expect(noted[0]!.status).toBe("skipped");
+    expect(noted[0]!.detail).toMatch(/pending decision\].*were not counted — HTTP 502/);
   });
 });
 

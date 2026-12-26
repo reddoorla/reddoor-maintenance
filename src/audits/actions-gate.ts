@@ -153,8 +153,8 @@ const headKey = (r: WorkflowRun) => `${r.headRepo ?? ""}:${r.headBranch ?? ""}`;
 
 /** The runs waiting for approval that are newer than every decisive run, when
  *  they come from two or more of `repo`'s own branches: one branch is that PR's
- *  own hold. A fork's held run is left out, because GitHub holds any newcomer's
- *  by default, so anyone could red the row; an open one shows in `waitingPulls`. */
+ *  own hold. A fork's held run does not count, because GitHub holds any
+ *  newcomer's by default; an open one shows in `waitingPulls`. */
 function approvalHold(sorted: WorkflowRun[], repo?: string): StartVerdict | undefined {
   const decided = sorted.findIndex(isDecisive);
   const held = (decided === -1 ? sorted : sorted.slice(0, decided)).filter(
@@ -218,9 +218,11 @@ export function startVerdictPerBranch(runs: WorkflowRun[], repo?: string): Start
   }
   if (!second || second.createdAt < streakStart)
     return { state: "one_branch", run: first, since: streakStart };
-  const others = sorted.filter((r) => headKey(r) !== headKey(first));
+  // `second` is what clears the row, so a hold newer than it wins, whichever
+  // branches failed to start in between: those runs posted no check either.
+  const started = sorted.filter((r) => r.conclusion !== "startup_failure");
   return (
-    approvalHold(others, repo) ?? {
+    approvalHold(started, repo) ?? {
       state: "starts",
       run: second,
       past: { run: first, since: streakStart },
@@ -819,7 +821,7 @@ async function judgeWorkflow(
   const prTriggerProblem = prTriggerFix(wf, file, branch, "its");
   // A second problem, which repairing the first would only bring to light (#2357).
   const alsoNoPr = (text: string): string =>
-    prTriggerProblem === undefined
+    prTriggerProblem === undefined || prTakesBase(wf, branch)
       ? text
       : `${text}${text.endsWith(".") ? "" : "."} Its pull request triggers also take no PR into ` +
         `${branch}: ${prTriggerProblem}.`;
@@ -1001,8 +1003,8 @@ async function judgeWorkflow(
         bad.push(
           (n) =>
             `required check ${n}: the newest ${event} runs of ${path}, on ${v.heads} branches, ` +
-            `wait for approval (action_required, newest ${day}, ${v.run.url}), and no run has ` +
-            `reached a verdict since, so they post no check and PRs into ${branch} wait with no ` +
+            `wait for approval (action_required, newest ${day}, ${v.run.url}), and none has ` +
+            `started since, so they post no check and PRs into ${branch} wait with no ` +
             `red. Fix: approve the runs, and check the repo's Settings, Actions, General for the ` +
             `approval rule that holds them.`,
         );

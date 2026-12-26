@@ -103,7 +103,8 @@ export function isForbidden(e: unknown): boolean {
 
 /** An address, also as a URL writes it (`a%40b.com`): what surrounds the `@` up to a space,
  *  a bracket, a double quote, a list or URL separator, or closing punctuation, so the words
- *  around it stay (#2098). A quoted name and a `[10.0.0.1]` host count too. No dot is asked for: `user@localhost` is an address too. */
+ *  around it stay (#2098). A quoted name and a `[10.0.0.1]` host count too. No dot is asked
+ *  for: `user@localhost` is an address. */
 const ADDRESS =
   /(?:"[^"\r\n]{1,64}"|[^\s()<>[\]{}",;:=&/?#]+)(?:@|%40)(?:\[[^\]\s]+\]|[^\s()<>[\]{}",;:=&/?#]*[^\s()<>[\]{}",;:=&/?#.!'])/gi;
 
