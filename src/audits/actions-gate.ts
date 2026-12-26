@@ -1002,9 +1002,9 @@ async function judgeWorkflow(
       } else if (v.state === "awaiting_approval") {
         bad.push(
           (n) =>
-            `required check ${n}: the newest ${event} runs of ${path}, on ${v.heads} branches, ` +
-            `wait for approval (action_required, newest ${day}, ${v.run.url}), and none has ` +
-            `started since, so they post no check and PRs into ${branch} wait with no ` +
+            `required check ${n}: ${v.heads} branches have ${event} runs of ${path} waiting for ` +
+            `approval (action_required, newest ${day}, ${v.run.url}), and no completed run has ` +
+            `passed or failed its jobs since, so they post no check and PRs into ${branch} wait with no ` +
             `red. Fix: approve the runs, and check the repo's Settings, Actions, General for the ` +
             `approval rule that holds them.`,
         );

@@ -2084,7 +2084,7 @@ describe("actionsGateVerdict", () => {
         },
       }),
     );
-    expect(v.gaps).toEqual([expect.stringMatching(/on 2 branches, wait for approval/)]);
+    expect(v.gaps).toEqual([expect.stringMatching(/2 branches have .* waiting for approval/)]);
   });
 
   it("the branch that fails to start still counts as one of the held ones (#2354)", async () => {
@@ -2104,7 +2104,7 @@ describe("actionsGateVerdict", () => {
         },
       }),
     );
-    expect(v.gaps).toEqual([expect.stringMatching(/on 2 branches, wait for approval/)]);
+    expect(v.gaps).toEqual([expect.stringMatching(/2 branches have .* waiting for approval/)]);
   });
 
   it("a disabled producer whose PR trigger leaves main out names both (#2357)", async () => {
@@ -2161,11 +2161,11 @@ describe("actionsGateVerdict", () => {
       );
     for (const event of ["pull_request", "pull_request_target"]) {
       expect((await verdict(event, [held(3, "a"), held(2, "b"), old])).gaps, event).toEqual([
-        `required check "ci": the newest ${event} runs of .github/workflows/main-gate.yml, on 2 branches, wait for approval (action_required, newest 2026-12-07, held-3), and none has started since, so they post no check and PRs into main wait with no red. Fix: approve the runs, and check the repo's Settings, Actions, General for the approval rule that holds them.`,
+        `required check "ci": 2 branches have ${event} runs of .github/workflows/main-gate.yml waiting for approval (action_required, newest 2026-12-07, held-3), and no completed run has passed or failed its jobs since, so they post no check and PRs into main wait with no red. Fix: approve the runs, and check the repo's Settings, Actions, General for the approval rule that holds them.`,
       ]);
       // Nothing decisive at all is the same hold.
       expect((await verdict(event, [held(3, "a"), held(2, "b")])).gaps[0], event).toMatch(
-        /wait for approval/,
+        /waiting for approval/,
       );
       // One branch's hold is its own, and holds older than a verdict are over.
       expect((await verdict(event, [held(3, "a"), held(2, "a"), old])).gaps, event).toEqual([]);
@@ -2182,7 +2182,9 @@ describe("actionsGateVerdict", () => {
       const forks = [fork(3, "a", "x/one"), fork(2, "b", "x/one"), fork(1, "c", null)];
       expect((await verdict(event, [...forks, old])).gaps, event).toEqual([]);
       const own = [fork(3, "a", "reddoorla/x"), fork(2, "b", "reddoorla/x")];
-      expect((await verdict(event, [...own, old])).gaps[0], event).toMatch(/on 2 branches/);
+      expect((await verdict(event, [...own, old])).gaps[0], event).toMatch(
+        /2 branches have .* waiting for approval/,
+      );
       // A file that cannot start is the worse news, and keeps its own line.
       const broken = [
         run("startup_failure", "2026-12-06T00:00:00Z", "c"),

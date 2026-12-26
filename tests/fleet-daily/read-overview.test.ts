@@ -41,7 +41,8 @@ describe("readOverviewNights guards every block it reads", () => {
   });
 
   it("a night that is not YYYY-MM-DD is left out, and takes no real night's place (#1868)", async () => {
-    for (const bad of ["2026-9-30", "9999-99-99", "2026-02-30", "zzz"]) await put(bad, {});
+    for (const bad of ["2026-9-30", "9999-99-99", "2026-02-30", "2026-19-39", "zzz"])
+      await put(bad, {});
     const real = Array.from({ length: OVERVIEW_NIGHTS }, (_, i) =>
       new Date(Date.UTC(2026, 10, 16) - i * 86_400_000).toISOString().slice(0, 10),
     );
