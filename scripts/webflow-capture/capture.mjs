@@ -21,11 +21,8 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 // Importing a .ts file needs Node 22.18 or later (type stripping); .nvmrc pins 24.
-import {
-  redactSecrets,
-  redactSecretsInBuffer,
-  SECRET_PATTERNS,
-} from "../../src/util/redact-secrets.ts";
+import { redactSecrets, redactSecretsInBuffer } from "../../src/util/redact-secrets.ts";
+import { redactEntityEncoded } from "./redact-entities.mjs";
 import {
   exclusionFor,
   extractFromFile,
@@ -87,49 +84,6 @@ rmSync(join(out, "files"), { recursive: true, force: true });
 // text is redacted before it is written or hashed (reddoor-workspace P1-148).
 // Only counts by kind are recorded, never a value.
 const redacted = {};
-// A key written with numeric character entities (`key=AIza&#45;…`) matches no
-// pattern in the raw bytes, but its reference decodes to the key: the asset is
-// stored under the redacted name, and check.mjs would re-derive the unredacted
-// one from the page (#2391). So each pattern is also matched on the decoded
-// text, and only the raw span of a match is replaced.
-const decodedWithSpans = (text) => {
-  let decoded = "";
-  const from = [];
-  const to = [];
-  const push = (ch, a, b) => {
-    decoded += ch;
-    from.push(a);
-    to.push(b);
-  };
-  let last = 0;
-  for (const m of text.matchAll(/&#(?:x([0-9a-f]+)|(\d+));/gi)) {
-    const code = m[1] === undefined ? Number(m[2]) : parseInt(m[1], 16);
-    if (code > 0x10ffff) continue;
-    for (let k = last; k < m.index; k++) push(text[k], k, k + 1);
-    const ch = String.fromCodePoint(code);
-    for (let u = 0; u < ch.length; u++) push(ch[u], m.index, m.index + m[0].length);
-    last = m.index + m[0].length;
-  }
-  for (let k = last; k < text.length; k++) push(text[k], k, k + 1);
-  return { decoded, from, to };
-};
-const redactEntityEncoded = (buf) => {
-  let text = buf.toString("latin1");
-  const counts = {};
-  if (!text.includes("&#")) return { buf, counts };
-  for (const { kind, re } of SECRET_PATTERNS) {
-    const { decoded, from, to } = decodedWithSpans(text);
-    const spans = [...decoded.matchAll(re)].map((m) => [
-      from[m.index],
-      to[m.index + m[0].length - 1],
-    ]);
-    if (spans.length === 0) continue;
-    for (const [a, b] of spans.reverse())
-      text = `${text.slice(0, a)}REDACTED-${kind}${text.slice(b)}`;
-    counts[kind] = spans.length;
-  }
-  return { buf: Buffer.from(text, "latin1"), counts };
-};
 const redact = (buf) => {
   const r = redactSecretsInBuffer(buf);
   const e = redactEntityEncoded(r.buf);

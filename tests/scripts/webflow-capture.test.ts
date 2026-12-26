@@ -13,7 +13,7 @@ import { dirname, join, normalize } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { createServer } from "node:http";
-import { randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import {
   exclusionFor,
@@ -30,6 +30,7 @@ import {
   webfontGoogleCssUrls,
 } from "../../scripts/webflow-capture/lib.mjs";
 import { checkCapture } from "../../scripts/webflow-capture/check.mjs";
+import { redactEntityEncoded } from "../../scripts/webflow-capture/redact-entities.mjs";
 
 const CDN = "https://cdn.prod.website-files.com/645ec08251dadc9000a072e5";
 const PAGE = "https://www.example-wf.com/";
@@ -883,4 +884,81 @@ globalThis.fetch = (input, init) => {
     expect(stderr).not.toContain(key);
     for (const body of everythingStored(dir)) expect(body).not.toContain(key);
   }, 30_000);
+});
+
+describe("redactEntityEncoded (#2391 review)", () => {
+  // 35 characters after AIza, with a '-' at index 6 so an encoded '-' is exercised.
+  const k1 = "AIza" + "Ab3-Cd9_".repeat(4) + "EfG";
+  const k2 = "AIza" + "Zy8-Xw7_".repeat(4) + "Hij";
+  const decimal = (s: string) => s.replace(/[^]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const hex = (s: string) => s.replace(/[^]/g, (c) => `&#x${c.charCodeAt(0).toString(16)};`);
+  const run = (text: string) => redactEntityEncoded(Buffer.from(text, "latin1"));
+  const MARK = "REDACTED-gcp-api-key";
+
+  it("returns the same buffer when the body has no numeric entity", () => {
+    const buf = Buffer.from("plain text, no entities at all");
+    expect(redactEntityEncoded(buf).buf).toBe(buf);
+  });
+
+  it("redacts a key whose '-' is written as an entity", () => {
+    const r = run(`src="a?key=${k1.replace(/-/g, "&#45;")}"`);
+    expect(r.buf.toString("latin1")).toBe(`src="a?key=${MARK}"`);
+    expect(r.counts).toEqual({ "gcp-api-key": 1 });
+  });
+
+  it("redacts two keys in different attributes, and two adjacent keys", () => {
+    const apart = run(`<a href="${decimal(k1)}"></a><b data-k="${hex(k2)}"></b>`);
+    expect(apart.buf.toString("latin1")).toBe(`<a href="${MARK}"></a><b data-k="${MARK}"></b>`);
+    expect(apart.counts).toEqual({ "gcp-api-key": 2 });
+    const adjacent = run(decimal(k1) + decimal(k2));
+    expect(adjacent.buf.toString("latin1")).toBe(MARK + MARK);
+    expect(adjacent.counts).toEqual({ "gcp-api-key": 2 });
+  });
+
+  it("redacts a key written in hex entities, and one with every character encoded", () => {
+    expect(run(hex(k1)).buf.toString("latin1")).toBe(MARK);
+    expect(run(decimal(k2)).buf.toString("latin1")).toBe(MARK);
+  });
+
+  it("maps a key mixing raw and encoded characters, with text on both sides", () => {
+    const mixed = k2
+      .split("")
+      .map((c, i) => (i % 2 ? `&#${c.charCodeAt(0)};` : c))
+      .join("");
+    const r = run(`pre ${mixed} post`);
+    expect(r.buf.toString("latin1")).toBe(`pre ${MARK} post`);
+    expect(r.counts).toEqual({ "gcp-api-key": 1 });
+  });
+
+  it("redacts a '-' entity written without its semicolon, where the next character ends the number", () => {
+    const r = run(`k="${k1.replace(/-/g, "&#45")}"`);
+    expect(r.buf.toString("latin1")).toBe(`k="${MARK}"`);
+    expect(r.counts).toEqual({ "gcp-api-key": 1 });
+  });
+
+  it("stays fast on an 8 MB binary with stray '&#' and one '&#45;', and returns it byte-identical", () => {
+    const buf = randomBytes(8 * 1024 * 1024);
+    for (let i = 0; i < buf.length; i += 65536) buf.write("&#!", i, "latin1");
+    buf.write("&#45;", 1234567, "latin1");
+    const before = Buffer.from(buf);
+    const t0 = performance.now();
+    const r = redactEntityEncoded(buf);
+    const ms = performance.now() - t0;
+    expect(ms, `took ${ms.toFixed(0)} ms`).toBeLessThan(2000);
+    expect(r.buf.equals(before)).toBe(true);
+    expect(r.counts).toEqual({});
+  });
+
+  it("stays fast on an 8 MB binary that holds one encoded key among stray entities", () => {
+    const buf = randomBytes(8 * 1024 * 1024);
+    for (let i = 0; i < buf.length; i += 65536) buf.write("&#!", i, "latin1");
+    const key = Buffer.from(decimal(k1), "latin1");
+    key.copy(buf, 4000000);
+    const t0 = performance.now();
+    const r = redactEntityEncoded(buf);
+    const ms = performance.now() - t0;
+    expect(ms, `took ${ms.toFixed(0)} ms`).toBeLessThan(2000);
+    expect(r.counts).toEqual({ "gcp-api-key": 1 });
+    expect(r.buf.toString("latin1")).toContain(MARK);
+  });
 });
