@@ -2886,3 +2886,63 @@ describe("audits/a11y — the scan waits for html[data-hydrated] (#948's residua
     expect(contrastNodesByRoute(refusedFirst)).toEqual({ "/hydrates-late": ["#stays-faint"] });
   });
 });
+
+/**
+ * A page that greets a first visit with an intro (reddoorla/julia-johnson#58). Its own page has
+ * the faint text, so only a scan that gets past the intro finds it. It keeps something on every
+ * visit, and once past the intro also as it is left. `/last` names what storage it was given.
+ */
+const SITE_INTRO: SiteConfig = {
+  pages: {
+    "/dev/a11y-fixtures": plainPage("Fixtures"),
+    "/dev/animate-in": plainPage("Animate-in"),
+    "/": plainPage("Home"),
+    "/show": sitePage(
+      "Show",
+      `<p id="text">${T}</p><script>
+        if (localStorage.getItem("intro-seen") === "1") {
+          document.getElementById("text").style.color = "#aaa";
+          localStorage.setItem("home", "opened");
+          addEventListener("pagehide", () => localStorage.setItem("home-left", "1"));
+        } else localStorage.setItem("intro", "played");
+      </script>`,
+    ),
+    "/last": sitePage(
+      "Last",
+      `<p style="color: #aaa">${T}</p><script>
+        document.querySelector("p").id = ["kept", ...Object.keys(localStorage).sort()].join("-");
+      </script>`,
+    ),
+  },
+  reddoor: {
+    a11yRoutes: ["/show", { path: "/show", localStorage: { "intro-seen": "1" } }, "/last"],
+  },
+};
+
+describe("audits/a11y — a route scanned with localStorage set (reddoorla/julia-johnson#58)", () => {
+  let site: string;
+  let result: AuditResult | undefined;
+
+  beforeAll(async () => {
+    site = await makeFixtureSite(SITE_INTRO);
+    result = await a11yAudit({ site: { path: site }, spawn: livePlaywright });
+  }, 120_000);
+
+  afterAll(async () => {
+    await rm(site, { recursive: true, force: true });
+  });
+
+  it("scans the page behind the intro, and gives the next route storage as it was", () => {
+    expect(contrastNodesByRoute(result)).toEqual({
+      "/show (localStorage intro-seen=1)": ["#text"],
+      "/last": ["#kept-intro"],
+    });
+    expect(result?.summary).toContain("across 5 routes");
+  });
+
+  it("sets it on a page of the audit's own, never asking the site for one", async () => {
+    const served = await readFile(join(site, "served.jsonl"), "utf-8");
+    expect(served).toContain('"/show"');
+    expect(served).not.toContain("reddoor-a11y-storage");
+  });
+});

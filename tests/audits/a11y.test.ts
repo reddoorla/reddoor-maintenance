@@ -670,6 +670,21 @@ describe("audits/a11y — per-site real routes", () => {
     expect(source()).toContain('{"path":"/rsvp/euphorbia","name":"/rsvp/euphorbia"}');
   });
 
+  it("names a route with stored values by its path and those, long ones cut", async () => {
+    const cwd = await tmpSite();
+    await writePkg(cwd, {
+      a11yRoutes: ["/", { path: "/", localStorage: { seen: "1", long: "x".repeat(41) } }],
+    });
+    const { spawn, source } = captureSpec();
+    await a11yAudit({ site: { path: cwd }, spawn });
+    const spec = source();
+    expect(spec).toContain('{"path":"/","name":"/"}');
+    expect(spec).toContain(
+      `{"path":"/","localStorage":{"seen":"1","long":"${"x".repeat(41)}"},` +
+        `"name":"/ (localStorage seen=1, long=${"x".repeat(40)}…)"}`,
+    );
+  });
+
   it("survives a malformed opt-in without changing behaviour", async () => {
     const cwd = await tmpSite();
     await writePkg(cwd, { a11yRoutes: "not-an-array" });
@@ -2608,9 +2623,7 @@ describe("audits/a11y — the page is scrolled through before axe runs (#100)", 
 
   it("scrolls after the transition-snapping sheet and before axe, on every scanned route", async () => {
     const spec = await specOf();
-    const loopAt = spec.indexOf(
-      "for (const { path, name, placeholder404Ok, sourceAbsent } of pages)",
-    );
+    const loopAt = spec.indexOf("for (const { path, name, placeholder404Ok, sourceAbsent");
     const snapAt = spec.indexOf("await page.evaluate(freezeMotion);", loopAt);
     const revealAt = spec.indexOf("await page.evaluate(revealBelowFold);", loopAt);
     const axeAt = spec.indexOf("new AxeBuilder({ page })", loopAt);
@@ -3912,9 +3925,7 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     expect(spec).toContain("const EQUAL_CHECK_BUDGET_MS = 90000;");
     // Checked before each node, counted across routes (declared once, outside the loop).
     const declared = spec.indexOf("let equalCheckMs = 0;");
-    const loop = spec.indexOf(
-      "for (const { path, name, placeholder404Ok, sourceAbsent } of pages)",
-    );
+    const loop = spec.indexOf("for (const { path, name, placeholder404Ok, sourceAbsent");
     expect(declared).toBeGreaterThan(-1);
     expect(declared).toBeLessThan(loop);
     expect(spec).toMatch(

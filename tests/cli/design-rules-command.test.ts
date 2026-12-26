@@ -339,7 +339,10 @@ describe("reddoor-maint design-rules, built, on real pages", () => {
     site = mkdtempSync(join(tmpdir(), "design-rules-site-"));
     writeFileSync(
       join(site, "package.json"),
-      JSON.stringify({ name: "s", reddoor: { a11yRoutes: ["/skipped"] } }),
+      JSON.stringify({
+        name: "s",
+        reddoor: { a11yRoutes: [{ path: "/skipped", localStorage: { seen: "1" } }] },
+      }),
     );
   });
 

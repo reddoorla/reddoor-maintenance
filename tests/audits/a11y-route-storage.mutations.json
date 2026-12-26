@@ -1,0 +1,184 @@
+[
+  {
+    "id": "58-not-stored",
+    "why": "The values are never stored, so the intro is scanned twice",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "if (stored) restoreStorage",
+        "replace": "if (false) restoreStorage"
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-not-restored",
+    "why": "The next route gets the stored values",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "if (restoreStorage) await restoreStorage();",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-not-cleared",
+    "why": "What the page itself wrote is kept",
+    "edits": [
+      {
+        "file": "src/audits/util/seed-storage.ts",
+        "find": "if (empty) localStorage.clear();",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-before-dropped",
+    "why": "What an earlier page kept is lost",
+    "edits": [
+      {
+        "file": "src/audits/util/seed-storage.ts",
+        "find": "await write(before, true);",
+        "replace": "await write([], true);"
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-site-asked",
+    "why": "The site is asked for a page it does not have",
+    "edits": [
+      {
+        "file": "src/audits/util/seed-storage.ts",
+        "find": "await page.route(url,",
+        "replace": "await page.route(url + \"x\","
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-name-no-values",
+    "why": "The two entries for one path have one name",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "name: `${entry.path} (localStorage ${stored.join(\", \")})`",
+        "replace": "name: entry.path"
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-value-uncut",
+    "why": "A long value fills the summary",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "value.length > STORED_VALUE_SHOWN ?",
+        "replace": "false ?"
+      }
+    ],
+    "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-value-not-json",
+    "why": "A number is stored as a number, which the type does not allow",
+    "edits": [
+      {
+        "file": "src/audits/util/site-config.ts",
+        "find": "typeof value === \"string\" ? value : JSON.stringify(value)",
+        "replace": "String(value)"
+      }
+    ],
+    "test": "tests/audits/util/site-config.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-path-untrimmed",
+    "why": "A seeded path keeps its spaces",
+    "edits": [
+      {
+        "file": "src/audits/util/site-config.ts",
+        "find": "return { path: path.trim(), localStorage",
+        "replace": "return { path, localStorage"
+      }
+    ],
+    "test": "tests/audits/util/site-config.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-empty-storage-kept",
+    "why": "An entry with nothing to store is not read as its path",
+    "edits": [
+      {
+        "file": "src/audits/util/site-config.ts",
+        "find": "if (items.length === 0) return path.trim();",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/util/site-config.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-array-stored",
+    "why": "An array is taken for values to store",
+    "edits": [
+      {
+        "file": "src/audits/util/site-config.ts",
+        "find": " || Array.isArray(localStorage)",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/util/site-config.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-no-path-kept",
+    "why": "An entry with a blank path is kept",
+    "edits": [
+      {
+        "file": "src/audits/util/site-config.ts",
+        "find": " || path.trim() === \"\"",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/util/site-config.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "58-design-rules-object",
+    "why": "design-rules is handed the entry, not its path",
+    "edits": [
+      {
+        "file": "src/cli/commands/design-rules.ts",
+        "find": "(typeof r === \"string\" ? r : r.path)",
+        "replace": "(typeof r === \"string\" ? r : JSON.stringify(r))"
+      }
+    ],
+    "test": "tests/cli/design-rules-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1926-tick-case",
+    "why": "A \"Ready\" build is not ready to a report",
+    "edits": [
+      {
+        "file": "src/reports/auto-tick.ts",
+        "find": "isReadyState(site.deployStatus)",
+        "replace": "site.deployStatus === \"ready\""
+      }
+    ],
+    "test": "tests/reports/auto-tick.test.ts",
+    "expect": "red"
+  }
+]
