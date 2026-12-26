@@ -858,5 +858,44 @@
     ],
     "test": "cockpit/tests/overview/page.ssr.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "2089-run-start-unguarded",
+    "why": "An unparseable run start is formatted, which throws and fails the page",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "isTime(lastRun.counts.run?.startedAt) ?",
+        "replace": "lastRun.counts.run?.startedAt ?"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2089b-deploy-check-unguarded",
+    "why": "An unparseable deploy-check time is formatted, which throws and fails the page",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "isTime(site.deployCheckedAt) ?",
+        "replace": "site.deployCheckedAt ?"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2089c-next-due-unguarded",
+    "why": "An unparseable schedule date is formatted, which throws and fails the page",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "d.at !== null && Number.isFinite(d.at.getTime()),",
+        "replace": "d.at !== null,"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
   }
 ]
