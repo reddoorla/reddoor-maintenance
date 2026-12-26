@@ -878,8 +878,8 @@
       },
       {
         "file": "cockpit/src/lib/cockpit/health.css",
-        "find": ".pill.attention {\n  background: transparent;\n  color: inherit;",
-        "replace": ".pill.attention {\n  background: transparent;\n  color: var(--alert);"
+        "find": ".pill.attention {\n  background: transparent;\n  border: 1px solid transparent;\n  color: inherit;",
+        "replace": ".pill.attention {\n  background: transparent;\n  border: 1px solid transparent;\n  color: var(--alert);"
       }
     ],
     "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
