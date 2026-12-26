@@ -666,5 +666,57 @@
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "M57-two-major-rule-removed",
+    "why": "a put-back to a lower major under a bumped dependent is never judged (the cross-major rule is off)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "(majorOf(v) < majorOf(had) && !m.names.has(name) && !g.names.has(name))",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M58-override-exemption-removed",
+    "why": "an override naming the dependency does not exempt a cross-major put-back",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "!m.names.has(name) && !g.names.has(name)",
+        "replace": "true"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M59-range-left-on-key",
+    "why": "an override key's version range is not cut off, so `lib@<3` names no package `lib`",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  return overrideTarget(key.slice(start))[0];",
+        "replace": "  return key.slice(start);"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M60-merged-overrides-only",
+    "why": "only the merged lockfile's overrides are read; an override in the side's own lockfile does not exempt",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "!m.names.has(name) && !g.names.has(name)",
+        "replace": "!m.names.has(name)"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
   }
 ]

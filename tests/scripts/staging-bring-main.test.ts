@@ -632,6 +632,60 @@ describe("lockfile regressions", () => {
     expect(lockfileRegressions(merged("2.0.0"), { staging })).toEqual([]);
   });
 
+  describe("a dependent whose range spans two majors (#2025, 2026-12-26)", () => {
+    // dep's range is ^1 || ^2: staging's dep 1.0.0 took lib 2.5.0; the merge bumped dep to 1.0.1,
+    // which takes lib 1.9.0. Nothing in the merge names lib in an override unless the test says so.
+    const spanPair = (lib: string, mergedOverride = "", stagingOverride = "") =>
+      lockfileRegressions(
+        doc({ dep: ["^1.0.0 || ^2.0.0", "1.0.1"] }, ["dep@1.0.1", `${lib}@1.9.0`], {
+          snaps: { "dep@1.0.1": { [lib]: "1.9.0" } },
+        }) + mergedOverride,
+        {
+          staging:
+            doc({ dep: ["^1.0.0 || ^2.0.0", "1.0.0"] }, ["dep@1.0.0", `${lib}@2.5.0`], {
+              snaps: { "dep@1.0.0": { [lib]: "2.5.0" } },
+            }) + stagingOverride,
+        },
+      );
+    const put = (lib: string) => [{ name: lib, side: "staging", had: "2.5.0", merged: "1.9.0" }];
+    const over = (key: string, range = ">=2.5.0") => `\noverrides:\n  '${key}': '${range}'\n`;
+
+    it("a put-back to the lower major, with no override for it, is refused", () => {
+      expect(spanPair("lib")).toEqual(put("lib"));
+      expect(spanPair("@s/lib")).toEqual(put("@s/lib"));
+    });
+
+    it.each([
+      ["lib", "lib"],
+      ["lib", "lib@<3.0.0"],
+      ["lib", "dep>lib"],
+      ["lib", "dep@1>lib@<3"],
+      ["lib", "lib@^2"],
+      ["@s/lib", "@s/lib"],
+      ["@s/lib", "@s/lib@<3.0.0"],
+      ["@s/lib", "dep>@s/lib"],
+      ["@s/lib", "dep@1>@s/lib@<3"],
+      ["@s/lib", "@s/lib@^2"],
+    ])("an override for %s written as `%s` in the merged lockfile exempts it", (lib, key) => {
+      expect(spanPair(lib, over(key))).toEqual([]);
+    });
+
+    it.each([
+      ["lib", "lib@<3.0.0"],
+      ["@s/lib", "dep@1>@s/lib@<3"],
+    ])(
+      "an override for %s written as `%s` in the side's own lockfile exempts it too",
+      (lib, key) => {
+        expect(spanPair(lib, "", over(key))).toEqual([]);
+      },
+    );
+
+    it("an override for another package does not exempt it", () => {
+      expect(spanPair("lib", over("other@<3"))).toEqual(put("lib"));
+      expect(spanPair("lib", over("libx@<3"))).toEqual(put("lib"));
+    });
+  });
+
   it("a bumped dependent that leaves an override's major is not a put-back (round 8, reddoor-starter 7a95a3fe)", () => {
     // `uuid@<11.1.1: '>=11.1.1'` pushed types-internal 3.11.2's uuid to 14.0.1; 3.17.2 asks for
     // ^11.1.1 itself, so pnpm resolves 11.1.1: another major, not a put-back
@@ -1083,5 +1137,6 @@ describe("staging-bring-main: what pnpm chose", () => {
     expect(r.stderr).toMatch(/cookie 2\.0\.2 \(staging\) -> 2\.0\.1/);
     expect(r.stderr).toMatch(/may be a dependent that pins an older patch on purpose/);
     expect(r.stderr).toMatch(/exit-2 steps/);
+    expect(r.stderr).toMatch(/asking for that major on purpose/);
   });
 });

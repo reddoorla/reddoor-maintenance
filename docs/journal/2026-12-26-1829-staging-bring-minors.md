@@ -8,6 +8,6 @@ Landed on branch `claude/ic-staging-bring` in reddoorla/reddoor-maintenance, for
 
 **#2025, residual edges.** Done: pnpm 8's leading `/` is stripped from an alias version, with a test whose merged lockfile keeps a newer copy so only the edge can show the put-back. The exit-2 refusal now says a put-back may be a dependent that pins an older patch on purpose, and points at the runbook's exit-2 steps.
 
-**Not done: the cross-major rule for `^1 || ^2`.** Refusing a bumped dependent whose dependency drops a major turned the existing round-8 test "a bumped dependent that leaves an override's major is not a put-back" red. Reverted, and the cross-major test was dropped with it. The residual false pass stays open until that test's case is settled.
+**#2025 item (1), the cross-major rule, landed on a second try.** A bumped dependent whose dependency drops to a lower major is now a put-back, unless an override names that dependency in either lockfile. The first attempt had no override check, so it turned the round-8 test red, and I reverted it without reading why. That test's override is `uuid@<11.1.1`, which names uuid, so the exemption covers it and the test is unchanged and green. Override keys are read by their package: the last `>` part with the range cut off, so `dep@1>lib@<3` is lib and `x@>=1` is not a separator. The refusal says the dependent may truly ask for the lower major. Fixtures whose verdict changed: 0.
 
 Usage: see ledger, session `session_013FT5PBnhxfAawUbij3fMTC`

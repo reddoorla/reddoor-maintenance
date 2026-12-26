@@ -308,6 +308,13 @@ const overrideTarget = (key) => {
   return at > 0 ? [key.slice(0, at), key.slice(at + 1)] : [key, undefined];
 };
 
+/** The package an override key pins: its last `>` part with the version range cut off (`parent@1>uuid@<2` is uuid). */
+const overrideName = (key) => {
+  let start = 0;
+  for (const m of key.matchAll(new RegExp(PARENT.source, "g"))) start = m.index + 2;
+  return overrideTarget(key.slice(start))[0];
+};
+
 const stripPeers = (v) => String(v).split("(")[0];
 
 /**
@@ -334,7 +341,8 @@ const splitKey = (k) => [k.slice(0, k.lastIndexOf("@")), k.slice(k.lastIndexOf("
  * resolved, keyed by the snapshot (peer variant and all) and, as `~name@version`, across all
  * its variants, peers left out; `copies`: package → the versions it has snapshots for;
  * `overrides`: each top-level override that is not scoped under a parent (`a>b` pins b only
- * under a), with the selector its key carries. Non-semver resolutions are left out.
+ * under a), with the selector its key carries; `names`: the package of every override key, scoped
+ * or not. Non-semver resolutions are left out.
  */
 function lockfileGraph(text) {
   const g = {
@@ -343,13 +351,17 @@ function lockfileGraph(text) {
     deps: new Map(),
     copies: new Map(),
     overrides: [],
+    names: new Set(),
   };
   const parent = (child, p) => g.parents.set(child, [...(g.parents.get(child) ?? []), p]);
   for (const d of docs(text)) {
     for (const [key, range] of Object.entries(d.overrides ?? {}))
-      if (typeof range === "string" && !PARENT.test(key)) {
-        const [name, selector] = overrideTarget(key);
-        g.overrides.push({ name, selector, range });
+      if (typeof range === "string") {
+        g.names.add(overrideName(key));
+        if (!PARENT.test(key)) {
+          const [name, selector] = overrideTarget(key);
+          g.overrides.push({ name, selector, range });
+        }
       }
     // pnpm 12 writes its own env (packageManagerDependencies, configDependencies) as a first
     // document; pnpm 10 and older write the project alone. Key importers by that role, not by
@@ -515,7 +527,14 @@ export function lockfileRegressions(merged, sides) {
                       compareVersions(v, depVersion) > 0,
                   )
                   .flatMap((v) => m.deps.get(`~${dep}@${v}`)?.get(at) ?? [])
-                  .filter((v) => lineOf(v) === lineOf(had));
+                  // a line change is a range change, except down a major when no override names the
+                  // dependency: a dependent whose range spans two majors may truly ask for the lower
+                  // one, and the refusal says so (#2025)
+                  .filter(
+                    (v) =>
+                      lineOf(v) === lineOf(had) ||
+                      (majorOf(v) < majorOf(had) && !m.names.has(name) && !g.names.has(name)),
+                  );
                 // the dependent was itself put back (rolldown 1.3.0 became 1.2.16 on 2026-11-10,
                 // with its own dependency one minor lower): the merged copy in its line that
                 // replaced it is what its dependency is held to, within the side's major
@@ -793,6 +812,8 @@ if (isMain(import.meta.url)) {
           `${describeRegressions(r.regressions)}. ${tried} A put-back may be a dependent that pins an older ` +
           "patch on purpose: a v9 lockfile records no ranges for a transitive dependent, so this cannot tell " +
           "that from a put-back here, and each one is checked by hand with the runbook's exit-2 steps. " +
+          "A put-back to a lower major may be a dependent whose range spans both majors, asking for that major " +
+          "on purpose: check that dependent's own range before accepting it, or name the package in an override. " +
           "Nothing was made; this lockfile is a human's " +
           '(docs/runbooks/staging-flow.md, "Promotion, each time").',
       );
