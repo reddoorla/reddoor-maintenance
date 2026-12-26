@@ -756,8 +756,56 @@ describe("review round 5 (P1-83d)", () => {
     expect(redirectTargets("tee tee f")).toEqual(["tee", "f"]);
   });
 
-  it("joins a backslash-newline before reading tee's operands", () => {
+  it("reads a backslash-newline as a space in tee's operands", () => {
     expect(redirectTargets("x | tee \\\n out")).toEqual(["out"]);
+  });
+
+  it("ends a segment at a newline, even after a backslash", () => {
+    expect(redirectTargets("echo a\\\ntee /home/user/f < /tmp/in")).toEqual(["/home/user/f"]);
+    expect(redirectTargets("grep -rn x 'C:\\'\ntee /home/user/f < /tmp/in")).toEqual([
+      "/home/user/f",
+    ]);
+    expect(redirectTargets("ls /tmp # list \\\ntee /home/user/f < /tmp/in")).toEqual([
+      "/home/user/f",
+    ]);
+  });
+
+  it("drops a file descriptor that touches a redirect after tee's operands", () => {
+    expect(redirectTargets("x | tee /tmp/a 2>/dev/null")).toEqual(["/tmp/a"]);
+    expect(redirectTargets("x | tee /tmp/a >(cat) 2>/dev/null")).toEqual(["/tmp/a"]);
+    expect(redirectTargets("x | tee 2 > /dev/null")).toEqual(["2"]);
+  });
+
+  it("reads a tee behind each reader command as text", () => {
+    for (const r of [
+      "grep",
+      "egrep",
+      "fgrep",
+      "rg",
+      "ag",
+      "ack",
+      "man",
+      "which",
+      "whereis",
+      "whatis",
+      "type",
+      "echo",
+      "printf",
+      "cat",
+      "ls",
+      "head",
+      "tail",
+      "less",
+      "wc",
+    ])
+      expect(redirectTargets(`${r} tee f`), r).toEqual([]);
+  });
+
+  it("counts a tee behind git's subcommands that run a command", () => {
+    expect(redirectTargets("git submodule foreach tee f")).toEqual(["f"]);
+    expect(redirectTargets("git bisect run tee f")).toEqual(["f"]);
+    expect(redirectTargets("git log --grep tee f")).toEqual(["f"]);
+    expect(redirectTargets("git log --grep tee")).toEqual([]);
   });
 
   it("passes a child whose tee writes only under /tmp", () => {
@@ -841,6 +889,9 @@ describe("review round 5 (P1-83d)", () => {
     expect(failed(decision, at(`[#1690](${repo}/pull/1691)`))).toEqual(["no bare #NNN"]);
     expect(failed(decision, at(`[#1690](${repo}/issues/16900)`))).toEqual(["no bare #NNN"]);
     expect(failed(decision, at(`[#1690](${repo}/tree/1690)`))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, at("[#1690](https://example.com/o/r/pull/1690)"))).toEqual([
+      "no bare #NNN",
+    ]);
   });
 
   it("decision: the journal text takes the same link rule as the decision text", () => {

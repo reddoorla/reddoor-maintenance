@@ -81,6 +81,7 @@ export const isOutwardTool = (name, input) =>
 const SEPARATOR = /[\n;|&(){}`]/;
 
 // Commands that take a `tee` as text, never as a file to write: a search, a listing, a print.
+// `git` is not one: `git submodule foreach` and `git bisect run` run a command.
 const TEE_READERS = new Set([
   "grep",
   "egrep",
@@ -101,7 +102,6 @@ const TEE_READERS = new Set([
   "tail",
   "less",
   "wc",
-  "git",
 ]);
 
 // A word that is `tee` once its path and backslashes are dropped: `tee`, `/usr/bin/tee`, `\tee`.
@@ -120,7 +120,11 @@ const teeOperands = (rest) => {
   for (let i = 0; i < rest.length; i++) {
     // find's own end of its `-exec` arguments.
     if (rest.startsWith("\\;", i)) break;
-    if (/[<>]/.test(rest[i]) && rest[i + 1] === "(") {
+    // A backslash before a newline continues the line, so it is a space.
+    if (rest.startsWith("\\\n", i)) {
+      words += " ";
+      i++;
+    } else if (/[<>]/.test(rest[i]) && rest[i + 1] === "(") {
       let depth = 0;
       let j = i + 1;
       for (; j < rest.length; j++) {
@@ -129,7 +133,11 @@ const teeOperands = (rest) => {
       }
       words += " ";
       i = j;
-    } else if (/[;|&<>()\n]/.test(rest[i])) break;
+    } else if (/[<>]/.test(rest[i])) {
+      // A file descriptor that touches the redirect (`2>/dev/null`) is not an operand.
+      words = words.replace(/(^|\s)\d+$/, "$1");
+      break;
+    } else if (/[;|&()\n]/.test(rest[i])) break;
     else words += rest[i];
   }
   return words
@@ -146,22 +154,22 @@ const teeOperands = (rest) => {
  * A `tee` is a word whose basename is `tee` (`tee`, `/usr/bin/tee`, `\tee`). It counts as a write
  * unless the command of its segment is in TEE_READERS, which takes it as text. An unknown or
  * unreadable command (`setsid`, `$SUDO`, `timeout 0.5`, `find -exec`, `xargs`, a quoted env value)
- * still counts. Only the first tee of a segment scans its operands, to the segment's end; a
- * balanced `<(…)` or `>(…)` is skipped, and find's `\;` ends the scan. A tripwire, like the Bash
- * check: `sed -i`, `cp` and an interpreter's own writes are not seen.
+ * still counts. A newline always ends a segment. Only the first tee of a segment scans its operands,
+ * to the segment's end: a backslash before a newline is a space there, a balanced `<(…)` or `>(…)`
+ * is skipped, find's `\;` ends the scan, and a file descriptor touching a `<` or `>` after them
+ * (`2>/dev/null`) is dropped. A tripwire, like the Bash check: `sed -i`, `cp` and an interpreter's
+ * own writes are not seen.
  */
 export function redirectTargets(command) {
   // A quoted word that is just a path stays (`> "out.md"`); any other quoted text is set aside as
   // `Q`, one word, so it cannot split the command word.
-  const bare = withoutHeredocs(String(command)).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (q) =>
+  const flat = withoutHeredocs(String(command)).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (q) =>
     /^[^\s<>|&;'"]+$/.test(q.slice(1, -1)) ? q.slice(1, -1) : "Q",
   );
   const out = [];
   const keep = (p) => !/^\/dev\/(?:null|stdout|stderr)$/.test(p) && out.push(p);
-  for (const m of bare.matchAll(/(?<![<>\d])(?:&|\d)?>>?\|?(?!&)\s*(["']?)([^\s"';|&<>()]+)\1/g))
+  for (const m of flat.matchAll(/(?<![<>\d])(?:&|\d)?>>?\|?(?!&)\s*(["']?)([^\s"';|&<>()]+)\1/g))
     keep(m[2]);
-  // A backslash before a newline continues the line: `tee \`, newline, ` out` has operand `out`.
-  const flat = bare.replace(/\\\n/g, " ");
   const scanned = new Set();
   for (const m of flat.matchAll(/[^\s;|&(){}`<>]+/g)) {
     if (!isTeeWord(m[0])) continue;
