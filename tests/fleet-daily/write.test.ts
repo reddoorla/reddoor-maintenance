@@ -11,8 +11,8 @@ import { runMigrations } from "../../src/db/migrate.js";
 import { kyselyOverClient, type Db } from "../../src/db/client.js";
 import { writeFleetDaily, type GitHubReads } from "../../src/fleet-daily/write.js";
 import { nightOf, parseConductorLog, ageDeps } from "../../src/fleet-daily/core.js";
-import { readRecentRows } from "../../src/fleet-daily/read.js";
-import type { FleetDailyCounts, TrafficCounts } from "../../src/fleet-daily/types.js";
+import { readRecentRows, upsertRow } from "../../src/fleet-daily/read.js";
+import type { FleetDailyCounts, StepResult, TrafficCounts } from "../../src/fleet-daily/types.js";
 import type { CockpitModel } from "../../src/dashboard/fleet-cockpit.js";
 import {
   appendRowOutput,
@@ -619,6 +619,54 @@ describe("the runs that are not a full night", () => {
     expect((await older()).counts.steps["fleet-lighthouse.yml"]).toEqual(filled);
     await write(NIGHT_RUN, FULL_LOG);
     expect((await older()).counts.steps["fleet-lighthouse.yml"]).toEqual(filled);
+  });
+
+  it.each([
+    ["no result", null],
+    [
+      "a failed dispatch",
+      { outcome: "failed", runId: null, conclusion: "dispatch-failed", error: "HTTP 500" },
+    ],
+    ["a running step", { outcome: "running", runId: 106, conclusion: null }],
+    ["a filled skipped step", { outcome: "skipped", runId: 106, conclusion: "success" }],
+  ])("a slow re-run on an older night leaves %s as it was", async (_, stored) => {
+    await write(NIGHT_RUN, FULL_LOG);
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 9101,
+        createdAt: "2026-10-27T06:07:05Z",
+        startedAt: "2026-10-27T06:07:10Z",
+      },
+      FULL_LOG,
+      {},
+      new Date("2026-10-27T08:20:00Z"),
+    );
+    const older = async () => (await rows()).find((r) => r.night === "2026-10-25")!;
+    const row = await older();
+    const counts = {
+      ...row.counts,
+      steps: { ...row.counts.steps, "fleet-smoke.yml": stored as StepResult | null },
+    };
+    await upsertRow(db, { ...row, counts });
+    const slow = logOf(
+      [
+        "NIGHTLY fleet-smoke.yml dispatched run=406 at=2026-10-26T16:51:10Z",
+        "NIGHTLY fleet-smoke.yml run=406 still in_progress after 30 min; moving on, it files its own issue if it fails",
+      ],
+      "NIGHTLY_CONDUCTOR_SUMMARY dispatched=1 completed=0 wait_exceeded=1 skipped=0 dispatch_failed=0 total=1",
+    );
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9003,
+        createdAt: "2026-10-26T16:51:00Z",
+        startedAt: "2026-10-26T16:51:05Z",
+      },
+      slow,
+    );
+    expect(out.action).toBe("none");
+    expect((await older()).counts.steps["fleet-smoke.yml"]).toEqual(stored);
   });
 
   it("a slow --only re-run keeps the coverage the night already counted", async () => {

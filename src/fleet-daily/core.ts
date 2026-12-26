@@ -159,13 +159,13 @@ export function mergeOnlySteps(
   // A step the guard skipped did not run; a dispatch that failed ran nothing either, and a
   // run cut off before its summary never overwrites a result the night already holds. A
   // re-run still going at its wait's end is `running` and replaces the night's older result,
-  // but only on the newest night: the next night's write fills that row and no older one.
+  // but an older night takes no `running` step: only the newest earlier row is ever filled.
   const ran = Object.entries(log.steps).filter(([f, s]) => {
     if (s.outcome === "skipped") return false;
     if (s.outcome === "failed" && target.steps[f] != null && target.steps[f]!.outcome !== "failed")
       return false;
-    const fillable = newest && log.summary !== null;
-    if (s.outcome === "running" && !fillable && target.steps[f]?.outcome === "completed")
+    if (s.outcome === "running" && !newest) return false;
+    if (s.outcome === "running" && log.summary === null && target.steps[f]?.outcome === "completed")
       return false;
     return true;
   });
