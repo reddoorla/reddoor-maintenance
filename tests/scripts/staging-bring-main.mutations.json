@@ -326,12 +326,12 @@
   },
   {
     "id": "M15-no-range-exemption",
-    "why": "a downgrade the merged package.json asks for is reported (P1-106's @types/node)",
+    "why": "a downgrade the merged package.json asks for is reported (P1-106's @types/node); retargeted when the aliasOfAnother guard went (#2023)",
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "                satisfies(had, e.specifier) === false\n",
-        "replace": "                false\n"
+        "find": "!(e.specifier !== undefined && satisfies(had, e.specifier) === false),",
+        "replace": "true,"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
