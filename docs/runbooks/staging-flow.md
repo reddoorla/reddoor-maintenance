@@ -58,6 +58,7 @@ that fails on every read, the gate can run about five minutes before it fails.
 | `staging` branch                                                           | `git push origin <main sha>:refs/heads/staging`                                                                             | a worker (the cloud proxy refuses `POST git/refs`, but a git push works) |
 | Netlify branch deploy                                                      | `PATCH /api/v1/sites/<netlify_id>` with `{"build_settings":{"allowed_branches":["main","staging"]}}`                        | a worker, with `NETLIFY_PAT`; `netlify_id` is on the site's Turso row    |
 | `staging` ruleset: deletion, no force-push, PR, `ci / ci`, no bypass actor | [`staging-flow/staging-ruleset.json`](staging-flow/staging-ruleset.json)                                                    | the operator (red tier; the cloud proxy refuses ruleset writes)          |
+| Actions event policy that allows every event the fleet uses                | org (or repo) Settings → Actions → Policies, see step 3                                                                     | the operator, **before** `main-gate.yml` is relied on                    |
 | `main-gate` workflow                                                       | [`staging-flow/main-gate.yml`](staging-flow/main-gate.yml), copied to `.github/workflows/main-gate.yml`                     | a worker, by PR into `staging`                                           |
 | `main-gate` as a required check on `main`                                  | the `jq` edit below                                                                                                         | the operator, **after** the first promotion                              |
 | Renovate preset                                                            | `renovate-staging-flow.json` in `reddoorla/.github` ([the patch](../patches/2026-10-12-github-renovate-staging-flow.patch)) | the operator, once, for the whole fleet                                  |
@@ -98,6 +99,23 @@ setting or the order below, so this is a runbook rather than a template there.
    ```
 
 3. **`main-gate.yml` into `staging`**, by PR, merged on green.
+
+   **First, the Actions event policy (operator).** Since 2026-12-02 GitHub
+   blocks `pull_request_target` on a public repo unless an Actions policy allows
+   the event
+   ([GitHub docs](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)),
+   and every reddoorla site repo is public. The policy is under the org's (or the
+   repo's) Settings → Actions → Policies; the cloud proxy refuses
+   `/actions/policies`, so a worker cannot read or set it. "Restrict events" is an
+   allowlist, so it must name every event the fleet's workflows use, not this one
+   alone. On 2026-12-05, across the 31 public repos, those were `push`,
+   `pull_request`, `workflow_dispatch`, `schedule`, `pull_request_target`,
+   `workflow_call` and `workflow_run`. A workflow that starts using another event,
+   such as `merge_group`, stops starting until the policy names it, so the policy
+   changes first. Without the policy, all 16 staging-flow repos ended every
+   `main-gate` run in `startup_failure` from 12-03, and 31 PRs into `main` waited
+   (reddoorla/reddoor-maintenance#2336).
+
 4. **Work lands on `staging`** (on vida, the kit 3 migration).
 5. **The promotion PR**, `staging` → `main`, opened by the worker, merged by the
    operator.
@@ -106,7 +124,23 @@ setting or the order below, so this is a runbook rather than a template there.
    of the workflow, so a PR cannot edit the gate that judges it. Until the file
    is on `main` the check never reports, so requiring it earlier would block
    the promotion that delivers it. It is pinned to the GitHub Actions app
-   (15368), so a commit status named `main-gate` cannot satisfy it:
+   (15368), so a commit status named `main-gate` cannot satisfy it.
+
+   **Before requiring it, read the gate's run on a PR into `main`** opened after
+   the file reached `main`. The next `staging` promotion must conclude `success`.
+   A Renovate fast-track PR may pass too. Any other PR concludes `failure`,
+   because refusing it is the gate's job; that proves the gate starts, not that
+   it passes a promotion. A `startup_failure` posts no check at all, so on the PR
+   it reads as "not reported yet", and a required check that never reports blocks
+   every merge. The cause is usually the event policy in step 3. Read the newest
+   line with that PR's `repo` and `head_branch`; `conclusion` is `null` until the
+   run ends.
+
+   ```sh
+   gh api "repos/reddoorla/<repo>/actions/workflows/main-gate.yml/runs?per_page=20" --jq '.workflow_runs[] | {conclusion, repo: .head_repository.full_name, head_branch, html_url}'
+   ```
+
+   Then:
 
    ```sh
    id=$(gh api repos/reddoorla/<repo>/rulesets --jq '.[] | select(.name=="main: reviewed changes only") | .id')

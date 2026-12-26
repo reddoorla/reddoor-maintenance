@@ -83,8 +83,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    context.startsWith(`${checkName} / `) ||",
-        "replace": "    context.startsWith(checkName) ||"
+        "find": "(job.calls && context.startsWith(`${job.name} / `)) ||",
+        "replace": "context.startsWith(job.name) ||"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -135,8 +135,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "      const v = perBranch ? startVerdictPerBranch(runs) : startVerdict(runs);",
-        "replace": "      const v = startVerdict(runs);"
+        "find": "perBranch ? startVerdictPerBranch(runs, repo) : startVerdict(runs, repo)",
+        "replace": "startVerdict(runs, repo)"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -673,8 +673,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "  return pushOutcome.starts ? fail(...pushOutcome.lines) : pushOutcome;",
-        "replace": "  return pushOutcome;"
+        "find": "if (pushOutcome.starts) return fail(...pushOutcome.lines);",
+        "replace": ""
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -686,8 +686,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "  return pushOutcome.starts ? fail(...pushOutcome.lines) : pushOutcome;",
-        "replace": "  return pushOutcome.starts && !pushOutcome.untried ? fail(...pushOutcome.lines) : pushOutcome;"
+        "find": "if (pushOutcome.starts) return fail(...pushOutcome.lines);",
+        "replace": "if (pushOutcome.starts && !pushOutcome.untried) return fail(...pushOutcome.lines);"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -803,7 +803,7 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "          ...(postsOnOpenPr(wf.triggers[prEvent]!)\n            ? []\n            : [`add opened and synchronize to its \\`${prEvent}\\` types`]),\n",
+        "find": "...(postsOnOpenPr(filter) ? [] : [`add opened and synchronize to ${whose} \\`${event}\\` types`]),",
         "replace": ""
       }
     ],
@@ -816,7 +816,7 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "...(triggerTakesBase(wf.triggers[prEvent]!, branch) === false",
+        "find": "...(triggerTakesBase(filter, base) === false",
         "replace": "...(false"
       }
     ],
@@ -920,8 +920,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "  const prEvent =\n    wf.triggers.pull_request !== undefined",
-        "replace": "  const prEvent =\n    wf.triggers.pull_request_target === undefined && wf.triggers.pull_request !== undefined"
+        "find": "    wf.triggers.pull_request !== undefined\n      ? \"pull_request\"",
+        "replace": "    wf.triggers.pull_request_target === undefined && wf.triggers.pull_request !== undefined\n      ? \"pull_request\""
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -933,8 +933,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": ": prReasons.join(\", and \");",
-        "replace": ": prReasons[0]!;"
+        "find": "reasons.join(\", and \")",
+        "replace": "reasons[0]"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -959,8 +959,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "no red. Fix: ${prFix}, or let its push take every branch.`",
-        "replace": "no red. Fix: post it from a pull_request trigger, or let its push take every branch.`"
+        "find": "fixText([prFix, \"let its push",
+        "replace": "fixText([\"post it from a pull_request trigger\", \"let its push"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -1037,8 +1037,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "[`add opened and synchronize to its \\`${prEvent}\\` types`]",
-        "replace": "[`add opened and synchronize to its \\`pull_request\\` types`]"
+        "find": "${whose} \\`${event}\\` types",
+        "replace": "${whose} \\`pull_request\\` types"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -1076,8 +1076,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "...(triggerTakesBase(wf.triggers[prEvent]!, branch) === false",
-        "replace": "...(triggerTakesBase(wf.triggers[prEvent]!, branch) !== true"
+        "find": "...(triggerTakesBase(filter, base) === false",
+        "replace": "...(triggerTakesBase(filter, base) !== true"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -1128,8 +1128,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "[`let its \\`${prEvent}\\` trigger take PRs into ${branch}`]",
-        "replace": "[`let its \\`${prEvent}\\` trigger take PRs into main`]"
+        "find": "trigger take PRs into ${base}`]",
+        "replace": "trigger take PRs into main`]"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -1154,8 +1154,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "[`let its \\`${prEvent}\\` trigger take PRs into ${branch}`]",
-        "replace": "[`let its \\`pull_request\\` trigger take PRs into ${branch}`]"
+        "find": "let ${whose} \\`${event}\\` trigger",
+        "replace": "let ${whose} \\`pull_request\\` trigger"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -1182,6 +1182,266 @@
         "file": "src/audits/actions-gate.ts",
         "find": "    wf.triggers.pull_request !== undefined\n      ? \"pull_request\"",
         "replace": "    wf.triggers.pull_request !== undefined && file !== MAIN_GATE_FILE\n      ? \"pull_request\""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2341-other-bases-unread",
+    "why": "No branch besides the default is read",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "of new Set(otherBases)",
+        "replace": "of new Set<string>([])"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2341-filter-ignored",
+    "why": "A staging file whose branch filter leaves staging out reads as a gap",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": " || triggerTakesBase(filter, base) === false) continue",
+        "replace": ") continue"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2341-same-copy-twice",
+    "why": "A file already named on main is named again for staging",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "if (onDefault.get(file.path) === file.sha) continue;",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2341-template-flagged",
+    "why": "The template main-gate.yml on staging alone reads as a gap",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "if (file.sha === MAIN_GATE_TEMPLATE_BLOB && basename(file.path) === MAIN_GATE_FILE) continue;",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2341-renovate-bases-dropped",
+    "why": "Renovate's base branches are not passed to the gate",
+    "edits": [
+      {
+        "file": "src/audits/protection-coverage.ts",
+        "find": "...base.branches,",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2341-read-from-main",
+    "why": "The text judged for staging is main's",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "deps.repoTextFile(repo, file.path, base)",
+        "replace": "deps.repoTextFile(repo, file.path)"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2342-any-check-is-enough",
+    "why": "A PR with one of two required checks reads as served",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "contexts.some((c) => !names.has(c))",
+        "replace": "contexts.every((c) => !names.has(c))"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2342-not-counted",
+    "why": "Waiting PRs are not named",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "return { gaps, notes: waiting === undefined ? notes : [...notes, waiting] };",
+        "replace": "return { gaps, notes };"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2343-late-throw-hides-gaps",
+    "why": "A late probe failure drops the gaps already found",
+    "edits": [
+      {
+        "file": "src/audits/protection-coverage.ts",
+        "find": "          ...live,\n          ...acked,\n        ].join",
+        "replace": "        ].join"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2350-branch-name-only",
+    "why": "Two forks' main read as one branch",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "`${r.headRepo ?? \"\"}:${r.headBranch ?? \"\"}`",
+        "replace": "`${r.headBranch ?? \"\"}`"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2350-fork-unnamed",
+    "why": "A fork's branch is shown as the repo's own",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "r.headRepo && r.headRepo !== repo",
+        "replace": "r.headRepo && r.headRepo === repo"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2350-head-repo-unread",
+    "why": "The runs reader does not ask for the head repo",
+    "edits": [
+      {
+        "file": "src/github/gh.ts",
+        "find": "headRepo: .head_repository.full_name",
+        "replace": "headRepo: null"
+      }
+    ],
+    "test": ["tests/github/gh.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2353-any-job-calls",
+    "why": "Any job named ci posts ci / ci",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "(job.calls && context",
+        "replace": "(context"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2353-any-job-matrix",
+    "why": "Any job named ci posts ci (x)",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "(job.matrix && context",
+        "replace": "(context"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2354-one-head-is-enough",
+    "why": "One PR's own hold reads as the repo's",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "heads >= 2 ?",
+        "replace": "heads >= 1 ?"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2354-hold-never-over",
+    "why": "A hold older than a verdict still reads as a gap",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "decided === -1 ? sorted : sorted.slice(0, decided)",
+        "replace": "sorted"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2356-dropped-file-unnamed",
+    "why": "A file dropped for reaching main by neither route is never offered as the fix",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "...others]),",
+        "replace": "]),"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2357-types-hides-the-rest",
+    "why": "A missing type hides the paths filter",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "      if (filter.paths) {",
+        "replace": "      if (filter.paths && bad.length === 0) {"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2357-pr-trigger-unsaid",
+    "why": "A push that cannot start hides the PR trigger's own problem",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "if (prTriggerProblem === undefined ||",
+        "replace": "if (prTriggerProblem !== undefined ||"
+      }
+    ],
+    "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2358-unnumbered",
+    "why": "Fixes are joined with or",
+    "edits": [
+      {
+        "file": "src/audits/actions-gate.ts",
+        "find": "fixes.map((f, i) => `(${i + 1}) ${f}`).join(\"; \")",
+        "replace": "fixes.join(\", or \")"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],

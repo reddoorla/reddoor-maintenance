@@ -242,7 +242,7 @@ export async function runDbCommand(
       return { output: "RESTORE refused=target-not-empty", code: 1 };
     }
     await target.executeMultiple(sql);
-    const { tableCounts, headerImageBytes } = await import("../../db/dump.js");
+    const { tableCounts, headerImageBytes, previewHeaderBytes } = await import("../../db/dump.js");
     const exec = {
       execute: async (q: string) => {
         const r = await target.execute(q);
@@ -259,6 +259,13 @@ export async function runDbCommand(
     }
     if (bytes !== manifest.blobBytes)
       bad.push(`header_image bytes: origin=${manifest.blobBytes} restored=${bytes}`);
+    // Only a dump that carries the figure (#2405): an older one may restore a
+    // schema from before the column.
+    if (manifest.previewBytes !== undefined) {
+      const preview = await previewHeaderBytes(exec);
+      if (preview !== manifest.previewBytes)
+        bad.push(`preview_header bytes: origin=${manifest.previewBytes} restored=${preview}`);
+    }
     const rows = Object.values(counts).reduce((a, b) => a + b, 0);
     return {
       output: [
@@ -333,7 +340,7 @@ export async function runDbCommand(
     } catch (err) {
       return { output: `DUMP_VERIFY loaded=false error=${String(err)}`, code: 1 };
     }
-    const { tableCounts, tableHashes, headerImageBytes, parseDumpManifest } =
+    const { tableCounts, tableHashes, headerImageBytes, previewHeaderBytes, parseDumpManifest } =
       await import("../../db/dump.js");
     const manifest = parseDumpManifest(sql);
     if (!manifest) {
@@ -377,6 +384,13 @@ export async function runDbCommand(
       mismatches.push(
         `header_image bytes: origin=${manifest.blobBytes} restored=${restoredBlobBytes}`,
       );
+    }
+    if (manifest.previewBytes !== undefined) {
+      const preview = await previewHeaderBytes(exec);
+      if (preview !== manifest.previewBytes)
+        mismatches.push(
+          `preview_header bytes: origin=${manifest.previewBytes} restored=${preview}`,
+        );
     }
     // Content: counts and one byte total pass a dump in which a single blob byte
     // or a single character of text changed in transit (2026-10-05, measured:

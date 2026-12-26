@@ -77,6 +77,7 @@ export function makeWebsiteRow(over: Partial<WebsiteRow> = {}): WebsiteRow {
     brokenLinks: null,
     browserCheckedAt: null,
     reachableOk: null,
+    unreachablePages: null,
     titleMetaOk: null,
     copyIntro: null,
     copyContact: null,
