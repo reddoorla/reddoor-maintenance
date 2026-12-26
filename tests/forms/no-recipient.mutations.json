@@ -31,7 +31,7 @@
     "edits": [
       {
         "file": "src/alerts/digest-collectors.ts",
-        "find": "describeNotifyTarget(s).audience === \"nobody\"",
+        "find": "hasUnroutedLeads(s)",
         "replace": "false"
       }
     ],
@@ -44,7 +44,7 @@
     "edits": [
       {
         "file": "src/alerts/digest-collectors.ts",
-        "find": "describeNotifyTarget(s).audience === \"nobody\"",
+        "find": "hasUnroutedLeads(s)",
         "replace": "true"
       }
     ],
@@ -62,6 +62,19 @@
       }
     ],
     "test": "tests/forms/notify.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1626-any-audience",
+    "why": "a partly routed site reads as having someone to email",
+    "edits": [
+      {
+        "file": "src/forms/notify.ts",
+        "find": "resolveRecipients(site, probeSubmission(null))?.to.length ?? 0",
+        "replace": "describeNotifyTarget(site).to.length"
+      }
+    ],
+    "test": "tests/db/notify-failed.test.ts",
     "expect": "red"
   }
 ]

@@ -138,7 +138,8 @@ export function formatReplayReport(result: ReplayResult): { output: string; code
     ...notifyFailed.map(
       (r) =>
         `NOTIFY FAILED ${r.id} → ${r.outcome} (${r.submissionId ?? "no submission"}): the lead ` +
-        `is stored, but its notification email did not send. Nobody has been told about it: ` +
+        `is stored, but its notification email did not send (Resend refused it, or the site has no Point ` +
+        `of Contact). Nobody has been told about it: ` +
         `open it in the cockpit's submissions and tell the client.`,
     ),
     ...result.stillFailing.map((r) => `still failing ${r.id}: ${r.error}`),

@@ -1,5 +1,5 @@
 // src/alerts/digest-collectors.ts
-import { describeNotifyTarget } from "../forms/notify.js";
+import { hasUnroutedLeads } from "../forms/notify.js";
 import { keepsClick, lastUnattendedDay } from "../reports/unattended.js";
 import type { AttentionItem } from "./attention.js";
 import {
@@ -558,10 +558,9 @@ export function collectNotifyBounceAlerts(
     const failed = counts?.failed;
     if (failed) {
       const [leads, them] = failed.n === 1 ? ["1 lead", "it"] : [`${failed.n} leads`, "them"];
-      const noOne =
-        describeNotifyTarget(s).audience === "nobody"
-          ? `; the site has no Point of Contact to email, so set one`
-          : "";
+      const noOne = hasUnroutedLeads(s)
+        ? `; the site has no Point of Contact to email, so set one`
+        : "";
       items.push({
         // The newest lead's time is in the key so the next failure is a new item:
         // on the count alone, one acknowledged and another failing before the next

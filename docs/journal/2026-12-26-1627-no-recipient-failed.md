@@ -10,4 +10,6 @@ Landed in reddoorla/reddoor-maintenance (this PR), closing #1626 and #2378. Part
 
 **One assertion changed**: the test that pinned `skipped` for a site with no contact, which is the defect.
 
+Review added the partly routed site: one route resolves, so the site has an audience, but a lead on any other topic has nobody. The alarm asks whether an unrouted lead reaches anyone, and not whether the site emails someone.
+
 Usage: see ledger, session_013FT5PFzJppNh2bguATroLU

@@ -82,6 +82,21 @@ describe("a lead whose notification failed to send", () => {
       collectNotifyBounceAlerts([{ ...SITE, pointOfContact }], counts, BASE)[0]!.title;
     expect(title(null)).toMatch(/no Point of Contact/);
     expect(title("owner@acme.com")).not.toMatch(/Point of Contact/);
+    // One route resolves, so the site has an audience, and a lead on any other topic has none.
+    const routed = (extra: object) =>
+      collectNotifyBounceAlerts(
+        [
+          {
+            ...SITE,
+            pointOfContact: null,
+            notifyRouting: { field: "topic", routes: { Sales: "s@acme.com" }, ...extra },
+          },
+        ],
+        counts,
+        BASE,
+      )[0]!.title;
+    expect(routed({})).toMatch(/no Point of Contact/);
+    expect(routed({ default: "d@acme.com" })).not.toMatch(/Point of Contact/);
   });
 
   it.each(["sent", "skipped"] as const)("says nothing for one that was %s", async (s) => {
