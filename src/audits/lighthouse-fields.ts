@@ -39,7 +39,7 @@ export function hasRealScores(result: AuditResult): boolean {
  *  performance category, and the scores that did arrive are still written, but a category
  *  missing on more than a quarter of the fleet is a measurement that broke, so the fleet
  *  write gate counts each one as `lighthouse.<category>`. A category that lands on no more
- *  than half the runs is left out of the summary too, so it counts here as well. Empty for
+ *  than half the finished runs is left out of the summary too, so it counts here as well. Empty for
  *  an unscored result, which is filed as a lighthouse miss instead. */
 export function missingLighthouseCategories(result: AuditResult): string[] {
   if (!hasRealScores(result)) return [];

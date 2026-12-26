@@ -791,6 +791,10 @@ describe("audits/lighthouse", () => {
       const details = result.details as { summary: Record<string, number> };
       expect(details.summary).not.toHaveProperty("performance");
       expect(details.summary.accessibility).toBe(1);
+      expect(result.status).toBe("warn");
+      expect(result.summary).toBe(
+        "lighthouse: performance not measured on half or more of the runs",
+      );
       expect(missingLighthouseCategories(result)).toEqual(["performance"]);
     });
 

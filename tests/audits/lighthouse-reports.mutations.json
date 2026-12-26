@@ -112,5 +112,31 @@
     ],
     "test": "tests/audits/lighthouse-lhci-command.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "launch-stores-unmeasured-as-zero",
+    "why": "a launch goes on with a category Lighthouse did not measure, stored as 0",
+    "edits": [
+      {
+        "file": "src/recipes/launch.ts",
+        "find": "  if (missing.length > 0) {",
+        "replace": "  if (missing.length > 4) {"
+      }
+    ],
+    "test": "tests/recipes/launch.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "dropped-category-passes",
+    "why": "a result that dropped a category still says every category passed",
+    "edits": [
+      {
+        "file": "src/audits/lighthouse.ts",
+        "find": "anyWarn || unasserted || dropped.length > 0",
+        "replace": "anyWarn || unasserted"
+      }
+    ],
+    "test": "tests/audits/lighthouse.test.ts",
+    "expect": "red"
   }
 ]

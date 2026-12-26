@@ -201,7 +201,7 @@ async function readLhrEntries(resultsDir: string): Promise<ManifestEntry[]> {
 }
 
 /** Average each category over the runs that carry it, but keep it only when
- *  more than half of the runs carry it. A category on one run of three is that
+ *  more than half of the runs that finished carry it. A category on one run of three is that
  *  run's word, and one flaky run should not stand as the score; dropping it
  *  leaves it missing, so the write-back clears the cell as it does when every
  *  run lacks it. Two good runs of three still average (majority, so one flaky
@@ -225,6 +225,15 @@ function averageSummaries(entries: ManifestEntry[]): Record<string, number> {
     out[k] = total / count;
   }
   return out;
+}
+
+/** The categories some runs carry and {@link averageSummaries} dropped. lhci's own
+ *  assertion passes on the one run that has a number, so the summary has to name them. */
+function minorityCategories(entries: ManifestEntry[], kept: Record<string, number>): string[] {
+  const seen = entries.flatMap((e) =>
+    Object.entries(e.summary ?? {}).flatMap(([k, v]) => (typeof v === "number" ? [k] : [])),
+  );
+  return [...new Set(seen)].filter((k) => !(k in kept));
 }
 
 function categoryFromAssertion(a: AssertionResult): string {
@@ -317,10 +326,16 @@ async function parseLhciResults(
   const anyError = assertions.some((a) => a.level === "error");
   const anyWarn = assertions.some((a) => a.level === "warn");
   const unasserted = !Array.isArray(assertionFile) && raw.code !== 0;
-  const status: AuditResult["status"] = anyError ? "fail" : anyWarn || unasserted ? "warn" : "pass";
+  const scores = averageSummaries(manifest);
+  const dropped = minorityCategories(manifest, scores);
+  const status: AuditResult["status"] = anyError
+    ? "fail"
+    : anyWarn || unasserted || dropped.length > 0
+      ? "warn"
+      : "pass";
 
   const normalized: NormalizedLhciResult = {
-    summary: averageSummaries(manifest),
+    summary: scores,
     assertionsFailed: failed.length,
     assertions,
     failingAudits,
@@ -331,11 +346,15 @@ async function parseLhciResults(
   const named = failingAudits
     .map((f) => `${f.category}/${f.id} (${f.runs}/${f.of}${f.errored ? ", errored" : ""})`)
     .join(", ");
+  const unmeasured =
+    dropped.length > 0 ? `${dropped.join(", ")} not measured on half or more of the runs` : "";
   const summary = unasserted
     ? `lighthouse: no assertion results (exit ${raw.code}) — scores from ${manifest.length} run(s) were not checked`
     : status === "pass"
       ? "lighthouse: all categories passing"
-      : `lighthouse: ${failed.length} assertion(s) failed${named ? ` — ${named}` : ""}`;
+      : failed.length === 0
+        ? `lighthouse: ${unmeasured}`
+        : `lighthouse: ${failed.length} assertion(s) failed${named ? ` — ${named}` : ""}${unmeasured ? `; ${unmeasured}` : ""}`;
 
   return { audit: "lighthouse", site: label, status, summary, details: normalized };
 }
