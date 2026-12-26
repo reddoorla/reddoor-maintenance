@@ -38,6 +38,10 @@ const QUOTA_REASONS = new Set([
   "dailylimitexceeded",
 ]);
 const QUOTA_MESSAGE = /quota exceeded|rate limit exceeded|user rate limit/i;
+/** A 403 because the API is switched off for our Google Cloud project: it fails every site
+ *  alike, and no property owner can grant it (#2456). */
+const API_DISABLED_REASON = "accessnotconfigured";
+const API_DISABLED_MESSAGE = /has not been used in project|it is disabled/i;
 
 /** True when an error looks like THIS subject's auth/authorization failed — the only
  *  condition worth retrying under a different subject. Network/5xx/bad-input errors
@@ -75,13 +79,25 @@ export function isQuotaShapedError(e: unknown): boolean {
   return QUOTA_MESSAGE.test(msg);
 }
 
-/** True when Google answered 403 for lack of access: not a quota, and not a dead key or
- *  account (`invalid_grant`), which fails every site and is no grant to ask for. */
+function isApiDisabledError(e: unknown): boolean {
+  const reasons = (e as ErrorShape | null | undefined)?.response?.data?.error?.errors;
+  if (
+    Array.isArray(reasons) &&
+    reasons.some((r) => r?.reason?.toLowerCase() === API_DISABLED_REASON)
+  )
+    return true;
+  return API_DISABLED_MESSAGE.test(e instanceof Error ? e.message : String(e));
+}
+
+/** True when Google answered 403 for lack of access: not a quota, not a switched-off API,
+ *  and not a dead key or account (`invalid_grant`), which fails every site and is no grant
+ *  to ask for. */
 export function isForbidden(e: unknown): boolean {
   const err = e as ErrorShape | null | undefined;
   return (
     [err?.status, err?.response?.status, err?.code].some((s) => Number(s) === 403) &&
-    !isQuotaShapedError(e)
+    !isQuotaShapedError(e) &&
+    !isApiDisabledError(e)
   );
 }
 

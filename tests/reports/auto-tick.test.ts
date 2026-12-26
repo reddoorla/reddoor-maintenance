@@ -67,6 +67,32 @@ describe("autoTickChecklist — Google Indexed", () => {
     expect(measured(indexing)!.note).toContain(note);
   });
 
+  const errored = (search: Partial<AutoTickSignals["search"]>, property: string | null = null) =>
+    autoTickChecklist(
+      makeWebsiteRow({ url: "https://acme.com", searchConsoleProperty: property }),
+      "Maintenance",
+      NOW,
+      signals({ search: { value: null, softFailed: true, notConfigured: false, ...search } }),
+    ).get(GOOGLE)!.note;
+
+  it("names the way out of every answer a refresh can change (#2456)", () => {
+    const again = "press “refresh preview” to ask Google again";
+    expect(errored({})).toBe(`Search Console unavailable this run: ${again}`);
+    expect(errored({ denied: true })).toBe(
+      `The reports account has no access to this site's Search Console property: add it there as a user, then ${again}`,
+    );
+    expect(measured({ state: "unknown", detail: "URL Inspection failed: 500" })!.note).toBe(
+      `URL Inspection failed: 500; ${again}`,
+    );
+  });
+
+  it("a refused property that would not cover the site says both (#2456)", () => {
+    expect(errored({ denied: true }, "https://www.acme.com/")).toBe(
+      "The reports account has no access to this site's Search Console property, and https://www.acme.com/ does not cover https://acme.com: set the site's Search Console property to one that does, and add the account to it as a user",
+    );
+    expect(errored({ denied: true }, "sc-domain:acme.com")).not.toContain("does not cover");
+  });
+
   it("a fail and an unknown each block a Maintenance send; a pass and an opt-out do not", () => {
     const clears = (google: EvidenceRecord | undefined) =>
       isHealthGateClear({
@@ -113,7 +139,9 @@ describe("autoTickChecklist — Google Indexed", () => {
       expect(ev.get(GOOGLE), reportType).toEqual({
         result: "unknown",
         checkedAt: NOW.toISOString(),
-        note: "No Search Console property matched this site",
+        note: expect.stringMatching(
+          /^No Search Console property matched this site: verify one for https:\/\/\S+ and add the reports account to it as a user, then press “refresh preview”/,
+        ),
       });
     }
   });

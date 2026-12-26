@@ -598,6 +598,14 @@ describe("draftReportForSite", () => {
       ],
       ["errors", new Error("backend error"), "Search Console unavailable this run"],
       [
+        "is switched off for our project",
+        Object.assign(new Error("Forbidden"), {
+          status: 403,
+          response: { data: { error: { errors: [{ reason: "accessNotConfigured" }] } } },
+        }),
+        "Search Console unavailable this run",
+      ],
+      [
         "rejects the key itself",
         Object.assign(new Error("invalid_grant: Invalid JWT Signature."), { status: 400 }),
         "Search Console unavailable this run",
@@ -607,7 +615,8 @@ describe("draftReportForSite", () => {
       vi.mocked(fetchSearchPresence).mockRejectedValue(error);
       await draftReportForSite(siteFixture({ searchQuery: "acme" }), "Maintenance", NO_HEADER);
       const ev = JSON.parse(writer.inserts[0]!.fields["Checklist auto-evidence"] as string);
-      expect(ev["Maint: Google Indexed"]).toMatchObject({ result: "unknown", note });
+      expect(ev["Maint: Google Indexed"].result).toBe("unknown");
+      expect(ev["Maint: Google Indexed"].note).toContain(`${note}: `);
     });
 
     it("flags a 'search' soft-failure when the Search API errors", async () => {
@@ -1047,7 +1056,9 @@ describe("draftReportForSite", () => {
       expect(fields["Maint: Google Indexed"]).toBeUndefined();
       const ev = JSON.parse(fields["Checklist auto-evidence"] as string);
       expect(ev["Maint: Google Indexed"].result).toBe("unknown");
-      expect(ev["Maint: Google Indexed"].note).toBe("No Search Console property matched this site");
+      expect(ev["Maint: Google Indexed"].note).toContain(
+        "No Search Console property matched this site: ",
+      );
     });
 
     it("stores no search fields when no Search Console property matched, so the column is NULL (P1-19)", async () => {
