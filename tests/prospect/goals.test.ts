@@ -1013,6 +1013,9 @@ describe("price-signal — a penalty cancels only the amount it governs (#2277)"
     "Cancellation within 48 hours, expect to pay from $100 per night.",
     "No-show policy – we collect from $75 per person.",
     "Overdue rentals (kayaks) are from $25 per day.",
+    "Cancellation, less than 24 hours: from $50.",
+    "In the event of a no-show, your card is debited from $50 per guest.",
+    "Late filers are subject to penalties, with minimums from $210 per return.",
   ])("a penalty: %s", (text) => {
     expect(priced(text)?.status).toBe("missing");
   });
@@ -1055,7 +1058,8 @@ describe("price-signal — a penalty is read off the sentence, not the word fine
   it.each([
     "Penalties include civil suits for no less than $1,000 per violation, attorney costs and fines ranging from $5,000.",
     "Penalties include civil suits for no less than $1,000 and, for each day the violation continues after written notice, fines starting at $5,000.",
-    "Copying this work is punishable by imprisonment and by fees starting at $5,000.",
+    "Penalties may include jail, probation and restitution from $500.",
+    "Penalties include up to six months in jail, plus surcharges starting at $1,000 per year.",
     "Violations carry fines starting at $500.",
     "Violations carry fines ranging from $500 to $5,000.",
   ])("a penalty: %s", (text) => {
@@ -1064,7 +1068,7 @@ describe("price-signal — a penalty is read off the sentence, not the word fine
 
   it("a statute's reach ends: text with no full stop does not lose every later price", () => {
     const filler = "the crew keeps every job site tidy ".repeat(10);
-    expect(status(`Penalties include civil suits ${filler} haircut packages $45`)).toBe("met");
+    expect(status(`Penalties include civil suits ${filler} haircut specials $45`)).toBe("met");
   });
 
   it.each([
@@ -1080,11 +1084,10 @@ describe("price-signal — a penalty is read off the sentence, not the word fine
     "Traffic violation defense from $299.",
     "Avoid fines for code violations: inspections from $199.",
     "Unpermitted work is subject to fines, and permit drawings start at $600 per project.",
-    "Home Services Failure to comply is punishable by law Backflow testing from $65",
     "Screened fines from $30 per yard, statutory holidays excluded.",
     "Decomposed granite fines starting at $45 a ton, no violations of HOA rules.",
     "Penalties can include license suspension, and our flat fee for a first DUI starts at $1,750.",
-    "Misdemeanor charges are punishable by up to a year in jail; our flat fees start at $1,500.",
+    "Penalties include fines and jail time, and legal representation packages start at $1,500.",
     "We defend clients accused of violations subject to a fine, and our flat fees start at $750.",
   ])("a price: %s", (text) => {
     expect(status(text)).toBe("met");

@@ -2525,12 +2525,24 @@ describe("#2271 — review round 1: the entry address", () => {
     const result = await crawlSite(
       `${HOME}?ref=flyer`,
       stubDeps({
-        [`${HOME}?ref=flyer`]: { body: NO_MENU_HOME, url: "https://acme.example/flyer" },
         [HOME]: { body: NO_MENU_HOME },
+        [`${HOME}?ref=flyer`]: { body: NO_MENU_HOME, url: `${HOME}?promo=flyer` },
         [SITEMAP]: { body: urlset([HOME]) },
       }),
     );
-    expect(result.pages.map((p) => p.url)).toEqual(["https://acme.example/flyer", HOME]);
+    expect(result.pages.map((p) => p.url)).toEqual([`${HOME}?promo=flyer`, HOME]);
+  });
+
+  it("is not the home page when it redirected to a disallowed page on another path", async () => {
+    const result = await crawlSite(
+      HOME,
+      stubDeps({
+        "https://acme.example/robots.txt": { body: "User-agent: *\nDisallow: /en/" },
+        [HOME]: { body: NO_MENU_HOME, url: `${HOME}en/` },
+        [SITEMAP]: { body: urlset([HOME]) },
+      }),
+    );
+    expect(result.homeUrl).toBeNull();
   });
 
   it("ranks a post late when its sitemap address carries a fragment", async () => {

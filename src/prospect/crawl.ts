@@ -1147,7 +1147,9 @@ export function normalizeCandidates(
     seen.add(identityKey(home));
     pages.push(home.toString());
     if (!hasContentQuery(home)) placed.add(sitePathKey(home));
-    if (asked !== null) seen.add(identityKey(asked));
+    // Its key is the bare path's when it carries a sort or campaign key, and that
+    // address did not redirect.
+    if (asked !== null && !hasNonContentQuery(asked)) seen.add(identityKey(asked));
   }
   // Of the addresses that are one page, the clean one is the one fetched when
   // the sitemap or a link lists it; otherwise the first one, with its tracking

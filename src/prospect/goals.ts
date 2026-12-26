@@ -504,13 +504,13 @@ const PENALTY_CONTEXT =
 /** Where the words that lead up to an amount begin: at the last of these, or at
  *  the amount before it. */
 const LEAD_BREAK = /[,;–—]|\b(?:but|while)\b/gi;
-/** "haircuts from", "exams start at", and the lead then names what is sold. */
+/** "haircuts from", "exams start at": what is sold, right before the words. */
 const STATED =
-  /\w.*\b(?:from|(?:start|begin)(?:s|ing|ning)? (?:at|from)|as (?:low|little) as)\s*$/is;
+  /\w\s+(?:from|(?:start|begin)(?:s|ing|ning)? (?:at|from)|as (?:low|little) as)\s*$/is;
 /** Words that say the amount is a charge, not what something is sold for, or
  *  that point back at one ("cancellation fees, which start at $50"). */
 const CHARGE =
-  /\b(?:fees?|fine[sd]?|charg\w*|billed|penalt\w*|cancel\w*|no[- ]?shows?|missed|late|resched\w*|overdue|returned|bounced|forfeit\w*|restocking|interest|deposits?|bill|pay|collect|rates?|prices?|amounts?|costs?|which|these|those|they|it)\b/i;
+  /\b(?:fees?|fine[sd]?|(?:sur)?charg\w*|debited|minimums?|billed|penalt\w*|cancel\w*|no[- ]?shows?|missed|late|resched\w*|overdue|returned|bounced|forfeit\w*|restocking|interest|deposits?|bill|pay|collect|rates?|prices?|amounts?|costs?|which|these|those|they|it)\b/i;
 
 /** "Haircuts from $45": the words leading up to the amount state a price, and
  *  none of them is a charge. A penalty elsewhere in the sentence is then about
@@ -521,11 +521,10 @@ function statedPrice(lead: string): boolean {
 
 /** A sentence that recites a law: every amount after these words is a penalty,
  *  however far on ("Penalties include civil suits for no less than $1,000 and
- *  fines ranging from $5,000", #2276), unless its lead states a price or says it
- *  is our own. */
+ *  fines ranging from $5,000", #2276), unless its lead says it is our own. */
 const STATUTE =
-  /\b(?:penalt(?:y|ies)\s+(?:(?:may|can|shall|will)\s+)?(?:includes?|ranges? (?:from|between|up))|punishable by)\b/i;
-const OURS = /\b(?:our|we|my|flat|consultations?)\b/i;
+  /\b(?:penalt(?:y|ies)\s+(?:(?:may|can|shall|will)\s+)?(?:includes?|ranges? (?:from|between|up)))\b/i;
+const OURS = /\b(?:our|we|my|flat|consultations?|representation|packages?)\b/i;
 /** Extracted text can run on for pages with no full stop, so a statute's reach
  *  has an end. A recited penalty clause is well inside it. */
 const STATUTE_REACH = 300;
@@ -573,7 +572,7 @@ function priceSignal(text: string): string | null {
         continue;
       const stated = statedPrice(lead);
       const recited = statute !== null && m.start > statute && m.start - statute <= STATUTE_REACH;
-      if (recited && !stated && !OURS.test(lead)) continue;
+      if (recited && !OURS.test(lead)) continue;
 
       // Every price word with this amount in its window; one whose window holds
       // no penalty is enough.
