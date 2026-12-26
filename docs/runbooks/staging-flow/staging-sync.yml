@@ -1,0 +1,25 @@
+name: staging-sync
+# Brings `main` into `staging` whenever `main` changes, so an open promotion PR stays up to date.
+# The work is in reddoorla/reddoor-maintenance, called at `main` on purpose: a fix there reaches
+# every site with no PR here. What it does, and when a person has to act:
+# https://github.com/reddoorla/reddoor-maintenance/blob/main/docs/runbooks/staging-flow.md
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tries:
+        description: Leave at 1. The job raises it when it starts itself again.
+        default: "1"
+permissions: {}
+jobs:
+  staging-sync:
+    permissions:
+      contents: read
+      issues: write
+      actions: write
+    uses: reddoorla/reddoor-maintenance/.github/workflows/staging-sync.yml@main
+    with:
+      tries: ${{ inputs.tries || '1' }}
+    secrets:
+      RENOVATE_APP_PRIVATE_KEY: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
