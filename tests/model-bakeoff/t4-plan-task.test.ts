@@ -967,6 +967,14 @@ describe("the pnpm config above an eval tree (#1783)", () => {
       expect(() => task.refuseAncestorConfig(tree, dir)).not.toThrow();
     }));
 
+  it("reads HOME with a trailing slash as HOME, so its own .npmrc is not refused", () =>
+    withTmp("t4-home-", (dir) => {
+      const tree = join(dir, "home", "eval", "arm", "tree");
+      mkdirSync(tree, { recursive: true });
+      writeFileSync(join(dir, "home", ".npmrc"), "script-shell=/bin/false\n");
+      expect(() => task.refuseAncestorConfig(tree, `${join(dir, "home")}/`)).not.toThrow();
+    }));
+
   it("reads nothing above a tree that has its own workspace file", () =>
     withTmp("t4-above-", (dir) => {
       const tree = join(dir, "eval", "arm", "tree");
@@ -998,6 +1006,95 @@ describe("the store-dir plumbing (#1784)", () => {
       expect(() => task.evaluate({ run: dir, work: join(dir, "work"), id: "arm" })).toThrow(
         /prepared before stores were recorded/,
       );
+    }));
+});
+
+// A pinned clone of a fixture repository with one file dependency, and its commit.
+function pinnedRoot(dir: string) {
+  const root = join(dir, "root");
+  mkdirSync(join(root, dirname(task.HELD_OUT_FILE)), { recursive: true });
+  mkdirSync(join(root, "d"));
+  writeFileSync(
+    join(root, "package.json"),
+    '{"name":"p","version":"1.0.0","dependencies":{"d":"file:./d"}}\n',
+  );
+  writeFileSync(join(root, "d", "package.json"), '{"name":"d","version":"1.0.0"}\n');
+  writeFileSync(join(root, ".gitignore"), "node_modules\n");
+  writeFileSync(join(root, task.HELD_OUT_FILE), "");
+  execFileSync("pnpm", ["install", "--offline", `--config.store-dir=${join(dir, "lock")}`], {
+    cwd: root,
+  });
+  const git = (...a: string[]) =>
+    execFileSync("git", ["-C", root, "-c", "user.name=x", "-c", "user.email=x@x", ...a], {
+      encoding: "utf8",
+    });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-qm", "pin");
+  return { root, pin: git("rev-parse", "HEAD").trim() };
+}
+
+describe("evaluate and setup on a pinned fixture (#1784, #1783)", () => {
+  it("both trees take the store the run recorded", () =>
+    withTmp("t4-trees-", (dir) => {
+      const { root, pin } = pinnedRoot(dir);
+      const run = join(dir, "run");
+      const store = join(dir, "store");
+      mkdirSync(join(run, "work", "arm", "repo"), { recursive: true });
+      writeFileSync(join(run, "t4.json"), JSON.stringify({ root, store }));
+      task.evaluate({ run, work: join(run, "work"), id: "arm", pin, impl: pin });
+      for (const t of ["tree", "held"])
+        expect(
+          readFileSync(join(run, "eval", "arm", t, "node_modules", ".modules.yaml"), "utf8"),
+        ).toContain(store);
+    }));
+
+  it("refuses evaluate under a workspace file above the run", () =>
+    withTmp("t4-trees-above-", (dir) => {
+      const { root, pin } = pinnedRoot(dir);
+      const run = join(dir, "run");
+      mkdirSync(join(run, "work", "arm", "repo"), { recursive: true });
+      writeFileSync(join(run, "t4.json"), JSON.stringify({ root, store: join(dir, "store") }));
+      writeFileSync(join(run, "pnpm-workspace.yaml"), "packages: []\n");
+      expect(() =>
+        task.evaluate({ run, work: join(run, "work"), id: "arm", pin, impl: pin }),
+      ).toThrow(/pnpm-workspace.yaml is above/);
+    }));
+
+  it("setup records the store it found in t4.json, and installs into it", () =>
+    withTmp("t4-setup-", (dir) => {
+      const { root, pin } = pinnedRoot(dir);
+      const run = join(dir, "run");
+      task.setup({
+        input: join(run, "input"),
+        work: join(run, "work"),
+        ids: ["arm"],
+        root,
+        pin,
+        impl: pin,
+      });
+      const { store } = JSON.parse(readFileSync(join(run, "t4.json"), "utf8"));
+      expect(store).toEqual(expect.any(String));
+      expect(
+        readFileSync(join(run, "work", "arm", "repo", "node_modules", ".modules.yaml"), "utf8"),
+      ).toContain(store);
+    }));
+
+  it("setup refuses a workspace file above the work dir before it installs anything", () =>
+    withTmp("t4-setup-above-", (dir) => {
+      const { root, pin } = pinnedRoot(dir);
+      writeFileSync(join(dir, "pnpm-workspace.yaml"), "packages: []\n");
+      expect(() =>
+        task.setup({
+          input: join(dir, "run", "input"),
+          work: join(dir, "run", "work"),
+          ids: ["arm"],
+          root,
+          pin,
+          impl: pin,
+        }),
+      ).toThrow(/pnpm-workspace.yaml is above/);
+      expect(existsSync(join(dir, "run", "work", "arm", "repo", "node_modules"))).toBe(false);
     }));
 });
 
