@@ -131,7 +131,7 @@ band rather than raising it (`fleet-cockpit.ts:381`, `:439–442`).
 (`src/dashboard/fleet-cockpit.ts:630–747`, built by `buildNeedsYouFeed`, rendered as the triage page's `needs-you` section,
 `cockpit/src/routes/triage/+page.svelte:44–64`).
 One row per site, every reason combined, ordered `broken` → `attention` → `watch` → `approval`,
-critical-first within `broken`. The level comes from `src/alerts/ladder.ts`. A vuln still
+critical-first within `broken` and `attention`. The level comes from `src/alerts/ladder.ts`. A vuln still
 inside its auto-fix wait does not appear; the waits are in `src/alerts/waiting.ts`. If the feed is
 empty, nothing needs you.
 
