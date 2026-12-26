@@ -664,6 +664,37 @@ describe("cockpit navigation, in a browser, against the built app", () => {
     }
   });
 
+  // P1-87 PR 5a, review round 3 (#2094): a screen reader's accessible names read "Backup: <words>"
+  // and "Next run, <time>", with no space before the colon or comma, and no name read twice. The
+  // ARIA snapshot is the name a screen reader is given, so it is pinned, not the DOM text.
+  it("the nightly audit's accessible names have no space before a colon or comma, at 1280px (#2094)", async () => {
+    const page = await signedIn();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${origin}/`);
+    await expect.poll(() => page.locator(".ov-cycle-seg").count()).toBe(9);
+    // The countdown shows once the page has read its clock.
+    await page.locator(".ov-cycle-until").waitFor();
+    const snapshot = await page.locator(".ov-cycle-track").ariaSnapshot();
+    // The snapshot quotes a name that has a colon in it.
+    const names = [...snapshot.matchAll(/listitem: (.+)$/gm)].map((m) =>
+      m[1]!.trim().replace(/^"(.*)"$/, "$1"),
+    );
+    expect(names, snapshot).toHaveLength(9);
+    expect(names[0], snapshot).toMatch(
+      /^Backup: (ran to the end|did not run|not recorded|running now|not started yet|finished at \d{1,2}:\d{2}[ap]m PT)/,
+    );
+    expect(names[8], snapshot).toMatch(
+      /^Next run, \d{1,2}:\d{2}[ap]m PT( in \d+ (hours?|minutes?)| starting now)$/,
+    );
+    for (const name of names) {
+      expect(name, snapshot).not.toMatch(/\s[:,]/);
+      expect(
+        names.filter((n) => n === name),
+        snapshot,
+      ).toHaveLength(1);
+    }
+  });
+
   // P1-87 PR 5a, review round 1, accessibility critical 1 and major 2: under forced colours
   // the bars keep a border the browser draws (their background is the page's colour), and
   // the marker keeps a left border. The running bars' stripes are a pattern, so they are not

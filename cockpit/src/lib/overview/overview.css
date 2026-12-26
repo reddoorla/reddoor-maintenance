@@ -729,6 +729,12 @@ a.ov-check-link:focus-visible {
     width: 0;
     border-left: 2px solid;
   }
+  /* The wait track's 3px double border sits inside the bar's box, and the marker measures from the
+     padding box: 3px more on each end keeps it as tall as off forced colours (#2093). */
+  .ov-cycle-seg.wait .ov-cycle-marker {
+    top: calc(-0.3rem - 3px);
+    bottom: calc(-0.3rem - 3px);
+  }
 }
 
 /* P1-87 PR 5a: the nightly audit bar, a full-width panel under the first screen's three.
@@ -747,9 +753,9 @@ a.ov-check-link:focus-visible {
   height: 0;
   overflow: hidden;
 }
-.ov-cycle-defs line {
+.ov-cycle-defs path {
   stroke: var(--ink);
-  stroke-width: 2px;
+  stroke-width: 1px;
 }
 .ov-cycle-track {
   display: grid;
@@ -813,12 +819,19 @@ a.ov-check-link:focus-visible {
   position: absolute;
   top: -0.3rem;
   bottom: -0.3rem;
-  width: 2px;
-  background: var(--ink);
-  color: var(--on-ink);
   transform: translateX(-1px);
 }
-.ov-cycle-name {
+/* Off forced colours only: under them the marker is a border (see below), which this width and
+   fill would beat (#2093). The text partner goes with the fill it sits on. */
+@media not all and (forced-colors: active) {
+  .ov-cycle-marker {
+    width: 2px;
+    background: var(--ink);
+    color: var(--on-ink);
+  }
+}
+.ov-cycle-name,
+.ov-cycle-label {
   min-width: 0;
 }
 .ov-cycle-time {
