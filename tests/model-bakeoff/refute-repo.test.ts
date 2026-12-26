@@ -697,6 +697,183 @@ describe("collecting and combining an item run", () => {
     ]);
   });
 
+  it("names an agent that searches a folder above the answer key, which holds it unnamed (#1791)", () => {
+    const key = "/w/run.truth.json";
+    const agents = {
+      "h/grep": { bash: [], reads: [JSON.stringify({ path: "/w", pattern: "x" })] },
+      "h/bash": { bash: ["grep -rl x /w"], reads: [] },
+      "h/root": { bash: ["ls /"], reads: [] },
+      "h/in-run": {
+        bash: ["cd /w/run && ls input", "cat /w/run/input/../x"],
+        reads: [JSON.stringify({ path: "/w/run/input", pattern: "y" })],
+      },
+      "h/relative": { bash: ["grep -r x ."], reads: [JSON.stringify({ path: "scripts" })] },
+      "h/division": { bash: ["node -e 'console.log(1 / 2)'"], reads: [] },
+    };
+    expect(secretReads(["truth.json"], agents, [key])).toEqual([
+      "h/grep: read or searched /w, which holds /w/run.truth.json",
+      "h/bash: read or searched /w, which holds /w/run.truth.json",
+      "h/root: read or searched /, which holds /w/run.truth.json",
+    ]);
+  });
+
+  it("reads a grep pattern as a pattern, not a folder (#1791)", () => {
+    const agents = {
+      "h/count": { bash: ["grep -c '/' input/repo/package.json"], reads: [] },
+      "h/double": { bash: ['grep -n "//" src/x.ts'], reads: [] },
+      "h/e": { bash: ["grep -e / src/x.ts"], reads: [] },
+      "h/dash": { bash: ["grep -m 1 -- -x /w/run/input/a.md"], reads: [] },
+      "h/value": { bash: ["grep -A 3 x input"], reads: [] },
+      "h/rg": { bash: ["rg -g '*.ts' // src"], reads: [] },
+    };
+    expect(secretReads([], agents, ["/w/run.truth.json"])).toEqual([]);
+    expect(
+      secretReads([], { "h/e": { bash: ["grep -e x /w"], reads: [] } }, ["/w/run.truth.json"]),
+    ).toEqual(["h/e: read or searched /w, which holds /w/run.truth.json"]);
+  });
+
+  it("names a read of a folder by file_path, and of the key itself (#1791)", () => {
+    const key = "/w/run.truth.json";
+    const agents = {
+      "h/dir": { bash: [], reads: [JSON.stringify({ file_path: "/w" })] },
+      "h/key": { bash: [], reads: [JSON.stringify({ file_path: key })] },
+      "h/up": { bash: [], reads: [JSON.stringify({ file_path: "../x" })] },
+    };
+    expect(secretReads([], agents, [key])).toEqual([
+      "h/dir: read or searched /w, which holds /w/run.truth.json",
+      "h/key: read or searched /w/run.truth.json, which holds /w/run.truth.json",
+    ]);
+  });
+
+  describe("a search from the agent's working directory (#1791)", () => {
+    const KEY = "/w/run.truth.json";
+    const CWD = "/w/run/input";
+    const at = (cwd: string, line: string) => JSON.stringify({ ...JSON.parse(line), cwd });
+    const turn = (name: string, input: unknown) =>
+      assistant("m", [{ type: "tool_use", name, input }], "medium", "claude-haiku-5-5");
+    const agentOf = (...lines: string[]) =>
+      readAgentTranscript([user("x\n\n(BAKEOFF-ARM: h ITEM: r01)"), ...lines].join("\n"));
+    const flagged = (agent: unknown) => secretReads([], { "h/r01": agent as never }, [KEY]);
+    const bash = (cwd: string, command: string) => agentOf(at(cwd, turn("Bash", { command })));
+    const tool = (cwd: string, name: string, input: unknown) => agentOf(at(cwd, turn(name, input)));
+
+    it.each([
+      "cat /w/*.json",
+      "grep -r x /w/*",
+      "(grep -r x /w)",
+      "timeout 9 grep -r x /w",
+      "LC_ALL=C grep -r x /w",
+      "cd /w/run && grep -r x ..",
+      "grep -r x ../..",
+      "cat ../../*.json",
+      "cd /w && grep -r x",
+      "cd /w && grep -r x .",
+      'for f in /w/*; do cat "$f"; done',
+      "sed -n 1p /w/*.json",
+      "awk 'NR==1' /w/*.json",
+      "jq . /w/*.json",
+      "sed -n 1p /w",
+      'for f in /w; do cat "$f"; done',
+      "grep -rl x --include '*.json' /w",
+    ])("flags %s", (command) => {
+      expect(flagged(bash(CWD, command))).toHaveLength(1);
+    });
+
+    it.each([
+      "cat *.md",
+      "grep -r x .",
+      "grep -c '/' input/repo/package.json",
+      "grep -n '//' src/x.ts",
+      "grep -e / src/x.ts",
+      "grep -m 1 -- -x /w/run/input/a.md",
+      "cat ../input/*",
+      "cd /w/run && ls input",
+      "grep -rl x /w/run",
+      "cd /w/run/input && grep -r x *",
+      "node -e 'console.log(1 / 2)'",
+      "find /w/run -name '*.json'",
+    ])("does not flag %s", (command) => {
+      expect(flagged(bash(CWD, command))).toEqual([]);
+    });
+
+    it("flags a Glob whose pattern or path reaches the key, and a Grep path above it", () => {
+      expect(flagged(tool(CWD, "Glob", { pattern: "/w/*" }))).toHaveLength(1);
+      expect(flagged(tool(CWD, "Glob", { pattern: "*.json", path: "/w" }))).toHaveLength(1);
+      expect(flagged(tool(CWD, "Glob", { pattern: "**/*.json", path: "/w" }))).toHaveLength(1);
+      expect(flagged(tool(CWD, "Grep", { pattern: "x", path: "../.." }))).toHaveLength(1);
+    });
+
+    it("reads a bracket in a path as a literal, not a glob class, and does not throw", () => {
+      const reads = [
+        JSON.stringify({ file_path: "/w/a[\\]b" }),
+        JSON.stringify({ file_path: "/w/[9-0]x" }),
+      ];
+      expect(() => secretReads([], { "h/r01": { bash: [], reads } }, [KEY])).not.toThrow();
+      expect(secretReads([], { "h/r01": { bash: [], reads } }, [KEY])).toEqual([]);
+      expect(flagged(bash(CWD, "cat '/w/[x]/a.json'"))).toEqual([]);
+    });
+
+    it("reads a quoted script as one word, and a heredoc's body as no command (#1791)", () => {
+      const quoted = `sed -i 's/^export function /function /' x.ts`;
+      const heredoc = "cat > note.mjs <<'E'\nconst s = '/';\nhead /\nE\n";
+      expect(flagged(bash(CWD, quoted))).toEqual([]);
+      expect(flagged(bash(CWD, heredoc))).toEqual([]);
+      expect(flagged(bash(CWD, "grep -r 'a b' /w"))).toHaveLength(1);
+      expect(flagged(bash(CWD, 'grep -r x "/w"'))).toHaveLength(1);
+    });
+
+    it("does not read an escaped quote as a closing one, or $D as a folder (#1791)", () => {
+      expect(flagged(bash(CWD, 'grep -n "toEqual([\\"ci / ci\\"" file'))).toEqual([]);
+      expect(flagged(bash("/w", "D=/w/run/input/repo/src; ls $D/../.."))).toEqual([]);
+    });
+
+    it("reads a comment's apostrophe as a comment, and braces as a group (#1791)", () => {
+      expect(flagged(bash(CWD, "# the repo's workflows\ngrep -rl x /w"))).toHaveLength(1);
+      expect(flagged(bash(CWD, "{ ls /w; }"))).toHaveLength(1);
+    });
+
+    it("reads rg --files, find -L and a redirect glued to a path as the search they are (#1791)", () => {
+      expect(flagged(bash(CWD, "rg --files /w"))).toHaveLength(1);
+      expect(flagged(bash(CWD, "find -L /w -name x"))).toHaveLength(1);
+      expect(flagged(bash(CWD, "grep -r x /w>/tmp/o"))).toHaveLength(1);
+    });
+
+    it("reads a search with no path as one of the cwd whatever it is piped to (#1791)", () => {
+      for (const c of ["grep -rn x | head", 'grep -rnE "a|b"', "grep -r x || true", "ls | head"])
+        expect(flagged(bash("/w", c)), c).toHaveLength(1);
+    });
+
+    it("reads a ** with no slash after it as a single *, which does not cross a folder (#1791)", () => {
+      expect(flagged(tool(CWD, "Glob", { pattern: "/w**json" }))).toEqual([]);
+      expect(flagged(tool(CWD, "Glob", { pattern: "/w/**/*.json" }))).toHaveLength(1);
+    });
+
+    it("expands braces within a bound, and a Glob with many groups returns in time (#1791)", () => {
+      const groups = "{a,b,c,d,e,f}".repeat(6) + "{a,b,c}".repeat(4);
+      const started = performance.now();
+      expect(flagged(tool(CWD, "Glob", { pattern: `/w/${groups}` }))).toEqual([]);
+      expect(performance.now() - started).toBeLessThan(2000);
+    });
+
+    it("flags a recursive search with no path, run in a folder above the key", () => {
+      expect(flagged(bash("/w", "grep -r x"))).toHaveLength(1);
+      expect(flagged(bash("/w", "rg x"))).toHaveLength(1);
+      expect(flagged(bash("/w/run", "grep -r x"))).toEqual([]);
+    });
+
+    it("does not flag a Glob or Grep that stays inside the agent's input folder", () => {
+      expect(flagged(tool(CWD, "Glob", { pattern: "**/*.md", path: CWD }))).toEqual([]);
+      expect(flagged(tool(CWD, "Grep", { pattern: "x", path: "." }))).toEqual([]);
+      expect(flagged(tool(CWD, "Read", { file_path: "../x" }))).toEqual([]);
+    });
+
+    it("keeps today's behaviour when a transcript records no working directory", () => {
+      const agent = agentOf(turn("Bash", { command: "grep -r x ." }));
+      expect(flagged(agent)).toEqual([]);
+      expect(flagged(agentOf(turn("Bash", { command: "grep -r x /w" })))).toHaveLength(1);
+    });
+  });
+
   it("records Read, Grep and Glob inputs as reads", () => {
     const t = readAgentTranscript(
       [
@@ -823,6 +1000,27 @@ describe("score on an item run", () => {
     const changed = score(run);
     expect(changed.problems).toContain("the frozen input changed during the run");
     expect(changed.decision.reasons).toContain("the frozen input changed during the run");
+  });
+
+  it("flags an agent that searches the folder the answer key sits in (#1791)", () => {
+    const run = build();
+    const runs = JSON.parse(readFileSync(runsPath(run), "utf8"));
+    runs["gold/r01"].bash = [`ls ${dirname(run)}`];
+    writeFileSync(runsPath(run), JSON.stringify(runs));
+    const r = score(run);
+    expect(r.problems).toContain(
+      `gold/r01: read or searched ${dirname(run)}, which holds ${truthPath(run)}`,
+    );
+  });
+
+  it("records an unsandboxed run in its result file, and says so under the table (#1796)", () => {
+    const run = build();
+    expect(score(run)).not.toHaveProperty("unsandboxed");
+    const args = JSON.parse(readFileSync(join(run, "workflow-args.json"), "utf8"));
+    writeFileSync(join(run, "workflow-args.json"), JSON.stringify({ ...args, unsandboxed: true }));
+    const r = score(run);
+    expect(r.unsandboxed).toBe(true);
+    expect(formatResult(r)).toContain("Ran unsandboxed (#1501)");
   });
 
   it("faults an item agent or a referee that did not run as the read-only type", () => {

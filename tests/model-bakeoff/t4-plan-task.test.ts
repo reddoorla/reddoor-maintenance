@@ -11,8 +11,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect, vi } from "vitest";
-import { extractArgs, formatResult } from "../../scripts/model-bakeoff/bakeoff.mjs";
+import {
+  armOutput,
+  extractArgs,
+  formatResult,
+  manifest,
+  refereeArgsPath,
+  resultPath,
+  runsPath,
+  truthPath,
+} from "../../scripts/model-bakeoff/bakeoff.mjs";
 import {
   finalScores,
   groupDisagreements,
@@ -934,5 +944,314 @@ describe("the gates' box (#1501, Linux only)", () => {
         });
         expect(r.stdout.trim()).toBe("ok");
       }));
+  });
+});
+
+describe("the pnpm config above an eval tree (#1783)", () => {
+  it("refuses a pnpm-workspace.yaml above the tree, and names it", () =>
+    withTmp("t4-above-", (dir) => {
+      const tree = join(dir, "eval", "arm", "tree");
+      mkdirSync(tree, { recursive: true });
+      writeFileSync(join(dir, "eval", "pnpm-workspace.yaml"), "scriptShell: /bin/false\n");
+      expect(() => task.refuseAncestorConfig(tree, join(dir, "home"))).toThrow(
+        join(dir, "eval", "pnpm-workspace.yaml"),
+      );
+    }));
+
+  it("refuses a .npmrc above the tree, but not the caller's own $HOME/.npmrc", () =>
+    withTmp("t4-above-", (dir) => {
+      const tree = join(dir, "eval", "arm", "tree");
+      mkdirSync(tree, { recursive: true });
+      writeFileSync(join(dir, ".npmrc"), "script-shell=/bin/false\n");
+      expect(() => task.refuseAncestorConfig(tree, join(dir, "home"))).toThrow(join(dir, ".npmrc"));
+      expect(() => task.refuseAncestorConfig(tree, dir)).not.toThrow();
+    }));
+
+  it("reads HOME with a trailing slash as HOME, so its own .npmrc is not refused", () =>
+    withTmp("t4-home-", (dir) => {
+      const tree = join(dir, "home", "eval", "arm", "tree");
+      mkdirSync(tree, { recursive: true });
+      writeFileSync(join(dir, "home", ".npmrc"), "script-shell=/bin/false\n");
+      expect(() => task.refuseAncestorConfig(tree, `${join(dir, "home")}/`)).not.toThrow();
+    }));
+
+  it("reads nothing above a tree that has its own workspace file", () =>
+    withTmp("t4-above-", (dir) => {
+      const tree = join(dir, "eval", "arm", "tree");
+      mkdirSync(tree, { recursive: true });
+      writeFileSync(join(dir, "pnpm-workspace.yaml"), "packages: []\n");
+      writeFileSync(join(dir, ".npmrc"), "script-shell=/bin/false\n");
+      writeFileSync(join(tree, "pnpm-workspace.yaml"), "packages: []\n");
+      expect(() => task.refuseAncestorConfig(tree, join(dir, "home"))).not.toThrow();
+    }));
+});
+
+describe("the store-dir plumbing (#1784)", () => {
+  it("hands pnpm the store it is given, which the install creates", () =>
+    withTmp("t4-store-", (dir) => {
+      const proj = join(dir, "proj");
+      const store = join(dir, "store");
+      mkdirSync(proj);
+      writeFileSync(join(proj, "package.json"), '{"name":"p","version":"1.0.0"}\n');
+      execFileSync("pnpm", ["install", "--offline", `--config.store-dir=${join(dir, "lock")}`], {
+        cwd: proj,
+      });
+      expect(task.install(proj, store).status).toBe(0);
+      expect(existsSync(store)).toBe(true);
+    }));
+
+  it("says a run prepared before stores were recorded has no store to score with", () =>
+    withTmp("t4-nostore-", (dir) => {
+      writeFileSync(join(dir, "t4.json"), JSON.stringify({ root: join(dir, "root") }));
+      expect(() => task.evaluate({ run: dir, work: join(dir, "work"), id: "arm" })).toThrow(
+        /prepared before stores were recorded/,
+      );
+    }));
+});
+
+// A pinned clone of a fixture repository with one file dependency, and its commit.
+function pinnedRoot(dir: string) {
+  const root = join(dir, "root");
+  mkdirSync(join(root, dirname(task.HELD_OUT_FILE)), { recursive: true });
+  mkdirSync(join(root, "d"));
+  writeFileSync(
+    join(root, "package.json"),
+    '{"name":"p","version":"1.0.0","dependencies":{"d":"file:./d"}}\n',
+  );
+  writeFileSync(join(root, "d", "package.json"), '{"name":"d","version":"1.0.0"}\n');
+  writeFileSync(join(root, ".gitignore"), "node_modules\n");
+  writeFileSync(join(root, task.HELD_OUT_FILE), "");
+  execFileSync("pnpm", ["install", "--offline", `--config.store-dir=${join(dir, "lock")}`], {
+    cwd: root,
+  });
+  const git = (...a: string[]) =>
+    execFileSync("git", ["-C", root, "-c", "user.name=x", "-c", "user.email=x@x", ...a], {
+      encoding: "utf8",
+    });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-qm", "pin");
+  return { root, pin: git("rev-parse", "HEAD").trim() };
+}
+
+describe("evaluate and setup on a pinned fixture (#1784, #1783)", () => {
+  it("both trees take the store the run recorded", () =>
+    withTmp("t4-trees-", (dir) => {
+      const { root, pin } = pinnedRoot(dir);
+      const run = join(dir, "run");
+      const store = join(dir, "store");
+      mkdirSync(join(run, "work", "arm", "repo"), { recursive: true });
+      writeFileSync(join(run, "t4.json"), JSON.stringify({ root, store }));
+      task.evaluate({ run, work: join(run, "work"), id: "arm", pin, impl: pin });
+      for (const t of ["tree", "held"])
+        expect(
+          readFileSync(join(run, "eval", "arm", t, "node_modules", ".modules.yaml"), "utf8"),
+        ).toContain(store);
+    }));
+
+  it("refuses evaluate under a workspace file above the run", () =>
+    withTmp("t4-trees-above-", (dir) => {
+      const { root, pin } = pinnedRoot(dir);
+      const run = join(dir, "run");
+      mkdirSync(join(run, "work", "arm", "repo"), { recursive: true });
+      writeFileSync(join(run, "t4.json"), JSON.stringify({ root, store: join(dir, "store") }));
+      writeFileSync(join(run, "pnpm-workspace.yaml"), "packages: []\n");
+      expect(() =>
+        task.evaluate({ run, work: join(run, "work"), id: "arm", pin, impl: pin }),
+      ).toThrow(/pnpm-workspace.yaml is above/);
+    }));
+
+  it("setup records the store it found in t4.json, and installs into it", () =>
+    withTmp("t4-setup-", (dir) => {
+      const { root, pin } = pinnedRoot(dir);
+      const run = join(dir, "run");
+      task.setup({
+        input: join(run, "input"),
+        work: join(run, "work"),
+        ids: ["arm"],
+        root,
+        pin,
+        impl: pin,
+      });
+      const { store } = JSON.parse(readFileSync(join(run, "t4.json"), "utf8"));
+      expect(store).toEqual(expect.any(String));
+      expect(
+        readFileSync(join(run, "work", "arm", "repo", "node_modules", ".modules.yaml"), "utf8"),
+      ).toContain(store);
+    }));
+
+  it("setup refuses a workspace file above the work dir before it installs anything", () =>
+    withTmp("t4-setup-above-", (dir) => {
+      const { root, pin } = pinnedRoot(dir);
+      writeFileSync(join(dir, "pnpm-workspace.yaml"), "packages: []\n");
+      expect(() =>
+        task.setup({
+          input: join(dir, "run", "input"),
+          work: join(dir, "run", "work"),
+          ids: ["arm"],
+          root,
+          pin,
+          impl: pin,
+        }),
+      ).toThrow(/pnpm-workspace.yaml is above/);
+      expect(existsSync(join(dir, "run", "work", "arm", "repo", "node_modules"))).toBe(false);
+    }));
+});
+
+describe("observe's cache key (#1786)", () => {
+  // A cached result is served only under the key this run computes. Any other key evaluates
+  // again, which needs the run's t4.json: this test has none, so that throws.
+  it("serves a cached result under the agent's transcript and output, and nothing else", () =>
+    withTmp("t4-observe-", (dir) => {
+      const work = join(dir, "work", "arm");
+      mkdirSync(work, { recursive: true });
+      const structured = { notes: "x" };
+      const agent = { transcript: "/t/arm.jsonl" };
+      writeFileSync(
+        join(dir, "evaluated.json"),
+        JSON.stringify({ arm: { key: task.evaluationKey(structured, agent), value: "SEEDED" } }),
+      );
+      expect(task.observe(work, structured, agent)).toBe("SEEDED");
+      expect(() => task.observe(work, structured, { transcript: "/t/other.jsonl" })).toThrow(
+        /t4\.json/,
+      );
+      expect(() => task.observe(work, { notes: "y" }, agent)).toThrow(/t4\.json/);
+    }));
+
+  it("passes the collected agent through armOutput, so its transcript reaches the key", () =>
+    withTmp("t4-observe-", (dir) => {
+      const work = join(dir, "work", "arm");
+      mkdirSync(work, { recursive: true });
+      const structured = { notes: "x" };
+      const agent = { structured, transcript: "/t/arm.jsonl" };
+      writeFileSync(
+        join(dir, "evaluated.json"),
+        JSON.stringify({ arm: { key: task.evaluationKey(structured, agent), value: "SEEDED" } }),
+      );
+      expect(
+        armOutput(
+          task,
+          { work: join(dir, "work") } as never,
+          { id: "arm" } as never,
+          agent as never,
+          undefined,
+        ),
+      ).toBe("SEEDED");
+    }));
+});
+
+describe("score's reference disputes (#1787)", () => {
+  const CLI = fileURLToPath(new URL("../../scripts/model-bakeoff/bakeoff.mjs", import.meta.url));
+  // A run whose arms `failing` each fail the first held-out test, with the arms' results seeded
+  // in evaluated.json so score never runs a gate. Returns the run dir.
+  const build = (failing: string[]) => {
+    const run = mkdtempSync(join(tmpdir(), "t4-dispute-"));
+    const input = join(run, "input");
+    mkdirSync(input);
+    const work = join(run, "work");
+    const arms = [
+      { id: "opus-xhigh-1", model: "opus", effort: "xhigh" },
+      { id: "opus-low-1", model: "opus", effort: "low" },
+    ];
+    const args = extractArgs(task, input, arms, work);
+    const runs: Record<string, unknown> = {};
+    const seeded: Record<string, unknown> = {};
+    const one = (id: string, model: string, effort: string, failed: boolean) => {
+      const structured = { changedFiles: [], checks: [], notes: id };
+      const agent = {
+        transcript: `/t/${id}.jsonl`,
+        marker: { kind: "arm", id },
+        markerError: null,
+        structured,
+        models: [model],
+        efforts: [effort],
+        requests: 1,
+        repeats: 0,
+        cost: 0.01,
+        longPrompt: 0,
+        bash: [],
+        writes: [],
+        reads: [],
+        otherTools: [],
+        forbidden: [],
+        prompt: "",
+        agentType: "bakeoff-readonly",
+      };
+      const held = `${run}/eval/${id}/held`;
+      const tests = task.truth().tests.map((t) =>
+        failed && t.name === HELD_OUT[0]
+          ? {
+              name: t.name,
+              pass: false,
+              result: task.refereeEvidence(
+                "failed: the held-out test",
+                held,
+                `${held}/${task.HELD_OUT_FILE}`,
+              ),
+            }
+          : t,
+      );
+      const value = { gates: task.truth().gates, tests, detail: {} };
+      seeded[id] = { key: task.evaluationKey(structured, agent), value };
+      runs[id] = agent;
+    };
+    one("gold", "claude-opus-5-5", "high", false);
+    for (const a of arms) one(a.id, "claude-opus-5-5", a.effort, failing.includes(a.id));
+    mkdirSync(join(run, "work"));
+    writeFileSync(join(run, "evaluated.json"), JSON.stringify(seeded));
+    writeFileSync(join(run, "manifest.json"), JSON.stringify(manifest(input)));
+    writeFileSync(truthPath(run), JSON.stringify(task.truth()));
+    writeFileSync(join(run, "workflow-args.json"), JSON.stringify(args));
+    writeFileSync(runsPath(run), JSON.stringify(runs));
+    return run;
+  };
+  const score = (run: string) => {
+    try {
+      execFileSync(process.execPath, [CLI, "score", "--run", run], {
+        encoding: "utf8",
+        stdio: "pipe",
+      });
+    } catch {
+      // Unruled disagreements exit 1; the result file is what is checked.
+    }
+    return JSON.parse(readFileSync(resultPath(run), "utf8"));
+  };
+  // The referee's ruling for each unruled item, keyed by the arm its id names.
+  const ruleEach = (run: string, notes: Record<string, string>) => {
+    const { chunks } = JSON.parse(readFileSync(refereeArgsPath(run), "utf8"));
+    const rulings = chunks.flat().map((d: { id: string }) => {
+      const arm = Object.keys(notes).find((a) => d.id.includes(`[${a}]`))!;
+      return { id: d.id, armCorrect: true, refCorrect: false, note: notes[arm] };
+    });
+    const runs = JSON.parse(readFileSync(runsPath(run), "utf8"));
+    runs["referee:r1-1"] = {
+      ...runs.gold,
+      transcript: "/t/referee.jsonl",
+      marker: { kind: "referee", id: "r1-1" },
+      efforts: ["high"],
+      structured: { rulings },
+    };
+    writeFileSync(runsPath(run), JSON.stringify(runs));
+  };
+
+  it("writes the referee's dispute of the reference into the result file", () => {
+    const run = build(["opus-xhigh-1"]);
+    expect(score(run).referenceDisputes).toEqual([]);
+    ruleEach(run, { "opus-xhigh-1": "the plan leaves this open" });
+    const r = score(run);
+    expect(r.referenceDisputes).toEqual([
+      expect.objectContaining({ note: "the plan leaves this open" }),
+    ]);
+  });
+
+  it("keeps each referee note on the same held-out test, not only the first (#1787)", () => {
+    const run = build(["opus-xhigh-1", "opus-low-1"]);
+    score(run);
+    ruleEach(run, { "opus-xhigh-1": "first note", "opus-low-1": "second note" });
+    const r = score(run);
+    expect(r.referenceDisputes.map((d: { note: string }) => d.note).sort()).toEqual([
+      "first note",
+      "second note",
+    ]);
   });
 });
