@@ -497,8 +497,8 @@
             <span class="ov-num-final">
               {#if long}
                 {const parts = $derived(n.value.split(","))}
-                <!-- One text node per group, the comma kept on it, so the figure is five nodes
-                     fewer to a reader and a copy holds the same words (#2112). -->
+                <!-- One text node per group, its comma on it: a reader and a copy get three runs of
+                     text for a long figure, not five nodes (#2112). -->
                 <span>
                   {#each parts as part, i (i)}{#if i > 0}<wbr
                       />{/if}{`${part}${i < parts.length - 1 ? "," : ""}`}{/each}

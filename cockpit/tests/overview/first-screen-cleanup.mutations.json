@@ -5,8 +5,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": ", muted: true });",
-        "replace": ");"
+        "find": "term: \"Live\", muted: true });",
+        "replace": "term: \"Live\" });"
       }
     ],
     "test": "cockpit/tests/overview/page.ssr.test.ts",

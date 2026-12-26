@@ -83,8 +83,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "value: leads.leadsSent.thisMonth === null ? UNREADABLE : String(leads.leadsSent.thisMonth),",
-        "replace": "value: leads.leadsSent.thisMonth === null ? UNREADABLE : String(leads.leadsSent.allTime),"
+        "find": "leads.leadsSent.thisMonth === null ? UNREADABLE : WHOLE.format(leads.leadsSent.thisMonth),",
+        "replace": "leads.leadsSent.thisMonth === null ? UNREADABLE : WHOLE.format(leads.leadsSent.allTime),"
       }
     ],
     "test": ["cockpit/tests/overview/view.ssr.test.ts", "cockpit/tests/overview/page.ssr.test.ts"],
@@ -174,8 +174,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "value: reports.sent === null ? UNREADABLE : String(reports.sent.real),",
-        "replace": "value: reports.sent === null ? UNREADABLE : String(reports.sent.real + reports.sent.testSends),"
+        "find": "WHOLE.format(reports.sent.real),",
+        "replace": "WHOLE.format(reports.sent.approvedFirst),"
       }
     ],
     "test": ["cockpit/tests/overview/view.ssr.test.ts", "cockpit/tests/overview/page.ssr.test.ts"],
@@ -960,8 +960,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "    border-style: double;",
-        "replace": "    border-style: solid;"
+        "find": "  .ov-seg.broken {\n    border-style: solid;",
+        "replace": "  .ov-seg.broken {\n    border-style: double;"
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
@@ -1366,8 +1366,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "{#if i > 0},<wbr />{/if}",
-        "replace": "{#if i > 0},{/if}"
+        "find": "{#if i > 0}<wbr",
+        "replace": "{#if false}<wbr"
       }
     ],
     "test": [
@@ -1382,8 +1382,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "{#if i > 0},<wbr />{/if}{part}{/each}",
-        "replace": "{#if i > 0},<wbr />{/if}{#each part.split('') as ch}{ch}<wbr />{/each}{/each}"
+        "find": "{`${part}${i < parts.length - 1 ? \",\" : \"\"}`}",
+        "replace": "{#each part.split(\"\") as ch}{ch}<wbr />{/each}{i < parts.length - 1 ? \",\" : \"\"}"
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
@@ -1423,8 +1423,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "<span>\n                  {#each parts as part, i (i)}{#if i > 0},<wbr />{/if}{part}{/each}\n                </span>",
-        "replace": "{#each parts as part, i (i)}{#if i > 0},<wbr />{/if}{part}{/each}"
+        "find": "{#each parts as part, i (i)}",
+        "replace": "{#each parts.slice(0, 1) as part, i (i)}"
       }
     ],
     "test": [
