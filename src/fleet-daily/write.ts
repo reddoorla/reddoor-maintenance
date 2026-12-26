@@ -6,8 +6,8 @@
  * - nothing dispatched and nothing failed (the night's 12-second second run):
  *   write nothing;
  * - every nightly planned: write the night's row, replacing a re-run's;
- * - an `--only` run: merge its steps into the newest night whose full run started
- *   within the previous 24 hours, or write nothing.
+ * - an `--only` run: merge its steps into the night its own clock names (`nightOf`),
+ *   or write nothing when that night has no row.
  */
 import type { Db } from "../db/client.js";
 import type { CockpitModel } from "../dashboard/fleet-cockpit.js";
@@ -195,7 +195,7 @@ export async function writeFleetDaily(i: WriteInputs): Promise<WriteOutcome> {
     if (!target)
       return {
         action: "none",
-        why: `--only run ${i.run.id}: no night's full run started in the 24 hours before it`,
+        why: `--only run ${i.run.id}: night ${nightOf(i.run.createdAt)} has no row, so there is no full run to merge into`,
       };
     return mergeInto(i, rows, target, log, say);
   }

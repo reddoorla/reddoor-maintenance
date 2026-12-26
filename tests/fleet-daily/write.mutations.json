@@ -401,5 +401,18 @@
     ],
     "test": "tests/fleet-daily/write.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "6-only-24h-window",
+    "why": "#1769 item 2: an --only run merges into the newest full run started within 24 hours, not its own night",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "  const night = nightOf(onlyCreatedAt);\n  return rows.find((r) => r.night === night) ?? null;",
+        "replace": "  const at = Date.parse(onlyCreatedAt);\n  const inWindow = rows.filter((r) => { const t = Date.parse(r.counts.run.createdAt); return t <= at && at - t <= 24 * 3600_000; });\n  return inWindow.sort((a, b) => Date.parse(b.counts.run.createdAt) - Date.parse(a.counts.run.createdAt))[0] ?? null;"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
   }
 ]

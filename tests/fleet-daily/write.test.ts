@@ -563,7 +563,7 @@ describe("the runs that are not a full night", () => {
     expect((await rows()).map((r) => r.night)).toEqual(["2026-10-25"]);
   });
 
-  it("an --only run with no night in the 24 hours before it writes nothing", async () => {
+  it("an --only run whose night has no row writes nothing", async () => {
     const out = await write(
       {
         ...NIGHT_RUN,
@@ -575,6 +575,33 @@ describe("the runs that are not a full night", () => {
     );
     expect(out.action).toBe("none");
     expect(await rows()).toEqual([]);
+  });
+
+  it("an --only run merges only into its own night, never the night before within 24 hours", async () => {
+    // A fallback run at 19:20Z names the night that started at 06:07Z the same day.
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 9010,
+        event: "schedule",
+        createdAt: "2026-10-26T19:20:57Z",
+        startedAt: "2026-10-26T19:21:02Z",
+      },
+      FULL_LOG,
+    );
+    const before = await rows();
+    // 10h49m later, but past the clock at 06:07Z on 10-27: that is the next night, with no row.
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9004,
+        createdAt: "2026-10-27T06:10:00Z",
+        startedAt: "2026-10-27T06:10:05Z",
+      },
+      ONLY_SMOKE_LOG,
+    );
+    expect(out.action).toBe("none");
+    expect(await rows()).toEqual(before);
   });
 
   it("a log with no summary line is refused, not read as a skip", async () => {

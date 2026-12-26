@@ -120,19 +120,11 @@ export function previousRow(rows: readonly StoredRow[], night: string): StoredRo
   );
 }
 
-/** The row an `--only` run merges into: the newest whose full run started within
- *  the 24 hours before this run. Null = there is none; the run writes nothing. */
+/** The row an `--only` run merges into: the night its own clock names (`nightOf`). Null
+ *  = that night has no row; the run writes nothing. */
 export function mergeTarget(rows: readonly StoredRow[], onlyCreatedAt: string): StoredRow | null {
-  const at = Date.parse(onlyCreatedAt);
-  const inWindow = rows.filter((r) => {
-    const t = Date.parse(r.counts.run.createdAt);
-    return t <= at && at - t <= 24 * 3600_000;
-  });
-  return (
-    inWindow.sort(
-      (a, b) => Date.parse(b.counts.run.createdAt) - Date.parse(a.counts.run.createdAt),
-    )[0] ?? null
-  );
+  const night = nightOf(onlyCreatedAt);
+  return rows.find((r) => r.night === night) ?? null;
 }
 
 /** Merge an `--only` run's steps into a night, leaving every other step as it was.
