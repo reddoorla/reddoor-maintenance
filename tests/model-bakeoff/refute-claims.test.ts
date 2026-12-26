@@ -48,6 +48,10 @@ describe("refute-claims task: inputs", () => {
     }
   });
 
+  it("gives c13 the JSON example that shows the nesting it claims (#1440)", () => {
+    expect(new Map(task.CLAIMS).get("c13")).toContain("corpus/hooks.md:1680-1710");
+  });
+
   it("rewords only c03, c08, c10 and c11, each to a new text", () => {
     expect(Object.keys(task.REWORDED)).toEqual(["c03", "c08", "c10", "c11"]);
     for (const [id, text] of Object.entries(task.REWORDED)) {
@@ -75,7 +79,13 @@ describe("refute-claims task: inputs", () => {
 
   it("gives every arm the production skeptic prompt for every claim, and never the key", () => {
     const p = task.prompt(DIR);
-    for (const c of task.claims()) expect(p).toContain(refutePrompt(c, DIR));
+    for (const c of task.claims()) {
+      expect(p).toContain(refutePrompt(c, DIR).replace(task.OLD_C03, ""));
+    }
+    // Only the behaviour claim carries the sentence about c03's old text, and it is taken out.
+    const c03 = task.claims().find((c) => c.id === "c03")!;
+    expect(refutePrompt(c03, DIR)).toContain(task.OLD_C03);
+    expect(p).not.toContain("CONFIRMED by an earlier round");
     expect(p).not.toContain("expected");
     expect(p).not.toContain("_data");
     expect(task.goldAddendum).toBe("");

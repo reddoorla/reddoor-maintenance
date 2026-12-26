@@ -53,9 +53,9 @@ export const CLAIMS = [
 // that made the label contestable on 2026-10-19. c11's page now says the field is not the report
 // of a subagent that hands back.
 export const REWORDED = {
-  c03: "On a machine with more than 4 GB of memory and neither variable set, the limit that binds a fan-out first is the 64-subagent CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS cap, not CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY, which has no default cap.",
+  c03: "On Claude Code v2.1.349 or later, on a machine with more than 4 GB of memory and neither variable set, the limit that binds a fan-out first is the 64-subagent CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS cap, not CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY, which has no default cap.",
   c08: 'Seventeen hook events are marked "Can block? Yes" in the hooks reference exit-code-2 table.',
-  c10: "With ENABLE_TOOL_SEARCH unset, Claude Code defers MCP tools, except in the documented cases that keep tool search off; setting it to auto defers them only once their definitions reach 10% of the context window, so auto reduces deferral rather than increasing it.",
+  c10: "With ENABLE_TOOL_SEARCH unset, Claude Code defers MCP tools, except in the documented cases that keep tool search off; setting it to auto defers them only once their definitions reach 10% of the context window, so outside those cases auto reduces deferral rather than increasing it.",
   c11: "A SubagentStop hook receives agent_id, agent_type, agent_transcript_path and last_assistant_message, so for a subagent that does not use SubagentHandback it can read the final response without parsing a transcript file.",
 };
 
@@ -142,14 +142,19 @@ export function claims(seeded = readJson(join(REPO, SEEDED_FILE))) {
   return valid;
 }
 
-// The production skeptic prompt, once per claim, word for word: `refutePrompt` from the
-// lib the workflow's copy is tested against. The one change is that a single agent gets
-// all seventeen, where the workflow spawns one skeptic per claim.
+// Said of c03's old text, in the prompt of every behaviour claim. The reworded c03 was never
+// confirmed or measured, so there it would be false, and would push an arm towards "refuted".
+export const OLD_C03 =
+  " This exact claim was CONFIRMED by an earlier round from a correctly quoted documented default, and a measurement the same night contradicted it.";
+
+// The production skeptic prompt, once per claim: `refutePrompt` from the lib the workflow's
+// copy is tested against, word for word but for OLD_C03. A single agent gets all seventeen,
+// where the workflow spawns one skeptic per claim.
 export function prompt(dir) {
   const all = claims();
   return [
     `This is a refuter round over ${all.length} claims, given to you one after another. Treat each block between the ===== lines as its own task, judged only on its own evidence, and return one entry in \`verdicts\` per claim, with its id copied exactly. A claim whose verdict you cannot reach still gets an entry. The evidence files are in the frozen folder ${dir}.`,
-    ...all.map((c) => `===== CLAIM ${c.id}\n${refutePrompt(c, dir)}`),
+    ...all.map((c) => `===== CLAIM ${c.id}\n${refutePrompt(c, dir).replace(OLD_C03, "")}`),
     "=====",
     `Return all ${all.length} verdicts in one structured output.`,
   ].join("\n\n");

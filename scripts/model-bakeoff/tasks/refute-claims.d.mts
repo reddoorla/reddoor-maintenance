@@ -8,6 +8,7 @@ export const SEEDED_FILE: string;
 export const CLAIMS: [string, string[]][];
 export const PAGES: Record<string, string>;
 export const REWORDED: Record<string, string>;
+export const OLD_C03: string;
 export const sources: { from: string; match: RegExp; to: string }[];
 export const collections: Collection[];
 export const schema: Record<string, unknown>;

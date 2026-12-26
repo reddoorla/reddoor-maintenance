@@ -173,7 +173,14 @@ describe("the plan settles what its held-out tests decide (#1502)", () => {
     const plan = task.PLAN.replace(/\s+/g, " ");
     expect(plan).toContain("The media query is asked when the action is created");
     expect(plan).toContain("The `pointerType` filter applies to `pointermove` only");
+    expect(plan).toContain("any `pointerleave` on `node` drops a pending dwell");
     expect(plan).toContain("a `pointerleave` with none");
+  });
+
+  it("says which coordinates are the position, and that the first move counts", () => {
+    const plan = task.PLAN.replace(/\s+/g, " ");
+    expect(plan).toContain("The pointer's position is `clientX` and `clientY`");
+    expect(plan).toContain("the first `pointermove` counts as a move");
   });
 });
 

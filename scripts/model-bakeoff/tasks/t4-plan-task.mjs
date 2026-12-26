@@ -104,7 +104,8 @@ attribute named by \`CENTRE_ID\` (exported by \`./centreWatch\`); its value is t
 \`node\` (\`pointerleave\`) drops a pending dwell; so does an \`update\` that disables the action, and
 \`destroy\` removes every listener.
 
-The media query is asked when the action is created, not on the first event. The \`pointerType\`
+The media query is asked when the action is created, not on the first event. The pointer's position
+is \`clientX\` and \`clientY\`, and the first \`pointermove\` counts as a move. The \`pointerType\`
 filter applies to \`pointermove\` only: any \`pointerleave\` on \`node\` drops a pending dwell. The
 tests may dispatch plain \`MouseEvent\`s: a \`pointermove\` with \`pointerType\` set on it, and a
 \`pointerleave\` with none.
