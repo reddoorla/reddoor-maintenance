@@ -402,6 +402,52 @@ describe("node encode: end to end with fakes", () => {
     expect(r.output).toBe("FAILED download: fetch failed: unexpected redirect");
   });
 
+  it("a master URL's query never reaches the output: not on HTTP status, not in a rejection's text", async () => {
+    const TOKEN = "SECRETTOKEN123";
+    const withQuery = `${PRISMIC}?access_token=${TOKEN}`;
+    const shown = PRISMIC;
+    const httpFetch = (async (input: string | URL | Request) =>
+      new URL(String(input)).origin === R2
+        ? new Response(null, { status: 404 })
+        : new Response(null, { status: 500 })) as unknown as typeof globalThis.fetch;
+    const tmp1 = await mkdtemp(join(tmpdir(), "enc-dl-query-"));
+    const http = await runPipelineEncode(
+      { url: withQuery, class: "background", site: "reddoor-website" },
+      { env, fetch: httpFetch, tmpDir: tmp1, now: () => NOW },
+    );
+    expect(http.code).toBe(1);
+    expect(http.output).toBe(`FAILED download: ${shown} returned HTTP 500`);
+    const tmp2 = await mkdtemp(join(tmpdir(), "enc-dl-query-2-"));
+    const rejected = await runPipelineEncode(
+      { url: withQuery, class: "background", site: "reddoor-website" },
+      {
+        env,
+        fetch: rejectingMaster(new Error(`socket reset at ${withQuery}`)),
+        tmpDir: tmp2,
+        now: () => NOW,
+      },
+    );
+    expect(rejected.output).toBe(`FAILED download: socket reset at ${shown}`);
+    expect(JSON.stringify([http, rejected])).not.toContain(TOKEN);
+  });
+
+  it("a rejection whose cause has no message names the cause's code", async () => {
+    const cause = Object.assign(new AggregateError([new Error("refused")], ""), {
+      code: "ECONNREFUSED",
+    });
+    const tmp = await mkdtemp(join(tmpdir(), "enc-dl-code-"));
+    const r = await runPipelineEncode(
+      { url: PRISMIC, class: "background", site: "reddoor-website" },
+      {
+        env,
+        fetch: rejectingMaster(new TypeError("fetch failed", { cause })),
+        tmpDir: tmp,
+        now: () => NOW,
+      },
+    );
+    expect(r.output).toBe("FAILED download: fetch failed: ECONNREFUSED");
+  });
+
   it("a master download that times out names the download step, code 1", async () => {
     const tmp = await mkdtemp(join(tmpdir(), "enc-dl-timeout-"));
     const err = new DOMException("The operation was aborted due to timeout", "TimeoutError");

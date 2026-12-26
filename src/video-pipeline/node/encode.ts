@@ -71,12 +71,16 @@ class StepError extends Error {
 const MASTER_TIMEOUT_MS = 10 * 60_000;
 
 async function downloadTo(url: string, dest: string, fetchImpl: typeof fetch): Promise<number> {
+  // The query can hold a credential, so messages name the origin and path only.
+  const parsed = new URL(url);
+  const shown = parsed.origin + parsed.pathname;
+  const scrub = (text: string) => text.split(url).join(shown);
   try {
     const res = await fetchImpl(url, {
       redirect: "error",
       signal: AbortSignal.timeout(MASTER_TIMEOUT_MS),
     });
-    if (!res.ok) throw new StepError("download", `${url} returned HTTP ${res.status}`);
+    if (!res.ok) throw new StepError("download", `${shown} returned HTTP ${res.status}`);
     if (res.body === null) throw new StepError("download", "empty response body");
     const declared = Number(res.headers.get("content-length"));
     if (Number.isFinite(declared) && declared > MAX_MASTER_BYTES) {
@@ -102,11 +106,13 @@ async function downloadTo(url: string, dest: string, fetchImpl: typeof fetch): P
   } catch (err) {
     if (err instanceof StepError) throw err;
     const cause = err instanceof Error ? err.cause : undefined;
-    const message = err instanceof Error ? err.message : String(err);
-    throw new StepError(
-      "download",
-      `${message}${cause instanceof Error ? `: ${cause.message}` : ""}`,
-    );
+    const message = scrub(err instanceof Error ? err.message : String(err));
+    // An AggregateError has an empty message; its code (ECONNREFUSED) says more.
+    const reason =
+      cause instanceof Error
+        ? scrub(cause.message || String((cause as { code?: unknown }).code ?? ""))
+        : "";
+    throw new StepError("download", `${message}${reason ? `: ${reason}` : ""}`);
   }
 }
 
