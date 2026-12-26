@@ -28,7 +28,7 @@ function newScript(): FakeScript {
  * anything else, so a change to the module's selector surfaces as a loud test
  * failure instead of a fake that quietly answers the wrong question.
  */
-function fakeDom(opts: { hostname: string; existingLoader?: string }) {
+function fakeDom(opts: { hostname: string; pathname?: string; existingLoader?: string }) {
   const appended: FakeScript[] = [];
   const preexisting: FakeScript[] = [];
   if (opts.existingLoader) {
@@ -57,7 +57,10 @@ function fakeDom(opts: { hostname: string; existingLoader?: string }) {
       },
     },
     window: win,
-    location: { hostname: opts.hostname },
+    location: {
+      hostname: opts.hostname,
+      ...(opts.pathname !== undefined ? { pathname: opts.pathname } : {}),
+    },
   };
   return { env, appended, win };
 }
@@ -240,6 +243,61 @@ describe("initAnalytics is idempotent", () => {
     });
     expect(initAnalytics({ measurementId: ID, productionHost: PROD, env })).toBe("loaded");
     expect(appended).toHaveLength(1);
+  });
+});
+
+describe("initAnalytics stays off the editor routes", () => {
+  // The preview and slice-simulator routes render Prismic's editor chrome, and
+  // an editor who opens one is not a visitor. The tag stays off there even on
+  // the production host, and only these two route trees are affected.
+  it.each([
+    "/preview",
+    "/preview/",
+    "/preview/some-doc",
+    "/slice-simulator",
+    "/slice-simulator/x/y",
+  ])("does not load on the editor route %s", (pathname) => {
+    const { env, appended, win } = fakeDom({ hostname: PROD, pathname });
+    expect(initAnalytics({ measurementId: ID, productionHost: PROD, env })).toBe("editor-route");
+    expect(appended).toHaveLength(0);
+    expect(win.dataLayer).toBeUndefined();
+    expect(win.gtag).toBeUndefined();
+  });
+
+  it.each([
+    "/previews",
+    "/previews/x",
+    "/preview-homes",
+    "/about/preview",
+    "/",
+    "/slice-simulators",
+  ])("still loads on %s, which only looks like an editor route", (pathname) => {
+    const { env, appended } = fakeDom({ hostname: PROD, pathname });
+    expect(initAnalytics({ measurementId: ID, productionHost: PROD, env })).toBe("loaded");
+    expect(appended).toHaveLength(1);
+  });
+
+  it("loads when the location carries no pathname, as before this check", () => {
+    const { env, appended } = fakeDom({ hostname: PROD });
+    expect(initAnalytics({ measurementId: ID, productionHost: PROD, env })).toBe("loaded");
+    expect(appended).toHaveLength(1);
+  });
+
+  it("reports off-host ahead of editor-route, and editor-route ahead of gated", () => {
+    const off = fakeDom({ hostname: "localhost", pathname: "/preview" });
+    expect(initAnalytics({ measurementId: ID, productionHost: PROD, env: off.env })).toBe(
+      "off-host",
+    );
+    const editor = fakeDom({ hostname: PROD, pathname: "/preview" });
+    expect(
+      initAnalytics({
+        measurementId: ID,
+        productionHost: PROD,
+        gate: () => false,
+        env: editor.env,
+      }),
+    ).toBe("editor-route");
+    expect(editor.appended).toHaveLength(0);
   });
 });
 
