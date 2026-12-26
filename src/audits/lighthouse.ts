@@ -200,8 +200,8 @@ async function readLhrEntries(resultsDir: string): Promise<ManifestEntry[]> {
   return entries;
 }
 
-/** Average each category over the runs that carry it, but keep it only when a
- *  MORE THAN HALF of the runs carry it. A category on one run of three is that
+/** Average each category over the runs that carry it, but keep it only when
+ *  more than half of the runs carry it. A category on one run of three is that
  *  run's word, and one flaky run should not stand as the score; dropping it
  *  leaves it missing, so the write-back clears the cell as it does when every
  *  run lacks it. Two good runs of three still average (majority, so one flaky
