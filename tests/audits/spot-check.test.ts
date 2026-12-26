@@ -182,23 +182,29 @@ describe("one page", () => {
     expect(r.findings.map((f) => f.detail)).toEqual(details);
   });
 
-  it("sends no form to another company, and nothing as the page closes", async () => {
+  it("sends no form to another company either", async () => {
     const other = site.replace("127.0.0.1", "localhost");
-    pages["/next"] = GOOD;
     await visit(
       GOOD +
-        `<form method="post" action="${other}/theirs"></form><script>
-         addEventListener("pagehide", () => {
-           navigator.sendBeacon("/beacon");
-           fetch("/keep", { method: "POST", keepalive: true });
-         });
-         addEventListener("load", () => {
-           setTimeout(() => document.forms[0].requestSubmit(), 5);
-           setTimeout(() => (location.href = "/next"), 60);
-         })</script>`,
-    ).catch(() => {});
+        `<form method="post" action="${other}/theirs"><button>Send</button></form><script>
+         addEventListener("load", () => setTimeout(() => document.forms[0].requestSubmit(), 20))</script>`,
+    );
     expect(requests.filter((q) => !q.startsWith("GET"))).toEqual([]);
+  });
+
+  it("sends nothing as the page closes, which Playwright cannot see", async () => {
+    pages["/"] =
+      GOOD +
+      `<script>
+       addEventListener("pagehide", () => {
+         navigator.sendBeacon("/beacon", "x");
+         fetch("/keep", { method: "POST", keepalive: true });
+       });
+       setTimeout(() => (location.href = "/next"), 400)</script>`;
+    pages["/next"] = GOOD;
+    await openPage(browser, `${site}/`, { site, width: "1280", settle: 1000 });
     expect(requests).toContain("GET /next");
+    expect(requests.filter((q) => !q.startsWith("GET"))).toEqual([]);
   });
 
   it("never sends a form, even when the page's own script does", async () => {
