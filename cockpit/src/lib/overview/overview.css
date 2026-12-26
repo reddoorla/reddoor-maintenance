@@ -818,15 +818,15 @@ a.ov-check-link:focus-visible {
   position: absolute;
   top: -0.3rem;
   bottom: -0.3rem;
-  color: var(--on-ink);
   transform: translateX(-1px);
 }
 /* Off forced colours only: under them the marker is a border (see below), which this width and
-   fill would beat (#2093). */
+   fill would beat (#2093). The text partner goes with the fill it sits on. */
 @media not all and (forced-colors: active) {
   .ov-cycle-marker {
     width: 2px;
     background: var(--ink);
+    color: var(--on-ink);
   }
 }
 .ov-cycle-name,
