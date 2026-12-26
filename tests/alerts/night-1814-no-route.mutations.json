@@ -1,0 +1,80 @@
+[
+  {
+    "id": "n1814-pred-false-alarm",
+    "why": "#1814: the predicate says every run measured (the old behaviour): the alarm raises on 0 of 0",
+    "edits": [
+      {
+        "file": "src/fleet/site-row.ts",
+        "find": "  return total === 0;",
+        "replace": "  return false;"
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1814-pred-false-sites",
+    "why": "#1814: the predicate says every run measured: the Sites row and the site page read 0 of 0 as a count",
+    "edits": [
+      {
+        "file": "src/fleet/site-row.ts",
+        "find": "  return total === 0;",
+        "replace": "  return false;"
+      }
+    ],
+    "test": "cockpit/tests/fleet/a11y-no-route.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1814-alarm-no-guard",
+    "why": "#1814: the alarm drops the 0-of-0 guard",
+    "edits": [
+      {
+        "file": "src/alerts/production-signals.ts",
+        "find": "        !a11yRunScannedNoRoute(s.a11yRoutesTotal) &&\n        s.a11yRoutesScanned !== null &&",
+        "replace": "        s.a11yRoutesScanned !== null &&"
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1814-sites-row-no-guard",
+    "why": "#1814: the Sites row drops the 0-of-0 guard",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/cockpit/view.ts",
+        "find": "  if (value === null || a11yRunScannedNoRoute(total)) return DASH;",
+        "replace": "  if (value === null) return DASH;"
+      }
+    ],
+    "test": "cockpit/tests/fleet/a11y-no-route.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1814-site-tile-no-guard",
+    "why": "#1814: the site page's tile drops the 0-of-0 guard on its count",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/site/view.ts",
+        "find": "  const a11yShown = a11yRunScannedNoRoute(total) ? null : site.a11yViolations;",
+        "replace": "  const a11yShown = site.a11yViolations;"
+      }
+    ],
+    "test": "cockpit/tests/fleet/a11y-no-route.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1814-site-coverage-no-guard",
+    "why": "#1814: the site page's coverage line reads 0 of 0 routes scanned",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/site/view.ts",
+        "find": "    scanned === null || total === null || a11yRunScannedNoRoute(total)\n",
+        "replace": "    scanned === null || total === null\n"
+      }
+    ],
+    "test": "cockpit/tests/fleet/a11y-no-route.ssr.test.ts",
+    "expect": "red"
+  }
+]

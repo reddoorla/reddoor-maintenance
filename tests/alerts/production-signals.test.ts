@@ -407,6 +407,11 @@ describe("accessibility (Attention, weekly)", () => {
     expect(collectA11yAlerts([site({ ...complete, a11yCheckedAt: null })], BASE, NOW)).toEqual([]);
   });
 
+  it("a run that scanned no route (0 of 0) is not a clean scan: it raises nothing (#1814)", () => {
+    const noRoute = { a11yViolations: 3, a11yRoutesScanned: 0, a11yRoutesTotal: 0 };
+    expect(collectA11yAlerts([site({ ...noRoute, a11yCheckedAt: FRESH })], BASE, NOW)).toEqual([]);
+  });
+
   it("a partial run (fewer routes scanned than given) is not measured", () => {
     expect(
       collectA11yAlerts(

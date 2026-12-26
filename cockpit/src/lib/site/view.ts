@@ -1,6 +1,6 @@
 import type { WebsiteRow, SecurityAdvisory } from "../../../../src/fleet/site-row.js";
 import type { SetupGapView } from "../cockpit/view.js";
-import { SEVERITY_RANK, siteSlug } from "../../../../src/fleet/site-row.js";
+import { SEVERITY_RANK, a11yRunScannedNoRoute, siteSlug } from "../../../../src/fleet/site-row.js";
 import type { ReportRow } from "../../../../src/reports/report-fields.js";
 import { isPendingApproval } from "../../../../src/reports/report-fields.js";
 import type { EvidenceResult } from "../../../../src/reports/auto-tick.js";
@@ -607,11 +607,12 @@ export function buildSiteView(
     site.pScore === null && site.rScore === null && site.bpScore === null && site.seoScore === null;
   const show = (v: number | null) => (v === null ? DASH : String(v));
   const secTotal = securityTotal(site);
-  const allHealthNull =
-    site.a11yViolations === null && site.depsDrifted === null && secTotal === null;
   const { a11yRoutesScanned: scanned, a11yRoutesTotal: total } = site;
+  // A run that scanned no route reads as never scanned: no count, no coverage line (#1814).
+  const a11yShown = a11yRunScannedNoRoute(total) ? null : site.a11yViolations;
+  const allHealthNull = a11yShown === null && site.depsDrifted === null && secTotal === null;
   const a11yCoverage =
-    scanned === null || total === null
+    scanned === null || total === null || a11yRunScannedNoRoute(total)
       ? null
       : scanned < total
         ? `only ${scanned} of ${total} routes scanned`
@@ -680,7 +681,7 @@ export function buildSiteView(
     health: allHealthNull
       ? null
       : [
-          { label: "Accessibility issues", display: show(site.a11yViolations), sub: a11ySub },
+          { label: "Accessibility issues", display: show(a11yShown), sub: a11ySub },
           { label: "Dependency updates", display: show(site.depsDrifted), sub: depsSub },
           { label: "Security alerts", display: show(secTotal), sub: securitySub },
         ],
