@@ -4385,6 +4385,26 @@ describe("land-prs: test-change gate, review round 1 (#1822, #2004, #1936)", () 
     ]);
   });
 
+  // Round 2: an added line of an inline snapshot re-adds only a removed snapshot line.
+  it("a plain value line parked in an inline snapshot does not re-add the value", async () => {
+    const before = ["expect(x).toEqual([", '"a",', '"b",', "]);"].join("\n");
+    const after = [
+      "expect(x).toEqual([",
+      '"b",',
+      "]);",
+      "y.toMatchInlineSnapshot(`",
+      '"a",',
+      "`);",
+    ].join("\n");
+    expect(await gateOf(before, after)).toEqual(['removed assertion not re-added: "a",']);
+  });
+
+  it("a snapshot line re-added inside a snapshot is not flagged", async () => {
+    const before = ["y.toMatchInlineSnapshot(`", '"a",', '"b",', "`);"].join("\n");
+    const after = ["y.toMatchInlineSnapshot(`", '"b",', '"a",', "`);"].join("\n");
+    expect(await gateOf(before, after)).toEqual([]);
+  });
+
   it("a skip removed from an inline snapshot's text backs no added skip", async () => {
     const before = [
       "expect(o).toMatchInlineSnapshot(`",
@@ -4412,6 +4432,62 @@ describe("land-prs: test-change gate, review round 1 (#1822, #2004, #1936)", () 
     const body = (a: number) =>
       [`it("x", () => {`, `  ${opener}`, `    a: ${a},`, "    b: 2,", "  });", "});"].join("\n");
     expect(await gateOf(body(1), body(9))).toEqual(["removed assertion not re-added: a: 1,"]);
+  });
+
+  // Round 2: the opener is more than three lines above the changed value, so the patch's
+  // context never shows it. Only the parser's states read it.
+  const farBody = (opener: string, a: number) =>
+    [
+      `it("x", () => {`,
+      `  ${opener}`,
+      "    k1: 0,",
+      "    k2: 0,",
+      "    k3: 0,",
+      "    k4: 0,",
+      `    a: ${a},`,
+      "    b: 2,",
+      "  });",
+      "});",
+    ].join("\n");
+  const farPatch =
+    "@@ -4,5 +4,5 @@\n     k2: 0,\n     k3: 0,\n     k4: 0,\n-    a: 1,\n+    a: 9,\n     b: 2,\n";
+  it.each([
+    "expect<Foo>(x).toEqual({",
+    "ctx.expect(x).toEqual({",
+    "test.expect(x).toEqual({",
+    "expectBody(x).toEqual({",
+    "t.assert.deepEqual(x, {",
+    "assert.deepEqual<Foo>(x, {",
+    "(expect(x)).toEqual({",
+  ])("a far changed value under `%s` is a removed value", async (opener) => {
+    const f = file(farPatch, {
+      before: await lineStatesOf(farBody(opener, 1), T),
+      after: await lineStatesOf(farBody(opener, 9), T),
+    });
+    expect(reasonsOf(f)).toEqual(["removed assertion not re-added: a: 1,"]);
+    // The patch alone, as on main, cannot see the opener.
+    expect(reasonsOf(file(farPatch))).toEqual([]);
+  });
+
+  it("a far changed value under a call that is not an assertion is not flagged", async () => {
+    const f = file(farPatch, {
+      before: await lineStatesOf(farBody("build({", 1), T),
+      after: await lineStatesOf(farBody("build({", 9), T),
+    });
+    expect(reasonsOf(f)).toEqual([]);
+  });
+
+  // Round 2: the closing line of a multi-line assertion is a value, the last line included.
+  it("a changed closing line of a multi-line expect is a removed value", async () => {
+    const before = ["expect(", "run({", "a: 1,", "}),", ").toBe(true)"].join("\n");
+    const after = ["expect(", "run({", "a: 1,", "}) || true,", ").toBe(true)"].join("\n");
+    expect(await gateOf(before, after)).toEqual(["removed assertion not re-added: }),"]);
+  });
+
+  it("a changed last line of a multi-line expect is a removed value", async () => {
+    const before = ['it("x", () => {', "  expect(", "    run(1),", "  );", "});"].join("\n");
+    const after = ['it("x", () => {', "  expect(", "    run(1),", "  ) || true;", "});"].join("\n");
+    expect(await gateOf(before, after)).toEqual(["removed assertion not re-added: );"]);
   });
 
   // #1822 item 3: TypeScript breaks lines at U+2028 and a lone CR; the arrays break at LF only.
@@ -4465,6 +4541,14 @@ describe("land-prs: test-change gate, review round 1 (#1822, #2004, #1936)", () 
     expect(await lineStatesOf("const f = <T>(x: T) => x;\n", TSX)).toBeNull();
     expect(await lineStatesOf("const f = <T>(x: T) => x;\n", T)).not.toBeNull();
   });
+
+  // Round 2: a self-closing element and a fragment are JSX too, so their file reads as on main.
+  it.each(["const a = <A/>;", "const a = <></>;"])(
+    "a file whose only JSX is `%s` gets no state input",
+    async (src) => {
+      expect(await lineStatesOf(src, TSX)).toBeNull();
+    },
+  );
 
   // #1822 item 5: a file too deep for the walk is read as on main, not thrown.
   it.each([

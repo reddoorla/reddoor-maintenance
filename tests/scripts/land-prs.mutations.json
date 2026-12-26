@@ -927,13 +927,91 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "  s.start === s.end && s.start !== \"code\" && !(s.snapshot && !holdsCall(t));",
-        "replace": "  s.start === s.end && s.start !== \"code\" && !s.snapshot;"
+        "find": "const exactlyWholly = (s) => s.start === s.end && s.start !== \"code\";",
+        "replace": "const exactlyWholly = (s) => s.start === s.end && s.start !== \"code\" && !s.snapshot;"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
     "expect": "red",
-    "why": "Undoes item 1: an assertion parked in an inline snapshot counts as re-added."
+    "why": "Round 2: replaces the round-1 entry, whose find named holdsCall (deleted). Restores the snapshot exemption: an inline snapshot line re-adds a removed value elsewhere."
+  },
+  {
+    "id": "R2-A17-any-removed-takes-snapshot-count",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "if (exact?.before[oldNos[i] - 1].snapshot && takeOne(snapLeft, matchKey(t))) continue;",
+        "replace": "if (takeOne(snapLeft, matchKey(t))) continue;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 1: a removed plain value line takes an added snapshot line's count, so a value parked in an inline snapshot re-adds it."
+  },
+  {
+    "id": "R2-A18-matcher-part-dropped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "(matcher ||",
+        "replace": "("
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 2: a matcher on any receiver (`ctx.expect(x).toEqual({`, `(expect(x)).toEqual({`) is an opener past its first line."
+  },
+  {
+    "id": "R2-A19-assert-chain-part-dropped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "ASSERTION_CALLEE.test(callee.getText(sf)))",
+        "replace": "false)"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 2: `t.assert.deepEqual(x, {` and `assert.deepEqual<Foo>(x, {` are openers past their first line."
+  },
+  {
+    "id": "R2-A20-closing-line-not-a-value",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "for (let k = first + 1; k <= last; k++) value[k] = true;",
+        "replace": "for (let k = first + 1; k < last; k++) value[k] = true;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 3: the closing line of a multi-line assertion is a value, and the last line is the one that changes in the pinned case."
+  },
+  {
+    "id": "R2-A21-jsx-self-closing-not-jsx",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "ts.isJsxSelfClosingElement(c) || ",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 3: a file whose only JSX is `<A/>` gets parser states, and reads as code where it is JSX."
+  },
+  {
+    "id": "R2-A22-jsx-fragment-not-jsx",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": " || ts.isJsxFragment(c)",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 3: a file whose only JSX is `<></>` gets parser states, and reads as code where it is JSX."
   },
   {
     "id": "R1-A14-line-at-from-ts",

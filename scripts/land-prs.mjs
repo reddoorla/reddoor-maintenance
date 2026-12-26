@@ -1572,6 +1572,8 @@ function renamedAway(before, after) {
 
 const LINE_STATE = ["code", "comment", "template"];
 const ASSERTION_START = new RegExp(`^(?:${ASSERTION.source})`);
+// The callee text of an `assert` call in any chain: `assert.deepEqual`, `t.assert.deepEqual`.
+const ASSERTION_CALLEE = /\bassert\w*(\s*\.\s*\w+){0,3}$/;
 
 function scriptKindOf(ts, name) {
   if (/\.[cm]?tsx$/i.test(name)) return ts.ScriptKind.TSX;
@@ -1637,7 +1639,17 @@ export async function lineStatesOf(text, fileName) {
         const from = c.getStart(sf);
         const first = lineAt(from);
         const last = lineAt(c.end);
-        if (last > first && ASSERTION_START.test(text.slice(from, from + 200))) {
+        // A matcher on any receiver (`ctx.expect(x).toEqual({`), a bare `expect(`, or an `assert`
+        // call in any chain.
+        const callee = c.expression;
+        const matcher =
+          ts.isPropertyAccessExpression(callee) && OPENS_VALUE.test(`.${callee.name.text}(`);
+        if (
+          last > first &&
+          (matcher ||
+            ASSERTION_START.test(text.slice(from, from + 200)) ||
+            ASSERTION_CALLEE.test(callee.getText(sf)))
+        ) {
           for (let k = first + 1; k <= last; k++) value[k] = true;
         }
         const arg = c.arguments[0];
@@ -1728,21 +1740,14 @@ function exactStates(f, hunks) {
   return t;
 }
 
-/** A line that starts and ends inside one block comment or one template literal, and is not
- *  an inline snapshot's value (which a re-added copy does re-add). */
+/** A line that is a value in exact mode: a line of an assertion call past its first line, or
+ *  of an inline snapshot. */
 const exactValue = (s) => s.value || s.snapshot;
 
-/** A line wholly inside a comment or a template literal (#1936). An inline snapshot's text is
- *  data, so its lines are not text when they hold an assertion, a skip or an `.only`: an
- *  assertion parked in a snapshot is still removed, and a skip there backs no added skip (#1822). */
-const holdsCall = (t) =>
-  hasCall(t, ASSERTION, withoutGenerics) ||
-  hasCall(t, MATCHER_LINE, withoutGenerics) ||
-  hasCall(t, SKIP) ||
-  hasCall(t, ONLY) ||
-  SKIP_BRACKET.test(t);
-const exactlyWholly = (s, t) =>
-  s.start === s.end && s.start !== "code" && !(s.snapshot && !holdsCall(t));
+/** A line that starts and ends inside one block comment or one template literal (#1936). An
+ *  inline snapshot's lines count here too, so they re-add nothing but a removed snapshot line
+ *  (`snapLeft`): an assertion or a skip parked in a snapshot is still removed (#1822). */
+const exactlyWholly = (s) => s.start === s.end && s.start !== "code";
 
 /** The block-comment shifts of a patch read from exact states: the same three lists as
  *  `blockCommentShifts`, but one reading per hunk, from the line states of the file as it is. */
@@ -1768,8 +1773,8 @@ function exactShifts(hunks, t) {
           done = true;
         }
       } else if (l.kind === "+") {
-        if (exactlyWholly(n, text)) commented.push(text);
-      } else if (exactlyWholly(o, text)) {
+        if (exactlyWholly(n)) commented.push(text);
+      } else if (exactlyWholly(o)) {
         dead.push(text);
       }
     }
@@ -1937,6 +1942,22 @@ export function testChangeFlags(files) {
     // `addedLeft` as on `main`. Both only take credit away, so neither can pass what `main` flags
     // (#1998 round 6; rounds 1 to 5 paired dead and commented text, which could).
     for (const c of shifts.commented) takeOne(addedLeft, matchKey(c));
+    // The added lines of an inline snapshot, which only a removed snapshot line may take (a value
+    // parked in a snapshot is not a re-added copy of a value elsewhere).
+    const snapLeft = lineCounts(
+      exact
+        ? hunks.flatMap((h) =>
+            h.lines
+              .filter(
+                (l) =>
+                  l.kind === "+" &&
+                  exact.after[l.newNo - 1].snapshot &&
+                  exactlyWholly(exact.after[l.newNo - 1]),
+              )
+              .map((l) => matchKey(l.text.trim())),
+          )
+        : [],
+    );
     const liveLeft = new Map(removedLeft);
     for (const d of shifts.dead) takeOne(liveLeft, matchKey(d));
     const reasons = away ? [away] : [];
@@ -1953,6 +1974,7 @@ export function testChangeFlags(files) {
       const guessed = takeOne(valueLeft, t);
       const value = guessed || (exact !== null && exactValue(exact.before[oldNos[i] - 1]));
       if (!value && !assertion) continue;
+      if (exact?.before[oldNos[i] - 1].snapshot && takeOne(snapLeft, matchKey(t))) continue;
       if (!takeOne(addedLeft, matchKey(t))) reasons.push(`removed assertion not re-added: ${t}`);
     }
     for (const t of added) {
