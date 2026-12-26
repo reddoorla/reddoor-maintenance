@@ -11,6 +11,7 @@ import {
   sqlLiteral,
   parseDumpManifest,
   headerImageBytes,
+  previewHeaderBytes,
   MANIFEST_PREFIX,
   type SqlExecutor,
 } from "../../src/db/dump.js";
@@ -45,6 +46,16 @@ async function seeded(): Promise<ReturnType<typeof createClient>> {
     "INSERT INTO submissions (id, site_id, form_type, name, email, status, notify_status) " +
       "VALUES ('sub_1', 'recA', 'contact', 'Ada', 'a@b.co', 'new', 'sent')",
   );
+  return client;
+}
+
+/** `seeded`, plus one report whose rendered email holds preview-header bytes (#2405). */
+async function withPreview(): Promise<ReturnType<typeof createClient>> {
+  const client = await seeded();
+  await client.execute({
+    sql: "INSERT INTO reports (id, site_id, report_type, preview_header) VALUES (?, ?, ?, ?)",
+    args: ["rep_1", "recA", "Maintenance", new Uint8Array([9, 8, 7])],
+  });
   return client;
 }
 
@@ -214,6 +225,31 @@ describe("db verify-dump (CLI)", () => {
     const r = await runDbCommand("verify-dump", { file });
     expect(r.code).toBe(1);
     expect(r.output).toMatch(/header_image bytes: origin=\d+ restored=\d+/);
+  });
+
+  it("FAILS when the preview-header bytes do not round-trip (#2405)", async () => {
+    const sql = await dumpDatabase(wrap(await withPreview()), "2026-12-26T00:00:00.000Z");
+    expect(parseDumpManifest(sql)!.previewBytes).toBe(3);
+    expect(sql).toContain("X'090807'");
+    const file = join(await mkdtemp(join(tmpdir(), "dump-preview-")), "dump.sql");
+    const target = join(tmpdir(), `restore-preview-${process.pid}-${Date.now()}`);
+    await writeFile(file, sql, "utf-8");
+    expect((await runDbCommand("verify-dump", { file })).code).toBe(0);
+    await writeFile(file, sql.replace("X'090807'", "NULL"), "utf-8");
+    const verified = await runDbCommand("verify-dump", { file });
+    expect(verified.code).toBe(1);
+    expect(verified.output).toContain("✗ preview_header bytes: origin=3 restored=0");
+    const restored = await runDbCommand("restore", { file, url: `file:${target}.sqlite` });
+    expect(restored.code).toBe(1);
+    expect(restored.output).toContain("✗ preview_header bytes: origin=3 restored=0");
+  });
+
+  it("a dump from before the preview-header figure still verifies (#2405)", async () => {
+    const sql = await dumpDatabase(wrap(await withPreview()), "2026-12-26T00:00:00.000Z");
+    const file = join(await mkdtemp(join(tmpdir(), "dump-old-")), "dump.sql");
+    expect(sql).toContain('"previewBytes":3,');
+    await writeFile(file, sql.replace('"previewBytes":3,', ""), "utf-8");
+    expect((await runDbCommand("verify-dump", { file })).output).toContain("mismatches=0");
   });
 
   it("FAILS when one blob byte is corrupted but its length is not", async () => {
@@ -438,13 +474,14 @@ describe("db/dump — a torn snapshot (MED-12)", () => {
     client: ReturnType<typeof createClient>,
     rewrite: (rows: Array<Record<string, unknown>>) => Array<Record<string, unknown>>,
     times = 1,
+    table = "sites",
   ): SqlExecutor {
     let fired = 0;
     return {
       execute: async (q) => {
         const r = await client.execute(q);
         const rows = r.rows as Array<Record<string, unknown>>;
-        if (q.startsWith("SELECT * FROM sites") && fired < times) {
+        if (q.startsWith(`SELECT * FROM ${table} `) && fired < times) {
           fired++;
           return { columns: r.columns, rows: rewrite(rows) };
         }
@@ -593,6 +630,19 @@ describe("db/dump — a torn snapshot (MED-12)", () => {
     expect(manifest.blobBytes).toBe(await headerImageBytes(wrap(client)));
     expect(manifest.blobBytes).toBe(4);
     expect(sql).toContain("X'0001ff10'"); // the bytes really are in the shipped dump
+  });
+
+  it("DETECTS a preview_header that came back NULL while the row count held (#2405)", async () => {
+    const client = await withPreview();
+    const drop = (rows: Array<Record<string, unknown>>) =>
+      rows.map((r) => ({ ...r, preview_header: null }));
+    const torn: string[][] = [];
+    const sql = await dumpDatabase(shorting(client, drop, 1, "reports"), "2026-12-26T00:00:00Z", {
+      onTorn: (_attempt, moved) => torn.push(moved),
+    });
+    expect(torn).toEqual([["preview_header bytes: manifest 3, dumped 0"]]);
+    expect(await previewHeaderBytes(wrap(client))).toBe(3);
+    expect(sql).toContain("X'090807'");
   });
 
   it("names the table on the DIAGNOSTIC channel, and leaks none of it into the SQL", async () => {

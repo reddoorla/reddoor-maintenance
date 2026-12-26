@@ -1,6 +1,6 @@
 import { requiresStatusChecks, rulesetGaps, type ExistingRuleset } from "../github/rulesets.js";
 import { isBranchPattern, readRenovateBaseBranches } from "./renovate-base-branches.js";
-import { actionsGateVerdict, type ActionsGateDeps } from "./actions-gate.js";
+import { actionsGateVerdict, STAGING_BRANCH, type ActionsGateDeps } from "./actions-gate.js";
 import type {
   BranchRequiredChecks,
   BranchRule,
@@ -87,7 +87,7 @@ export type ProtectionCoverageDeps = {
    *  branchRequiredChecks. REQUIRED, not optional, for the same reason as
    *  ProtectionAuditDeps: an optional read a caller forgets is a check that
    *  silently measures nothing. */
-  repoTextFile: (repo: string, path: string) => Promise<string | null>;
+  repoTextFile: (repo: string, path: string, ref?: string) => Promise<string | null>;
   defaultBranch: (repo: string) => Promise<string>;
   branchRequiredChecks: (repo: string, branch: string) => Promise<BranchRequiredChecks | null>;
   /** P1-140's reads (see actions-gate.ts): can each required check on the
@@ -96,6 +96,9 @@ export type ProtectionCoverageDeps = {
   requiredStatusChecks: ActionsGateDeps["requiredStatusChecks"];
   listWorkflowFiles: ActionsGateDeps["listWorkflowFiles"];
   workflowRuns: ActionsGateDeps["workflowRuns"];
+  workflowState: ActionsGateDeps["workflowState"];
+  openPullsInto: ActionsGateDeps["openPullsInto"];
+  checkRunNames: ActionsGateDeps["checkRunNames"];
 };
 
 export const RENOVATE_WORKFLOW_FILE = "renovate.yml";
@@ -535,6 +538,7 @@ export async function resolveBlockedBranches(
  *
  * `notes` never gate. They ride in the row's detail so the nightly shows the
  * check PASSING, not merely silent, and names any preset it had to skip.
+ * `branches`: the non-default branches it names, for the pull_request_target read.
  */
 export async function renovateBaseBranchVerdict(
   repo: string,
@@ -542,18 +546,19 @@ export async function renovateBaseBranchVerdict(
     ProtectionCoverageDeps,
     "repoTextFile" | "defaultBranch" | "branchRequiredChecks" | "getRuleset"
   >,
-): Promise<{ gaps: string[]; notes: string[] }> {
+): Promise<{ gaps: string[]; notes: string[]; branches: string[] }> {
   const name = repo.slice(repo.indexOf("/") + 1);
   const unverified = (what: string, why: string) =>
     `renovate base ${what} unverified — ${why} (unverified, not clean)`;
   const base = await readRenovateBaseBranches(repo, deps);
   if (base.state === "unverified")
-    return { gaps: [unverified(`branches on ${name}`, base.reason)], notes: [] };
+    return { gaps: [unverified(`branches on ${name}`, base.reason)], notes: [], branches: [] };
   const notes = base.unreadPresets.map(
     (p) => `renovate preset ${p} unread — base branches judged without it`,
   );
-  if (base.state === "default-only") return { gaps: [], notes };
+  if (base.state === "default-only") return { gaps: [], notes, branches: [] };
   const gaps: string[] = [];
+  const branches: string[] = [];
   let defaultBranch: string | undefined;
   for (const entry of new Set(base.patterns)) {
     if (entry === "$default") continue;
@@ -569,6 +574,7 @@ export async function renovateBaseBranchVerdict(
     try {
       defaultBranch ??= await deps.defaultBranch(repo);
       if (entry === defaultBranch) continue;
+      branches.push(entry);
       const checks = await deps.branchRequiredChecks(repo, entry);
       if (checks === null) {
         notes.push(`renovate base ${name}:${entry} does not exist`);
@@ -616,7 +622,7 @@ export async function renovateBaseBranchVerdict(
       );
     }
   }
-  return { gaps, notes };
+  return { gaps, notes, branches };
 }
 
 /**
@@ -705,14 +711,14 @@ function recordRulesetReads(getRuleset: ProtectionCoverageDeps["getRuleset"]): {
  *  cached, so one transient blip stays one repo's problem instead of being
  *  replayed onto every repo that shares the preset. */
 function cacheTextReads(
-  read: (repo: string, path: string) => Promise<string | null>,
-): (repo: string, path: string) => Promise<string | null> {
+  read: ProtectionCoverageDeps["repoTextFile"],
+): ProtectionCoverageDeps["repoTextFile"] {
   const hits = new Map<string, Promise<string | null>>();
-  return (repo, path) => {
-    const key = `${repo}:${path}`;
+  return (repo, path, ref) => {
+    const key = `${repo}:${path}:${ref ?? ""}`;
     const cached = hits.get(key);
     if (cached) return cached;
-    const p = read(repo, path);
+    const p = read(repo, path, ref);
     hits.set(key, p);
     p.catch(() => hits.delete(key));
     return p;
@@ -759,8 +765,8 @@ export async function collectProtectionCoverage(
       continue;
     }
     const reads = recordRulesetReads(deps.getRuleset);
+    const gaps: string[] = [];
     try {
-      const gaps: string[] = [];
       let coveredDetail = "";
       const rulesets = await deps.listRepoRulesets(repo);
       if (rulesets.length === 0) {
@@ -800,7 +806,10 @@ export async function collectProtectionCoverage(
         getRuleset: reads.getRuleset,
       });
       gaps.push(...base.gaps);
-      const gate = await actionsGateVerdict(repo, baseBranchDeps);
+      const gate = await actionsGateVerdict(repo, baseBranchDeps, [
+        STAGING_BRANCH,
+        ...base.branches,
+      ]);
       gaps.push(...gate.gaps);
       const notes = [...base.notes, ...gate.notes];
       // MEASUREMENT, not a gap: never pushed into `gaps`, so it cannot change
@@ -823,7 +832,7 @@ export async function collectProtectionCoverage(
         rows.push({
           repo,
           status: "skipped",
-          detail: acked.join(" | "),
+          detail: [...acked, ...notes].join(" | "),
           renovateOutcome: outcome,
           rulesetBypass: reads.counts(),
         });
@@ -837,10 +846,16 @@ export async function collectProtectionCoverage(
         });
       }
     } catch (e) {
+      // The gaps found before the throw still stand, so the row names them too.
+      const { live, accepted: acked } = partitionAcceptedGaps(repo, gaps, now, accepted);
       rows.push({
         repo,
         status: "gap",
-        detail: `probe failed: ${e instanceof Error ? e.message : String(e)}`,
+        detail: [
+          `probe failed: ${e instanceof Error ? e.message : String(e)}`,
+          ...live,
+          ...acked,
+        ].join(" | "),
         rulesetBypass: reads.counts(),
       });
     }

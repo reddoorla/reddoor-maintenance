@@ -7,6 +7,7 @@
 import { describe, it, expect } from "vitest";
 import { openDb } from "../../src/db/client.js";
 import { getSiteBySlug, mirrorHealthFields, mirrorSiteInsert } from "../../src/db/fleet-state.js";
+import { browserFieldsFromAudit } from "../../src/audits/browser-fields.js";
 import { auditFields } from "../../src/fleet/site-fields.js";
 import { runFleetWriteBack } from "../../src/cli/commands/audit.js";
 import { websiteRowsFrom } from "../_helpers/raw-rows.js";
@@ -52,6 +53,32 @@ describe("the stamp guard on mirrorHealthFields", () => {
     const r = (await getSiteBySlug(db, "xeno"))!;
     expect(r.linksOk).toBe(false);
     expect(r.browserCheckedAt).toBe(LATER);
+  });
+
+  it("a failed run's pages are stored with its verdict, and leave with it (#1816)", async () => {
+    const db = await site();
+    const run = (unreachableUrls: string[], at: string) =>
+      mirrorHealthFields(
+        db,
+        "recX",
+        auditFields({
+          browser: browserFieldsFromAudit({
+            audit: "browser",
+            details: { reachableOk: unreachableUrls.length === 0, unreachableUrls, checkedAt: at },
+          } as unknown as AuditResult),
+        }),
+      );
+    const read = async () => {
+      const r = (await getSiteBySlug(db, "xeno"))!;
+      return [r.reachableOk, r.unreachablePages];
+    };
+    await run(["/a → 404", "/b → 500", "/c → no response", "/d → 404"], RETEST);
+    const failed = ["fail", "/a → 404; /b → 500; /c → no response (+1 more)"];
+    expect(await read()).toEqual(failed);
+    await run([], SWEEP_MEASURED); // older: neither the verdict nor the pages move
+    expect(await read()).toEqual(failed);
+    await run([], LATER);
+    expect(await read()).toEqual(["pass", null]);
   });
 
   it("each stamped set is guarded on its own stamp", async () => {

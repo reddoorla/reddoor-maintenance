@@ -10,7 +10,12 @@ import {
   GATE_FIXTURES_ENV,
   type A11yRoute,
 } from "../configs/playwright-a11y.js";
-import { readSiteConfig, readsPlaceholderPrismicRepo } from "./util/site-config.js";
+import { seedLocalStorage } from "./util/seed-storage.js";
+import {
+  readSiteConfig,
+  readsPlaceholderPrismicRepo,
+  type A11yRouteEntry,
+} from "./util/site-config.js";
 import { ANALYTICS_REQUEST, refuseRequests } from "../util/analytics-block.js";
 import { defaultSpawn, type SpawnResult } from "./util/spawn.js";
 import { installSiteDeps } from "./util/install-site.js";
@@ -169,7 +174,29 @@ export type EqualRatioVisible = {
  *  the site's own Prismic-backed routes, and only while the site carries the
  *  starter sentinel. `sourceAbsent` is set only on a built-in fixture that this
  *  site's `src/routes` tree has no directory for (#900). */
-type SpecRoute = A11yRoute & { placeholder404Ok?: true; sourceAbsent?: true };
+type SpecRoute = A11yRoute & {
+  placeholder404Ok?: true;
+  sourceAbsent?: true;
+  /** What to store before the page loads: see `A11yRouteEntry`. */
+  localStorage?: Record<string, string>;
+};
+
+/** How many characters of a stored value a route's name shows. */
+const STORED_VALUE_SHOWN = 40;
+
+/** A site's route as the spec sees it. The path is its name, because the spec tags each finding
+ *  with it; one with stored values adds them, since the same path may be listed without. */
+function siteSpecRoute(entry: A11yRouteEntry): SpecRoute {
+  if (typeof entry === "string") return { path: entry, name: entry };
+  const stored = Object.entries(entry.localStorage).map(([key, value]) => {
+    const shown =
+      value.length > STORED_VALUE_SHOWN ? `${value.slice(0, STORED_VALUE_SHOWN)}…` : value;
+    return `${key}=${shown}`;
+  });
+  // On one line, as the summary it is printed in is.
+  const values = stored.join(", ").replace(/\s+/g, " ");
+  return { ...entry, name: `${entry.path} (localStorage ${values})` };
+}
 
 /** The only reason this audit currently accepts a non-200 for. It is written
  *  into the artifact by the spec and reproduced verbatim in the summary, so the
@@ -544,6 +571,7 @@ const ABOUT_BLANK_TIMEOUT_MS = 10_000;
 // and the wait returns at once without having waited.
 const isHydrated = ${isHydrated.toString()};
 const waitForMarker = ${waitForMarker.toString()};
+const seedLocalStorage = ${seedLocalStorage.toString()};
 const HYDRATION_TIMEOUT_MS = ${HYDRATION_TIMEOUT_MS};
 const SKIP_REASON = ${JSON.stringify(PLACEHOLDER_SKIP_REASON)};
 const ABSENT_FIXTURE_SKIP_REASON = ${JSON.stringify(ABSENT_FIXTURE_SKIP_REASON)};
@@ -675,10 +703,12 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
     });
   });
 
-  for (const { path, name, placeholder404Ok, sourceAbsent } of pages) {
+  for (const { path, name, placeholder404Ok, sourceAbsent, localStorage: stored } of pages) {
     currentRoute = name;
     currentOrigin = originOf(path);
+    let restoreStorage = null;
     try {
+      if (stored) restoreStorage = await seedLocalStorage(page, currentOrigin, stored);
       const response = await page.goto(path);
       const status = response ? response.status() : null;
       // A route that does not exist is a config problem, not a markup one. The
@@ -1004,12 +1034,18 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
         markerSeen = true;
         hydrationWait.late = true;
       }
+    } catch (error) {
+      // The run ends here, so there is no later route to restore for, and a restore that
+      // failed too would hide this error.
+      restoreStorage = null;
+      throw error;
     } finally {
       // Say whose this route's errors were while its frames can still be read,
       // then end on about:blank, so an error that route A's timers or pending
       // work throw late can never be charged to route B.
       await settleErrors();
       await page.goto("about:blank", { timeout: ABOUT_BLANK_TIMEOUT_MS }).catch(() => {});
+      if (restoreStorage) await restoreStorage();
     }
   }
 
@@ -1390,8 +1426,6 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
     // only fixtures let a critical `image-alt` violation ship to five production
     // pages with CI green; it is opt-in because the audit runs with
     // --fail-on-violations and most of the fleet has pre-existing debt.
-    // The route path doubles as its name — the spec tags each violation with
-    // `route: name`, so it has to identify the page.
     const {
       a11yRoutes: siteRoutes,
       gateServer,
@@ -1451,9 +1485,8 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
         ...fixture,
         ...(absentFixtures.has(fixture.path) ? { sourceAbsent: true as const } : {}),
       })),
-      ...(siteRoutes ?? []).map((path) => ({
-        path,
-        name: path,
+      ...(siteRoutes ?? []).map((entry) => ({
+        ...siteSpecRoute(entry),
         ...(placeholderRepo ? { placeholder404Ok: true as const } : {}),
       })),
     ];

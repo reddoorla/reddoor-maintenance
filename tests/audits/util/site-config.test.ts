@@ -107,6 +107,37 @@ describe("readSiteConfig — a11yRoutes", () => {
     expect(await readSiteConfig(dir)).toEqual({ a11yRoutes: ["/about"] });
   });
 
+  it("keeps an entry's localStorage, a value that is not a string as its JSON", async () => {
+    await write({
+      a11yRoutes: [
+        "/",
+        { path: " / ", localStorage: { seen: "1", n: 1, o: { a: true }, z: null } },
+      ],
+    });
+    expect(await readSiteConfig(dir)).toEqual({
+      a11yRoutes: [
+        "/",
+        { path: "/", localStorage: { seen: "1", n: "1", o: '{"a":true}', z: "null" } },
+      ],
+    });
+  });
+
+  it("reads an entry with nothing to store as its path, and drops one with no path", async () => {
+    await write({
+      a11yRoutes: [
+        { path: "/a" },
+        { path: "/b", localStorage: {} },
+        { path: "/c", localStorage: ["x"] },
+        { path: "/d", localStorage: "x" },
+        { path: "/e", localStorage: null },
+        { localStorage: { seen: "1" } },
+        { path: "  ", localStorage: { seen: "1" } },
+        ["/f"],
+      ],
+    });
+    expect(await readSiteConfig(dir)).toEqual({ a11yRoutes: ["/a", "/b", "/c", "/d", "/e"] });
+  });
+
   it("coexists with lighthouseUrl", async () => {
     await write({ lighthouseUrl: "https://example.com", a11yRoutes: ["/"] });
     expect(await readSiteConfig(dir)).toEqual({

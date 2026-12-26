@@ -60,7 +60,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -o pipefail
-          if ! pnpm exec vitest run tests/audits/form-e2e-live-runner.test.ts --reporter=default --reporter=json --outputFile.json=form-e2e-control.json; then
+          if ! pnpm exec vitest run tests/audits/form-e2e-live-runner/ --reporter=default --reporter=json --outputFile.json=form-e2e-control.json; then
             echo "::error::form-e2e positive control failed — the sweep did not run and no site was probed tonight."
             exit 1
           fi
@@ -222,9 +222,11 @@ jobs:
           # The write gate's own verdict (#1605), computed by fleetWriteGate in
           # write-audits.ts so five workflows cannot drift apart. It reds on what the
           # counts above cannot see: a site that measured nothing (deps would not
-          # install, no lockfile), a site the run resolved that never reached
-          # write-back, a failure that recurs every night (no row to write to), and
-          # one audit that measured nothing across more than a quarter of the fleet.
+          # install, no lockfile) once its stored result is a week old, a failure
+          # that recurs every night (no row to write to), one audit that measured
+          # nothing across more than a quarter of the fleet, and sites that never
+          # reached write-back, once they and the unwritten ones pass a quarter.
+          # Short of those it warns (#1649).
           # The CLI's exit status cannot carry this (a failing audit exits 1 by
           # design, so the step tolerates it), so the verdict line is the contract,
           # and an absent line is red.

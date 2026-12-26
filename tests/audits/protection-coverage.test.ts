@@ -107,15 +107,19 @@ function makeDeps(
     branchCalls,
     rulesetCalls,
     requiredStatusChecks: async (repo) => gate.required?.[repo] ?? [],
-    listWorkflowFiles: async (repo) => gate.files?.[repo] ?? [],
+    listWorkflowFiles: async (repo, ref) =>
+      gate.files?.[ref === undefined ? repo : `${repo}@${ref}`] ?? [],
     workflowRuns: async (repo, file, event) => {
       const key = `${repo}:${file}:${event}`;
       if (!gate.runs || !(key in gate.runs)) throw new Error(`fixture has no runs for ${key}`);
       return gate.runs[key]!;
     },
-    repoTextFile: async (repo, path) => {
+    workflowState: async () => ({ present: true, state: "active" }),
+    openPullsInto: async () => [],
+    checkRunNames: async () => [],
+    repoTextFile: async (repo, path, ref) => {
       fileReads.push(`${repo}:${path}`);
-      const gateText = gate.texts?.[`${repo}:${path}`];
+      const gateText = gate.texts?.[`${ref === undefined ? repo : `${repo}@${ref}`}:${path}`];
       if (gateText !== undefined) return gateText;
       const hit = renovate.files?.[`${repo}:${path}`];
       if (hit instanceof Error) throw hit;
@@ -458,6 +462,15 @@ describe("collectProtectionCoverage", () => {
     expect(rows[0]!.detail).toContain("probe failed");
   });
 
+  it("a probe that throws late keeps the gaps already found", async () => {
+    const deps = makeDeps([{ name: "x" }], {});
+    deps.workflowHealth = async () => {
+      throw new Error("HTTP 500");
+    };
+    const rows = await collectProtectionCoverage(ORG, deps, NOW);
+    expect(rows[0]!.detail).toBe("probe failed: HTTP 500 | no repo rulesets at all");
+  });
+
   it("an accepted gap reports as SKIPPED with reason+expiry — never covered, never a nightly alarm", async () => {
     const deps = makeDeps(
       [{ name: "x" }],
@@ -476,6 +489,26 @@ describe("collectProtectionCoverage", () => {
     expect(rows[0]!.detail).toContain("accepted until 2026-08-16");
     expect(rows[0]!.detail).toContain("pending decision");
     expect(rows[0]!.rulesetBypass).toEqual({ read: 1, unread: 0 });
+    // The gate's notes ride along: here, that the open PRs could not be counted (#2342).
+    Object.assign(deps, {
+      requiredStatusChecks: async () => [
+        { context: "main-gate", integrationId: GITHUB_ACTIONS_APP_ID },
+      ],
+      listWorkflowFiles: async () => [
+        { path: ".github/workflows/main-gate.yml", sha: MAIN_GATE_TEMPLATE_BLOB },
+      ],
+      repoTextFile: async (_repo: string, path: string) =>
+        path.endsWith("main-gate.yml") ? MAIN_GATE_TEMPLATE_TEXT : null,
+      workflowRuns: async () => [
+        { conclusion: "success", createdAt: FRESH_RUN, url: "u", headBranch: "staging" },
+      ],
+      openPullsInto: async () => {
+        throw new Error("HTTP 502");
+      },
+    });
+    const noted = await collectProtectionCoverage(ORG, deps, NOW, [ack]);
+    expect(noted[0]!.status).toBe("skipped");
+    expect(noted[0]!.detail).toMatch(/pending decision\].*were not counted — HTTP 502/);
   });
 });
 
@@ -1462,6 +1495,44 @@ describe("collectProtectionCoverage — required checks that cannot start (P1-14
     expect(rows[0]!.status).toBe("gap");
     expect(rows[0]!.detail).toMatch(/^required check "main-gate" cannot start: /);
     expect(rows[0]!.detail).toContain("actions/runs/47557084647");
+  });
+
+  it("reads the workflow files on staging and on Renovate's base branches too (#2341)", async () => {
+    const path = ".github/workflows/label.yml";
+    const g = gate(runs);
+    const repo = "reddoorla/espada";
+    const rows = await collectProtectionCoverage(
+      ORG,
+      makeDeps(
+        [{ name: "espada" }],
+        { [repo]: [sound(1)] },
+        {},
+        {},
+        {},
+        {},
+        {},
+        {
+          files: { [`${repo}:renovate.json`]: '{"baseBranchPatterns":["next"]}' },
+          branches: { [`${repo}:next`]: { rules: [], classicContexts: ["ci / ci"] } },
+        },
+        {
+          ...g,
+          files: {
+            ...g.files,
+            [`${repo}@staging`]: [{ path, sha: "s" }],
+            [`${repo}@next`]: [{ path, sha: "s" }],
+          },
+          texts: {
+            ...g.texts,
+            [`${repo}@staging:${path}`]: "on: pull_request_target\njobs:\n  a: {}\n",
+            [`${repo}@next:${path}`]: "on: pull_request_target\njobs:\n  a: {}\n",
+          },
+        },
+      ),
+      NOW,
+    );
+    expect(rows[0]!.detail).toContain("label.yml on staging runs on pull_request_target");
+    expect(rows[0]!.detail).toContain("label.yml on next runs on pull_request_target");
   });
 
   it("today's reading is covered, with the check shown starting", async () => {

@@ -226,7 +226,11 @@ jobs:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: |
           code=0
-          out=$(timeout -k 30 240 node dist/cli/bin.js db record-backup-event --file "${RUNNER_TEMP:-/tmp}/verify.out") || code=$?
+          # Into a file, not `$(…)`: that waits for every holder of the pipe, so a
+          # child outside timeout's process group would hold the step open (#2204).
+          log="${RUNNER_TEMP:-/tmp}/record-backup-event.out"
+          timeout -k 30 240 node dist/cli/bin.js db record-backup-event --file "${RUNNER_TEMP:-/tmp}/verify.out" > "$log" || code=$?
+          out=$(cat "$log")
           printf '%s\n' "$out"
           case "$out" in
             "record-backup-event: recorded "*) ;;
