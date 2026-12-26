@@ -1,0 +1,15 @@
+[
+  {
+    "id": "87-migration-triggers-insert-only",
+    "why": "The nightly_starts table's update and delete triggers are INSERT triggers, so an update or delete of a night's start does not move cockpit_version and the page never reloads",
+    "edits": [
+      {
+        "file": "src/db/migrations.ts",
+        "find": "AFTER ${op} ON nightly_starts",
+        "replace": "AFTER INSERT ON nightly_starts"
+      }
+    ],
+    "test": "tests/db/cockpit-version.test.ts",
+    "expect": "red"
+  }
+]

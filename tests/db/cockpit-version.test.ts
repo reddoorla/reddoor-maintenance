@@ -44,6 +44,8 @@ const ROW: Record<string, string> = {
     "INSERT INTO report_test_sends (id, report_id, site_id, subject, sent_to, sent_at) VALUES ('tsZ', 'repZ', 'recZ', 's', 'o', '2026-11-03T00:00:00Z')",
   fleet_daily:
     "INSERT INTO fleet_daily (night, counts, written_at) VALUES ('2026-10-25', '{}', '2026-10-26T08:00:00Z')",
+  nightly_starts:
+    "INSERT INTO nightly_starts (night, started_at, run_id) VALUES ('2026-12-26', '2026-12-27T02:17:00Z', 1)",
   prospect_audits:
     "INSERT INTO prospect_audits (id, token, url, created_at, status, result_json) VALUES ('paZ', 't', 'https://p/', '2026-10-21T00:00:00Z', 'complete', '{}')",
 };

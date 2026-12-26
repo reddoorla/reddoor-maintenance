@@ -935,4 +935,24 @@ export const MIGRATIONS: Migration[] = [
     id: "0077_reports_work_done",
     sql: `ALTER TABLE reports ADD COLUMN work_done TEXT;`,
   },
+  {
+    // The run's real start, recorded by .github/workflows/fleet-nightly-start.yml from the
+    // conductor run's own record, so the nightly bar reads when a fallback run actually
+    // began (#2087). One row per night, the newest start kept. Counted by cockpit_version
+    // (the overview reads it), so its triggers come in the same migration, as 0049's do.
+    id: "0078_nightly_starts",
+    sql: [
+      `CREATE TABLE IF NOT EXISTS nightly_starts (
+        night TEXT PRIMARY KEY,
+        started_at TEXT NOT NULL,
+        run_id INTEGER NOT NULL
+      );`,
+      ...(["INSERT", "UPDATE", "DELETE"] as const).map(
+        (op) =>
+          `CREATE TRIGGER IF NOT EXISTS cockpit_version_nightly_starts_${op.toLowerCase()}
+            AFTER ${op} ON nightly_starts
+            BEGIN UPDATE cockpit_version SET n = n + 1 WHERE id = 1; END;`,
+      ),
+    ].join("\n"),
+  },
 ];
