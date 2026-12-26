@@ -788,6 +788,45 @@ describe("classifySpam — threshold 50 and corroborating content families (2026
     expect(v.score >= SPAM_THRESHOLD).toBe(true);
   });
 
+  // Two signals that bucket only as a pair (#1915). The last two can be a real person: a
+  // long German compound, a shop's own question. No stored message was either when the
+  // threshold was lowered.
+  it.each([
+    [
+      "a disposable sender and one buyer phrase",
+      55,
+      ["keywords-buyer:1", "disposable-email"],
+      { email: "pat@mailinator.com", message: "Do you offer a free consultation?" },
+    ],
+    [
+      "link markup and one buyer phrase",
+      50,
+      ["link-markup", "keywords-buyer:1"],
+      { message: 'We need it within 24 hours, see <a href="/plans">the plans</a>' },
+    ],
+    [
+      "a mashed body in all caps",
+      50,
+      ["gibberish-body", "all-caps"],
+      { message: "PLEASE CALL XKCDQWRTZPSDF TODAY" },
+    ],
+    [
+      "a long compound noun and the sender's own bare domain",
+      55,
+      ["bare-domain", "gibberish-body"],
+      { message: "Wir suchen eine Rechtsschutzversicherung. Mehr auf bauer-gmbh.com" },
+    ],
+    [
+      "one seller phrase in a buyer's voice and a bare domain",
+      50,
+      ["bare-domain", "keywords:1"],
+      { message: "Would you be open on Saturdays? My plan is on deltadental.com" },
+    ],
+  ])("%s bucket together at %i", (_name, score, reasons, over) => {
+    expect(clean(over)).toEqual({ score, reasons });
+    expect(score).toBeGreaterThanOrEqual(SPAM_THRESHOLD);
+  });
+
   it("every family phrase fires on its own, as its family, once", () => {
     // Literal sentences, one per phrase, so dropping or misspelling a phrase in the
     // source goes red (a table built from CONTENT_FAMILIES itself could not).

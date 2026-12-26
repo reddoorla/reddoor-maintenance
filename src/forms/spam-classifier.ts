@@ -112,10 +112,12 @@ export const SPAM_KEYWORDS: readonly string[] = [
 /**
  * BUYER-COMPATIBLE outreach phrases: common in cold pitches but also plausible in a
  * genuine prospect's own words ("do you offer a free consultation?", "we need it
- * within 24 hours"). Alone they score a weak +10 (capped at 2 hits / +20) so they
- * can never carry a message toward the threshold — but when at least one
- * seller-voice phrase is present the message is demonstrably a pitch, and these
- * PROMOTE to full keyword weight as corroboration.
+ * within 24 hours"). Alone they score a weak +10 (capped at 2 hits / +20), never enough
+ * to bucket. They can still top another signal up to the threshold: one with a
+ * disposable sender (55) or link markup (50), both with a content family (50); each
+ * is pinned by a test (#1915). When at least one seller-voice phrase is present the
+ * message is demonstrably a pitch, and these PROMOTE to full keyword weight as
+ * corroboration.
  */
 export const BUYER_KEYWORDS: readonly string[] = ["within 24 hours", "free consultation"];
 

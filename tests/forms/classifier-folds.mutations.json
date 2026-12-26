@@ -115,5 +115,44 @@
     ],
     "test": "tests/forms/spam-classifier.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "1915-buyer-weight",
+    "why": "a lone buyer phrase no longer tops a pair up",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "score += Math.min(buyer, 2) * 10;",
+        "replace": "score += Math.min(buyer, 2) * 4;"
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1915-caps-weight",
+    "why": "all caps no longer completes the mashed pair",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "score += 15;",
+        "replace": "score += 10;"
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1915-bare-weight",
+    "why": "a bare domain cut to 15",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "    score += 20;\n    reasons.push(\"bare-domain\");",
+        "replace": "    score += 15;\n    reasons.push(\"bare-domain\");"
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
   }
 ]
