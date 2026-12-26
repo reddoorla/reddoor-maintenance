@@ -123,6 +123,7 @@ export type RerenderResult =
       lookup: LookupStatus;
       ga: GaStatus;
       gaChange: string | null;
+      leadsChange: string | null;
     }
   /** Rendered, but the row was sent or took another due date meanwhile (the
    *  nightly's re-date), so the stored body was kept (#2222). */
@@ -139,6 +140,7 @@ export type RerenderResult =
       lookup: LookupStatus;
       ga: GaStatus;
       gaChange: string | null;
+      leadsChange: string | null;
     }
   | { status: "not-found"; reportId: string };
 
@@ -200,7 +202,9 @@ export async function rerenderReport(
   const visits = await refreshVisits(deps, reportId, site, current);
   current = visits.report;
   const { ga, gaChange } = visits;
-  current = await refreshLeads(deps, reportId, site, current);
+  const leads = await refreshLeads(deps, reportId, site, current);
+  current = leads.report;
+  const { leadsChange } = leads;
 
   const plate = await deps.loadHeaderPlate(site.id);
   // Named, not rendered around: a report with no header is already blocked at
@@ -217,6 +221,7 @@ export async function rerenderReport(
       lookup,
       ga,
       gaChange,
+      leadsChange,
     };
   }
 
@@ -236,6 +241,7 @@ export async function rerenderReport(
     lookup,
     ga,
     gaChange,
+    leadsChange,
   };
 }
 
@@ -335,23 +341,27 @@ async function refreshVisits(
 /** P1-127: an unsent, unapproved report takes the lead counts a draft made now
  *  would carry, so its LEADS block covers the same days as the GA visits that
  *  {@link refreshVisits} just refreshed. Same locks; a failed read keeps what
- *  is stored. */
+ *  is stored. `leadsChange` names the move the way `gaChange` does, or is null. */
 async function refreshLeads(
   deps: RerenderDeps,
   reportId: string,
   site: WebsiteRow,
   report: ReportRow,
-): Promise<ReportRow> {
-  if (!deps.measureLeads || !deps.storeLeads) return report;
-  if (report.reportType !== "Maintenance" && report.reportType !== "Testing") return report;
-  if (report.approvedToSend) return report;
+): Promise<{ report: ReportRow; leadsChange: string | null }> {
+  const unchanged = { report, leadsChange: null };
+  if (!deps.measureLeads || !deps.storeLeads) return unchanged;
+  if (report.reportType !== "Maintenance" && report.reportType !== "Testing") return unchanged;
+  if (report.approvedToSend) return unchanged;
   const value = await deps.measureLeads(site, deps.now());
-  if (!value) return report;
-  if (report.leadsCurrent === value.current && report.leadsPrevious === value.previous) {
-    return report;
-  }
-  if (!(await deps.storeLeads(reportId, value))) return report;
-  return { ...report, leadsCurrent: value.current, leadsPrevious: value.previous };
+  if (!value) return unchanged;
+  const before = `${report.leadsCurrent ?? "none"}/${report.leadsPrevious ?? "none"}`;
+  const after = `${value.current}/${value.previous}`;
+  if (before === after) return unchanged;
+  if (!(await deps.storeLeads(reportId, value))) return unchanged;
+  return {
+    report: { ...report, leadsCurrent: value.current, leadsPrevious: value.previous },
+    leadsChange: `${before}→${after}`,
+  };
 }
 
 /** Google Indexed is measured only where the draft would measure it: an unsent
@@ -408,9 +418,11 @@ function scoresSuffix(r: {
   lookup: LookupStatus;
   ga: GaStatus;
   gaChange: string | null;
+  leadsChange: string | null;
 }): string {
   return (
     ` scores=${r.scores}${r.scoresChange ? ` scores_change=${r.scoresChange}` : ""} lookup=${r.lookup}` +
-    ` ga=${r.ga}${r.gaChange ? ` ga_change=${r.gaChange}` : ""}`
+    ` ga=${r.ga}${r.gaChange ? ` ga_change=${r.gaChange}` : ""}` +
+    (r.leadsChange ? ` leads_change=${r.leadsChange}` : "")
   );
 }

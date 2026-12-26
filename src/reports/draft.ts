@@ -128,6 +128,10 @@ export type DraftOptions = {
    *  recipes) where it is pinned by test, the same division `runFleetWriteBack`
    *  uses for the health mirror. */
   reportMirror?: ReportMirror;
+  /** The read-only lead timestamps for a site (P1-127), used for the LEADS block
+   *  when there is no `reportMirror`: a `--preview --enrich` run reads them here and
+   *  writes nothing. A store's own `leadsForSite` wins when a store is wired. */
+  leadsForSite?: (site: { id: string; url: string }) => Promise<readonly string[]>;
   /** #539 Phase 5: the Websites-row twin of `reportMirror`. Drafting stamps
    *  `Analytics soft-fail at` on the SITE row, which is a different Turso table
    *  and a different mirror. Injected for the same reason — see reportMirror. */
@@ -269,11 +273,10 @@ export async function draftReportForSite(
   // P1-127: leads in the same two windows, from the submissions table. Soft-fails
   // to no LEADS block, like GA. Only the maintenance template (Maintenance and
   // Testing) renders the block.
+  const readLeads = store?.leadsForSite ?? options.leadsForSite;
   const leads =
-    shouldEnrich &&
-    store?.leadsForSite &&
-    (reportType === "Maintenance" || reportType === "Testing")
-      ? await measureLeads(siteRow, () => store.leadsForSite!(siteRow), today)
+    shouldEnrich && readLeads && (reportType === "Maintenance" || reportType === "Testing")
+      ? await measureLeads(siteRow, () => readLeads(siteRow), today)
       : null;
   // R22: counted once here, over this report's own period less its draft day (the mirror moves
   // both ends back one), and stored on the row.

@@ -242,6 +242,7 @@ describe("rerenderReport — health evidence (#890)", () => {
         lookup: "not-run",
         ga: "skipped",
         gaChange: null,
+        leadsChange: null,
       }),
     ).toBe(
       "REPORT_RERENDER report=recREP status=rendered bytes=10 header=turso evidence=reticked search=skipped scores=unchanged lookup=not-run ga=skipped",
@@ -402,6 +403,7 @@ describe("rerenderReport — Google Indexed re-measure", () => {
         lookup: "not-run",
         ga: "skipped",
         gaChange: null,
+        leadsChange: null,
       }),
     ).toBe(
       "REPORT_RERENDER report=recREP status=no-header evidence=unchanged search=unavailable scores=site-missing lookup=not-run ga=skipped",
@@ -422,6 +424,7 @@ describe("rerenderReport — Google Indexed re-measure", () => {
         lookup: "not-run",
         ga: "skipped",
         gaChange: null,
+        leadsChange: null,
       }),
     ).toBe(
       "REPORT_RERENDER report=recREP status=rendered bytes=10 header=turso evidence=reticked search=measured scores=unchanged lookup=not-run ga=skipped",
@@ -481,6 +484,7 @@ describe("rerenderReport — Lighthouse scores (P1-34)", () => {
         lookup: "not-run",
         ga: "skipped",
         gaChange: null,
+        leadsChange: null,
       }),
     ).toBe(
       "REPORT_RERENDER report=recREP status=rendered bytes=10 header=turso evidence=unchanged search=skipped scores=refreshed scores_change=bp:78→100 lookup=not-run ga=skipped",
@@ -868,6 +872,7 @@ describe("rerenderReport — Search Console lookup write-back (P1-36)", () => {
         lookup: "resolved",
         ga: "skipped",
         gaChange: null,
+        leadsChange: null,
       }),
     ).toBe(
       "REPORT_RERENDER report=recREP status=rendered bytes=10 header=turso evidence=locked search=skipped scores=locked lookup=resolved ga=skipped",
@@ -1171,6 +1176,30 @@ describe("rerenderReport — leads (P1-127)", () => {
     expect(measuredAt).toEqual([NOW]);
     expect(written).toEqual([{ id: "recREP", leads: LEADS }]);
     expect(rendered[0]).toMatchObject({ leadsCurrent: 7, leadsPrevious: 4 });
+  });
+
+  it("names the leads change on the machine-greppable line, and only when the counts moved", async () => {
+    const moved = await rerenderReport(
+      deps({
+        getReport: async () => OLD,
+        measureLeads: async () => LEADS,
+        storeLeads: async () => true,
+      }),
+      "recREP",
+    );
+    expect(moved).toMatchObject({ status: "rendered", leadsChange: "3/1→7/4" });
+    expect(formatRerenderResult(moved)).toMatch(/ ga=skipped leads_change=3\/1→7\/4$/);
+
+    const same = await rerenderReport(
+      deps({
+        getReport: async () => OLD,
+        measureLeads: async () => ({ current: 3, previous: 1 }),
+        storeLeads: async () => true,
+      }),
+      "recREP",
+    );
+    expect(same).toMatchObject({ status: "rendered", leadsChange: null });
+    expect(formatRerenderResult(same)).not.toContain("leads_change");
   });
 
   it("never re-measures an approved report, and keeps what is stored when the read fails", async () => {

@@ -1415,4 +1415,52 @@ describe("draftReportForSite — leads (P1-127)", () => {
     await draftReportForSite(siteFixture(), "Launch", NO_HEADER);
     expect(read).toBe(false);
   });
+
+  // #2287: a `--preview --enrich` run reads the leads through the option (no store is
+  // wired), and a plain preview reads none and writes nothing.
+  it("a preview with enrichment reads leads through the option, and writes nothing", async () => {
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = await mkdtemp(join(tmpdir(), "draft-leads-"));
+    const asked: Array<{ id: string; url: string }> = [];
+    try {
+      const result = await draftReportForSite(siteFixture(), "Maintenance", {
+        previewOnly: true,
+        enrich: true,
+        previewPath: join(dir, "preview.html"),
+        leadsForSite: async (s) => {
+          asked.push(s);
+          return [ago(3), ago(5), ago(40)];
+        },
+      });
+      expect(asked).toHaveLength(1);
+      expect(result.html).toContain(">2 Leads<");
+      expect(result.reportRow).toBeNull();
+      expect(writer.inserts).toHaveLength(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a plain preview reads no leads", async () => {
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = await mkdtemp(join(tmpdir(), "draft-leads-"));
+    let read = false;
+    try {
+      await draftReportForSite(siteFixture(), "Maintenance", {
+        previewOnly: true,
+        previewPath: join(dir, "preview.html"),
+        leadsForSite: async () => {
+          read = true;
+          return [];
+        },
+      });
+      expect(read).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

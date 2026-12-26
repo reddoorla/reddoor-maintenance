@@ -130,3 +130,55 @@ describe("buildReportDataForSite", () => {
     expect(testing.automatedTestsPassed).toBeUndefined();
   });
 });
+
+/** 2026-12-26 (#2287): the preview carries the LEADS block a draft would. NOW is June 26,
+ *  so the last 30 complete days are May 27 to June 25 and the 30 before are Apr 27 to May 26. */
+describe("buildReportDataForSite: leads (#2287)", () => {
+  const LEADS = {
+    read: async () => ["2026-06-20T12:00:00Z", "2026-05-20T12:00:00Z"],
+  };
+
+  it("sets the two lead counts on a Maintenance or Testing preview, from the injected reader", async () => {
+    for (const type of ["Maintenance", "Testing"] as const) {
+      const r = await buildReportDataForSite(site(), type, NOW, {
+        scores: scoresFromRow(site())!,
+        header: HEADER,
+        leadsForSite: LEADS.read,
+      });
+      expect(r, type).toMatchObject({ leadsCurrent: 1, leadsPrevious: 1 });
+    }
+  });
+
+  it("leaves the lead counts out when no reader is injected", async () => {
+    const r = await buildReportDataForSite(site(), "Maintenance", NOW, {
+      scores: scoresFromRow(site())!,
+      header: HEADER,
+    });
+    expect(r).not.toHaveProperty("leadsCurrent");
+  });
+
+  it("never reads leads for an Announcement or a Launch", async () => {
+    const read = vi.fn(LEADS.read);
+    for (const type of ["Announcement", "Launch"] as const) {
+      const r = await buildReportDataForSite(site(), type, NOW, {
+        scores: scoresFromRow(site())!,
+        header: HEADER,
+        leadsForSite: read,
+      });
+      expect(r).not.toHaveProperty("leadsCurrent");
+    }
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("leaves the block out when the read fails, and keeps the rest of the preview", async () => {
+    const r = await buildReportDataForSite(site(), "Maintenance", NOW, {
+      scores: scoresFromRow(site())!,
+      header: HEADER,
+      leadsForSite: async () => {
+        throw new Error("turso down");
+      },
+    });
+    expect(r).not.toHaveProperty("leadsCurrent");
+    expect(r.gaUsersCurrent).toBe(280);
+  });
+});
