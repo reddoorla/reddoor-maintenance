@@ -48,7 +48,10 @@ export function satisfiesCaret(version: string | undefined, range: string): bool
  *  not the version the repo pins. Falls back to npx pinned to `range`
  *  (LHCI_VERSION unless a test passes another) when the package is not
  *  installed, or resolves outside it (a fleet site's own older copy). Throws
- *  when `range` is empty: package.json could not be read. */
+ *  when `range` is empty: package.json could not be read. Throws when `range`
+ *  is not a caret range (`^X.Y.Z`): `satisfiesCaret` reads only that form, so
+ *  any other pin would never match the installed copy and every run would go
+ *  to npx without a word. */
 export function lhciInvocation(
   configPath: string,
   resolve: (id: string) => string = (id) => createRequire(import.meta.url).resolve(id),
@@ -60,6 +63,10 @@ export function lhciInvocation(
   if (!range)
     throw new Error(
       "no @lhci/cli range: @reddoorla/maintenance's package.json could not be read or declares none, so which lhci to run is unknown",
+    );
+  if (!/^\^\d+\.\d+\.\d+$/.test(range))
+    throw new Error(
+      `@lhci/cli range "${range}" is not a caret range: the pin must be a caret range (^X.Y.Z), because the installed copy can never satisfy any other form and every run would silently go to npx`,
     );
   try {
     const pkgPath = resolve("@lhci/cli/package.json");
@@ -193,6 +200,12 @@ async function readLhrEntries(resultsDir: string): Promise<ManifestEntry[]> {
   return entries;
 }
 
+/** Average each category over the runs that carry it, but keep it only when a
+ *  MORE THAN HALF of the runs carry it. A category on one run of three is that
+ *  run's word, and one flaky run should not stand as the score; dropping it
+ *  leaves it missing, so the write-back clears the cell as it does when every
+ *  run lacks it. Two good runs of three still average (majority, so one flaky
+ *  run does not throw away two good ones). */
 function averageSummaries(entries: ManifestEntry[]): Record<string, number> {
   if (entries.length === 0) return {};
   const sums: Record<string, number> = {};
@@ -208,6 +221,7 @@ function averageSummaries(entries: ManifestEntry[]): Record<string, number> {
   for (const k of Object.keys(sums)) {
     const total = sums[k] ?? 0;
     const count = counts[k] ?? 1;
+    if (count * 2 <= entries.length) continue;
     out[k] = total / count;
   }
   return out;
