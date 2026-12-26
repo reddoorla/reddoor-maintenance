@@ -31,7 +31,8 @@ export type PrismicReadParams = { fetchOptions: { signal: AbortSignal } };
  * Hand `params` on to the client. A reader that drops it still gets the time
  * limit, but the hung request stays open, and Prismic's client shares one
  * in-flight request per URL and signal across the process: every later read of
- * that URL in a warm function would wait on it, page loads included.
+ * that URL in a warm function would wait on it: page loads, and the next
+ * submissions' wording too.
  */
 export type PrismicReader = {
   getSingle: (type: string, params: PrismicReadParams) => Promise<unknown>;

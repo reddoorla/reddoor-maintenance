@@ -216,8 +216,18 @@ describe("resolveReplyCopy — part-way-filled settings", () => {
   });
 });
 
-describe("resolveReplyCopy: a Prismic read that hangs (hedloc#88)", { timeout: 5000 }, () => {
+describe("resolveReplyCopy: a Prismic read that hangs (hedloc#88)", () => {
   const hang = () => new Promise<never>(() => {});
+
+  /** `run`'s answer once `ms` have passed. No answer fails here, on an
+   *  assertion: a test left waiting for one proves nothing by timing out. */
+  async function answerWithin<T>(ms: number, run: Promise<T>): Promise<T> {
+    const answers: T[] = [];
+    void run.then((v) => answers.push(v));
+    await vi.advanceTimersByTimeAsync(ms);
+    expect(answers, `answered within ${ms}ms`).toHaveLength(1);
+    return answers[0]!;
+  }
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -254,8 +264,7 @@ describe("resolveReplyCopy: a Prismic read that hangs (hedloc#88)", { timeout: 5
 
     await vi.advanceTimersByTimeAsync(REPLY_COPY_READ_LIMIT_MS - 1);
     expect(posted, "still inside the limit").toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(await run).toEqual({ success: true });
+    expect(await answerWithin(1, run)).toEqual({ success: true });
     expect(posted).toEqual([
       expect.objectContaining({ email: "ada@example.com", message: "Hello" }),
     ]);
@@ -271,8 +280,8 @@ describe("resolveReplyCopy: a Prismic read that hangs (hedloc#88)", { timeout: 5
       formType: "rsvp",
       eventUid: "euphorbia",
     });
-    await vi.advanceTimersByTimeAsync(REPLY_COPY_READ_LIMIT_MS);
-    expect((await looked)?.subject).toBe("You're on the list");
+    const copy = await answerWithin(REPLY_COPY_READ_LIMIT_MS, looked);
+    expect(copy?.subject).toBe("You're on the list");
   });
 
   // The real client shares one in-flight request per URL and signal across the
@@ -292,8 +301,7 @@ describe("resolveReplyCopy: a Prismic read that hangs (hedloc#88)", { timeout: 5
       },
       { formType: "rsvp", eventUid: "euphorbia" },
     );
-    await vi.advanceTimersByTimeAsync(2 * REPLY_COPY_READ_LIMIT_MS);
-    expect(await looked).toBeUndefined();
+    expect(await answerWithin(2 * REPLY_COPY_READ_LIMIT_MS, looked)).toBeUndefined();
     expect(signals.map((s) => s?.aborted)).toEqual([true, true]);
 
     const refs = { refs: [{ id: "master", ref: "r", isMasterRef: true }], types: {} };
