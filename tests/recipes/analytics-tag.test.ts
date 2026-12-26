@@ -171,7 +171,7 @@ describe("recipes/analytics-tag, run for real", () => {
     expect(res.status).toBe("applied");
     expect(res.commits).toHaveLength(1);
     expect(await readFile(join(cwd, HOOKS_CLIENT_RELATIVE), "utf8")).toBe(
-      hooksClientTemplate({ measurementId: ID, productionHost: HOST }),
+      hooksClientTemplate({ measurementId: ID, productionHost: HOST, kitMajor: 2 }),
     );
     expect(headFiles(cwd)).toEqual([HOOKS_CLIENT_RELATIVE]);
 
@@ -471,7 +471,7 @@ describe("reddoor-maint analytics-tag", () => {
   });
 
   it("the hook it writes names the audit command that actually exists", () => {
-    const hook = hooksClientTemplate({ measurementId: ID, productionHost: HOST });
+    const hook = hooksClientTemplate({ measurementId: ID, productionHost: HOST, kitMajor: 2 });
     // `audit analytics` reads "analytics" as a site path, and a bare-checkout
     // audit has no row to pair with, so the hook names the roster form.
     expect(hook.replace(/\s*\n\s*\*\s*/g, " ")).toContain(
@@ -481,26 +481,96 @@ describe("reddoor-maint analytics-tag", () => {
   });
 });
 
-// SvelteKit 3 refuses svelte.config.js and keeps the site's CSP in the options
-// passed to sveltekit(...) (reddoor-starter: sveltekit.config.js). This recipe
-// reads and edits svelte.config.js only, so on kit 3 it would find no file,
-// report "no csp option", and install a tag the real policy blocks (P1-45).
+// SvelteKit 3 keeps the site's CSP in the options passed to sveltekit(...)
+// (reddoor-starter: sveltekit.config.js), and imports ClientInit from
+// @sveltejs/kit/hooks. The recipe writes the hook on kit 3 and never edits a
+// kit 3 config: the CSP is a note, and the hook is checked the same way as kit 2.
 describe("recipes/analytics-tag on a SvelteKit 3 site", () => {
-  it("refuses, names where the CSP moved and the hosts to add, and writes nothing", async () => {
+  const KIT3 = { "@reddoorla/maintenance": "^0.102.0", "@sveltejs/kit": "^3.0.0" };
+
+  it("writes the hook from @sveltejs/kit/hooks, and never from @sveltejs/kit", async () => {
     const cwd = await site(
       { "sveltekit.config.js": "export default { csp: { directives: {} } };\n" },
-      { "@reddoorla/maintenance": "^0.102.0", "@sveltejs/kit": "^3.0.0" },
+      KIT3,
     );
-    git(cwd, "rm", "-q", "svelte.config.js");
-    git(cwd, "commit", "-q", "-m", "kit 3");
-    const head = git(cwd, "rev-parse", "HEAD");
     const res = await run(cwd);
-    expect(res.status).toBe("failed");
-    expect(res.notes).toMatch(/SvelteKit 3/);
+    expect(res.status).toBe("applied");
+    const hook = await readFile(join(cwd, HOOKS_CLIENT_RELATIVE), "utf8");
+    expect(hook).toContain('import type { ClientInit } from "@sveltejs/kit/hooks";');
+    expect(hook).not.toContain('from "@sveltejs/kit";');
+    expect(hook).toBe(
+      hooksClientTemplate({ measurementId: ID, productionHost: HOST, kitMajor: 3 }),
+    );
+  });
+
+  it("notes every host to add by hand and names sveltekit.config.js where the CSP lives", async () => {
+    const cwd = await site(
+      { "sveltekit.config.js": "export default { csp: { directives: {} } };\n" },
+      KIT3,
+    );
+    const res = await run(cwd);
+    expect(res.notes).toContain("CSP NOT CHANGED");
+    expect(res.notes).toContain("sveltekit.config.js mentions csp");
     expect(res.notes).toContain("sveltekit(...)");
-    expect(res.notes).toContain(ID);
-    expect(await exists(join(cwd, HOOKS_CLIENT_RELATIVE))).toBe(false);
-    expect(git(cwd, "rev-parse", "HEAD")).toBe(head);
+    expect(res.notes).toContain(HAND_ADD_HOSTS);
+  });
+
+  it("says 'possible' and names every candidate file when no config mentions csp", async () => {
+    const cwd = await site({ "vite.config.ts": "export default {};\n" }, KIT3);
+    const res = await run(cwd);
+    expect(res.status).toBe("applied");
+    expect(res.notes).toContain(
+      "If sveltekit.config.js, vite.config.ts or vite.config.js sets a Content-Security-Policy",
+    );
+    expect(res.notes).not.toContain("refuses the loader until these are added to that policy");
+    expect(res.notes).toContain(HAND_ADD_HOSTS);
+  });
+
+  it("leaves every kit 3 config file on disk exactly as it was", async () => {
+    const files = {
+      "sveltekit.config.js": "export default { csp: { directives: {} } };\n",
+      "vite.config.ts": "export default { plugins: [] };\n",
+    };
+    const cwd = await site(files, KIT3);
+    const res = await run(cwd);
+    expect(res.status).toBe("applied");
+    for (const [rel, body] of Object.entries(files)) {
+      expect(await readFile(join(cwd, rel), "utf8"), rel).toBe(body);
+    }
+    expect(headFiles(cwd)).toEqual([HOOKS_CLIENT_RELATIVE]);
+  });
+
+  it("refuses a custom kit.files.routes or hooks.client in a kit 3 config, and names the file", async () => {
+    const cases: Array<[string, string, RegExp]> = [
+      [
+        "sveltekit.config.js",
+        'export default { kit: { files: { routes: "src/pages" } } };\n',
+        /kit\.files\.routes/,
+      ],
+      [
+        "vite.config.ts",
+        'export default { kit: { files: { routes: "src/pages" } } };\n',
+        /kit\.files\.routes/,
+      ],
+      [
+        "sveltekit.config.js",
+        'export default { kit: { files: { hooks: { client: "src/h.ts" } } } };\n',
+        /kit\.files\.hooks\.client/,
+      ],
+      [
+        "vite.config.ts",
+        'export default { kit: { files: { hooks: { client: "src/h.ts" } } } };\n',
+        /kit\.files\.hooks\.client/,
+      ],
+    ];
+    for (const [file, body, want] of cases) {
+      const cwd = await site({ [file]: body }, KIT3);
+      const res = await run(cwd);
+      expect(res.status, file).toBe("failed");
+      expect(res.notes, file).toMatch(want);
+      expect(res.notes, file).toContain(file);
+      expect(await exists(join(cwd, HOOKS_CLIENT_RELATIVE)), file).toBe(false);
+    }
   });
 
   it("still reads as done on a kit 3 site that already runs the same tag", async () => {
@@ -519,14 +589,23 @@ describe("recipes/analytics-tag on a SvelteKit 3 site", () => {
     expect((await run(cwd)).status).toBe("noop");
   });
 
-  it("refuses a kit spec it cannot read, and kit 4, the same way", async () => {
-    for (const spec of ["catalog:", "^4.0.0"]) {
-      const cwd = await site({}, { "@reddoorla/maintenance": "^0.102.0", "@sveltejs/kit": spec });
-      const res = await run(cwd);
-      expect(res.status, spec).toBe("failed");
-      expect(res.notes, spec).toContain("sveltekit(...)");
-      expect(await exists(join(cwd, HOOKS_CLIENT_RELATIVE)), spec).toBe(false);
-    }
+  it("refuses a kit spec it cannot read, the same way as before", async () => {
+    const cwd = await site(
+      {},
+      { "@reddoorla/maintenance": "^0.102.0", "@sveltejs/kit": "catalog:" },
+    );
+    const res = await run(cwd);
+    expect(res.status).toBe("failed");
+    expect(res.notes).toContain("sveltekit(...)");
+    expect(await exists(join(cwd, HOOKS_CLIENT_RELATIVE))).toBe(false);
+  });
+
+  it("applies on kit 4 the same way it applies on kit 3", async () => {
+    const cwd = await site({}, { "@reddoorla/maintenance": "^0.102.0", "@sveltejs/kit": "^4.0.0" });
+    expect((await run(cwd)).status).toBe("applied");
+    expect(await readFile(join(cwd, HOOKS_CLIENT_RELATIVE), "utf8")).toContain(
+      'from "@sveltejs/kit/hooks"',
+    );
   });
 
   it("still installs on the same site declared on kit 2 (control)", async () => {
@@ -535,6 +614,9 @@ describe("recipes/analytics-tag on a SvelteKit 3 site", () => {
       { "@reddoorla/maintenance": "^0.102.0", "@sveltejs/kit": "^2.61.1" },
     );
     expect((await run(cwd)).status).toBe("applied");
+    expect(await readFile(join(cwd, HOOKS_CLIENT_RELATIVE), "utf8")).toContain(
+      'from "@sveltejs/kit";',
+    );
   });
 });
 
