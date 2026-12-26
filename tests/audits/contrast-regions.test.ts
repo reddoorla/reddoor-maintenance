@@ -1,11 +1,21 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser, type Page } from "@playwright/test";
-import { ownTextRegions, scrollToOwnText } from "../../src/audits/util/contrast-equal.js";
+import { inflateSync } from "node:zlib";
+import {
+  EQUAL_PIXEL_TOLERANCE,
+  forceTextPaint,
+  hideTextPaint,
+  ownTextRegions,
+  restoreTextPaint,
+  samePixels,
+  screenEqualNode,
+  scrollToOwnText,
+} from "../../src/audits/util/contrast-equal.js";
 
 /**
  * The 1:1 contrast check's geometry, in Chromium: what counts as text painting
- * outside its own box (#2333's four edges), what an ancestor's clip leaves of
- * it (#2332), and the scroll back to text scrolled out of view.
+ * outside its own box (#2333's four edges), the verdict on text a parent clips
+ * (#2332), and the scroll back to text scrolled out of view.
  */
 let browser: Browser;
 let page: Page;
@@ -65,116 +75,172 @@ describe("ownTextRegions: text past an edge of its own box (#2333)", () => {
   }
 });
 
-describe("ownTextRegions: text an ancestor clips (#2332)", () => {
+/**
+ * The verdict itself, on real pages: text a parent clips (#2332), text whose
+ * blend mode hides any forced colour, and a page that moves on (#2331).
+ */
+describe("screenEqualNode, in Chromium", () => {
   const LONG = "A very long white title that overflows its box";
   /** `t`'s own text runs about 300px past its 100px box, to the right. */
-  const text = (style = "") =>
-    `<p id="t" style="margin: 0; white-space: nowrap; width: 100px; ${style}">${LONG}</p>`;
+  const text = (style = "", tag = "p") =>
+    `<${tag} id="t" style="margin: 0; white-space: nowrap; width: 100px; color: #fff; ${style}">${LONG}</${tag}>`;
   const inBox = (style: string, inner: string) =>
-    `<div id="clip" style="width: 100px; ${style}">${inner}</div>`;
+    `<div style="width: 100px; ${style}">${inner}</div>`;
+  const on = (ground: string, inner: string) =>
+    `<div style="background: ${ground}; padding: 20px; font: 16px sans-serif">${inner}</div>`;
 
-  async function read(html: string) {
-    await page.setContent(`<div style="padding: 20px; font: 16px sans-serif">${html}</div>`);
-    return page.evaluate((src) => {
-      const find = (root: Document | ShadowRoot): Element | null => {
-        const hit = root.getElementById("t");
-        if (hit) return hit;
-        for (const e of Array.from(root.querySelectorAll("*"))) {
-          const inside = e.shadowRoot && find(e.shadowRoot);
-          if (inside) return inside;
-        }
-        return null;
-      };
-      return (new Function(`return (${src});`)() as typeof ownTextRegions)(find(document)!);
-    }, ownTextRegions.toString());
-  }
-
-  it.each([
-    ["overflow: hidden on the parent", inBox("overflow: hidden", text())],
-    ["overflow-x: clip on the parent", inBox("overflow-x: clip", text())],
-    ["overflow: hidden two levels up", inBox("overflow: hidden", `<div>${text()}</div>`)],
-    ["contain: paint", inBox("contain: paint", text())],
-    ["clip-path", inBox("clip-path: inset(0)", text())],
-    [
-      "clip-path round an absolute box, which overflow would not clip",
-      inBox("clip-path: inset(0); height: 30px", text("position: absolute")),
-    ],
-    [
-      "a positioned clip round an absolute box",
-      inBox("overflow: hidden; position: relative; height: 30px", text("position: absolute")),
-    ],
-    [
-      "a transformed clip round a fixed box",
-      inBox("overflow: hidden; transform: translateX(0); height: 30px", text("position: fixed")),
-    ],
-    [
-      "a clip above an absolute box's positioned parent",
-      inBox(
-        "overflow: hidden; height: 30px",
-        `<div style="position: relative; height: 30px">${text("position: absolute")}</div>`,
-      ),
-    ],
-    [
-      "a clip round the text's shadow host",
-      inBox("overflow: hidden", `<div><template shadowrootmode="open">${text()}</template></div>`),
-    ],
-    [
-      "a clip inside the shadow tree the text is slotted into",
-      `<div><template shadowrootmode="open"><div style="overflow: hidden; width: 100px"><slot></slot></div></template>${text()}</div>`,
-    ],
-  ])("is compared where it shows, not called overflow: %s", async (_what, html) => {
-    const { regions, overflows } = await readShadow(html);
-    expect(overflows).toBe(false);
-    // Only the 100px that show, and its 1px of padding each side.
-    expect(regions).toHaveLength(1);
-    expect(regions![0]![2]).toBeCloseTo(102, 0);
-  });
-
-  it.each([
-    ["the clip is wider than the box", inBox("overflow: hidden; width: 200px", text())],
-    ["only the other axis is clipped", inBox("overflow-y: clip", text())],
-    [
-      "an absolute box escapes a static clip",
-      inBox("overflow: hidden; height: 30px", text("position: absolute")),
-    ],
-    [
-      "a fixed box escapes a positioned clip",
-      inBox("overflow: hidden; position: relative; height: 30px", text("position: fixed")),
-    ],
-    ["display: contents has no overflow", inBox("overflow: hidden; display: contents", text())],
-    ["an inline box has no overflow", inBox("overflow: hidden; display: inline", text())],
-    [
-      "the clip left none of it",
-      inBox("overflow: hidden", text("position: relative; left: 5000px")),
-    ],
-  ])("is still overflow when %s", async (_what, html) => {
-    expect((await readShadow(html)).overflows).toBe(true);
-  });
-
-  /** setContent parses no declarative shadow roots, so they are attached here. */
-  async function readShadow(html: string) {
-    if (!html.includes("shadowrootmode")) return read(html);
+  /** A page script, given as text, runs as the check starts. */
+  async function verdict(html: string, during?: string): Promise<string> {
     await page.goto("about:blank");
-    await page.evaluate((body) => {
-      const holder = document.createElement("div");
-      holder.style.cssText = "padding: 20px; font: 16px sans-serif";
-      holder.innerHTML = body;
-      document.body.append(holder);
-      for (const t of Array.from(holder.querySelectorAll("template"))) {
+    await page.setContent(
+      `<!doctype html><style>body { margin: 0; background: #fff }</style>${html}`,
+    );
+    await page.evaluate(() => {
+      for (const t of Array.from(document.querySelectorAll("template"))) {
         const host = t.parentElement!;
         host.attachShadow({ mode: "open" }).append(t.content);
         t.remove();
       }
-    }, html);
-    return page.evaluate((src) => {
-      const inRoots = [
-        document,
-        ...Array.from(document.querySelectorAll("*"), (e) => e.shadowRoot),
-      ];
-      const el = inRoots.map((r) => r?.getElementById("t")).find(Boolean)!;
-      return (new Function(`return (${src});`)() as typeof ownTextRegions)(el);
-    }, ownTextRegions.toString());
+    });
+    if (during) await page.evaluate(during);
+    return screenEqualNode(page as unknown as Parameters<typeof screenEqualNode>[0], ["#t"], {
+      resolveTargetElement: () => {
+        const roots = [
+          document,
+          ...Array.from(document.querySelectorAll("*"), (e) => e.shadowRoot),
+        ];
+        return roots.map((r) => r?.getElementById("t")).find(Boolean) ?? null;
+      },
+      hideTextPaint,
+      forceTextPaint,
+      restoreTextPaint,
+      samePixels,
+      ownTextRegions,
+      scrollToOwnText,
+      inflate: (d) => new Uint8Array(inflateSync(d)),
+      tolerance: EQUAL_PIXEL_TOLERANCE,
+      timeout: 5000,
+    });
   }
+
+  it.each([
+    ["overflow: hidden on the parent", inBox("overflow: hidden", text())],
+    ["the clip has a border", inBox("overflow: hidden; border: 2px solid #ddd", text())],
+    ["overflow: hidden two levels up", inBox("overflow: hidden", `<div>${text()}</div>`)],
+    ["contain: paint", inBox("contain: paint", text())],
+    [
+      "clip-path cuts inside the box",
+      `<div style="width: 300px; clip-path: inset(0 200px 0 0)">${text()}</div>`,
+    ],
+    [
+      "a static clip with `translate` round an absolute box",
+      inBox("overflow: hidden; height: 30px; translate: 0 1px", text("position: absolute")),
+    ],
+    [
+      "a clip above an inline positioned parent",
+      inBox(
+        "overflow: hidden; height: 30px; transform: translateX(0)",
+        `<span style="position: relative">${text("position: absolute")}</span>`,
+      ),
+    ],
+    [
+      "a clip round the text's shadow host",
+      inBox("overflow: hidden", `<div><template>${text()}</template></div>`),
+    ],
+    ["nothing clips it, and all of it is white on white", text()],
+  ])("fails white text on white, black past the clip: %s", async (_what, html) => {
+    // The ground past the clip is black, so reading past it would see the text.
+    const ground = html.startsWith("<p")
+      ? "#fff"
+      : "linear-gradient(90deg, #fff 124px, #000 124px)";
+    const inner = html.startsWith("<p")
+      ? html
+      : html.replace("width: 100px;", "background: #fff; width: 100px;");
+    expect(await verdict(on(ground, inner))).toBe("invisible");
+  });
+
+  it.each([
+    ["nothing clips it", inBox("background: #fff", text())],
+    [
+      "the clip is wider than the box",
+      inBox(
+        "background: linear-gradient(90deg, #fff 100px, #000 100px); overflow: hidden; width: 200px",
+        text(),
+      ),
+    ],
+    ["a clip-path opens outward", inBox("background: #fff; clip-path: inset(0 -100vmax)", text())],
+    [
+      "overflow-clip-margin",
+      inBox("background: #fff; overflow: clip; overflow-clip-margin: 400px", text()),
+    ],
+    [
+      "an absolute box escapes a static clip",
+      inBox("background: #fff; overflow: hidden; height: 30px", text("position: absolute")),
+    ],
+  ])("passes white text that shows on black past its box: %s", async (_what, html) => {
+    expect(await verdict(on("#000", html))).toBe("drawn");
+  });
+
+  it("names, unjudged, spilled text a visitor would scroll the page to read, or that shows nowhere", async () => {
+    const wide = `<div style="width: 1300px">${text("margin-left: 1200px; width: 50px")}</div>`;
+    expect(await verdict(wide)).toBe("overflow");
+    // No sideways scroll: what is past the edge is seen by nobody.
+    expect(await verdict(`<style>html { overflow-x: hidden }</style>${wide}`)).toBe("invisible");
+    expect(await verdict(`<style>body { overflow-x: hidden }</style>${wide}`)).toBe("invisible");
+    const low = text("position: absolute; top: 690px; height: 2px; white-space: normal");
+    expect(await verdict(`${low}<div style="height: 710px"></div>`)).toBe("overflow");
+    const gone = inBox("overflow: clip", text("position: relative; left: 300px"));
+    expect(await verdict(gone)).toBe("overflow");
+    expect(await verdict(text("text-indent: -9999px; overflow: hidden"))).toBe("overflow");
+  });
+
+  it("judges text low in a scroll box where it can be read", async () => {
+    const low = (ground: string) =>
+      `<div style="overflow: auto; height: 100px; background: ${ground}"><p id="t" style="margin: 0; padding-top: 600px; color: #fff">Low text</p></div>`;
+    expect(await verdict(low("#fff"))).toBe("invisible");
+    const hosted = low("#fff")
+      .replace("<p", "<div><template><p")
+      .replace("</p>", "</p></template></div>");
+    expect(await verdict(hosted)).toBe("invisible");
+    expect(await verdict(low("#123"))).toBe("drawn");
+  });
+
+  it.each([
+    ["overlay", "#fff", "#fff"],
+    ["screen", "#fff", "#fff"],
+    ["soft-light", "#fff", "#fff"],
+    ["multiply", "#000", "#000"],
+  ])(
+    "fails invisible text under mix-blend-mode: %s, on it or round it",
+    async (mode, ink, ground) => {
+      const h = (style: string) =>
+        `<h1 id="t" style="margin: 0; color: ${ink}; ${style}">Heading</h1>`;
+      const blend = `mix-blend-mode: ${mode}`;
+      expect(await verdict(on(ground, h(blend)))).toBe("invisible");
+      expect(await verdict(on(ground, `<div style="${blend}">${h("")}</div>`))).toBe("invisible");
+      // Put back: the page is left as the site wrote it.
+      expect(await page.evaluate(() => document.querySelectorAll('[style*="normal"]').length)).toBe(
+        0,
+      );
+    },
+  );
+
+  it("never fails legible text because a popup over it closed during the check", async () => {
+    // The popup goes on the nth time the check styles the text, not on a clock.
+    const legible = `<p id="t" style="color: #fff; background: linear-gradient(#123, #123)">Legible on a dark image</p><div id="popup" style="position: fixed; inset: 0; background: #fff"></div>`;
+    const found: string[] = [];
+    for (let n = 1; n <= 5; n++) {
+      found.push(
+        await verdict(
+          legible,
+          `(() => { let left = ${n}; new MutationObserver(() => { if (--left === 0) document.getElementById("popup").remove(); }).observe(document.getElementById("t"), { attributes: true, attributeFilter: ["style"] }); })()`,
+        ),
+      );
+    }
+    expect(found).not.toContain("invisible");
+    // Not vacuous: closed after the first hidden shot, the forced text shows.
+    expect(found).toContain("unsettled");
+  });
 });
 
 describe("scrollToOwnText (#2332)", () => {
@@ -187,7 +253,7 @@ describe("scrollToOwnText (#2332)", () => {
       ([src, x, y]) => {
         const el = document.getElementById("t")!;
         el.scrollTo(x, y);
-        const from = (new Function(`return (${src});`)() as typeof scrollToOwnText)(el);
+        const { from } = (new Function(`return (${src});`)() as typeof scrollToOwnText)(el);
         const range = document.createRange();
         range.setStart(el.firstChild!, 0);
         range.setEnd(el.firstChild!, el.firstChild!.nodeType === 3 ? 8 : 0);

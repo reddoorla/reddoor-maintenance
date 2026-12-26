@@ -990,7 +990,7 @@ const SITE_Q: SiteConfig = {
  *     would read invisible).
  *   - Review round 4: an empty number field, which refuses a text probe and
  *     takes a digit; and white text spilling from a box 2px tall, which its
- *     screenshot cannot show (named `overflow`, not judged). Last on the
+ *     own screenshot cannot show (judged on the viewport's). Last on the
  *     page: anything below would overlap the spilled text, and axe would
  *     file it as obscured instead; and at `line-height: normal`, since at the
  *     page's 1.5 axe leaves it out of the rule altogether.
@@ -1738,10 +1738,10 @@ describe("audits/a11y — text the same colour as its ground fails, run for real
       "/contact #x-clip-visible drawn",
       "/contact #ancestor-clip-visible drawn",
       "/contact #scrolled-out drawn",
-      "/contact #overflowing overflow",
+      "/contact #overflowing drawn",
       "/home-hero #nav-link drawn",
       "/popup #moved unsettled",
-      "/slide #moved overflow",
+      "/slide #moved unsettled",
     ]);
   });
 });
@@ -1948,7 +1948,7 @@ describe("audits/a11y — hideTextPaint hides only text paint and restores it ex
       expect(r.lead.regions![0]![0]).toBeCloseTo(r.leadWordLeft - 1, 3);
       expect(r.lead.regions![0]![0]).toBeGreaterThan(r.leadBRight);
       // No text of its own: the whole box.
-      expect(r.empty).toEqual({ regions: null, overflows: false });
+      expect(r.empty).toEqual({ regions: null, overflows: false, view: null });
       // Text spilling from a box 2px tall: its screenshot cannot show it.
       expect(r.spill.overflows).toBe(true);
       // Its own text scrolled out of a scrolling row: the box clips it, so it

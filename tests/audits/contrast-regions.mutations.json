@@ -156,162 +156,6 @@
     "expect": "red"
   },
   {
-    "id": "2332-ignore-ancestors",
-    "why": "Text its parent clips is called overflow",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "    if (!up || up === document.body",
-        "replace": "    if (true || !up || up === document.body"
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-parent-only",
-    "why": "Only the parent is asked, not what is above it",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "    if (inFlow) position = s.position;",
-        "replace": "    if (inFlow) position = s.position;\n    break;"
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-y-as-x",
-    "why": "A clip of the other axis counts",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "if (all || (inFlow && s.overflowX !== \"visible\"))",
-        "replace": "if (all || (inFlow && s.overflowY !== \"visible\"))"
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-absolute-clipped",
-    "why": "A static clip is taken to hold an absolute box",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "holdsFixed || s.position !== \"static\"",
-        "replace": "true"
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-absolute-escapes",
-    "why": "A positioned clip is taken to miss an absolute box",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "holdsFixed || s.position !== \"static\"",
-        "replace": "holdsFixed"
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-fixed-clipped",
-    "why": "A positioned clip is taken to hold a fixed box",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "        ? holdsFixed\n",
-        "replace": "        ? s.position !== \"static\"\n"
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-position-kept",
-    "why": "What holds the parent is asked of the text itself",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "    if (inFlow) position = s.position;\n",
-        "replace": ""
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-no-contain",
-    "why": "contain: paint does not clip",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "(inFlow && paintContained)",
-        "replace": "false"
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-no-clip-path",
-    "why": "clip-path does not clip",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "s.clipPath !== \"none\"",
-        "replace": "false"
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-inline",
-    "why": "An inline box is taken to clip",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": " || s.display === \"inline\"",
-        "replace": ""
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-contents",
-    "why": "A display: contents box is taken to clip",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "s.display === \"contents\" || ",
-        "replace": ""
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-no-slot",
-    "why": "The clip round a slot is missed",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "below.assignedSlot ?? ",
-        "replace": ""
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
     "id": "2332-no-host",
     "why": "The clip round a shadow host is missed",
     "edits": [
@@ -338,32 +182,6 @@
     "expect": "red"
   },
   {
-    "id": "2332-scroll-always",
-    "why": "A box whose text shows is scrolled",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "r.bottom > box.top && r.top < box.bottom) {\n        return null;",
-        "replace": "r.bottom > box.top && r.top < box.bottom) {"
-      }
-    ],
-    "test": "tests/audits/contrast-regions.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2332-scroll-unused",
-    "why": "Text scrolled out is never scrolled back to",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "const from = await el.evaluate(deps.scrollToOwnText);",
-        "replace": "const from = null as [number, number] | null;"
-      }
-    ],
-    "test": "tests/audits/a11y.test.ts",
-    "expect": "red"
-  },
-  {
     "id": "2332-scroll-left",
     "why": "The node is left scrolled",
     "edits": [
@@ -371,32 +189,6 @@
         "file": "src/audits/util/contrast-equal.ts",
         "find": "    if (scrolled) {",
         "replace": "    if (false as boolean && scrolled) {"
-      }
-    ],
-    "test": "tests/audits/a11y.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2331-covered-invisible",
-    "why": "A covered node is reported as invisible",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "      return \"unsettled\";\n    } finally {",
-        "replace": "      return \"invisible\";\n    } finally {"
-      }
-    ],
-    "test": "tests/audits/a11y.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "2331-black-only",
-    "why": "Black text on black reads covered",
-    "edits": [
-      {
-        "file": "src/audits/util/contrast-equal.ts",
-        "find": "[\"#000\", \"#fff\"]",
-        "replace": "[\"#000\"]"
       }
     ],
     "test": "tests/audits/a11y.test.ts",
@@ -452,6 +244,240 @@
       }
     ],
     "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-spill-unjudged",
+    "why": "Spilled text is named, never judged",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "const spills = overflows || around;",
+        "replace": "const spills = overflows || around;\n    if (spills) return \"overflow\";"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-spill-own-box",
+    "why": "Spilled text is judged on its own box",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "const spills = overflows || around;",
+        "replace": "const spills = around;"
+      }
+    ],
+    "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-around-ignored",
+    "why": "Text low in a scroll box is judged on its own box",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "const spills = overflows || around;",
+        "replace": "const spills = overflows;"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-cut-judged",
+    "why": "Text partly off the screen is judged on the part that shows",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "if (spills && (!view || view.cut)) return \"overflow\";",
+        "replace": "if (spills && !view) return \"overflow\";"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-cut-right",
+    "why": "Text past the right edge does not count as cut",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "Math.min(r.right, reachRight) > width + 1 ||",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-cut-bottom",
+    "why": "Text past the bottom edge does not count as cut",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "Math.min(r.bottom, reachBottom) > height + 1 ||",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-page-x-ignored",
+    "why": "Text past the edge of a page that cannot scroll sideways is cut",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "const reachRight = fixed.test(pageX) ? width : page.scrollWidth - window.scrollX;",
+        "replace": "const reachRight = page.scrollWidth - window.scrollX;"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-body-x-ignored",
+    "why": "A body that stops sideways scroll is not read",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "const pageX = pageStyle.overflowX === \"visible\" ? bodyStyle.overflowX : pageStyle.overflowX;",
+        "replace": "const pageX = pageStyle.overflowX;"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-nowhere-unsettled",
+    "why": "Spilled text that shows nowhere reads as a page still moving",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "return spills ? \"overflow\" : \"unsettled\";",
+        "replace": "return \"unsettled\";"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-blend-kept",
+    "why": "The forced colours keep the blend mode",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "if (window.getComputedStyle(e).mixBlendMode === \"normal\") continue;",
+        "replace": "continue;"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-blend-own-only",
+    "why": "Only the text's own blend mode is turned off",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "for (let e: Element | null = el; e; e = e.parentElement) {\n    if (window",
+        "replace": "for (let e: Element | null = el; e; e = null) {\n    if (window"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-blend-not-restored",
+    "why": "A blend mode turned off stays off",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "props.length > 0 || computed.mixBlendMode !== \"normal\"",
+        "replace": "props.length > 0"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-not-hidden-again",
+    "why": "A popup that closed during the check reads as invisible text",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "return same(hidden, await shoot()) ? \"invisible\" : \"unsettled\";",
+        "replace": "return \"invisible\";"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-covered-is-invisible",
+    "why": "Text nothing can make show is failed",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "if (same(black, await shoot())) return spills ? \"overflow\" : \"unsettled\";",
+        "replace": "await shoot();"
+      }
+    ],
+    "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-outer-not-scrolled",
+    "why": "Only the element's own scroll box is moved",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "at = at.assignedSlot ?? at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);\n  }\n  return { from, around };",
+        "replace": "at = root === at ? at : null;\n  }\n  return { from, around };"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2330-pairs-of-all",
+    "why": "The colours of an unconfirmed node are printed beside the confirmed count",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "for (const n of confirmed.length > 0 ? confirmed : nodes) {",
+        "replace": "for (const n of nodes) {"
+      }
+    ],
+    "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-scroll-always",
+    "why": "A box whose text shows is scrolled",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "if (first && !shows) {",
+        "replace": "if (first) {"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-scroll-unused",
+    "why": "Text scrolled out of its own box is never scrolled back to",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "if (at === el) from = before;",
+        "replace": "if (at === el) at.scrollTo(...before);"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
     "expect": "red"
   }
 ]
