@@ -61,9 +61,9 @@ function groupThousands(n: number): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-/** The most days a certificate has left when Netlify renews it. Netlify renews at about 30
- *  (Data Dynamiq and MSOT both read 30 on the 2026-11-03 nightly and renewed that day), and
- *  the reading a night earlier can be a few days higher (#1909). Not `CERT_ATTENTION_DAYS`:
+/** The most days a certificate may have had left for a jump to read as Netlify's renewal.
+ *  Netlify renews at about 30 (Data Dynamiq and MSOT both read 30 on the 2026-11-03 nightly
+ *  and renewed that day); the rest is slack for an early renewal or a missed night (#1909). Not `CERT_ATTENTION_DAYS`:
  *  at 20, nearly every renewal would go unrecorded. */
 const CERT_RENEWAL_WINDOW_DAYS = 35;
 
