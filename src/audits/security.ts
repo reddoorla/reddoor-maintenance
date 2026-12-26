@@ -487,8 +487,8 @@ export async function securityAudit(ctx: AuditContext): Promise<AuditResult> {
       }
       if (viaDependabot) {
         console.error(
-          `[security] ${label}: pnpm-lock.yaml has more than one YAML document, which GitHub's ` +
-            `dependency graph cannot read — adding pnpm audit to Dependabot`,
+          `[security] ${label}: pnpm-lock.yaml has more than one YAML document, and GitHub's ` +
+            `dependency graph has missed the second before — adding pnpm audit to Dependabot`,
         );
         // Every scope, not --prod: Dependabot counts dev-scope alerts too, and this audit stands
         // in for what Dependabot cannot see (#1408).
