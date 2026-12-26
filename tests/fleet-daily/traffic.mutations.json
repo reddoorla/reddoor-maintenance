@@ -382,8 +382,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/traffic.ts",
-        "find": "await withTimeout(\n            Promise.resolve().then(() => readers.search(s, windows.search)),\n            opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,\n          );",
-        "replace": "await (\n            Promise.resolve().then(() => readers.search(s, windows.search))\n          );"
+        "find": "await withTimeout(\n            (signal) => readers.search(s, windows.search, signal),\n            opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,\n          );",
+        "replace": "await readers.search(s, windows.search, new AbortController().signal);"
       }
     ],
     "test": "tests/fleet-daily/traffic.test.ts",
@@ -421,8 +421,8 @@
     "edits": [
       {
         "file": "src/reports/ga/client.ts",
-        "find": "  const key = readKey(query.keyPath);\n  const property = `properties/${query.propertyId.trim()}`;\n\n  return withSubjectFailover(query.subjects, \"GA\"",
-        "replace": "  const key = readKey(query.keyPath);\n  const property = `properties/${query.propertyId.trim()}`;\n\n  return withSubjectFailover([query.subjects[0]!], \"GA\""
+        "find": "return withSubjectFailover(query.subjects, \"GA\", read, signal);",
+        "replace": "return withSubjectFailover([query.subjects[0]!], \"GA\", read, signal);"
       }
     ],
     "test": "tests/reports/ga/client.test.ts",
@@ -434,8 +434,8 @@
     "edits": [
       {
         "file": "src/reports/search/client.ts",
-        "find": "  return withSubjectFailover(q.subjects, \"Search Console\"",
-        "replace": "  return withSubjectFailover([q.subjects[0]!], \"Search Console\""
+        "find": "return withSubjectFailover(q.subjects, \"Search Console\", read, signal);",
+        "replace": "return withSubjectFailover([q.subjects[0]!], \"Search Console\", read, signal);"
       }
     ],
     "test": "tests/reports/search/client.test.ts",

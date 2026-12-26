@@ -243,28 +243,28 @@ function inclusiveDays(r: { startDate: string; endDate: string }): number {
 describe("reportWindows (P1-73)", () => {
   const LA = "America/Los_Angeles";
 
-  it("is the 30 days that ended yesterday in the property's timezone, then the 30 before", () => {
+  it("is the 30 days that ended the day before yesterday in the property's timezone, then the 30 before (#1724)", () => {
     expect(REPORT_WINDOW_DAYS).toBe(30);
-    // 2026-10-26T15:06Z is 8:06am PT on 10-26: yesterday is 10-25.
+    // 2026-10-26T15:06Z is 8:06am PT on 10-26: the day before yesterday is 10-24.
     expect(reportWindows(new Date("2026-10-26T15:06:00Z"), LA)).toEqual({
-      current: { startDate: "2026-09-26", endDate: "2026-10-25" },
-      previous: { startDate: "2026-08-27", endDate: "2026-09-25" },
+      current: { startDate: "2026-09-25", endDate: "2026-10-24" },
+      previous: { startDate: "2026-08-26", endDate: "2026-09-24" },
     });
   });
 
-  it("never includes the day still in progress: 07:16Z is 12:16am PT, so the window ends the day before", () => {
+  it("never includes the day still in progress, nor the one GA may still be counting: 07:16Z is 12:16am PT", () => {
     // The 12:16am PT 10-25 draft queried endDate 2026-10-25, a 16-minute-old day.
     const w = reportWindows(new Date("2026-10-25T07:16:00Z"), LA);
-    expect(w.current.endDate).toBe("2026-10-24");
-    expect(w.current.startDate).toBe("2026-09-25");
+    expect(w.current.endDate).toBe("2026-10-23");
+    expect(w.current.startDate).toBe("2026-09-24");
   });
 
   it("cuts the day in the property's timezone, not UTC: 10:30pm PT 10-25 is already 10-26 in UTC", () => {
     const w = reportWindows(new Date("2026-10-26T05:30:00Z"), LA);
-    expect(w.current.endDate).toBe("2026-10-24");
+    expect(w.current.endDate).toBe("2026-10-23");
     // A property east of UTC is already a day ahead at the same instant.
     expect(reportWindows(new Date("2026-10-26T05:30:00Z"), "Asia/Tokyo").current.endDate).toBe(
-      "2026-10-25",
+      "2026-10-24",
     );
   });
 
@@ -304,10 +304,10 @@ describe("fetchReportVisits (P1-73)", () => {
     );
     expect(runReport.mock.calls).toHaveLength(2);
     expect(runReport.mock.calls[0]![0].dateRanges).toEqual([
-      { startDate: "2026-09-25", endDate: "2026-10-24" },
+      { startDate: "2026-09-24", endDate: "2026-10-23" },
     ]);
     expect(runReport.mock.calls[1]![0].dateRanges).toEqual([
-      { startDate: "2026-08-26", endDate: "2026-09-24" },
+      { startDate: "2026-08-25", endDate: "2026-09-23" },
     ]);
     for (const call of runReport.mock.calls) {
       expect(call[0]!.property).toBe("properties/471880366");
@@ -376,6 +376,25 @@ describe("fetchReportVisits (P1-73)", () => {
     ).rejects.toThrow("backend error");
     expect(adminRequest).toHaveBeenCalledTimes(1);
     expect(runReport).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchDailyEngaged once its caller has given up (#2097)", () => {
+  it("does not try the next subject", async () => {
+    const late = new AbortController();
+    runReport.mockImplementationOnce(async () => {
+      late.abort(new Error("read timed out after 30 s"));
+      throw Object.assign(new Error("7 PERMISSION_DENIED"), { code: 7 });
+    });
+    const query = {
+      propertyId: "1",
+      subjects: ["a@x.com", "b@x.com"],
+      keyPath,
+      hostnames: ["x.com"],
+    };
+    const range = { startDate: "2026-11-01", endDate: "2026-11-02" };
+    await expect(fetchDailyEngaged(query, range, late.signal)).rejects.toThrow("timed out");
+    expect(runReport).toHaveBeenCalledTimes(1);
   });
 });
 

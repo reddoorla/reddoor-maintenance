@@ -24,7 +24,8 @@ import { readGaConfig } from "./ga/config.js";
 import { isForbidden, maskAddresses } from "./ga/failover.js";
 import { searchEnrolled } from "./search-enrolled.js";
 import { fetchReportVisits, measuredHostnames, REPORT_WINDOW_DAYS } from "./ga/client.js";
-import { leadPeriods } from "./lead-periods.js";
+import { leadPeriods, LEADS_TIME_ZONE } from "./lead-periods.js";
+import { reportWindows } from "./ga/window.js";
 import type { WorkDone } from "./work-done.js";
 import { fetchSearchPresence } from "./search/client.js";
 import type { SearchPresence } from "./search/client.js";
@@ -527,7 +528,8 @@ const NO_ENRICHMENT: Enrichment<never> = { value: null, softFailed: false };
 
 /**
  * Fetch the report's GA "Engaged visits" ({@link fetchReportVisits}: engaged sessions over
- * the last 30 complete days in the property's timezone, and the 30 before), soft-failing
+ * the 30 days that ended the day before yesterday in the property's timezone, and the 30
+ * before), soft-failing
  * to null. The window is fixed, not the report's period: the email says "vs the previous
  * 30 days" whatever the cadence (P1-73). Returns a null value (no enrichment)
  * when GA isn't configured (`GA_SUBJECT` unset) or the site has no GA4 property ID — those are
@@ -559,8 +561,8 @@ export async function fetchGaVisits(
 }
 
 /**
- * P1-127: a site's leads in the report's two 30-day windows ({@link leadPeriods}:
- * the 30 complete Pacific days that ended yesterday, and the 30 before), from
+ * P1-127: a site's leads in the report's two 30-day windows ({@link reportWindows}: the
+ * 30 Pacific days that ended the day before yesterday, and the 30 before), from
  * `read` (the site's lead timestamps). Never throws: a failed read logs one line
  * and returns null, and the report goes out without its LEADS block.
  */
@@ -570,7 +572,7 @@ export async function measureLeads(
   now: Date,
 ): Promise<{ current: number; previous: number } | null> {
   try {
-    const p = leadPeriods(await read(), now);
+    const p = leadPeriods(await read(), now, reportWindows(now, LEADS_TIME_ZONE));
     return { current: p.last30, previous: p.prior30 };
   } catch (e) {
     console.warn(`⚠ leads skipped for ${siteRow.name}: ${(e as Error).message}`);

@@ -37,6 +37,7 @@ const acme = {
   ga4PropertyId: "471880366",
   searchConsoleProperty: "sc-domain:acme.com",
 };
+const signal = new AbortController().signal;
 const range = { startDate: "2026-10-18", endDate: "2026-11-16" };
 
 describe("trafficReaders", () => {
@@ -58,7 +59,7 @@ describe("trafficReaders", () => {
   it("the visits reader calls fetchDailyEngaged with the site's own hosts, key, subjects and property", async () => {
     const d = deps();
     const readers = trafficReaders(cfg, d)!;
-    await readers.visits(acme, range);
+    await readers.visits(acme, range, signal);
     expect(d.visits).toHaveBeenCalledWith(
       {
         propertyId: "471880366",
@@ -67,13 +68,14 @@ describe("trafficReaders", () => {
         hostnames: ["acme.com", "www.acme.com"],
       },
       range,
+      signal,
     );
   });
 
   it("the search reader calls fetchSearchDaily with the host from the URL and the recorded property", async () => {
     const d = deps();
     const readers = trafficReaders(cfg, d)!;
-    await readers.search(acme, range);
+    await readers.search(acme, range, signal);
     expect(d.search).toHaveBeenCalledWith(
       {
         keyPath: "/run/ga-key.json",
@@ -82,6 +84,7 @@ describe("trafficReaders", () => {
         host: "www.acme.com",
       },
       range,
+      signal,
     );
   });
 });

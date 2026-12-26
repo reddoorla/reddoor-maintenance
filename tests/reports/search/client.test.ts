@@ -793,6 +793,41 @@ describe("fetchSearchDaily", () => {
     expect(request).toHaveBeenCalledTimes(3);
   });
 
+  it("asks no further candidate or subject once its caller has given up (#2097)", async () => {
+    const late = new AbortController();
+    request
+      .mockResolvedValueOnce(
+        ok({ siteEntry: [{ siteUrl: "sc-domain:x.com" }, { siteUrl: "https://x.com/" }] }),
+      )
+      .mockImplementationOnce(async () => {
+        late.abort(new Error("read timed out after 30 s"));
+        return ok({ rows: [] });
+      });
+    await expect(
+      fetchSearchDaily(
+        { keyPath, subjects: ["a@x.com", "b@x.com"], host: "x.com" },
+        range,
+        late.signal,
+      ),
+    ).rejects.toThrow("timed out");
+    expect(request).toHaveBeenCalledTimes(2); // sites.list and the first candidate only
+
+    request.mockClear();
+    const refused = new AbortController();
+    request.mockImplementationOnce(async () => {
+      refused.abort(new Error("read timed out after 30 s"));
+      throw Object.assign(new Error("Forbidden"), { status: 403 });
+    });
+    await expect(
+      fetchSearchDaily(
+        { keyPath, subjects: ["a@x.com", "b@x.com"], property: "sc-domain:x.com", host: "x.com" },
+        range,
+        refused.signal,
+      ),
+    ).rejects.toThrow("timed out");
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("throws on a 500 from the first candidate, without falling through to the next", async () => {
     request
       .mockResolvedValueOnce(

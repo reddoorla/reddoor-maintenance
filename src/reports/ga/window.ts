@@ -10,21 +10,37 @@ export const REPORT_WINDOW_DAYS = 30;
 /** An inclusive GA Data API date range, as calendar dates in the property's timezone. */
 export type GaDateRange = { startDate: string; endDate: string };
 
-/**
- * The report's two analytics windows: the `days` complete days that ended
- * yesterday in the property's own timezone, and the `days` before those. PURE.
- *
- * GA cuts its days in the property's reporting timezone, so a window built
- * from UTC dates (the old `ymd`) is a different set of days. Ending on
- * "yesterday" there keeps a day still in progress out of the count: the
- * 12:16am PT 2026-10-25 ERP draft queried a 16-minute-old day while 10-24 was
- * still processing, and stored 906 where the finished data gives 940. Throws
- * on a timezone `Intl` cannot read, rather than falling back to UTC.
- */
+/** How many days before the run a report's windows end: the day before yesterday. GA can
+ *  take 24 to 48 hours to finish counting a day, and the nightly drafts run around
+ *  midnight Pacific, when "yesterday" may be minutes old (the operator, 2026-12-26, #1724). */
+const REPORT_ENDS_DAYS_AGO = 2;
+
+/** The report's two windows, for its analytics and its leads alike: {@link windowsEnding}
+ *  the day before yesterday. PURE. */
 export function reportWindows(
   now: Date,
   timeZone: string,
   days: number = REPORT_WINDOW_DAYS,
+): { current: GaDateRange; previous: GaDateRange } {
+  return windowsEnding(REPORT_ENDS_DAYS_AGO, now, timeZone, days);
+}
+
+/**
+ * The `days` complete days that ended `daysAgo` days ago in `timeZone`, and the
+ * `days` before those. PURE.
+ *
+ * GA cuts its days in the property's reporting timezone, so a window built
+ * from UTC dates (the old `ymd`) is a different set of days. Ending before
+ * "today" there keeps a day still in progress out of the count: the
+ * 12:16am PT 2026-10-25 ERP draft queried a 16-minute-old day while 10-24 was
+ * still processing, and stored 906 where the finished data gives 940. Throws
+ * on a timezone `Intl` cannot read, rather than falling back to UTC.
+ */
+export function windowsEnding(
+  daysAgo: number,
+  now: Date,
+  timeZone: string,
+  days: number,
 ): { current: GaDateRange; previous: GaDateRange } {
   if (!timeZone) throw new Error("GA property has no reporting timezone");
   // en-CA formats as YYYY-MM-DD. Throws a RangeError on an unknown zone.
@@ -36,11 +52,11 @@ export function reportWindows(
   }).format(now);
   // Calendar arithmetic on a date with no time of day, so a DST change in the
   // window cannot shift a boundary.
-  const day = (offset: number): string =>
-    ymd(new Date(Date.parse(`${localToday}T00:00:00Z`) + offset * MS_PER_DAY));
+  const end = Date.parse(`${localToday}T00:00:00Z`) - daysAgo * MS_PER_DAY;
+  const back = (n: number): string => ymd(new Date(end - n * MS_PER_DAY));
   return {
-    current: { startDate: day(-days), endDate: day(-1) },
-    previous: { startDate: day(-2 * days), endDate: day(-days - 1) },
+    current: { startDate: back(days - 1), endDate: back(0) },
+    previous: { startDate: back(2 * days - 1), endDate: back(days) },
   };
 }
 

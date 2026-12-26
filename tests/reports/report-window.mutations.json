@@ -1,0 +1,132 @@
+[
+  {
+    "id": "window-ends-yesterday",
+    "why": "a report's analytics count a day GA may still be processing",
+    "edits": [
+      {
+        "file": "src/reports/ga/window.ts",
+        "find": "const REPORT_ENDS_DAYS_AGO = 2;",
+        "replace": "const REPORT_ENDS_DAYS_AGO = 1;"
+      }
+    ],
+    "test": "tests/reports/ga/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "window-leads-stay",
+    "why": "a report's leads keep the dashboard's window, a day off its analytics",
+    "edits": [
+      {
+        "file": "src/reports/draft.ts",
+        "find": "leadPeriods(await read(), now, reportWindows(now, LEADS_TIME_ZONE))",
+        "replace": "leadPeriods(await read(), now)"
+      }
+    ],
+    "test": "tests/reports/lead-periods.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "window-dashboard-moves",
+    "why": "the dashboard's lead panel moves with the report's",
+    "edits": [
+      {
+        "file": "src/reports/lead-periods.ts",
+        "find": "> = windowsEnding(\n    1,",
+        "replace": "> = windowsEnding(\n    2,"
+      }
+    ],
+    "test": "tests/reports/lead-periods.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "abort-loop-goes-on",
+    "why": "the next subject is tried after the caller gave up",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "    signal?.throwIfAborted();\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/reports/ga/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "abort-candidate-goes-on",
+    "why": "the next Search Console property is tried after the caller gave up",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "      signal?.throwIfAborted();\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "abort-ga-not-passed",
+    "why": "the GA read does not hand the signal to the subject loop",
+    "edits": [
+      {
+        "file": "src/reports/ga/client.ts",
+        "find": "\"GA\", read, signal)",
+        "replace": "\"GA\", read)"
+      }
+    ],
+    "test": "tests/reports/ga/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "abort-search-not-passed",
+    "why": "the search read does not hand the signal to the subject loop",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "\"Search Console\", read, signal)",
+        "replace": "\"Search Console\", read)"
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "abort-never-fires",
+    "why": "the timeout rejects and never fires the signal",
+    "edits": [
+      {
+        "file": "src/fleet-daily/traffic.ts",
+        "find": "      abort.abort(late);\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/fleet-daily/traffic.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "abort-wiring-visits",
+    "why": "the wiring drops the visits signal",
+    "edits": [
+      {
+        "file": "src/fleet-daily/traffic-wiring.ts",
+        "find": "          hostnames: measuredHostnames(site.url),\n        },\n        range,\n        signal,",
+        "replace": "          hostnames: measuredHostnames(site.url),\n        },\n        range,"
+      }
+    ],
+    "test": "tests/fleet-daily/traffic-wiring.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "abort-wiring-search",
+    "why": "the wiring drops the search signal",
+    "edits": [
+      {
+        "file": "src/fleet-daily/traffic-wiring.ts",
+        "find": "          host: hostnameOf(site.url),\n        },\n        range,\n        signal,",
+        "replace": "          host: hostnameOf(site.url),\n        },\n        range,"
+      }
+    ],
+    "test": "tests/fleet-daily/traffic-wiring.test.ts",
+    "expect": "red"
+  }
+]

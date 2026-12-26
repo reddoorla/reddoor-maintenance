@@ -497,6 +497,35 @@ describe("readTraffic: the review's assembly cases", () => {
     }
   });
 
+  it("fires a timed-out read's signal, and leaves an answered one's alone (#2097)", async () => {
+    vi.useFakeTimers();
+    try {
+      const signals: Record<string, AbortSignal> = {};
+      const pending = readTraffic(
+        [site("alpha", { url: "", searchConsoleProperty: "sc-domain:alpha.example" })],
+        NIGHT,
+        readers({
+          visits: (_s, _r, signal) => {
+            signals.visits = signal;
+            return new Promise(() => {});
+          },
+          search: async (_s, _r, signal) => {
+            signals.search = signal;
+            return new Map();
+          },
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(signals.visits!.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(signals.visits!.aborted).toBe(true);
+      expect(signals.search!.aborted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("at most 4 reads are in flight by default, and the peak is exactly 4 over 20 sites", async () => {
     let inFlight = 0;
     let peak = 0;
