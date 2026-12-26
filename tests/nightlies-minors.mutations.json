@@ -1,0 +1,288 @@
+[
+  {
+    "id": "1986-failure-only",
+    "why": "A timed-out audit reported as cancelled leaves the run green",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-security.yml",
+        "find": "steps.protection.outcome != 'success' && steps.protection.outcome != 'skipped'",
+        "replace": "steps.protection.outcome == 'failure'"
+      }
+    ],
+    "test": "tests/build/fleet-security-red-paths.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1987-whitespace-token",
+    "why": "A token of only whitespace passes the guard",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-security.yml",
+        "find": "[ -z \"${GH_TOKEN//[[:space:]]/}\" ]",
+        "replace": "[ -z \"$GH_TOKEN\" ]"
+      }
+    ],
+    "test": "tests/build/fleet-security-red-paths.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2344-startup-unnamed",
+    "why": "The gap issue does not name the startup surface",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-security.yml",
+        "find": "- **Required checks that cannot start**",
+        "replace": "- **Other**"
+      }
+    ],
+    "test": "tests/build/fleet-security-red-paths.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2101-umask-lasts",
+    "why": "The umask lasts for the rest of the step",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-daily.yml",
+        "find": "            (\n              umask 077\n              printf '%s' \"$GA_SA_KEY_JSON\" > \"$GA_SA_KEY_PATH\"\n            )\n",
+        "replace": "            umask 077\n            printf '%s' \"$GA_SA_KEY_JSON\" > \"$GA_SA_KEY_PATH\"\n"
+      }
+    ],
+    "test": "tests/build/fleet-daily-workflow.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2204-pipe-held",
+    "why": "The step waits on whoever holds the CLI's stdout",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-db-backup.yml",
+        "find": "          timeout -k 30 240 node dist/cli/bin.js db record-backup-event --file \"${RUNNER_TEMP:-/tmp}/verify.out\" > \"$log\" || code=$?\n          out=$(cat \"$log\")\n",
+        "replace": "          out=$(timeout -k 30 240 node dist/cli/bin.js db record-backup-event --file \"${RUNNER_TEMP:-/tmp}/verify.out\") || code=$?\n"
+      }
+    ],
+    "test": "tests/build/fleet-db-backup-workflow.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2405-dump-side-unread",
+    "why": "A preview header read as NULL is not seen while dumping",
+    "edits": [
+      {
+        "file": "src/db/dump.ts",
+        "find": "dumpedPreviewBytes !== manifest.previewBytes",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/db/dump.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2405-verify-ignores",
+    "why": "verify-dump does not compare preview bytes",
+    "edits": [
+      {
+        "file": "src/cli/commands/db.ts",
+        "find": "if (preview !== manifest.previewBytes)\n        mismatches.push(",
+        "replace": "if (preview < 0)\n        mismatches.push("
+      }
+    ],
+    "test": "tests/db/dump.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2405-restore-ignores",
+    "why": "restore does not compare preview bytes",
+    "edits": [
+      {
+        "file": "src/cli/commands/db.ts",
+        "find": "bad.push(`preview_header bytes",
+        "replace": "void (`preview_header bytes"
+      }
+    ],
+    "test": "tests/db/dump.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1868-any-night",
+    "why": "A hand-written night sorts first",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "night glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' and date(night) = night",
+        "replace": "1 = 1"
+      }
+    ],
+    "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1868-shape-only",
+    "why": "A night that is no date passes on its shape",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": " and date(night) = night",
+        "replace": ""
+      }
+    ],
+    "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2104-older-visits-series",
+    "why": "A malformed newest visits series is taken from an older night",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "visitsAt: find((row) => halves(row).visits.value !== null),",
+        "replace": "visitsAt: find((row) => Array.isArray((trafficValue(row.counts.traffic)?.visits as { value?: { daily?: unknown } })?.value?.daily)),"
+      }
+    ],
+    "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2104-older-search-series",
+    "why": "The same for search",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "searchAt: find((row) => halves(row).search.value !== null),",
+        "replace": "searchAt: find((row) => Array.isArray((trafficValue(row.counts.traffic)?.search as { value?: { daily?: unknown } })?.value?.daily)),"
+      }
+    ],
+    "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2099-fixed-offset",
+    "why": "The night is read at a fixed UTC-8, so summer nights shift",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "timeZone: \"America/Los_Angeles\"",
+        "replace": "timeZone: \"Etc/GMT+8\""
+      }
+    ],
+    "test": "tests/fleet-daily/traffic-wiring.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1816-pages-unnamed",
+    "why": "The alarm does not name the page",
+    "edits": [
+      {
+        "file": "src/alerts/production-signals.ts",
+        "find": "(s.unreachablePages ? `: ${s.unreachablePages}` : \"\")",
+        "replace": "\"\""
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1816-pages-unstored",
+    "why": "The pages are not written",
+    "edits": [
+      {
+        "file": "src/fleet/site-fields.ts",
+        "find": "    \"Uptime Unreachable\": r.unreachablePages,\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/health-stamp-guard.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1816-pages-unguarded",
+    "why": "An older run replaces the pages but not the verdict",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "      \"uptime_unreachable\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/health-stamp-guard.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1339-any-status",
+    "why": "A site not maintained counts",
+    "edits": [
+      {
+        "file": "src/alerts/digest-collectors.ts",
+        "find": "s.status === \"maintained\" && s.searchConsoleOutcome === \"no-property\"",
+        "replace": "s.searchConsoleOutcome === \"no-property\""
+      }
+    ],
+    "test": "tests/alerts/search-console-stale.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1339-resolved-counts",
+    "why": "A resolved site counts",
+    "edits": [
+      {
+        "file": "src/alerts/digest-collectors.ts",
+        "find": "s.status === \"maintained\" && s.searchConsoleOutcome === \"no-property\"",
+        "replace": "s.status === \"maintained\""
+      }
+    ],
+    "test": "tests/alerts/search-console-stale.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1339-late",
+    "why": "It speaks a day late",
+    "edits": [
+      {
+        "file": "src/alerts/digest-collectors.ts",
+        "find": "const SEARCH_CONSOLE_STALE_DAYS = 3;",
+        "replace": "const SEARCH_CONSOLE_STALE_DAYS = 4;"
+      }
+    ],
+    "test": "tests/alerts/search-console-stale.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1339-not-in-digest",
+    "why": "The digest does not read it",
+    "edits": [
+      {
+        "file": "src/reports/digest.ts",
+        "find": "collectSearchConsoleStale(websites, deps.baseUrl, now)",
+        "replace": "[]"
+      }
+    ],
+    "test": "tests/alerts/search-console-stale.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1339-not-on-cockpit",
+    "why": "The cockpit does not read it",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "    ...collectSearchConsoleStale(deadLetterSites, baseUrl, now),\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/alerts/search-console-stale.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1339-on-site-page",
+    "why": "It shows on every site's own page",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "      it.key !== SEARCH_CONSOLE_STALE_KEY &&\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/alerts/search-console-stale.test.ts",
+    "expect": "red"
+  }
+]

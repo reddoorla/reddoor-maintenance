@@ -608,8 +608,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/read.ts",
-        "find": "    searchAt: find((row) => {\n      const h = halves(row).search.value;\n      return h !== null && \"daily\" in h;\n    }),",
-        "replace": "    searchAt: find((row) => halves(row).visits.value !== null || halves(row).search.value !== null),"
+        "find": "searchAt: find((row) => halves(row).search.value !== null),",
+        "replace": "searchAt: find((row) => halves(row).visits.value !== null || halves(row).search.value !== null),"
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",
