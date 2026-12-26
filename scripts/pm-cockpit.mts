@@ -157,6 +157,10 @@ export type DatedReason = {
   /** P1-78b: the item's ladder level, so NEW reads only reasons at the row's own
    *  level or worse; absent on a watch condition or an approval, which are undated. */
   level?: Level;
+  /** #1906: false when the day is not a rise (a transitive vuln past its first window
+   *  is Watch, not escalated), so it never reads NEW. Absent counts as a rise or a
+   *  first flag. */
+  rose?: boolean;
 };
 
 export type PmEntry = {
@@ -218,12 +222,20 @@ function askedFrom(it: AttentionItem, prior: DigestSnapshot, today: string): Dat
     return was.exhausted === true
       ? { text: it.title, day: null, how: null }
       : { text: it.title, day: today, how: "auto-fix exhausted" };
-  if (it.kind === "vuln") {
+  if (it.kind === "vuln" && it.transitiveOnly === true && it.transitiveStuck !== true) {
+    // #1906: a transitive vuln past its first lockfile window is Watch, not a rise.
+    const at = transitiveVulnEscalatesAt(was.firstFlaggedAt);
+    if (at !== null)
+      return {
+        text: it.title,
+        day: at.toISOString().slice(0, 10),
+        how: "past its window",
+        rose: false,
+      };
+  } else if (it.kind === "vuln") {
     const at =
       it.transitiveOnly === true
-        ? it.transitiveStuck === true
-          ? transitiveVulnAttentionAt(was.firstFlaggedAt)
-          : transitiveVulnEscalatesAt(was.firstFlaggedAt)
+        ? transitiveVulnAttentionAt(was.firstFlaggedAt)
         : directVulnEscalatesAt(was.firstFlaggedAt);
     if (at !== null)
       return { text: it.title, day: at.toISOString().slice(0, 10), how: "escalated" };
@@ -290,6 +302,7 @@ export function buildPmCockpit(inputs: CockpitInputs, now: Date, since?: string)
       (r) =>
         r.day !== null &&
         r.day >= sinceDay &&
+        r.rose !== false &&
         (r.level === undefined || group === "approval" || GROUP_RANK[r.level] <= GROUP_RANK[group]),
     );
   const entries = buildNeedsYouFeed(model).map((f): PmEntry => {
