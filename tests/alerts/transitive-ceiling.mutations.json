@@ -101,7 +101,7 @@
       {
         "file": "scripts/pm-cockpit.mts",
         "find": "const at = transitiveVulnAttentionAt(was.firstFlaggedAt);",
-        "replace": "const at = directVulnEscalatesAt(was.firstFlaggedAt);"
+        "replace": "const at = transitiveVulnEscalatesAt(was.firstFlaggedAt);"
       }
     ],
     "test": "tests/scripts/pm-cockpit.test.ts",
