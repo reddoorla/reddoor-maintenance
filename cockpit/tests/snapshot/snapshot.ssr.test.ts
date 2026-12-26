@@ -777,9 +777,13 @@ describe("the overview's fleet_daily nights through the real loader (P1-78g, rev
     expect(s.nights?.map((n) => n.night)).toEqual(["2026-10-19", "2026-10-18"]);
     expect(s.nights?.[0]?.counts.prsMerged).toEqual({ value: 610 });
     // Through to the page's model: a figure, not "not yet collected".
-    const v = overviewFromSnapshot(s, NOW);
+    // Oct 19's night counts from 6am Pacific (13:00Z); NOW is 5am, when it still waits (#2066).
+    const v = overviewFromSnapshot(s, new Date("2026-10-20T13:00:00.000Z"));
     expect(v.nightly.reliability).toBe(
       "2 of 2 nightly steps ran to the end over the last 2 nights",
+    );
+    expect(overviewFromSnapshot(s, NOW).nightly.reliability).toBe(
+      "1 of 1 nightly step ran to the end on the 1 night counted so far",
     );
   });
 

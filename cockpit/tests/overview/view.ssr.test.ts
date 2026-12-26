@@ -3165,11 +3165,13 @@ describe("review round 4: the night bound belongs to the first screen's tiles (g
     expect(t.shipped).toMatchObject({ value: "290", context: "over the last 29 nights" });
   });
 
-  it("at 5am, /how's windows still end on tonight's night, as at c2200488", () => {
+  // #2066 pick (a), 2026-12-26: everything waits for 6am Pacific, so tonight's night is not
+  // counted at 5am. 31 nights without it are 30, which make 29 night-over-night counts.
+  it("at 5am, /how's windows leave tonight's night out", () => {
     const t = tiles(snapshot({ nights: readerRows(31) }));
-    expect(t.how.automerged).toBe("300 over the last 30 nights");
-    expect(t.how.vulnsCleared).toBe("300 over the last 30 nights");
-    expect(t.how.prsMerged).toBe("300 over the last 30 nights");
+    expect(t.how.automerged).toBe("290 over the last 29 nights");
+    expect(t.how.vulnsCleared).toBe("290 over the last 29 nights");
+    expect(t.how.prsMerged).toBe("290 over the last 29 nights");
   });
 
   it("at 5am, a missing last night is said by the deps and shipped tiles over one night", () => {
@@ -4196,7 +4198,7 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
     expect(tiles([[OCT26, block(OCT26)]]).visits.context).toMatch(/^up 9% /);
   });
 
-  it("a stale series says the night it is as of; a pre-6am one counts with no 'as of'", () => {
+  it("a stale series says the night it is as of; tonight's night is not read before 6am", () => {
     const stale = tiles([
       [OCT26, unmeasured(OCT26, "traffic: timeout")],
       ["2026-10-25", block("2026-10-25")],
@@ -4207,7 +4209,7 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
     expect(stale.value).toBe("1,674");
     // 11:00Z on Oct 27 is 4am Pacific: the expected night is Oct 25, and Oct 26 is newer.
     const early = tiles([[OCT26, block(OCT26)]], new Date("2026-10-27T11:00:00.000Z")).visits;
-    expect(early.context).toBe("up 9% on the 30 days before · 16 sites · our nightly included");
+    expect(early.context).toBeNull();
   });
 
   // PR 7a review round 1, group C (f2-f4): the "as of" clause, at the 6am Pacific edge and on
