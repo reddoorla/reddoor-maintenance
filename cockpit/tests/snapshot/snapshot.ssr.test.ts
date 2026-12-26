@@ -15,6 +15,7 @@ import {
 import { createRequire } from "node:module";
 import { loadSubmissionsPage } from "../../../src/dashboard/page-data.js";
 import { isCountedLead } from "../../../src/reports/lead-periods.js";
+import { isProductionSource, isTestSender } from "../../../src/reports/lead-source.js";
 import {
   SnapshotGap,
   auditsFromSnapshot,
@@ -276,14 +277,9 @@ describe("loadCockpitSnapshot on a batchReads Db", () => {
       const get = (id: string) => (byId.get(id) as Record<string, unknown> | undefined)?.[field];
       expect(get("real"), field).toBe(real);
       const big = String(get("big"));
-      // The lead rule reads the page's host and the address's domain (#2296), so
-      // these two keep what the verdict reads, as past the budget, not a cut.
+      // The lead rule reads the page's host (#2296): a page with no scheme keeps the marker.
       if (field === "sourceUrl") {
         expect(big).toBe(TEXT_PAST_BUDGET);
-        continue;
-      }
-      if (field === "email") {
-        expect(big).toBe(`${"x".repeat(80)}…`);
         continue;
       }
       expect(big.length, field).toBeLessThan(SNAPSHOT_FIELD_MAX + 200);
@@ -326,7 +322,10 @@ describe("loadCockpitSnapshot on a batchReads Db", () => {
     const s = await loadCockpitSnapshot(db, NOW, "https://dash.example");
     await db.destroy();
     const kept = (id: string) => s.submissions?.find((r) => r.id === id);
-    expect(kept("longtest")?.email).toBe(`${"x".repeat(80)}…@example.com`);
+    // The local part keeps 20,000 characters and its note; the domain is what the verdict reads.
+    expect(kept("longtest")?.email).toBe(
+      `${"x".repeat(20_000)} … [500 more characters cut by the cockpit; the whole lead is in Turso]@example.com`,
+    );
     expect(kept("longpage")?.sourceUrl).toBe("https://a.example");
     for (const [id, over] of Object.entries(rows)) {
       const row = kept(id)!;
@@ -337,6 +336,125 @@ describe("loadCockpitSnapshot on a batchReads Db", () => {
     }
     expect(isCountedLead(kept("longtest")!, "https://a.example")).toBe(false);
     expect(isCountedLead(kept("longpage")!, "https://a.example")).toBe(true);
+  });
+
+  it("keeps a needle that sits inside an oversized email's first 20,000 characters", async () => {
+    // Past the old 80-character prefix, so a search by a word in the address missed it.
+    const db = await openDb({ url });
+    await db
+      .insertInto("submissions")
+      .values({
+        id: "needle",
+        site_id: "recA",
+        form_type: "contact",
+        status: "new",
+        notify_status: "sent",
+        submitted_at: "2026-10-19T10:00:00.000Z",
+        name: "Needle",
+        email: `${"x".repeat(100)}needle${"x".repeat(20_000)}@gmail.com`,
+      } as never)
+      .execute();
+    const s = await loadCockpitSnapshot(db, NOW, "https://dash.example");
+    await db.destroy();
+    const row = s.submissions?.find((r) => r.id === "needle");
+    expect(row?.email).toContain("needle");
+    expect(row?.email.endsWith("@gmail.com")).toBe(true);
+    const q = submissionsPageFromSnapshot(s, new URLSearchParams("q=needle"));
+    expect(q.kind === "ok" && q.model.total).toBe(1);
+  });
+
+  it("keeps a page's path and note when its cut lands in the path", async () => {
+    const db = await openDb({ url });
+    const page = `https://example.com/path/${"p".repeat(20_500)}`;
+    await db
+      .insertInto("submissions")
+      .values({
+        id: "pagepath",
+        site_id: "recA",
+        form_type: "contact",
+        status: "new",
+        notify_status: "sent",
+        submitted_at: "2026-10-19T10:00:00.000Z",
+        name: "Path",
+        email: "c@gmail.com",
+        source_url: page,
+      } as never)
+      .execute();
+    const s = await loadCockpitSnapshot(db, NOW, "https://dash.example");
+    await db.destroy();
+    const kept = s.submissions?.find((r) => r.id === "pagepath")?.sourceUrl ?? "";
+    expect(kept.startsWith("https://example.com/path/")).toBe(true);
+    expect(kept).toContain(
+      `${page.length - SNAPSHOT_FIELD_MAX} more characters cut by the cockpit`,
+    );
+  });
+
+  it("keeps the origin when the cut lands in a page's userinfo, and the host verdict holds", async () => {
+    const db = await openDb({ url });
+    const page = `https://user:${"p".repeat(20_500)}@example.com/`;
+    await db
+      .insertInto("submissions")
+      .values({
+        id: "userinfo",
+        site_id: "recA",
+        form_type: "contact",
+        status: "new",
+        notify_status: "sent",
+        submitted_at: "2026-10-19T10:00:00.000Z",
+        name: "Userinfo",
+        email: "c@gmail.com",
+        source_url: page,
+      } as never)
+      .execute();
+    const s = await loadCockpitSnapshot(db, NOW, "https://dash.example");
+    await db.destroy();
+    const kept = s.submissions?.find((r) => r.id === "userinfo")?.sourceUrl;
+    expect(kept).toBe("https://example.com");
+    expect(isProductionSource(kept ?? null, "https://example.com")).toBe(
+      isProductionSource(page, "https://example.com"),
+    );
+  });
+
+  it("gives the same lead verdicts for hostile addresses and pages as the whole values", async () => {
+    // Each value is over the cap, so it is cut in budget; the verdicts must match the whole.
+    const long = "a".repeat(20_500);
+    const hostile: Array<{ email: string; source_url: string }> = [
+      { email: `${long}@example.com`, source_url: `https://acme.example.com/${long}` },
+      { email: `${long}@reddoorla.com`, source_url: `http://acme.example.com/${long}` },
+      { email: `${long}@${long}.gmail.com`, source_url: `https://${long}.com/` },
+      { email: `x@${"<".repeat(20_500)}`, source_url: `https://user:${long}@acme.example.com/` },
+      { email: `${long}@`, source_url: `foo://acme.example.com/${long}` },
+      { email: `${long}@@@ops.example`, source_url: `https://${long}@evil.example/` },
+      { email: `${long}@mailinator.com`, source_url: `https://acme.example.com.${long}.io/` },
+    ];
+    const db = await openDb({ url });
+    for (const [i, over] of hostile.entries()) {
+      await db
+        .insertInto("submissions")
+        .values({
+          id: `h${i}`,
+          site_id: "recA",
+          form_type: "contact",
+          status: "new",
+          notify_status: "sent",
+          submitted_at: "2026-10-19T10:00:00.000Z",
+          name: "Hostile",
+          ...over,
+        } as never)
+        .execute();
+    }
+    const s = await loadCockpitSnapshot(db, NOW, "https://dash.example");
+    await db.destroy();
+    for (const [i, over] of hostile.entries()) {
+      const row = s.submissions?.find((r) => r.id === `h${i}`);
+      expect(row, `h${i}`).toBeDefined();
+      const whole = { email: over.email, sourceUrl: over.source_url };
+      expect(isTestSender(row!.email), `h${i} test sender`).toBe(isTestSender(whole.email));
+      expect(
+        isProductionSource(row!.sourceUrl, "https://acme.example.com"),
+        `h${i} production source`,
+      ).toBe(isProductionSource(whole.sourceUrl, "https://acme.example.com"));
+    }
   });
 
   it("bounds the whole snapshot however many crafted leads arrive", async () => {
@@ -418,7 +536,10 @@ describe("loadCockpitSnapshot on a batchReads Db", () => {
         "devalue",
       )
     )) as { stringify(v: unknown): string };
-    expect(Buffer.byteLength(devalue.stringify(s))).toBeLessThan(SNAPSHOT_TEXT_BUDGET + 500_000);
+    // The budget is checked before each row, so the row that crosses it keeps all of its
+    // fields: up to seven at 20,000 characters of six bytes each past the budget. The
+    // email is kept at that length now, so the total can reach that overshoot.
+    expect(Buffer.byteLength(devalue.stringify(s))).toBeLessThan(SNAPSHOT_TEXT_BUDGET + 1_000_000);
     // Every row is still there; the oldest crafted ones and the real lead behind
     // them carry the marker for their message.
     expect(s.submissions).toHaveLength(67);

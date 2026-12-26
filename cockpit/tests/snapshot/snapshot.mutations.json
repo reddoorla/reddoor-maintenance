@@ -1,0 +1,63 @@
+[
+  {
+    "id": "page-note-after-domain",
+    "edits": [
+      {
+        "file": "src/dashboard/snapshot.ts",
+        "find": "const candidate = withCutNote(text, value.length - text.length);",
+        "replace": "const candidate = origin + withCutNote(\"\", value.length - text.length);"
+      }
+    ],
+    "test": "cockpit/tests/snapshot/snapshot.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "drop-same-host-check",
+    "edits": [
+      {
+        "file": "src/dashboard/snapshot.ts",
+        "find": "if (kept.protocol === whole.protocol && kept.hostname === whole.hostname) return candidate;",
+        "replace": "return candidate;"
+      }
+    ],
+    "test": "cockpit/tests/snapshot/snapshot.ssr.test.ts",
+    "expect": "survives",
+    "why": "Equivalent: the note's leading space makes any cut inside the authority fail to parse, so a candidate that parses always has the same host as the page."
+  },
+  {
+    "id": "email-note-dropped",
+    "edits": [
+      {
+        "file": "src/dashboard/snapshot.ts",
+        "find": "      ? withCutNote(text, local.length - text.length)\n      : `${text}…`",
+        "replace": "      ? `${text}…`\n      : `${text}…`"
+      }
+    ],
+    "test": "cockpit/tests/snapshot/snapshot.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "email-in-budget-prefix-80",
+    "edits": [
+      {
+        "file": "src/dashboard/snapshot.ts",
+        "find": "emailKept(value, SNAPSHOT_FIELD_MAX, true)",
+        "replace": "emailKept(value, PREFIX_PAST_BUDGET, true)"
+      }
+    ],
+    "test": "cockpit/tests/snapshot/snapshot.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "kept-size-not-charged",
+    "edits": [
+      {
+        "file": "src/dashboard/snapshot.ts",
+        "find": "        if (budgeted) spent += costOf(kept);",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/snapshot/snapshot.ssr.test.ts",
+    "expect": "red"
+  }
+]
