@@ -407,10 +407,13 @@ function ghostClause(ghosts: GhostAdvisoryEntry[]): string {
 }
 
 /** True when `pnpm-lock.yaml` holds more than one YAML document. pnpm 12 writes its own
- *  `packageManagerDependencies` as a first document and the project's dependencies as a second;
- *  GitHub's dependency graph reads only the first, so Dependabot sees pnpm and nothing else and
- *  answers "0 alerts" for every advisory in the tree (caltex-landing's graph listed 22 packages,
- *  all pnpm binaries and Actions, while `pnpm audit` found sharp's GHSA-wq5f-xc86-pv6w; P1-54).
+ *  `packageManagerDependencies` as a first document and the project's dependencies as a second.
+ *  GitHub's dependency graph read only the first document when P1-54 measured it: Dependabot saw
+ *  pnpm and nothing else and answered "0 alerts" for every advisory in the tree (caltex-landing's
+ *  graph listed 22 packages, all pnpm binaries and Actions, while `pnpm audit` found sharp's
+ *  GHSA-wq5f-xc86-pv6w). The graph now reads both documents (measured 2026-12-26 on
+ *  reddoorla/reddoor-maintenance, whose two-document lockfile its graph lists as 978 npm packages),
+ *  but the audit still runs `pnpm audit` beside Dependabot for such a lockfile, as a second source.
  *  An unreadable lockfile is false: no evidence, so Dependabot stays the source. */
 async function lockfileHiddenFromDependencyGraph(dir: string): Promise<boolean> {
   let text: string;
@@ -506,8 +509,8 @@ export async function securityAudit(ctx: AuditContext): Promise<AuditResult> {
 }
 
 /** Dependabot reports no live alert on a root lockfile, on a lockfile its dependency graph can
- *  read. The graph can stop reading a lockfile for reasons other than the multi-document one
- *  above, and that answer looks the same either way, so it is checked against the lockfile audit
+ *  read. The graph can stop reading a lockfile for other reasons than a second YAML document,
+ *  and that answer looks the same either way, so it is checked against the lockfile audit
  *  before it is believed (#1612: `200 []` beside a lockfile pinning minimist 1.2.0 read
  *  "Dependabot: 0 alerts"). An alert elsewhere (a workflow file, the pnpm binary, a nested
  *  folder) says nothing about that lockfile, so it does not stop the check. A live alert on a
