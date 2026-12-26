@@ -1,0 +1,80 @@
+[
+  {
+    "id": "n1807-2-digest-a11y-no-now",
+    "why": "#1807: the digest's a11y call drops now, so the wall clock dates its stamps",
+    "edits": [
+      {
+        "file": "src/reports/digest.ts",
+        "find": "collectA11yAlerts(websites, deps.baseUrl, now)",
+        "replace": "collectA11yAlerts(websites, deps.baseUrl)"
+      }
+    ],
+    "test": "tests/reports/digest-collect.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1807-2-digest-links-no-now",
+    "why": "#1807: the digest's links call drops now",
+    "edits": [
+      {
+        "file": "src/reports/digest.ts",
+        "find": "collectLinkAlerts(websites, deps.baseUrl, now)",
+        "replace": "collectLinkAlerts(websites, deps.baseUrl)"
+      }
+    ],
+    "test": "tests/reports/digest-collect.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1807-2-digest-deps-no-now",
+    "why": "#1807: the digest's deps call drops now",
+    "edits": [
+      {
+        "file": "src/reports/digest.ts",
+        "find": "collectDepsAlerts(websites, deps.fleetDeps ?? null, deps.baseUrl, now).far",
+        "replace": "collectDepsAlerts(websites, deps.fleetDeps ?? null, deps.baseUrl).far"
+      }
+    ],
+    "test": "tests/reports/digest-collect.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1807-2-cockpit-links-no-now",
+    "why": "#1807: the cockpit's links call drops now",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "...collectLinkAlerts(sites, baseUrl, now),",
+        "replace": "...collectLinkAlerts(sites, baseUrl),"
+      }
+    ],
+    "test": "tests/reports/digest-collect.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1807-2-cockpit-a11y-no-now",
+    "why": "#1807: the cockpit's a11y call drops now",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "...collectA11yAlerts(sites, baseUrl, now),",
+        "replace": "...collectA11yAlerts(sites, baseUrl),"
+      }
+    ],
+    "test": "tests/reports/digest-collect.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1807-2-cockpit-deps-no-now",
+    "why": "#1807: the cockpit's deps call drops now",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "const depsItems = collectDepsAlerts(sites, deps, baseUrl, now);",
+        "replace": "const depsItems = collectDepsAlerts(sites, deps, baseUrl);"
+      }
+    ],
+    "test": "tests/reports/digest-collect.test.ts",
+    "expect": "red"
+  }
+]

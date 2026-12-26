@@ -414,3 +414,69 @@ describe("collectAttention", () => {
     expect(cockpitKeys).toContain(`ci:${siteId}`);
   });
 });
+
+describe("the production-signal collectors follow the run's clock", () => {
+  // A 2020 clock with every stamp a day old on it. The wall clock is years later, so a
+  // collector that drops `now` reads each stamp as stale and its item vanishes. (A stamp
+  // after the wall clock would read as fresh, so the clock must be in the past.)
+  const now = new Date("2020-01-02T08:00:00Z");
+  const stamp = "2020-01-01T06:00:00.000Z";
+  const sites = [
+    makeWebsiteRow({
+      id: "recA",
+      name: "Alpha",
+      status: "maintained",
+      linksOk: false,
+      brokenLinks: 2,
+      browserCheckedAt: stamp,
+      a11yViolations: 3,
+      a11yRoutesScanned: 2,
+      a11yRoutesTotal: 2,
+      a11yCheckedAt: stamp,
+    }),
+  ];
+  // kit@2 was first read 92 nights before `now`: over the 90 that make it Attention.
+  const fleetDeps = {
+    night: "2020-01-01",
+    sites: {
+      recA: {
+        name: "Alpha",
+        packages: ["kit@2"],
+        at: stamp,
+        firstSeen: { "kit@2": "2019-10-01" },
+      },
+    },
+  };
+
+  it("the digest dates its links, a11y and deps items by the run's now", async () => {
+    const items = await collectAttention({
+      websites: sites,
+      reports: [],
+      baseUrl: BASE_URL,
+      now,
+      fleetDeps,
+    });
+    expect(items.map((i) => i.key)).toEqual(
+      expect.arrayContaining(["links:recA", "a11y:recA", "deps-far:recA"]),
+    );
+  });
+
+  it("the cockpit dates its links, a11y and deps items by the same now", async () => {
+    const { buildCockpitModel } = await import("../../src/dashboard/fleet-cockpit.js");
+    const model = buildCockpitModel(
+      sites,
+      [],
+      {},
+      BASE_URL,
+      now,
+      [],
+      [],
+      new Map(),
+      new Map(),
+      new Map(),
+      fleetDeps,
+    );
+    const keys = model.cards.flatMap((c) => c.items.map((i) => i.key));
+    expect(keys).toEqual(expect.arrayContaining(["links:recA", "a11y:recA", "deps-far:recA"]));
+  });
+});

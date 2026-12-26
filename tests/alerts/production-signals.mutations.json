@@ -436,8 +436,8 @@
     "edits": [
       {
         "file": "scripts/pm-cockpit.mts",
-        "find": "  const deps = await readLatestDeps(db);",
-        "replace": "  const deps = null;"
+        "find": "deps: deps === undefined ? await readLatestDeps(db) : deps,",
+        "replace": "deps: null,"
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
@@ -826,8 +826,8 @@
     "edits": [
       {
         "file": "scripts/pm-cockpit.mts",
-        "find": "  return cockpitFromInputs(await loadCockpitInputs(db, now), now);",
-        "replace": "  return cockpitFromInputs({ ...(await loadCockpitInputs(db, now)), deps: null }, now);"
+        "find": "  return cockpitFromInputs(await loadCockpitInputs(db, now, deps), now);",
+        "replace": "  return cockpitFromInputs({ ...(await loadCockpitInputs(db, now, deps)), deps: null }, now);"
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
