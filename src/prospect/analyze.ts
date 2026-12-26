@@ -11,6 +11,7 @@ import type {
 import type { SiteGoal } from "./goals.js";
 import { questionSetFor, questionSetFromChosen, type QuestionSet } from "./questions.js";
 import type { GoalFit } from "./goals.js";
+import { pacificYmd } from "../util/date.js";
 import { pathDepth } from "../util/path-depth.js";
 
 /** Bounds on what reaches the model: enough site to judge, small enough to stay
@@ -231,7 +232,7 @@ function summarizeFindings(checks: ChecksResult): string {
  *  the posts ride crawl order straight into the prompt. A shallower page is almost
  *  always more load-bearing for a buyer than a deep one, so path depth — not crawl
  *  position — decides who gets the remaining seats. The homepage itself is exempt
- *  from that reordering: it is always page 0 (crawlSite fetches it first) and always
+ *  from that reordering: it is page 0 whenever we may read it, and always
  *  worth a seat, so it is pinned first rather than competing on depth. Pages at the
  *  same depth keep their relative crawl order (stable sort), so this only reorders
  *  the tie the crawl itself couldn't judge.
@@ -277,7 +278,7 @@ export function buildAnalyzeInput(
 
   const user = [
     `Site: ${url}`,
-    `Today's date is ${now.toISOString().slice(0, 10)}.`,
+    `Today's date is ${pacificYmd(now)}.`,
     "",
     "## What the automated checks found",
     summarizeFindings(checks),

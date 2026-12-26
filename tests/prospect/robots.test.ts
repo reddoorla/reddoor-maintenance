@@ -3,7 +3,6 @@ import {
   AI_AGENTS,
   ALL_AGENTS,
   evaluateAgentAccess,
-  pathCoversRoot,
   sameOriginLinks,
   parseSitemapLocs,
   isSitemapIndex,
@@ -93,20 +92,6 @@ describe("evaluateAgentAccess", () => {
   });
 });
 
-describe("pathCoversRoot", () => {
-  it("recognizes the three site-wide spellings", () => {
-    expect(pathCoversRoot("/")).toBe(true);
-    expect(pathCoversRoot("/*")).toBe(true);
-    expect(pathCoversRoot("/$")).toBe(true);
-  });
-
-  it("does not treat a scoped or empty pattern as covering root", () => {
-    expect(pathCoversRoot("")).toBe(false);
-    expect(pathCoversRoot("/admin")).toBe(false);
-    expect(pathCoversRoot("/*.pdf$")).toBe(false);
-  });
-});
-
 describe("sameOriginLinks", () => {
   const html = `<a href="/services">a</a><a href="/services#top">b</a>
     <a href="https://acme.example/about">c</a><a href="https://other.example/x">d</a>
@@ -176,5 +161,39 @@ describe("sitemap parsing", () => {
   it("reads a namespace-prefixed <sitemap:loc>", () => {
     const xml = `<sitemap:urlset><sitemap:url><sitemap:loc>https://acme.example/</sitemap:loc></sitemap:url></sitemap:urlset>`;
     expect(parseSitemapLocs(xml)).toEqual(["https://acme.example/"]);
+  });
+});
+
+describe("evaluateAgentAccess reads the whole site as robots-not-blocking does (#2279)", () => {
+  it("a longer Disallow beats a shorter Allow", () => {
+    const matrix = evaluateAgentAccess("User-agent: *\nDisallow: /*\nAllow: /");
+    expect(matrix.every((a) => !a.allowed)).toBe(true);
+    expect(matrix[0]!.matchedRule).toBe("User-agent: * → Disallow: /*");
+  });
+
+  it("an Allow at least as long wins, and is the rule named", () => {
+    for (const robots of [
+      "User-agent: *\nDisallow: /\nAllow: /*",
+      "User-agent: *\nAllow: /\nDisallow: /",
+    ]) {
+      const matrix = evaluateAgentAccess(robots);
+      expect(matrix.every((a) => a.allowed)).toBe(true);
+      expect(matrix[0]!.matchedRule).toContain("Allow: /");
+    }
+  });
+
+  it("an Allow on the home page alone does not lift a block on the whole site", () => {
+    expect(accessFor("User-agent: *\nDisallow: /\nAllow: /$", "GPTBot")).toBe(false);
+  });
+
+  it("reads /, /* and /$ as the home page, and a scoped or empty pattern as neither", () => {
+    for (const path of ["/", "/*", "/$"])
+      expect(accessFor(`User-agent: *\nDisallow: ${path}`, "GPTBot"), path).toBe(false);
+    for (const path of ["", "/admin", "/*.pdf$"])
+      expect(accessFor(`User-agent: *\nDisallow: ${path}`, "GPTBot"), path).toBe(true);
+  });
+
+  it("a Disallow on the home page alone does not block a site that is allowed", () => {
+    expect(accessFor("User-agent: *\nAllow: /\nDisallow: /$", "GPTBot")).toBe(true);
   });
 });

@@ -1022,3 +1022,19 @@ describe("checkAbsence — text the model was sent does not overturn a `no` (W3 
     expect(q.notFound).toEqual({ term: "New patients", page: "https://acme.example/q12" });
   });
 });
+
+it("#2278: an evening run in Los Angeles is told today's date there, not UTC's", () => {
+  const date = (iso: string) =>
+    /Today's date is (\S+)\./.exec(
+      buildAnalyzeInput(
+        "https://acme.example/",
+        crawl(),
+        runChecks(crawl()),
+        questionSetFor("unknown"),
+        null,
+        new Date(iso),
+      ).user,
+    )?.[1];
+  expect(date("2026-11-25T01:30:00Z")).toBe("2026-11-24");
+  expect(date("2026-11-25T08:00:00Z")).toBe("2026-11-25");
+});

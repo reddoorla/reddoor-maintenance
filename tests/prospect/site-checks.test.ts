@@ -2502,3 +2502,86 @@ describe("W4 review round 2", () => {
     expect(c?.evidence).toContain("the one page");
   });
 });
+
+describe("package 23 — W4 minors and the home page's address", () => {
+  const run = (over: Partial<CrawlResult>) =>
+    runSiteChecks(exemplary(over), exemplaryChecks(), "Acme Roofing");
+  const { "x-frame-options": _x, ...noXfo } = HEADERS;
+
+  it.each([
+    ["frame-ancestors https://*:443", "fail"],
+    ["frame-ancestors *:443", "fail"],
+    ["frame-ancestors http://*:80", "fail"],
+    ["frame-ancestors https://*.acme.example:443", "pass"],
+    ["frame-ancestors;", "pass"],
+    ["default-src 'self'; frame-ancestors", "pass"],
+    ["frame-ancestors *; frame-ancestors 'none'", "fail"],
+  ])("#2267: %s is a %s", (csp, status) => {
+    const c = byKey(
+      run({ homeHeaders: { ...noXfo, "content-security-policy": csp } }),
+      "header-x-frame-options",
+    );
+    expect(c?.status).toBe(status);
+  });
+
+  it.each([
+    ["thank-you-contact", true],
+    ["thank-you-contact-us", true],
+    ["thank-you-consultation", true],
+    ["thank-you-for-2024-registration", true],
+    ["thank-you-notes-for-teachers", false],
+    ["thank-you-contact-lens-guide", false],
+  ])("#2267: noindex on /%s is deliberate: %s", (slug, deliberate) => {
+    const url = `https://acme.example/${slug}`;
+    const c = byKey(
+      run({ pages: [page("https://acme.example/"), page(url, { metas: { robots: "noindex" } })] }),
+      "meta-noindex",
+    );
+    expect(c?.status).toBe(deliberate ? "pass" : "fail");
+  });
+
+  it("#2280: does not say every crawler when one is named in a group of its own", () => {
+    const evidence = (robotsTxt: string) =>
+      byKey(run({ robotsTxt }), "robots-not-blocking")?.evidence;
+    expect(evidence("User-agent: *\nDisallow: /\n\nUser-agent: Googlebot\nAllow: /")).toBe(
+      "Disallow: / applies to every crawler not named in a group of its own",
+    );
+    expect(evidence("User-agent: *\nDisallow: /")).toBe("Disallow: / applies to every crawler");
+    // Named beside the wildcard, a crawler reads the same rules.
+    expect(evidence("User-agent: Googlebot\nUser-agent: *\nDisallow: /")).toBe(
+      "Disallow: / applies to every crawler",
+    );
+  });
+
+  it("#2270: a probe on a page the checks drop does not decide the form verdict", () => {
+    const failing = {
+      url: "https://acme.example/old",
+      emptyRefused: false,
+      emptyHow: "the form submitted with every field empty",
+      invalidEmailRefused: false,
+      invalidEmailHow: "x",
+      blocked: 1,
+    };
+    const home = page("https://acme.example/", { forms: [] });
+    const old = { ...page("https://acme.example/old"), status: 404, formProbe: failing };
+    const status = (pages: PageCapture[]) => byKey(run({ pages }), "form-rejects-empty")?.status;
+    expect(status([{ ...home, formProbe: null }, old])).toBe("not-applicable");
+    // Never tried on any page we read, whatever a dropped page carries.
+    expect(byKey(run({ pages: [home, old] }), "form-rejects-empty")?.evidence).toBe(
+      "we did not try a form on this run",
+    );
+  });
+
+  it("#2271: does not judge another page's title as the home page's", () => {
+    const about = page("https://acme.example/about", { title: "About us" });
+    const status = (over: Partial<CrawlResult>) => byKey(run(over), "name-in-title")?.status;
+    expect(status({ pages: [about] })).toBe("fail"); // an older report: page one is home
+    expect(status({ pages: [about], homeUrl: null })).toBe("unmeasured");
+    expect(
+      status({
+        pages: [about, page("https://acme.example/")],
+        homeUrl: "https://acme.example/",
+      }),
+    ).toBe("pass");
+  });
+});

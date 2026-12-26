@@ -354,33 +354,14 @@ describe("sendAuditEmail", () => {
   });
 });
 
-describe("sendAuditEmail — the PDF leave-behind", () => {
-  const opts = { link: "https://reddoorla.com/audit/abc", recipients: ["tucker@reddoorla.com"] };
-
-  it("attaches the PDF, and only the PDF, when one was rendered", async () => {
+describe("sendAuditEmail — attachments", () => {
+  it("attaches nothing: the report is the link", async () => {
     const { client, sent } = captureResend();
-    const pdf = Buffer.from("%PDF-1.4 stub");
-    await sendAuditEmail(result(), { recipients: ["a@b.co"], link: "https://x/y", client, pdf });
-    const attachments = sent[0]!.attachments!;
-    expect(attachments).toHaveLength(1);
-    expect(attachments[0]!.contentType).toBe("application/pdf");
-    expect(attachments[0]!.filename).toMatch(/^prospect-audit-.*\.pdf$/);
-    expect(attachments[0]!.content).toBe(pdf.toString("base64"));
-  });
-
-  // Rendering needs a live page and a headless browser. When either is
-  // unavailable the email still has to go — an attachment is not worth losing a
-  // delivered report over.
-  it("sends the email unchanged when no PDF was rendered", async () => {
-    const { client, sent } = captureResend();
-    await sendAuditEmail(result(), { ...opts, pdf: null, client });
-    // No PDF, no attachment: the report is the link, and nothing else is sent.
-    expect(sent[0]!.attachments ?? []).toHaveLength(0);
-  });
-
-  it("treats an omitted pdf the same as a null one", async () => {
-    const { client, sent } = captureResend();
-    await sendAuditEmail(result(), { ...opts, client });
-    expect(sent[0]!.attachments ?? []).toHaveLength(0);
+    await sendAuditEmail(result(), {
+      link: "https://reddoorla.com/audit/abc",
+      recipients: ["tucker@reddoorla.com"],
+      client,
+    });
+    expect(sent[0]!.attachments).toEqual([]);
   });
 });

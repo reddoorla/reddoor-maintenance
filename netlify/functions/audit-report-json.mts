@@ -9,6 +9,7 @@ import {
 } from "../../src/db/prospect-audits.js";
 import { handlerError } from "../../src/dashboard/handler-helpers.js";
 import { carriesEditToken } from "../../src/prospect/edit-token.js";
+import { readerReportJson } from "../../src/prospect/reader-report.js";
 import type { Db } from "../../src/db/client.js";
 
 // The JSON behind reddoorla.com/audit/{token}. The website renders the report
@@ -82,14 +83,15 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
     }
     const state = reviewState(row);
     if (state === "withdrawn") return fail(404, "not-found");
-    if (state === "draft" && !carriesEditToken(req)) return fail(404, "not-found");
+    const editor = carriesEditToken(req);
+    if (state === "draft" && !editor) return fail(404, "not-found");
 
-    // Wrapped WITHOUT parsing. The reasoning that used to justify passing
-    // `result_json` through untouched still holds: parsing and re-serialising
-    // adds a failure mode between the database and the consumer for no gain —
-    // the website types the payload against @reddoorla/maintenance/audit at its
-    // own boundary, which is where a shape check belongs. So the wrapper is
-    // built by concatenation and the stored report is never deserialised here.
+    // The wrapper is built by concatenation, and the website types the payload
+    // against @reddoorla/maintenance/audit at its own boundary, which is where a
+    // shape check belongs. A reader's copy loses what no reader is shown
+    // (`readerReportJson`); the editor gets the stored bytes. A report with
+    // nothing to drop, or one that does not parse, is passed through as stored,
+    // so the parse adds no way for this route to fail.
     // `overrides_json` is validated on the way IN (`setProspectAuditOverrides`),
     // which is what makes this safe.
     //
@@ -102,9 +104,8 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
     // a day while `reddoorla.com` — which builds `main`, not `staging` — still
     // ran a `fetchReport` ending `return (await res.json()) as AuditReport`.
     // Shipping this route in that window would have broken every live prospect
-    // report and the PDF leave-behind with it, since `renderReportPdf`
-    // captures `reddoorla.com/audit/{token}/print` and that calls this same
-    // route server-side. And it would have broken SILENTLY: a cast does not
+    // report and its print page (`reddoorla.com/audit/{token}/print`), which
+    // calls this same route server-side. And it would have broken SILENTLY: a cast does not
     // throw on the wrapper, it just yields a report whose every field is
     // undefined — blank pages, no 500, nothing a nightly would catch.
     //
@@ -114,7 +115,7 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
     // actually SERVING — merged is not deployed, and the branch that serves a
     // report link is not the one most work lands on.
     const body =
-      `{"report":${row.result_json},` +
+      `{"report":${editor ? row.result_json : readerReportJson(row.result_json)},` +
       // `||`, not `??`, and deliberately: `??` passes an empty string straight
       // through, which would emit `"overrides":,` and take the whole REPORT
       // down with invalid JSON rather than just losing the overrides. `""` is
@@ -153,8 +154,9 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
     // scanners fetch links, so `opened_at` will sometimes say "opened" when
     // nobody read anything. That is a bigger threat to this field's honesty
     // than the fact that the header is trivially spoofable.
-    // A draft is only ever served to the editor, so it is never "opened".
-    if (state === "live" && req.headers.get("x-reddoor-edit-session") !== "1") {
+    // A draft is only ever served to the editor, so it is never "opened". A
+    // request with the edit bearer IS the editor, whatever else it sends.
+    if (state === "live" && !editor && req.headers.get("x-reddoor-edit-session") !== "1") {
       try {
         await touchProspectAuditOpened(db, token);
       } catch (err) {

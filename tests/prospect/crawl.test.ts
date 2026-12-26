@@ -2446,3 +2446,183 @@ describe("W3 review round 8 — empty query segments do not split a page (findin
     expect(considered).toBe(2);
   });
 });
+
+const urlset = (urls: string[]): string =>
+  `<urlset>${urls.map((u) => `<url><loc>${u}</loc></url>`).join("")}</urlset>`;
+
+describe("#2271 — the address the home page redirected from is the home page", () => {
+  it("reads /?lang=en once when / redirects to it and the sitemap lists /", async () => {
+    const routes: Record<string, Partial<FetchResponse>> = {
+      [HOME]: { body: NO_MENU_HOME, url: `${HOME}?lang=en` },
+      "https://acme.example/about": { body: NO_MENU_HOME },
+      "https://acme.example/sitemap.xml": {
+        body: urlset([HOME, "https://acme.example/about"]),
+      },
+    };
+    const result = await crawlSite(HOME, stubDeps(routes));
+    expect(result.pages.map((p) => p.url)).toEqual([
+      `${HOME}?lang=en`,
+      "https://acme.example/about",
+    ]);
+    expect(result.homeUrl).toBe(`${HOME}?lang=en`);
+    expect(result.selection?.pagesConsidered).toBe(2);
+  });
+
+  it("says the home page was not read when robots.txt disallows it", async () => {
+    const routes: Record<string, Partial<FetchResponse>> = {
+      [HOME]: { body: NO_MENU_HOME },
+      "https://acme.example/robots.txt": { body: "User-agent: *\nDisallow: /$" },
+      "https://acme.example/about": { body: NO_MENU_HOME },
+      "https://acme.example/sitemap.xml": { body: urlset([HOME, "https://acme.example/about"]) },
+    };
+    const result = await crawlSite(HOME, stubDeps(routes));
+    expect(result.pages.map((p) => p.url)).toEqual(["https://acme.example/about"]);
+    expect(result.homeUrl).toBeNull();
+  });
+});
+
+describe("#2271 — review round 1: the entry address", () => {
+  const ABOUT = "https://acme.example/about";
+  const SITEMAP = "https://acme.example/sitemap.xml";
+
+  it("keeps its own seat when it redirected to another path, or lost its path on the way", async () => {
+    const pagesOf = async (entry: string, landed: string, listed: string) =>
+      (
+        await crawlSite(
+          entry,
+          stubDeps({
+            [landed]: { body: NO_MENU_HOME },
+            [listed]: { body: NO_MENU_HOME },
+            [entry]: { body: NO_MENU_HOME, url: landed },
+            [new URL("/sitemap.xml", landed).toString()]: { body: urlset([listed]) },
+          }),
+        )
+      ).pages.map((p) => p.url);
+    // `/` is linked by its menu, and its canonical decides whether it is /en/.
+    expect(await pagesOf(HOME, `${HOME}en/`, HOME)).toEqual([`${HOME}en/`, HOME]);
+    const www = "https://www.acme.example/";
+    expect(await pagesOf(`${HOME}contact`, www, `${www}contact`)).toEqual([www, `${www}contact`]);
+  });
+
+  it("is the home page when only the address it redirected to is disallowed", async () => {
+    const asked: string[] = [];
+    const base = stubDeps({
+      [HOME]: { body: NO_MENU_HOME, url: `${HOME}?lang=en` },
+      "https://acme.example/robots.txt": { body: "User-agent: *\nDisallow: /*?" },
+      [ABOUT]: { body: NO_MENU_HOME },
+      [SITEMAP]: { body: urlset([HOME, ABOUT]) },
+    });
+    const result = await crawlSite(HOME, {
+      ...base,
+      fetchUrl: (url) => (asked.push(url), base.fetchUrl(url)),
+    });
+    expect(result.homeUrl).toBe(HOME);
+    expect(result.pages.map((p) => p.url)).toEqual([HOME, ABOUT]);
+    expect(asked.filter((u) => u === HOME)).toHaveLength(1);
+  });
+
+  it("does not take the bare home page's seat when its own keys were the difference", async () => {
+    const result = await crawlSite(
+      `${HOME}?ref=flyer`,
+      stubDeps({
+        [HOME]: { body: NO_MENU_HOME },
+        [`${HOME}?ref=flyer`]: { body: NO_MENU_HOME, url: `${HOME}?promo=flyer` },
+        [SITEMAP]: { body: urlset([HOME]) },
+      }),
+    );
+    expect(result.pages.map((p) => p.url)).toEqual([`${HOME}?promo=flyer`, HOME]);
+  });
+
+  it("is not the home page when it redirected to a disallowed page on another path", async () => {
+    const result = await crawlSite(
+      HOME,
+      stubDeps({
+        "https://acme.example/robots.txt": { body: "User-agent: *\nDisallow: /en/" },
+        [HOME]: { body: NO_MENU_HOME, url: `${HOME}en/` },
+        [SITEMAP]: { body: urlset([HOME]) },
+      }),
+    );
+    expect(result.homeUrl).toBeNull();
+  });
+
+  it("ranks a post late when its sitemap address carries a fragment", async () => {
+    const result = await crawlSite(HOME, {
+      ...stubDeps({
+        [HOME]: { body: NO_MENU_HOME },
+        [SITEMAP]: {
+          body: `<sitemapindex><sitemap><loc>https://acme.example/post-sitemap.xml</loc></sitemap><sitemap><loc>https://acme.example/page-sitemap.xml</loc></sitemap></sitemapindex>`,
+        },
+        "https://acme.example/post-sitemap.xml": {
+          body: urlset(["https://acme.example/my-post#content"]),
+        },
+        "https://acme.example/page-sitemap.xml": {
+          body: urlset(["https://acme.example/services"]),
+        },
+        "https://acme.example/my-post": { body: NO_MENU_HOME },
+        "https://acme.example/services": { body: NO_MENU_HOME },
+      }),
+      maxPages: 2,
+    });
+    expect(result.pages.map((p) => p.url)).toEqual([HOME, "https://acme.example/services"]);
+  });
+});
+
+describe("#2274 — spellings of one address", () => {
+  const ORIGIN = "https://acme.example";
+  const P = "https://acme.example/p";
+  const chosen = (...urls: string[]) => normalizeCandidates([HOME, ...urls], ORIGIN, 20, null);
+
+  it.each([
+    ["a trailing &", [`${P}?a=1&`, `${P}?a=1`], `${P}?a=1`],
+    ["a bare =", [`${P}?a=1&=`, `${P}?a=1`], `${P}?a=1`],
+    ["a bare ?", [`${P}?`, P], P],
+    ["only a bare =", [`${P}?=`, P], P],
+  ])("%s: one seat and one spelling, in either order", (_label, pair, fetched) => {
+    for (const order of [pair, [...pair].reverse()]) {
+      const r = chosen(...order);
+      expect(r.chosen).toEqual([HOME, fetched]);
+      expect(r.considered).toBe(2);
+    }
+  });
+
+  it("keeps a key with no name but a value: it was written to mean something", () => {
+    expect(chosen(`${P}?=x`, P).chosen).toEqual([HOME, P, `${P}?=x`]);
+  });
+
+  it("counts a listed address once whatever its fragment", async () => {
+    const routes: Record<string, Partial<FetchResponse>> = {
+      [HOME]: { body: NO_MENU_HOME },
+      "https://acme.example/sitemap.xml": {
+        body: urlset(["http://acme.example/x#a", "http://acme.example/x#b", `${ORIGIN}/x`]),
+      },
+    };
+    const result = await crawlSite(HOME, stubDeps(routes));
+    expect(result.sitemap.urlCount).toBe(1);
+    expect(result.sitemap.sample).toEqual([`${ORIGIN}/x`]);
+    expect(result.selection?.sitemapOffOrigin).toBe(1);
+  });
+
+  it("never requests the home page with the tracking keys it was pasted with", async () => {
+    const asked: string[] = [];
+    const base = stubDeps({ [HOME]: { body: NO_MENU_HOME } });
+    const result = await crawlSite(`${HOME}?utm_source=x&`, {
+      ...base,
+      fetchUrl: (url) => (asked.push(url), base.fetchUrl(url)),
+      renderPages: (urls) => (asked.push(...urls), base.renderPages(urls)),
+    });
+    expect(asked.filter((u) => u.includes("utm_"))).toEqual([]);
+    expect(asked.filter((u) => u === HOME)).toHaveLength(2); // one fetch, one render
+    expect(result.pages.map((p) => p.url)).toEqual([HOME]);
+  });
+
+  it("drops tracking keys the site's own redirect added, and does not fetch the page again", async () => {
+    const asked: string[] = [];
+    const base = stubDeps({ [HOME]: { body: NO_MENU_HOME, url: `${HOME}?lang=en&utm_source=r` } });
+    const result = await crawlSite(HOME, {
+      ...base,
+      fetchUrl: (url) => (asked.push(url), base.fetchUrl(url)),
+    });
+    expect(result.pages.map((p) => [p.url, p.status])).toEqual([[`${HOME}?lang=en`, 200]]);
+    expect(asked.filter((u) => u.startsWith(HOME) && !/\.(?:txt|xml)$/.test(u))).toEqual([HOME]);
+  });
+});

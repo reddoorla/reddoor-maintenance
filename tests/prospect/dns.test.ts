@@ -586,4 +586,67 @@ describe("W4 review round 2: who forged mail is reported to", () => {
       "reported to you",
     );
   });
+
+  it("counts ruf= as a report address, and an empty tag as none (#2267)", () => {
+    expect(dmarc("v=DMARC1; p=none; ruf=mailto:d@acme.example")?.evidence).toContain(
+      "reported to you",
+    );
+    for (const empty of ["v=DMARC1; p=none; rua=", "v=DMARC1; p=none; rua= ; ruf=;"]) {
+      expect(dmarc(empty)?.evidence, empty).toContain("no report address is set");
+    }
+  });
+
+  it("does not pass a quarantine policy applied to 0% of mail (#2267)", () => {
+    const c = dmarc("v=DMARC1; p=quarantine; pct=0");
+    expect(c?.status).toBe("fail");
+    expect(c?.evidence).toContain("applied to none of your mail (p=quarantine; pct=0)");
+    expect(dmarcState("v=DMARC1; p=quarantine; pct=5")).toBe("enforcing");
+    // RFC 7489 6.6.4: what pct leaves out of reject is quarantined.
+    expect(dmarcState("v=DMARC1; p=reject; pct=0")).toBe("enforcing");
+  });
+});
+
+describe("a null MX takes no mail (RFC 7505, #1960)", () => {
+  it.each(["", "."])(
+    "exchange %j is no mail server, on the site's domain and a contact's",
+    async (exchange) => {
+      const r = await lookupDns(
+        "https://acme.com",
+        ["hello@other.example"],
+        deps({ resolveMx: async () => [{ exchange, priority: 0 }] }),
+      );
+      expect(r.mx).toEqual([]);
+      expect(r.contactMx).toEqual({ domain: "other.example", hasMx: false });
+      const status = (key: string) => dnsChecks(r).find((c) => c.key === key)?.status;
+      expect(status("dns-mx")).toBe("fail");
+      expect(dnsChecks(r).find((c) => c.key === "dns-mx")?.evidence).toBe(
+        "no MX record on acme.com names a mail server",
+      );
+      expect(status("dns-contact-mx")).toBe("fail");
+    },
+  );
+});
+
+describe("dohDnsBackend — TXT answers in zone-file form (#1961)", () => {
+  const txt = (data: string) =>
+    dohDnsBackend(
+      async () =>
+        ({ ok: true, json: async () => ({ Status: 0, Answer: [{ type: 16, data }] }) }) as Response,
+    ).resolveTxt("x.example");
+
+  it.each([
+    ["an escaped quote", String.raw`"say \"hi\""`, 'say "hi"'],
+    ["a decimal escape", String.raw`"v=DMARC1\059 p=reject"`, "v=DMARC1; p=reject"],
+    ["a two-byte character", String.raw`"caf\195\169"`, "café"],
+    ["an escaped backslash", String.raw`"a\\b"`, String.raw`a\b`],
+    ["an escaped quote at a chunk's end", String.raw`"a\"" "b"`, 'a"b'],
+  ])("decodes %s", async (_label, data, text) => {
+    expect(await txt(data)).toEqual([[text]]);
+  });
+
+  it("leaves Google's already decoded text alone", async () => {
+    for (const data of [String.raw`v=spf1 a\059b -all`, 'k="" v']) {
+      expect(await txt(data)).toEqual([[data]]);
+    }
+  });
 });

@@ -495,10 +495,47 @@ const OUTCOME_CONTEXT =
  *
  * Tested against the WINDOW the amount was found in rather than the whole
  * sentence, so a rate card that happens to end with a cancellation note still
- * scores the rates.
+ * scores the rates. An amount its own words state as a price (`statedPrice`) is
+ * not cancelled by a penalty beside it (#2277).
  */
 const PENALTY_CONTEXT =
   /\b(?:cancellation|no[- ]shows?|missed (?:appointments?|visits?)|late (?:fees?|payments?|cancellations?)|reschedul(?:e|ing)|returned (?:check|cheque)|bounced|overdue|penalt(?:y|ies)|interest charge|restocking|fined|a fine of)\b/i;
+
+/** Where the words that lead up to an amount begin: at the last of these, or at
+ *  the amount before it. */
+const LEAD_BREAK = /[,;–—]|\b(?:but|while)\b/gi;
+/** "haircuts from", "exams start at": what is sold, right before the words. */
+const STATED =
+  /\w\s+(?:from|(?:start|begin)(?:s|ing|ning)? (?:at|from)|as (?:low|little) as)\s*$/is;
+/** Words that say the amount is a charge, not what something is sold for, or
+ *  that point back at one ("cancellation fees, which start at $50"). */
+const CHARGE =
+  /\b(?:fees?|fine[sd]?|(?:sur)?charg\w*|debited|minimums?|billed|penalt\w*|cancel\w*|no[- ]?shows?|missed|late|resched\w*|overdue|returned|bounced|forfeit\w*|restocking|interest|deposits?|damages|restitution|assessments?|bill|pay|collect|rates?|prices?|amounts?|costs?|which|these|those|they|it)\b/i;
+
+/** "Haircuts from $45": the words leading up to the amount state a price, and
+ *  none of them is a charge. A penalty elsewhere in the sentence is then about
+ *  some other amount, or none ("…, and we waive the cancellation fee"). */
+function statedPrice(lead: string): boolean {
+  return STATED.test(lead) && !CHARGE.test(lead);
+}
+
+/** A sentence about breaking a rule. Only after one of these words is "fines
+ *  ranging from $5,000" or "no less than $1,000" a penalty (#2276): on its own
+ *  "fines" is also herbs, a creek and crushed stone, each with a real price after
+ *  it (#2273's review rounds 3 to 6). */
+const OFFENCE =
+  /\b(?:violat(?:e|es|ed|ing|ions?|ors?)|penalt(?:y|ies)|misdemeanou?rs?|felon(?:y|ies)|unlawful|convict(?:ed|ions?)|statutes?)\b/i;
+const LEGAL_SUM =
+  /\b(?:fines?\s+(?:(?:of|ranging|range|starting|start|from|at|up|to|between|not|no|less|more|than|exceeding|over|as|high|can|may|be|reach|[$£€]\s?[\d,.]+)\s+)*|not?\s+(?:less|more)\s+than\s+)$/i;
+
+type Span = { start: number; end: number };
+
+function spansOf(re: RegExp, text: string): Span[] {
+  return [...text.matchAll(new RegExp(re.source, "gi"))].map((m) => ({
+    start: m.index,
+    end: m.index + m[0].length,
+  }));
+}
 
 function priceSignal(text: string): string | null {
   let offset = 0;
@@ -507,19 +544,43 @@ function priceSignal(text: string): string | null {
     offset += sentence.length + 1;
     if (OUTCOME_CONTEXT.test(sentence)) continue;
 
-    const words = new RegExp(PRICE_WORDS.source, "gi");
-    for (let m = words.exec(sentence); m !== null; m = words.exec(sentence)) {
-      const from = Math.max(0, m.index - PRICE_WINDOW);
-      const window = sentence.slice(from, m.index + m[0].length + PRICE_WINDOW);
-      const money = MONEY.exec(window);
-      if (!money || money.index === undefined) continue;
-      if (PENALTY_CONTEXT.test(window)) continue;
+    const words = spansOf(PRICE_WORDS, sentence);
+    if (words.length === 0) continue;
+    const offence = OFFENCE.exec(sentence)?.index ?? Infinity;
+    let firstWord = 0;
+    let previousEnd = 0;
+    for (const m of spansOf(MONEY, sentence)) {
+      const before = sentence.slice(Math.max(previousEnd, m.start - PRICE_WINDOW), m.start);
+      const lead = before.split(LEAD_BREAK).at(-1)!;
+      previousEnd = m.end;
+      while (firstWord < words.length && words[firstWord]!.end + PRICE_WINDOW < m.end) firstWord++;
+
+      if (
+        offence < m.start &&
+        LEGAL_SUM.test(sentence.slice(Math.max(0, m.start - PRICE_WINDOW), m.start))
+      )
+        continue;
+      const stated = statedPrice(lead);
+
+      // Every price word with this amount in its window; one whose window holds
+      // no penalty is enough.
+      let price = false;
+      for (let i = firstWord; !price && i < words.length; i++) {
+        const w = words[i]!;
+        if (w.start - PRICE_WINDOW > m.start) break;
+        price =
+          stated ||
+          !PENALTY_CONTEXT.test(
+            sentence.slice(Math.max(0, w.start - PRICE_WINDOW), w.end + PRICE_WINDOW),
+          );
+      }
+      if (!price) continue;
       // Centre the receipt on the AMOUNT, not on the word that led us to it. The
       // client reads this quote as the proof, and a quote containing "packages"
       // but no number does not look like evidence of a price. Quoted from the
       // full text so the sentence split does not clip the receipt.
-      const at = base + from + money.index;
-      const quoted = text.slice(Math.max(0, at - 70), at + money[0].length + 70);
+      const at = base + m.start;
+      const quoted = text.slice(Math.max(0, at - 70), base + m.end + 70);
       return `…${quoted.replace(/\s+/g, " ").trim()}…`;
     }
   }
@@ -558,6 +619,9 @@ function contactPageUnread(crawl: CrawlResult): string | null {
   // Only the links a visitor is shown first, which are the home page's own (its
   // menu included). A link deep in a post is not what the site asks us to read,
   // and counting it made "unread" a claim about the whole site.
+  // Page one is the home page whenever the home page was read. When robots.txt
+  // disallows it, page one still carries the site's menu, and reading no links at
+  // all would call the form missing while a contact page went unread (#2271).
   const home = crawl.pages[0];
   const anchors = home ? (extractOf(home)?.anchors ?? []) : [];
   for (const a of anchors) {

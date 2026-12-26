@@ -60,7 +60,12 @@ import { runProspectAudit, type PipelineDeps } from "../src/prospect/pipeline.js
 import type { CrawlDeps, FetchResponse } from "../src/prospect/crawl.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const html = readFileSync(resolve(here, "../tests/fixtures/prospect/rich.html"), "utf-8");
+/** The fixture page plus one founding year: a contradiction stands only on two
+ *  values that can be compared, and nothing else on the page is one. */
+const html = readFileSync(resolve(here, "../tests/fixtures/prospect/rich.html"), "utf-8").replace(
+  "</main>",
+  "<p>Acme Roofing was founded in 1998.</p></main>",
+);
 
 const HOME = "https://acme.example/";
 const BUSINESS = "Acme Roofing";
@@ -139,6 +144,10 @@ const analyzeOutput = {
   },
 };
 
+/** What the mocked engine says about Acme. Every engine quote below is in it. */
+const ACME_ANSWER =
+  "Acme Roofing responds within five business days and works on residential roofs. Acme Roofing is rated five stars for responding within five business days. Acme Roofing was founded in 1987. Treasure Valley Roofing has served Boise since 1994.";
+
 const deps: PipelineDeps = {
   crawl,
   analyze: { run: async () => analyzeOutput },
@@ -148,12 +157,11 @@ const deps: PipelineDeps = {
       ask: async (query: string) => ({
         answer:
           query.toLowerCase().includes("acme") || query.toLowerCase().includes("who is")
-            ? "Acme Roofing responds within five business days and works on residential roofs. Acme Roofing is rated five stars for responding within five business days."
+            ? ACME_ANSWER
             : "Treasure Valley Roofing and Boise Commercial Roofing are the usual names here.",
         // The producer keeps `answer` as the branded `fullAnswer` (probes.ts), so the
         // accuracy quotes are read from it.
-        fullAnswer:
-          "Acme Roofing responds within five business days and works on residential roofs. Acme Roofing is rated five stars for responding within five business days.",
+        fullAnswer: ACME_ANSWER,
         citedDomains: ["yelp.com", "acme.example"],
       }),
     },
@@ -197,12 +205,16 @@ const deps: PipelineDeps = {
   accuracy: {
     run: async () => ({
       assertions: [
-        // R4 fix 9: the quotes are real. The site quote is in rich.html, and each engine
-        // quote is in the mocked fullAnswer. What the mock now produces (R6 §1 and §2):
-        // no row is contradicted. The first is unverified on topic other, "five business
-        // days" against "two business days" is unitless and cannot be compared, so both
-        // values are kept. The second is unverified on ratings_reviews (read off its text),
-        // with no values kept, because on a withheld topic an uncomparable pair keeps none.
+        // R4 fix 9: the quotes are real. The site quotes are in `html`, and each engine
+        // quote is in ACME_ANSWER. What each row comes out as (`rowsMissed` below checks):
+        // 1. unverified on topic other: "five business days" against "two business days" is
+        //    unitless and cannot be compared, so both values are kept (R6 §1 and §2).
+        // 2. unverified on ratings_reviews, read off its text, with no values kept, because
+        //    on a withheld topic an uncomparable pair keeps none.
+        // 3. contradicted: two years, each in its own quote, that differ (#2268).
+        // 4. unverified: the mock asks for "absent", but we read 3 pages and not the
+        //    whole site, so nothing can be called absent. Row 5 is demoted the same way.
+        // 5. a statement about another business, with its name (#2268).
         {
           claim: "Acme Roofing responds within five business days.",
           engineQuote: "responds within five business days",
@@ -232,11 +244,35 @@ const deps: PipelineDeps = {
           },
         },
         {
+          claim: "Acme Roofing was founded in 1987.",
+          engineQuote: "Acme Roofing was founded in 1987",
+          verdict: "contradicted" as const,
+          siteQuote: "Acme Roofing was founded in 1998",
+          searchTerms: ["founded"],
+          subject: "prospect" as const,
+          topic: "other" as const,
+          contradiction: {
+            attribute: "founding year",
+            engineValue: "1987",
+            siteValue: "1998",
+          },
+        },
+        {
           claim: "Acme Roofing works on residential roofs",
           engineQuote: "works on residential roofs",
           verdict: "absent" as const,
           siteQuote: null,
           searchTerms: ["residential"],
+        },
+        {
+          claim: "Treasure Valley Roofing has served Boise since 1994.",
+          engineQuote: "Treasure Valley Roofing has served Boise since 1994",
+          verdict: "absent" as const,
+          siteQuote: null,
+          searchTerms: ["1994"],
+          subject: "other" as const,
+          otherName: "Treasure Valley Roofing",
+          topic: "other" as const,
         },
       ],
     }),
@@ -464,6 +500,19 @@ function unexpected(result: Json, expectFailed: string[]): string[] {
   ];
 }
 
+/** The kinds of statement the website has a branch for, that no row came out as.
+ *  Rows are named by what the pipeline made of them, never by what the mock asked
+ *  for: a "contradicted" the quote checks demote is the gap #2268 found. */
+function rowsMissed(result: Json): string[] {
+  const rows = (at(result, "accuracy.data.assertions") ?? []) as Json[];
+  const kinds: [string, (r: Json) => boolean][] = [
+    ["a contradicted statement", (r) => r.verdict === "contradicted" && r.contradiction !== null],
+    ["a statement about another business", (r) => r.subject === "other" && Boolean(r.otherName)],
+    ["a statement on a withheld topic", (r) => r.topic === "ratings_reviews"],
+  ];
+  return kinds.filter(([, is]) => !rows.some(is)).map(([name]) => `accuracy: no row is ${name}`);
+}
+
 function report(label: string, problems: string[]): void {
   if (problems.length === 0) return;
   // Loud and on stderr: a stage that failed here is a stage the fixture cannot
@@ -483,7 +532,7 @@ const write = (name: string, payload: Json): void => {
 };
 
 const result = await run(deps);
-report("the five shapes", unexpected(result, []));
+report("the five shapes", [...unexpected(result, []), ...rowsMissed(result)]);
 
 mkdirSync(outDir, { recursive: true });
 for (const shape of SHAPES) write(shape, reduceTo(result, shape));

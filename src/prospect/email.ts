@@ -2,7 +2,6 @@ import { escapeHtml, safeUrl } from "../util/html.js";
 import { hostnameOf } from "../util/url.js";
 import { defaultResendClient, type ResendClient } from "../reports/send/resend.js";
 import type { ProspectAuditResult } from "./types.js";
-import { filenameSlug } from "../util/slug.js";
 import { formatIsoDate } from "../util/date.js";
 
 /**
@@ -138,7 +137,7 @@ function linkHtml(link: string | null, partial: boolean): string {
 
 /** This sheet is for us, and it says so. It carries the real reasons a stage did
  *  not run — useful internally, wrong in front of a prospect — so it has to be
- *  obvious that the shareable artefact is the attachment and the link, not this
+ *  obvious that the shareable artefact is the link, not this
  *  body. Without the label, the natural thing to do with a useful email is
  *  forward it. */
 const INTERNAL_NOTE = `<p style="margin:24px 0 0;padding:12px 14px;background:#f4f2ef;border-left:3px solid #d71920;color:#57544f;font-size:14px;">
@@ -219,15 +218,6 @@ export type SendAuditEmailOptions = {
    * entire pipeline rerun, which mints genuinely new content anyway.
    */
   auditId?: string | null;
-  /**
-   * The print-designed PDF leave-behind, when one was rendered.
-   *
-   * Optional on purpose: rendering it needs a live page and a headless browser,
-   * and neither is worth losing a delivered report over. Absent, the email goes
-   * exactly as it did before — the HTML sheet and the link — and the caller has
-   * already recorded a warning saying why.
-   */
-  pdf?: Buffer | null;
   /** W1. A partial run: the sheet says "do not send". */
   partial?: boolean;
   /** Defaults to `defaultResendClient()`. */
@@ -238,9 +228,7 @@ export type SendAuditEmailResult =
   { sent: true; messageId: string; recipients: string[] } | { sent: false; reason: string };
 
 /**
- * Send the audit sheet with the full rendered report attached as an `.html`
- * file (base64), so the sheet survives independently of the link and of
- * Turso. Empty `recipients` is a legitimate, non-exceptional outcome (no
+ * Send the audit sheet, with the link to the report. Empty `recipients` is a legitimate, non-exceptional outcome (no
  * `PROSPECT_AUDIT_RECIPIENTS` configured) — returns `{sent:false}` rather
  * than throwing, so a caller can report it as a warning; a genuine send
  * failure (a throwing `client.send`) still propagates as a real exception.
@@ -265,18 +253,9 @@ export async function sendAuditEmail(
     to: opts.recipients,
     subject: built.subject,
     html: built.html,
-    // The print sheet, when one was rendered, and nothing else. The old HTML
-    // attachment was a second rendering of the report that drifted from the
-    // page; the report is the link.
-    attachments: opts.pdf
-      ? [
-          {
-            filename: `prospect-audit-${filenameSlug(hostnameOf(result.url))}.pdf`,
-            content: opts.pdf.toString("base64"),
-            contentType: "application/pdf",
-          },
-        ]
-      : [],
+    // Nothing is attached: the report is the link. An approved report is saved as
+    // a PDF from its print page, in the browser (#2259).
+    attachments: [],
     idempotencyKey,
   });
 

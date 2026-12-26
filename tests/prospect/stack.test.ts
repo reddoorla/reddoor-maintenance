@@ -249,3 +249,13 @@ describe("W4 review round 2: a stock Apache header", () => {
     expect(hosting?.evidence).toBe("server: Apache (Ubuntu) OpenSSL");
   });
 });
+
+describe("a server header whose version has no slash (#2267)", () => {
+  it.each([
+    ["nginx 1.20.1", "server: nginx"],
+    ["Apache/2.2.15 (CentOS 6.10)", "server: Apache (CentOS)"],
+  ])("%s is stored as %s", (server, evidence) => {
+    const hosting = readStack(site({}, { server })).items.find((i) => i.layer === "hosting");
+    expect(hosting?.evidence).toBe(evidence);
+  });
+});
