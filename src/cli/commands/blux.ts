@@ -23,6 +23,7 @@ import type { SitePresentation } from "../../blux/emit/presentation.js";
 import { richText, assetRef } from "../../blux/emit/plan.js";
 import type { MigrationPlan, PlanAsset, PlanDocument } from "../../blux/emit/plan.js";
 import { frozenPageCustomType, FROZEN_PAGE_TYPE } from "../../blux/freeze/frozen-page-type.js";
+import { decodeSlotText } from "../../blux/freeze/decode-slot-text.js";
 import type { FrozenManifest } from "../../blux/freeze/types.js";
 import type { Diagnostic } from "../../blux/ir.js";
 
@@ -820,11 +821,18 @@ export async function runBluxCommand(
     const imgs = result.manifest.slots.filter((s) => s.kind === "image").length;
     const txts = result.manifest.slots.filter((s) => s.kind === "text").length;
     const map = result.mapConfig ? `, map (${result.mapConfig.layers.length} layers)` : "";
+    const entities = result.manifest.slots.filter(
+      (s) => s.kind === "text" && decodeSlotText(s.text ?? "") !== s.text,
+    ).length;
+    const note = entities
+      ? `\nnote: ${entities} text slot${entities === 1 ? "" : "s"} hold HTML entities; ` +
+        `decode each with decodeSlotText(text) before a seed writes it to Prismic`
+      : "";
     return {
       output:
         `froze ${site}: ${imgs} image slots, ${txts} text slots, ` +
         `${result.manifest.fontLinks.length} font links${map} → ` +
-        `${paths.template}, ${paths.manifest}${favicon}`,
+        `${paths.template}, ${paths.manifest}${favicon}${note}`,
       code: 0,
     };
   }

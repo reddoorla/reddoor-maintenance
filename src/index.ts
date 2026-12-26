@@ -110,3 +110,5 @@ export type { GenerateInput, GeneratedHeaderImage } from "./reports/header-image
 // "Mirrors src/reports/header-image/geometry.ts", which is the same duplication
 // that caused the bug. Export them instead so there is exactly one definition.
 export { SCREEN, CANVAS } from "./reports/header-image/geometry.js";
+
+export { decodeSlotText } from "./blux/freeze/decode-slot-text.js";
