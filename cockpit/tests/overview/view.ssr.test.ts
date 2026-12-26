@@ -1311,11 +1311,7 @@ describe("review round 2", () => {
       n.counts.run!.startedAt = startedAt;
       const v = overviewFromSnapshot(snapshot({ nights: [n] }), NOW);
       expect(v.nightly.steps.find((s) => s.label.includes("Backup"))!.lastFinished).toBe(
-<<<<<<< HEAD
         "on the night of Oct 26",
-=======
-        "on the night of Oct 26 (ran to the end)",
->>>>>>> origin/main
       );
     },
   );

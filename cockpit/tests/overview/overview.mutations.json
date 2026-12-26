@@ -865,13 +865,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-<<<<<<< HEAD
         "find": "isTime(lastRun.counts.run?.startedAt)",
         "replace": "lastRun.counts.run?.startedAt"
-=======
-        "find": "isTime(lastRun.counts.run?.startedAt) ?",
-        "replace": "lastRun.counts.run?.startedAt ?"
->>>>>>> origin/main
       }
     ],
     "test": "cockpit/tests/overview/view.ssr.test.ts",
