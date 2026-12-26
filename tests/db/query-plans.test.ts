@@ -862,7 +862,13 @@ function scenarios(state: { createdId: string; reservedId: string }): Scenario[]
       // ~50–90 KB of HTML each.
       name: "storeRenderedHtml (on-demand preview refresh)",
       covers: ["storeRenderedHtml"],
-      run: (db) => fleetState.storeRenderedHtml(db, "recA", "<html>x</html>"),
+      run: (db) =>
+        fleetState.storeRenderedHtml(db, "recA", "<html>x</html>", null, { dueOn: "2026-09-02" }),
+    },
+    {
+      name: "stampReportSent (the send batch's sent stamp)",
+      covers: ["stampReportSent"],
+      run: (db) => fleetState.stampReportSent(db, "recA", "2026-09-02T16:07:00.000Z", "msg_1"),
     },
     {
       name: "storeChecklistEvidence (preview refresh re-checks an unsent draft)",
