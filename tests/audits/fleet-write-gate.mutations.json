@@ -79,12 +79,12 @@
   },
   {
     "id": "1649-raw-empty",
-    "why": "The empty-write verdict reads the raw results",
+    "why": "A not-applicable site is filed as kept",
     "edits": [
       {
         "file": "src/audits/write-audits.ts",
-        "find": "const ranEmpty = plan.results.filter((r) => PERSISTED_AUDITS.has(r.audit) && r.notApplicable !== true)",
-        "replace": "const ranEmpty = plan.results.filter((r) => PERSISTED_AUDITS.has(r.audit))"
+        "find": "  const ranEmpty = plan.results.filter(\n    (r) => PERSISTED_AUDITS.has(r.audit) && r.notApplicable !== true,\n  );",
+        "replace": "  const ranEmpty = plan.results.filter(\n    (r) => PERSISTED_AUDITS.has(r.audit),\n  );"
       }
     ],
     "test": "tests/audits/fleet-write-gate.test.ts",
