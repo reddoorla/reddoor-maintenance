@@ -211,7 +211,8 @@ export async function listPages(
       )
     ).flat();
   if (urls.length > 0) return { pages: pagesOf(urls), source: "sitemap", problems };
-  const links = parseHtmlLinks(await text(home), home);
+  // Paths, so a doubled slash is a slip and not another host.
+  const links = parseHtmlLinks(await text(home), home).map((l) => l.replace(/^\/+/, "/"));
   return { pages: pagesOf(links), source: "links", problems };
 }
 
@@ -226,7 +227,7 @@ export function inspectPage() {
   // Clipped on either, it cannot be scrolled to: a marquee, or a full-bleed slider.
   // Not on a phone that has widened its window: there a finger still pans to it.
   const clipped =
-    window.innerWidth <= root.clientWidth + 20 && // a scrollbar's width
+    window.innerWidth <= root.clientWidth &&
     [root, document.body].some((el) => /hidden|clip/.test(getComputedStyle(el).overflowX));
   const pixel = (i: HTMLImageElement) =>
     [i.getAttribute("width"), i.getAttribute("height")].some((n) => n === "0" || n === "1") ||
@@ -383,7 +384,8 @@ async function readPage(context: BrowserContext, url: string, o: PageOptions): P
   let wrote = false;
   page.on("request", (r) => (wrote ||= isWrite(r, o.site)));
   page.on("pageerror", (e) => {
-    // One that does not name the site's own script may be another company's.
+    // One that does not name the site's own script may be another company's. The
+    // site's own file that does not parse names nothing either, and is a look too.
     const ours = e.stack?.match(/https?:\/\/[^\s)]+/g)?.some((at) => sameSite(at, o.site));
     add(ours ? "broken" : "look", "script-error", e.message.split("\n")[0] ?? "");
   });
@@ -406,15 +408,23 @@ async function readPage(context: BrowserContext, url: string, o: PageOptions): P
     const why = r.failure()?.errorText ?? "failed";
     if (/ERR_ABORTED/.test(why)) return; // the page dropped it itself
     if (r.isNavigationRequest() && r.frame() === page.mainFrame()) return;
+    // One the page or its host forbids: the page itself shows whether a visitor sees that.
+    if (/^csp|BLOCKED_BY_RESPONSE/.test(why) && r.resourceType() !== "document") return;
     if (counts(r.resourceType(), r.url())) failures.set(r.url(), `${why} ${r.resourceType()}`);
   });
 
   // No answer, or a server error, gets a second try before it is a finding: on
   // 2026-11-25 two pages timed out and loaded in about 1.2s the next time.
   const go = () => page.goto(url, { waitUntil: "commit", timeout: TIMEOUT });
+  const parsed = () => page.waitForLoadState("domcontentloaded", { timeout: TIMEOUT });
   const nothing = () => ({ findings, failures: new Map(), forms: [], links: [], loadedImages });
   let download = false;
-  let response = await go().catch((e: Error) => {
+  const first = async () => {
+    const r = await go();
+    await parsed();
+    return r;
+  };
+  let response = await first().catch((e: Error) => {
     download = e.message.includes("Download is starting");
     return null;
   });
@@ -434,7 +444,7 @@ async function readPage(context: BrowserContext, url: string, o: PageOptions): P
   // An error page says nothing more about the site.
   if (response && response.status() >= 400) add("broken", "page", `answers ${response.status()}`);
   if (response === null || response.status() >= 400) return nothing();
-  await page.waitForLoadState("domcontentloaded", { timeout: TIMEOUT });
+  await parsed();
   await page.waitForLoadState("load", { timeout: 20_000 }).catch(() => {});
   await o.after?.(page);
   await page.waitForTimeout(o.settle ?? 1000);
@@ -483,9 +493,9 @@ async function readPage(context: BrowserContext, url: string, o: PageOptions): P
  * fails there too. In a cloud container Chromium's `%2B` reaches the origin as a
  * literal `+`, so good images answer 403 to it and 200 to Node; without this
  * three healthy sites read as broken. It also drops an answer that failed once.
- * A plain request sees less than a browser: what
- * the page or the other host forbids it to show, and a picture's address that answers
- * with a web page, are broken however well they answer.
+ * A plain request sees less than a browser: a
+ * frame its host refuses to show, and a picture's address that answers with a web page,
+ * are broken however well they answer.
  */
 export async function confirmFailures(
   fetchFn: Fetch,
@@ -496,7 +506,7 @@ export async function confirmFailures(
   await pool([...failures], AT_ONCE, async ([url, why]) => {
     const { status, type } = await plainAnswer(fetchFn, url);
     const wrong =
-      /BLOCKED_BY_RESPONSE|^csp/.test(why) ||
+      /BLOCKED_BY_RESPONSE document/.test(why) ||
       (/ (?:image|media)$/.test(why) && /^(?:text\/|application\/json)/.test(type));
     if (isOk(status) && !wrong)
       cleared.push(`${url} (${why} in the browser, ${status} to a plain request)`);

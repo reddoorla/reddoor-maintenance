@@ -81,7 +81,7 @@ jobs:
           # result, not a failure of the run.
           [ "$status" -eq 3 ] || exit "$status"
 
-      # Its own step, so a run that was stopped still says what it had found.
+      # Its own step, so a run that ran out of time still says what it had found.
       - name: Write the summary
         if: ${{ !cancelled() }}
         run: |
