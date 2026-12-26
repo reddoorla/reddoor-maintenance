@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "src/reports/search/client.ts",
-        "find": "indexing: { state: \"unknown\", detail }, refused: e",
-        "replace": "indexing: { state: \"indexed\", detail }, refused: e"
+        "find": "return { indexing: { state: \"unknown\", detail: `${detail}",
+        "replace": "return { indexing: { state: \"indexed\", detail: `${detail}"
       }
     ],
     "test": "tests/reports/search/client.test.ts",
@@ -161,8 +161,8 @@
     "edits": [
       {
         "file": "src/reports/search/client.ts",
-        "find": "...(isAuthShapedError(e) ? { refused: e } : {})",
-        "replace": "refused: e"
+        "find": "    if (!isAuthShapedError(e)) return { indexing: { state: \"unknown\", detail } };\n",
+        "replace": ""
       }
     ],
     "test": "tests/reports/search/client.test.ts",
