@@ -9,25 +9,23 @@
  * in `tests/smoke/measure.test.ts` that turns red when the fix is reverted.
  *
  * Two assertions use it: the page is no wider than the screen
- * (`scrollWidth <= clientWidth`), and no text a visitor can see straddles the
- * right edge (`cut` is empty). Measure in a plain desktop context at the device
+ * (`scrollWidth <= clientWidth`), and no text a visitor can see straddles
+ * either edge (`cut` is empty). Measure in a plain desktop context at the device
  * width: Chromium's mobile emulation zooms the page out to fit and hides the
  * overflow.
  *
- * Only text that straddles the edge counts: text wholly past it is a closed
+ * Only text that straddles an edge counts: text wholly past it is a closed
  * menu or a carousel slide parked off-screen, not a cut. Text the browser does
- * not paint (hidden, or opacity 0), text inside an inert subtree (a carousel's
- * peeking slide), and a line the ancestors that clip it leave nothing of (the
- * sr-only pattern, a slider's parked slides) are skipped. A box the visitor can
- * scroll (overflow auto or scroll) hides nothing they can scroll to. A line a
- * box cuts inside the screen still counts when the line runs past the edge:
- * the visitor sees it cut mid-word.
+ * not paint (hidden, or opacity 0), text in an inert box that itself crosses an
+ * edge (a carousel's peeking slide), and a line the ancestors that clip it
+ * leave nothing of (the sr-only pattern, a slider's parked slides) are skipped.
+ * A box the visitor can scroll (overflow auto or scroll) hides nothing they can
+ * scroll to, so its text is cut only where the box itself crosses the edge. A
+ * line a box cuts inside the screen still counts when the line runs past the
+ * edge: the visitor sees it cut mid-word.
  *
- * Not handled (#1892): closed shadow roots, `overflow-clip-margin`, text cut
- * at the left edge, and a scroll container whose own content straddles the
- * edge (a wide table in an `overflow-x: auto` wrapper is reported cut). The
- * inert skip is broad: a parked slide that is the only thing straddling the
- * edge, or on-screen content marked inert, is skipped too.
+ * Closed shadow roots are read in Chromium only, through its debugging
+ * protocol (`shareClosedRoots`); in another browser their text goes unseen.
  */
 
 export type OverflowMeasure = {
@@ -35,13 +33,15 @@ export type OverflowMeasure = {
   scrollWidth: number;
   /** `document.documentElement.clientWidth`: the screen's width. */
   clientWidth: number;
-  /** One `<tag> "first 60 characters"` entry per text node cut at the right edge. */
+  /** One `<tag> "first 60 characters"` entry per text node cut at the left or right edge. */
   cut: string[];
 };
 
 /** What `measure` needs of a Playwright `Page`, so this module imports nothing. */
 export type EvaluatingPage = {
   evaluate<R>(fn: () => R | Promise<R>): Promise<R>;
+  /** The page's browser context, for the closed shadow roots; without it they go unseen. */
+  context?(): unknown;
 };
 
 /**
@@ -52,6 +52,21 @@ export type EvaluatingPage = {
 export function measureInPage(): OverflowMeasure {
   const vw = document.documentElement.clientWidth;
   const cut: string[] = [];
+  // The closed shadow roots by host, which page script cannot reach on its own: left here by
+  // `shareClosedRoots`, and taken away again so the page never sees them.
+  const key = Symbol.for("reddoor.closedRoots");
+  const shared = window as unknown as Record<symbol, Map<Element, ShadowRoot> | undefined>;
+  const closedRoots = shared[key];
+  delete shared[key];
+  // `assignedSlot` is null for a node in a closed root's slot, so those are asked by slot.
+  const closedSlots = new Map<Node, HTMLSlotElement>();
+  for (const root of closedRoots?.values() ?? []) {
+    for (const slot of root.querySelectorAll("slot")) {
+      for (const n of slot.assignedNodes()) closedSlots.set(n, slot);
+    }
+  }
+  const slotOf = (n: Element | Text): HTMLSlotElement | null =>
+    n.assignedSlot ?? closedSlots.get(n) ?? null;
   // Whether a box forms a containing block for absolute and fixed
   // descendants other than by `position`: a transform in any of its forms,
   // filter or backdrop-filter, preserve-3d, paint/layout containment
@@ -69,12 +84,9 @@ export function measureInPage(): OverflowMeasure {
     /paint|layout|strict|content/.test(cs.contain) ||
     /transform|translate|rotate|scale|perspective|filter/.test(cs.willChange);
   // The next box up in the flat tree: a slotted node climbs into its slot, and
-  // a shadow tree's top climbs out to its host. (A closed shadow root hides
-  // its slots from page script, so its clips are not seen.)
+  // a shadow tree's top climbs out to its host.
   const up = (a: Element): Element | null =>
-    a.assignedSlot ??
-    a.parentElement ??
-    (a.parentNode instanceof ShadowRoot ? a.parentNode.host : null);
+    slotOf(a) ?? a.parentElement ?? (a.parentNode instanceof ShadowRoot ? a.parentNode.host : null);
   // A plain inline box: inline, inline list-item, and ruby and its parts.
   // Overflow, containment and text-overflow do not apply to one, and of the
   // properties that make a containing block for fixed descendants only filter
@@ -160,8 +172,16 @@ export function measureInPage(): OverflowMeasure {
   // The rect a clip-path inset() leaves of a box, or null for any other
   // shape, which leaves the line as it is. A negative inset reaches past the
   // box (`inset(0 -100vmax)`), as it does on screen. `round` is ignored, since
-  // rounded corners only take more away.
+  // rounded corners only take more away. Kept per box, like `turned`: each
+  // resolve costs a layout pass, and every line asks each of its ancestors
+  // (#1937).
+  const insetOf = new Map<Element, number[] | null>();
   const insetRect = (a: Element, cs: CSSStyleDeclaration, b: DOMRect): number[] | null => {
+    let r = insetOf.get(a);
+    if (r === undefined) insetOf.set(a, (r = resolveInset(a, cs, b)));
+    return r;
+  };
+  const resolveInset = (a: Element, cs: CSSStyleDeclaration, b: DOMRect): number[] | null => {
     const m = /^inset\((.*)\)\s*([a-z-]*)$/.exec(cs.clipPath);
     if (!m) return null;
     const args: string[] = [];
@@ -251,7 +271,25 @@ export function measureInPage(): OverflowMeasure {
     }
     return [r[0]! + l * sx, r[1]! - rt * sx, r[2]! + t * sy, r[3]! - bt * sy];
   };
-  // How far right a line box can be seen, or null when none of it can be seen
+  // How far `overflow-clip-margin` moves the clip out from the padding box, as
+  // [left, right, top, bottom] in CSS pixels. Checked against paint: it holds
+  // under paint containment, or `overflow: clip` on both axes, and never on a
+  // scroll container (hidden, auto or scroll on either axis).
+  const clipMargin = (cs: CSSStyleDeclaration, paint: boolean): number[] => {
+    const axes = [cs.overflowX, cs.overflowY];
+    const m = /^(?:(content|padding|border)-box ?)?(?:([\d.]+)px)?$/.exec(
+      cs.getPropertyValue("overflow-clip-margin"),
+    );
+    const applies = axes.every((o) => o === "clip" || (paint && o === "visible"));
+    if (!m || !applies) return [0, 0, 0, 0];
+    const px = (p: string) => parseFloat(cs.getPropertyValue(p)) || 0;
+    return ["left", "right", "top", "bottom"].map((s) => {
+      const box =
+        m[1] === "content" ? -px(`padding-${s}`) : m[1] === "border" ? px(`border-${s}-width`) : 0;
+      return box + Number(m[2] ?? 0);
+    });
+  };
+  // How far left and right a line box can be seen, or null when none of it can be seen
   // on the screen. Each ancestor that clips narrows the line, axis by axis:
   // overflow hidden and clip and paint containment show only the ancestor's
   // padding box, which leaves nothing of the sr-only pattern's 1px box or of a
@@ -259,14 +297,14 @@ export function measureInPage(): OverflowMeasure {
   // the box's scrollable extent into view, so past one of those the line can
   // sit anywhere in its box. Overflow and containment do not apply to plain
   // inline boxes. A clipping ancestor only clips boxes whose containing block
-  // it is or contains. display: contents boxes have no rect. The returned edge
-  // is the line's own right edge, so text cut by a full-width clipping section
-  // still fails, except where the line's own block container ends it in an
-  // ellipsis (text-overflow, Tailwind's `truncate`): there the text ends where
-  // the clip does.
-  const seen = (start: Element, line: DOMRect): number | null => {
+  // it is or contains. display: contents boxes have no rect. The returned edges
+  // are the line's own, so text cut by a full-width clipping section still
+  // fails, with two exceptions, where the text ends where the box does: the
+  // line's own block container ends it in an ellipsis (text-overflow,
+  // Tailwind's `truncate`), or the visitor can scroll the rest into the box.
+  const seen = (start: Element, line: DOMRect): [number, number] | null => {
     let [x0, x1, y0, y1] = [line.left, line.right, line.top, line.bottom];
-    let end = line.right;
+    let [begin, end] = [line.left, line.right];
     // The block container whose inline content the line is: the only box
     // whose text-overflow draws an ellipsis on it.
     let blockOf: Element | null = start;
@@ -310,28 +348,32 @@ export function measureInPage(): OverflowMeasure {
         const [pr, pb] = [pl + a.clientWidth * qx, pt + a.clientHeight * qy];
         const scrolls = (o: string) => o === "auto" || o === "scroll";
         const paint = /paint|strict|content/.test(cs.contain) || cs.contentVisibility === "auto";
-        const xBefore = x1;
+        const [ml, mr, mt, mb] = clipMargin(cs, paint) as [number, number, number, number];
+        const [leftBefore, xBefore] = [x0, x1];
         if (scrolls(cs.overflowX)) {
-          const l = pl - a.scrollLeft * qx;
-          if (Math.min(x1, l + a.scrollWidth * qx) - Math.max(x0, l) <= 1) return null;
+          // scrollLeft runs from 0 down to a negative number in a right-to-left box.
+          const rtl = cs.direction === "rtl";
+          const l = rtl ? pr - (a.scrollWidth + a.scrollLeft) * qx : pl - a.scrollLeft * qx;
+          const r = l + a.scrollWidth * qx;
+          if (Math.min(x1, r) - Math.max(x0, l) <= 1) return null;
+          if (x0 >= l - 1) begin = Math.max(begin, pl);
+          if (x1 <= r + 1) end = Math.min(end, pr);
           [x0, x1] = [pl, pr];
         } else if (cs.overflowX !== "visible" || paint) {
-          [x0, x1] = [Math.max(x0, pl), Math.min(x1, pr)];
+          [x0, x1] = [Math.max(x0, pl - ml * qx), Math.min(x1, pr + mr * qx)];
         }
         if (scrolls(cs.overflowY)) {
           const t = pt - a.scrollTop * qy;
           if (Math.min(y1, t + a.scrollHeight * qy) - Math.max(y0, t) <= 1) return null;
           [y0, y1] = [pt, pb];
         } else if (cs.overflowY !== "visible" || paint) {
-          [y0, y1] = [Math.max(y0, pt), Math.min(y1, pb)];
+          [y0, y1] = [Math.max(y0, pt - mt * qy), Math.min(y1, pb + mb * qy)];
         }
-        if (
-          a === blockOf &&
-          cs.textOverflow !== "clip" &&
-          cs.overflowX !== "visible" &&
-          x1 < xBefore - 1
-        ) {
-          end = Math.min(end, x1);
+        if (a === blockOf && cs.textOverflow !== "clip" && cs.overflowX !== "visible") {
+          // The ellipsis stands at the line's end: the left in a right-to-left box.
+          if (cs.direction === "rtl") {
+            if (x0 > leftBefore + 1) begin = Math.max(begin, x0);
+          } else if (x1 < xBefore - 1) end = Math.min(end, x1);
         }
       } else if (containing) {
         escaped = "";
@@ -341,15 +383,18 @@ export function measureInPage(): OverflowMeasure {
       else if (cs.position === "absolute") escaped = "absolute";
     }
     // What the ancestors leave of it must also be on the screen.
-    return x0 < vw - 1 && x1 > 1 ? end : null;
+    return x0 < vw - 1 && x1 > 1 ? [begin, end] : null;
   };
-  // Every text node, inside open shadow roots too.
+  // Every text node, inside shadow roots too.
   const texts: Text[] = [];
   const collect = (root: Node) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (n instanceof Text) texts.push(n);
-      else if (n instanceof Element && n.shadowRoot) collect(n.shadowRoot);
+      else if (n instanceof Element) {
+        const root = n.shadowRoot ?? closedRoots?.get(n);
+        if (root) collect(root);
+      }
     }
   };
   collect(document.body);
@@ -360,7 +405,7 @@ export function measureInPage(): OverflowMeasure {
       if (!el) continue;
       // A slotted text node is laid out inside its slot, so its clips and
       // what hides it start there, not at its light-DOM host (review round 6).
-      const start = n.assignedSlot ?? el;
+      const start = slotOf(n) ?? el;
       // A display: contents parent (Tailwind's `contents`, a slot showing its
       // fallback) has no box, and checkVisibility() is false on one, so the
       // nearest box is asked about display, opacity and content-visibility
@@ -371,19 +416,27 @@ export function measureInPage(): OverflowMeasure {
       while (shown && getComputedStyle(shown).display === "contents") shown = up(shown);
       if (!shown || getComputedStyle(start).visibility !== "visible") continue;
       if (!shown.checkVisibility({ opacityProperty: true })) continue;
-      // Text the page marks inert is out of use: a carousel's peeking
-      // next slide (a designed peek, not a cut), or a parked panel. inert
-      // reaches into shadow trees, which closest() does not (finding 6).
-      let inert = false;
-      for (let a: Element | null = start; a && !inert; a = up(a)) inert = a.hasAttribute("inert");
-      if (inert) continue;
+      // An inert box that itself crosses an edge is a carousel's peeking next
+      // slide (a designed peek, not a cut) or a parked panel. One inside the
+      // screen is ordinary content behind a dialog, and its text can be cut
+      // (#1933). inert reaches into shadow trees, which closest() does not
+      // (finding 6).
+      let peek = false;
+      for (let a: Element | null = start; a && !peek; a = up(a)) {
+        if (!a.hasAttribute("inert")) continue;
+        const b = a.getBoundingClientRect();
+        peek = b.right > vw + 1 || b.left < -1;
+      }
+      if (peek) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
       // A line counts when some of it can be seen on the screen and it
-      // straddles the right edge.
+      // straddles an edge.
       const cuts = [...range.getClientRects()].some((r) => {
-        const end = seen(start, r);
-        return end !== null && end > vw + 1 && r.left < vw - 1;
+        const edges = seen(start, r);
+        if (!edges) return false;
+        const [begin, end] = edges;
+        return (end > vw + 1 && r.left < vw - 1) || (begin < -1 && r.right > 1);
       });
       if (cuts) cut.push(`<${el.tagName.toLowerCase()}> "${n.textContent.trim().slice(0, 60)}"`);
     }
@@ -397,8 +450,54 @@ export function measureInPage(): OverflowMeasure {
   };
 }
 
+type ProtocolNode = {
+  backendNodeId: number;
+  shadowRootType?: string;
+  children?: ProtocolNode[];
+  shadowRoots?: ProtocolNode[];
+};
+type ProtocolSession = {
+  send(method: string, params?: object): Promise<unknown>;
+  detach(): Promise<void>;
+};
+
+/** Hand the page's closed shadow roots to `measureInPage`, which page script cannot find by
+ *  itself (#1933). Only Chromium has the protocol this needs; elsewhere it does nothing. */
+async function shareClosedRoots(page: EvaluatingPage): Promise<void> {
+  const context = page.context?.() as
+    { newCDPSession?(page: unknown): Promise<ProtocolSession> } | undefined;
+  const session = await context?.newCDPSession?.(page).catch(() => null);
+  if (!session) return;
+  try {
+    const { root } = (await session.send("DOM.getDocument", { depth: -1, pierce: true })) as {
+      root: ProtocolNode;
+    };
+    const closed: number[] = [];
+    const walk = (n: ProtocolNode) => {
+      if (n.shadowRootType === "closed") closed.push(n.backendNodeId);
+      for (const child of [...(n.shadowRoots ?? []), ...(n.children ?? [])]) walk(child);
+    };
+    walk(root);
+    for (const backendNodeId of closed) {
+      const { object } = (await session.send("DOM.resolveNode", { backendNodeId })) as {
+        object: { objectId: string };
+      };
+      await session.send("Runtime.callFunctionOn", {
+        objectId: object.objectId,
+        functionDeclaration: `function () {
+          const key = Symbol.for("reddoor.closedRoots");
+          (window[key] ??= new Map()).set(this.host, this);
+        }`,
+      });
+    }
+  } finally {
+    await session.detach().catch(() => {});
+  }
+}
+
 /** Measure the loaded page: `expect(cut).toEqual([])` and
  *  `expect(scrollWidth).toBeLessThanOrEqual(clientWidth)`. */
-export function measure(page: EvaluatingPage): Promise<OverflowMeasure> {
+export async function measure(page: EvaluatingPage): Promise<OverflowMeasure> {
+  await shareClosedRoots(page);
   return page.evaluate(measureInPage);
 }
