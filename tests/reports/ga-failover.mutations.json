@@ -76,5 +76,18 @@
     ],
     "test": "tests/reports/draft.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "inspection-error-unmasked",
+    "why": "a refused URL Inspection stores the account address in the evidence, which the send log prints",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "maskAddresses((e as Error).message)",
+        "replace": "(e as Error).message"
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
   }
 ]

@@ -969,10 +969,10 @@ describe("URL Inspection: is the home page in the index (R18)", () => {
     request.mockClear();
     request
       .mockResolvedValueOnce(ok({ rows: [{ position: 2 }] }))
-      .mockRejectedValueOnce(new Error("backend error"));
+      .mockRejectedValueOnce(new Error("backend error for ops@example.com"));
     const down = await fetchSearchPresence({ ...q, subjects }, start, end);
     expect(request).toHaveBeenCalledTimes(2);
-    expect(down.indexing!.detail).toBe("URL Inspection failed: backend error");
+    expect(down.indexing!.detail).toBe("URL Inspection failed: backend error for <account>");
     warn.mockRestore();
   });
 

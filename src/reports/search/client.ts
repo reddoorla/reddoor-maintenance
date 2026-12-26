@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
-import { isAuthShapedError, withSubjectFailover } from "../ga/failover.js";
+import { isAuthShapedError, maskAddresses, withSubjectFailover } from "../ga/failover.js";
 import { propertyCovers } from "./property.js";
 import { ymd } from "../../util/date.js";
 
@@ -191,7 +191,7 @@ async function inspectPage(
     });
     return { indexing: readIndexing(res.data, inspectionUrl) };
   } catch (e) {
-    const detail = `URL Inspection failed: ${(e as Error).message}`;
+    const detail = `URL Inspection failed: ${maskAddresses((e as Error).message)}`;
     if (!isAuthShapedError(e)) return { indexing: { state: "unknown", detail } };
     const fix = "give the reports account access to the property as a user";
     return { indexing: { state: "unknown", detail: `${detail}: ${fix}` }, refused: e };
