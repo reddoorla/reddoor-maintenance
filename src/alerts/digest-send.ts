@@ -13,6 +13,10 @@ export type SentItem = {
   tolerance?: number;
   /** P1-78d: the ladder level the key was last mailed at, so a rise is news. */
   level?: Level;
+  /** #1776: the key as the last email carried it, for the badge. `metric` cannot say:
+   *  it keeps the highest value mailed, so a noisy score is not mailed twice. Absent
+   *  when the last email left the key out. */
+  mailed?: { metric: number; critical: boolean };
 };
 
 export type DigestSendLog = {
@@ -97,6 +101,17 @@ export function digestChanges(lines: readonly DigestLine[], log: DigestSendLog):
   return { added, worse };
 }
 
+/** #1776: the keys the last email already carried at least as bad as they are now, so
+ *  nothing about them is news in the next one. */
+export function carriedByLastMail(lines: readonly DigestLine[], log: DigestSendLog): Set<string> {
+  const out = new Set<string>();
+  for (const [k, f] of flattenLines(lines)) {
+    const mailed = log.sent[k]?.mailed;
+    if (mailed && f.metric <= mailed.metric && (mailed.critical || !f.critical)) out.add(k);
+  }
+  return out;
+}
+
 export function decideDigestSend(
   lines: readonly DigestLine[],
   log: DigestSendLog,
@@ -133,7 +148,9 @@ export function nextSent(
   const out: Record<string, SentItem> = {};
   for (const [k, f] of now) {
     const was = prior[k];
+    const mailed = sending ? { metric: f.metric, critical: f.critical } : was?.mailed;
     out[k] = {
+      ...(mailed ? { mailed } : {}),
       metric: was ? baseline(was, f, sending) : f.metric,
       ...(f.critical ? { critical: true } : {}),
       ...(f.tolerance > 0 ? { tolerance: f.tolerance } : {}),
@@ -152,7 +169,8 @@ export function nextSent(
   }
   for (const [k, was] of Object.entries(prior)) {
     if (now.has(k) || !stillRemembered(was, today)) continue;
-    out[k] = { ...was, gone: was.gone ?? today };
+    const { mailed, ...rest } = was;
+    out[k] = { ...rest, ...(mailed && !sending ? { mailed } : {}), gone: was.gone ?? today };
   }
   return out;
 }
@@ -187,6 +205,11 @@ export function coerceSendLog(raw: unknown): DigestSendLog {
           : {}),
         ...(v.level === "broken" || v.level === "attention" || v.level === "watch"
           ? { level: v.level }
+          : {}),
+        ...(isRecord(v.mailed) &&
+        typeof v.mailed.metric === "number" &&
+        Number.isFinite(v.mailed.metric)
+          ? { mailed: { metric: v.mailed.metric, critical: v.mailed.critical === true } }
           : {}),
       };
     }

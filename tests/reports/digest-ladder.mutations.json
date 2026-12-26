@@ -213,11 +213,76 @@
     "edits": [
       {
         "file": "src/reports/digest.ts",
-        "find": "    return { ...it, status: \"standing\" };",
+        "find": "    return own ? { ...it, status: \"standing\" } : it;",
         "replace": "    return it;"
       }
     ],
     "test": "tests/reports/digest-ladder.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1776-carried-ignored",
+    "why": "the snapshot's badge is dropped on any key the log remembers",
+    "edits": [
+      {
+        "file": "src/reports/digest.ts",
+        "find": "    if (own && !carried.has(it.key)) return it;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/reports/digest-ladder.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1776-metric-ignored",
+    "why": "a line worse than the last mail said counts as carried",
+    "edits": [
+      {
+        "file": "src/alerts/digest-send.ts",
+        "find": "f.metric <= mailed.metric && ",
+        "replace": ""
+      }
+    ],
+    "test": "tests/alerts/digest-send.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1776-critical-ignored",
+    "why": "a line that turned critical counts as carried",
+    "edits": [
+      {
+        "file": "src/alerts/digest-send.ts",
+        "find": " && (mailed.critical || !f.critical)",
+        "replace": ""
+      }
+    ],
+    "test": "tests/alerts/digest-send.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1776-quiet-night-forgets",
+    "why": "a night that mailed nothing rewrites what the last mail said",
+    "edits": [
+      {
+        "file": "src/alerts/digest-send.ts",
+        "find": ": was?.mailed;",
+        "replace": ": undefined;"
+      }
+    ],
+    "test": "tests/alerts/digest-send.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1776-left-out-remembered",
+    "why": "a key the last mail left out still counts as carried by it",
+    "edits": [
+      {
+        "file": "src/alerts/digest-send.ts",
+        "find": "...(mailed && !sending ? { mailed } : {})",
+        "replace": "...(mailed ? { mailed } : {})"
+      }
+    ],
+    "test": "tests/alerts/digest-send.test.ts",
     "expect": "red"
   },
   {

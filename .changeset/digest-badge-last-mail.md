@@ -2,4 +2,4 @@
 "@reddoorla/maintenance": patch
 ---
 
-The daily email marks a line NEW or WORSE only against what the last email carried, so a line that dipped and came back between two emails is no longer badged.
+The daily email no longer marks a line NEW or WORSE when the last email already carried it at least as bad, for example one that dipped and came back on nights that sent no email.
