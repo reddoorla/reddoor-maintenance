@@ -18,7 +18,14 @@ export type HealthBody = {
  *  drives pass/fail); the fetch layer also synthesizes an all-`ok:false` body for "deployed but
  *  erroring" responses (a non-404 non-2xx, or a 200 that isn't valid JSON) so those fail loudly
  *  instead of silently skipping. Mirrors `netlify-deploy`'s `NetlifyDeployFetch` read/no-read split. */
-export type HealthFetch = { present: false } | { present: true; body: HealthBody };
+export type HealthFetch =
+  | {
+      present: false;
+      /** The site answered, and has no `/health`: a 404, told apart from a site that could
+       *  not be reached (#1649). */
+      notFound?: true;
+    }
+  | { present: true; body: HealthBody };
 
 /** Injected IO so the audit is unit-testable without a network. `fetchHealth` returns a
  *  `HealthFetch`; `now` is the clock for the checked-at stamp. */
@@ -62,8 +69,8 @@ export function parseHealthBody(raw: unknown): HealthFetch {
 /** Real fetch deps. GETs `{deployedUrl}/health` with a 10s abort timeout. Maps the response
  *  precisely so a _deployed-but-erroring_ function fails loudly while a _not-yet-adopted_
  *  `/health` stays a self-skip (spec R2.1):
- *   - unparseable deployed URL, network error/timeout, or HTTP 404 → `{present:false}` (not
- *     adopted / unreachable — self-skip, writer preserves the prior verdict).
+ *   - unparseable deployed URL, or network error/timeout → `{present:false}` (unreachable —
+ *     self-skip, writer preserves the prior verdict); HTTP 404 → the same, with `notFound`.
  *   - any OTHER non-2xx (5xx, 403, …), or a 200 whose body isn't valid JSON → `{present:true,
  *     body:ERRORING_BODY}` (deployed but erroring — a real `fail`).
  *   - a 200 JSON body → `parseHealthBody` (usually a real pass/fail; an unrecognized shape still
@@ -91,7 +98,7 @@ export function defaultFunctionHealthDeps(
       } catch {
         return { present: false }; // network error / timeout — unreachable, self-skip
       }
-      if (res.status === 404) return { present: false }; // not adopted yet — self-skip
+      if (res.status === 404) return { present: false, notFound: true }; // no /health — self-skip
       if (!res.ok) return { present: true, body: ERRORING_BODY }; // deployed but erroring — fail
       let body: unknown;
       try {
@@ -110,7 +117,8 @@ export function defaultFunctionHealthDeps(
  *  - no usable report (unreachable, timeout, or `/health` 404 — not yet adopted) → `skip` WITHOUT
  *    details → the write-back preserves the prior verdict (a site that hasn't adopted
  *    `/health`, or a transient outage, stays "never ran"; Plan 4 maps that to unknown/amber, which
- *    blocks).
+ *    blocks). A 404 says so in `details.notFound`, and the write-back counts it as not
+ *    applicable on a site that never had a verdict (#1649).
  *  - deployed but erroring — any other non-2xx, a 200 non-JSON body, or a 200 JSON body with
  *    `ok:false` → `fail` (records details so the fail persists).
  *  - a 200 JSON body with `ok:true` → `pass` (records details).
@@ -141,7 +149,9 @@ export async function functionHealthAudit(ctx: AuditContext): Promise<AuditResul
       audit: "function-health",
       site: label,
       status: "skip",
-      summary: "health endpoint unreachable / not adopted",
+      ...(fetched.notFound
+        ? { summary: "no /health on this site (404)", details: { notFound: true } }
+        : { summary: "health endpoint unreachable" }),
     };
   }
   const checkedAt = now.toISOString();

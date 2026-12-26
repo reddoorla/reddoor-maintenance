@@ -85,6 +85,8 @@ type WriteSummary = {
  *  as exitCode 2. */
 export type AuditWritePlan = {
   summary: WriteSummary;
+  /** The site's results as this plan judged them: see {@link withHealthAdoption}. */
+  results: AuditResult[];
   lighthouseMiss: Error | null;
   /** Requested audits that store a value but produced none this run and did not say they
    *  were not applicable (#1605): an install that failed, an unreadable lockfile, a runner
@@ -112,22 +114,37 @@ const PERSISTED_AUDITS: ReadonlySet<AuditName> = new Set<AuditName>([
   "form-e2e",
 ]);
 
+/** A `/health` that answers 404 is "not adopted yet" only on a row that never had a verdict:
+ *  there it is not applicable, so a new site neither warns every night nor counts towards
+ *  reding the fleet (#1649). On a row that has one, the endpoint has gone missing, and that
+ *  stays unmeasured. The audit cannot tell the two apart; it does not see the row. */
+function withHealthAdoption(results: AuditResult[], target: WebsiteRow): AuditResult[] {
+  if (target.functionHealth !== null) return results;
+  return results.map((r) =>
+    r.audit === "function-health" &&
+    (r.details as { notFound?: unknown } | undefined)?.notFound === true
+      ? { ...r, notApplicable: true }
+      : r,
+  );
+}
+
 export function planAuditWrite(args: {
   websites: WebsiteRow[];
   slug: string;
   results: AuditResult[];
 }): AuditWritePlan {
-  const { websites, slug, results } = args;
+  const { websites, slug } = args;
+  const target = websites.find((w) => siteSlug(w.name) === slug);
+  if (!target) {
+    throw Object.assign(new Error(`No Websites row matched slug "${slug}"`), { exitCode: 2 });
+  }
+  const results = withHealthAdoption(args.results, target);
 
   // Lighthouse is OPTIONAL. The checkout-free `--only lighthouse,domain,browser` nightly includes
   // it, but a standalone `--only security` (checkout-ful) sweep legitimately has none. We write
   // whatever audits produced values; only the lighthouse-MISS flag below is lighthouse-specific
   // (so a real Lighthouse infra failure still reds the run without discarding other audit data).
   const lhResult = results.find((r) => r.audit === "lighthouse");
-  const target = websites.find((w) => siteSlug(w.name) === slug);
-  if (!target) {
-    throw Object.assign(new Error(`No Websites row matched slug "${slug}"`), { exitCode: 2 });
-  }
 
   const writes: WriteSummary["writes"] = [];
   const audits: AuditFieldInputs = {};
@@ -245,7 +262,7 @@ export function planAuditWrite(args: {
   // an infra failure worth reding the run, AFTER persisting the other audits. A sweep that never
   // ran lighthouse (e.g. `--only security`) skips this entirely.
   let lighthouseMiss: Error | null = null;
-  if (lhResult && !lhHasScores) {
+  if (lhResult && !lhHasScores && lhResult.notApplicable !== true) {
     // Enumerate what WAS persisted so the failure (surfaced to the single-site
     // CLI operator via console.error) reads as a partial write, not a total one.
     const persisted = writes.map((w) => w.audit);
@@ -259,6 +276,8 @@ export function planAuditWrite(args: {
     );
   }
 
+  // deps on a checkout with no package.json is unmeasured on purpose, not "not applicable":
+  // every fleet site is a Node project, so a missing manifest is a checkout that went wrong.
   const wroteAudits = new Set(writes.map((w) => w.audit));
   const unmeasured = results
     .filter(
@@ -276,6 +295,7 @@ export function planAuditWrite(args: {
 
   return {
     summary: { siteName: target.name, writes, events, siteId: target.id, fields },
+    results,
     lighthouseMiss,
     unmeasured,
     missingCategories:
@@ -328,7 +348,7 @@ export type EmptyWrite =
   | { kind: "not-applicable" }
   | { kind: "nothing-measured"; reason: string };
 
-export function emptyWriteOutcome(plan: AuditWritePlan, results: AuditResult[]): EmptyWrite | null {
+export function emptyWriteOutcome(plan: AuditWritePlan): EmptyWrite | null {
   const { fields } = plan.summary;
   if ((!!fields && Object.keys(fields).length > 0) || plan.lighthouseMiss) return null;
   // Nothing to write is not a write (#1605). A site whose audits all said "not applicable"
@@ -336,7 +356,9 @@ export function emptyWriteOutcome(plan: AuditWritePlan, results: AuditResult[]):
   // audit said, and never `written` with its row still serving last month's verdict.
   // An audit that applied, ran and still had nothing to write kept the row's
   // verdicts (#1698); only a site whose every audit said n/a is not applicable.
-  const ranEmpty = results.filter((r) => PERSISTED_AUDITS.has(r.audit) && r.notApplicable !== true);
+  const ranEmpty = plan.results.filter(
+    (r) => PERSISTED_AUDITS.has(r.audit) && r.notApplicable !== true,
+  );
   if (plan.unmeasured.length === 0 && ranEmpty.length > 0) {
     return { kind: "kept", reason: ranEmpty.map((r) => `${r.audit}: ${r.summary}`).join("; ") };
   }
@@ -357,7 +379,7 @@ export async function writeBackOneSite(args: {
   const { siteId, fields } = plan.summary;
   if (siteId && fields) await args.mirrorHealth(siteId, fields);
   if (plan.lighthouseMiss) throw plan.lighthouseMiss;
-  const empty = emptyWriteOutcome(plan, args.results);
+  const empty = emptyWriteOutcome(plan);
   return empty ? { ...plan.summary, empty } : plan.summary;
 }
 
@@ -499,17 +521,18 @@ export function fleetWriteGate(result: FleetWriteResult): FleetWriteGate {
   // A sweep where every site said "not applicable" established nothing either; it is
   // red, under its own name rather than as a write failure.
   const kept = result.kept ?? [];
-  if (wrote === 0) {
-    reasons.push(
-      owed === 0 && total > 0
-        ? `every one of ${total} site(s) was not applicable: nothing was measured`
-        : kept.length > 0 && kept.length === owed
-          ? `every one of ${owed} site(s) had nothing new to write and kept its verdicts — ${keptList(kept)}`
-          : kept.length > 0
-            ? `wrote 0 of ${total} site(s): ${kept.length} had nothing new to write and kept their verdicts — ${keptList(kept)}`
-            : `wrote 0 of ${total} site(s)`,
-    );
-  }
+  const wroteNone =
+    owed === 0 && total > 0
+      ? `every one of ${total} site(s) was not applicable: nothing was measured`
+      : kept.length > 0 && kept.length === owed
+        ? `every one of ${owed} site(s) had nothing new to write and kept its verdicts — ${keptList(kept)}`
+        : kept.length > 0
+          ? `wrote 0 of ${total} site(s): ${kept.length} had nothing new to write and kept their verdicts — ${keptList(kept)}`
+          : `wrote 0 of ${total} site(s)`;
+  // Triage starts at the first reason. Kept sites explain an empty night, but a write that
+  // failed is the thing to look at, so then theirs comes after the write reasons (#1717).
+  const keptAfter = kept.length > 0 && failed + missing.length > 0;
+  if (wrote === 0 && !keptAfter) reasons.push(wroteNone);
   // The failed sites are named on a red night too: a red run with no names leaves the
   // annotation silent about exactly the sites that caused it.
   if (failed > 0) warnings.push(`${failed} of ${owed} site(s) not written: ${failedList(result)}`);
@@ -525,6 +548,7 @@ export function fleetWriteGate(result: FleetWriteResult): FleetWriteGate {
   if (permanent.length > 0) {
     reasons.push(`${permanent.length} site(s) with no row to write to: ${permanent.join(", ")}`);
   }
+  if (wrote === 0 && keptAfter) reasons.push(wroteNone);
   for (const [audit, sites] of Object.entries(result.unmeasuredAudits ?? {})) {
     if (!sites || sites.length === 0) continue;
     const of = result.applicableAudits?.[audit]?.length ?? total;
@@ -662,14 +686,14 @@ export async function writeFleetAudits(args: {
         note(applicableAudits, `lighthouse.${c}`, slug);
       }
     }
-    for (const r of siteResults) {
+    for (const r of plan.results) {
       if (PERSISTED_AUDITS.has(r.audit) && r.notApplicable !== true) {
         note(applicableAudits, r.audit, slug);
       }
       if (r.notApplicable === true) note(notApplicableAudits, r.audit, slug);
     }
     const hasFields = !!summary.fields && Object.keys(summary.fields).length > 0;
-    const empty = emptyWriteOutcome(plan, siteResults);
+    const empty = emptyWriteOutcome(plan);
     if (empty) {
       if (empty.kind === "kept") kept.push({ slug, reason: empty.reason });
       else if (empty.kind === "not-applicable") notApplicable.push(slug);

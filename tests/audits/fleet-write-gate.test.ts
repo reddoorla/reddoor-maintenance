@@ -1,11 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
+  writeBackOneSite,
   writeFleetAudits,
   annotationText,
   formatFleetWriteSummary,
   fleetWriteGate,
   type FleetWriteResult,
 } from "../../src/audits/write-audits.js";
+import { depsAudit } from "../../src/audits/deps.js";
 import { websiteRowsFrom } from "../_helpers/raw-rows.js";
 import { recordingMirror } from "../_helpers/recording-mirror.js";
 import type { AuditName, AuditResult } from "../../src/types.js";
@@ -179,7 +181,7 @@ describe("1. a site whose audits wrote nothing is never `written`", () => {
         measured("domain", s),
         measured("netlify-deploy", s),
         blind("browser", s, "browser: unexpected error — Error: browserType.launch", "fail"),
-        blind("function-health", s, "health endpoint unreachable / not adopted"),
+        blind("function-health", s, "health endpoint unreachable"),
       ],
     });
     expect(result.written).toHaveLength(10);
@@ -201,7 +203,7 @@ describe("1. a site whose audits wrote nothing is never `written`", () => {
       results: (s, i) =>
         LIGHTHOUSE_SWEEP.map((a) =>
           a === "function-health" && i === 3
-            ? blind(a, s, "health endpoint unreachable / not adopted")
+            ? blind(a, s, "health endpoint unreachable")
             : measured(a, s),
         ),
     });
@@ -615,6 +617,123 @@ describe("#1698: a site that ran and had nothing new to write kept its verdicts"
     });
     expect(result.notApplicable).toEqual(["site-1"]);
     expect(result.kept).toEqual([]);
+  });
+});
+
+describe("#1649: a site with no /health yet", () => {
+  const noHealth = (site: string): AuditResult => ({
+    ...blind("function-health", site, "no /health on this site (404)"),
+    details: { notFound: true },
+  });
+  /** Ten sites, the first `without` of them 404ing; `adopted` rows hold an earlier verdict. */
+  async function night(without: number, adopted: boolean) {
+    const slugs = Array.from({ length: 10 }, (_, i) => `site-${i}`);
+    return writeFleetAudits({
+      websites: websiteRowsFrom(
+        slugs.map((s, i) => ({
+          id: `rec${i}`,
+          fields: { Name: s, ...(adopted ? { "Function health": "pass" } : {}) },
+        })),
+      ),
+      results: slugs.flatMap((s, i) => [
+        measured("domain", s),
+        i < without ? noHealth(s) : measured("function-health", s),
+      ]),
+      mirror: recordingMirror().mirror,
+    });
+  }
+
+  it("is not applicable: no warning on one, no red on four of ten", async () => {
+    const one = await night(1, false);
+    expect(fleetWriteGate(one)).toEqual({ red: false, reasons: [], warnings: [] });
+    expect(one.notApplicableAudits).toEqual({ "function-health": ["site-0"] });
+    expect(one.applicableAudits?.["function-health"]).toHaveLength(9);
+    expect(fleetWriteGate(await night(4, false)).red).toBe(false);
+  });
+
+  it("a /health that had a verdict and now answers 404 has gone missing: still unmeasured", async () => {
+    const one = await night(1, true);
+    expect(fleetWriteGate(one).warnings).toEqual([
+      "function-health measured nothing on 1 of 10 site(s): site-0",
+    ]);
+    expect(fleetWriteGate(await night(4, true)).red).toBe(true);
+  });
+
+  it("an unreachable site is not excused, whatever its row holds", async () => {
+    const { result } = await sweep({
+      n: 2,
+      results: (s) => [blind("function-health", s, "health endpoint unreachable")],
+    });
+    expect(result.failed).toHaveLength(2);
+  });
+
+  it("alone on the single-site path, it reads as not applicable", async () => {
+    const websites = websiteRowsFrom([{ id: "rec0", fields: { Name: "site-0" } }]);
+    const r = await writeBackOneSite({
+      websites,
+      slug: "site-0",
+      results: [noHealth("site-0")],
+      mirrorHealth: async () => true,
+    });
+    expect(r.empty).toEqual({ kind: "not-applicable" });
+  });
+});
+
+describe("#1649: which empty results are a miss", () => {
+  it("a lighthouse that says not applicable is not a Lighthouse miss", async () => {
+    const { result } = await sweep({
+      n: 4,
+      results: (s, i) => [
+        i === 0
+          ? { ...blind("lighthouse", s, "no deployed URL"), notApplicable: true }
+          : measured("lighthouse", s),
+        measured("domain", s),
+      ],
+    });
+    expect(result.failed).toEqual([]);
+    expect(result.written).toHaveLength(4);
+    expect(fleetWriteGate(result)).toEqual({ red: false, reasons: [], warnings: [] });
+  });
+
+  it("deps on a checkout with no package.json measured nothing: by design, not n/a", async () => {
+    const deps = await depsAudit({ site: { name: "site-0", path: "/no-such-checkout-1649" } });
+    expect(deps.summary).toMatch(/^no package\.json at /);
+    const { result } = await sweep({
+      n: 1,
+      results: (s) => [{ ...deps, site: s }, measured("domain", s)],
+    });
+    expect(result.unmeasuredAudits).toEqual({ deps: ["site-0"] });
+  });
+});
+
+describe("#1717: the first reason is the one to look at", () => {
+  const kept = [
+    { slug: "a", reason: "form-e2e: unread" },
+    { slug: "b", reason: "form-e2e: unread" },
+  ];
+  const KEPT = "had nothing new to write and kept their verdicts — form-e2e: unread: a, b";
+
+  it("a store failure leads, and the kept sites follow", () => {
+    const failed = ["c", "d"].map((slug) => ({ slug, error: "Turso write failed: down" }));
+    expect(fleetWriteGate({ written: [], failed, kept }).reasons).toEqual([
+      "2 of 4 site(s) not written or missing (>25%)",
+      `wrote 0 of 4 site(s): 2 ${KEPT}`,
+    ]);
+    const noRow = [{ slug: "c", error: "no site_health row matched" }];
+    expect(fleetWriteGate({ written: [], failed: noRow, kept }).reasons.at(-1)).toBe(
+      `wrote 0 of 3 site(s): 2 ${KEPT}`,
+    );
+  });
+
+  it("sites missing from write-back lead too", () => {
+    const reasons = fleetWriteGate({ written: [], failed: [], missing: ["c", "d"], kept }).reasons;
+    expect(reasons[0]).toBe("2 of 4 site(s) not written or missing (>25%)");
+    expect(reasons).toHaveLength(2);
+  });
+
+  it("with no kept sites, that nothing was written still leads", () => {
+    const failed = [{ slug: "c", error: "Turso write failed: down" }];
+    expect(fleetWriteGate({ written: [], failed }).reasons[0]).toBe("wrote 0 of 1 site(s)");
   });
 });
 
