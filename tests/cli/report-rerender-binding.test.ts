@@ -28,10 +28,14 @@ const REPORT = {
   searchFoundPage1: null,
   searchPosition: null,
   lighthouse: { performance: 100, accessibility: 100, bestPractices: 78, seo: 100 },
+  withdrawnAt: null,
 } as unknown as ReportRow;
 
 vi.mock("../../src/db/client.js", () => ({
-  openDb: async () => ({}),
+  // The refresh's writes run in one transaction; `tx` is the handle they get.
+  openDb: async () => ({
+    transaction: () => ({ execute: (run: (tx: object) => unknown) => run({}) }),
+  }),
   readDbConfig: () => ({ url: "libsql://fake" }),
 }));
 vi.mock("../../src/db/header-images.js", () => ({
@@ -142,7 +146,7 @@ describe("report --rerender binds the Search Console lookup write-back to the re
     const out = await runReportCommand(undefined, { rerender: "report_X" });
     expect(out.output).toContain("lookup=resolved");
     const [db, siteId, fields] = vi.mocked(mirrorHealthFields).mock.calls.at(-1)!;
-    expect(db).toEqual({});
+    expect(db).toHaveProperty("transaction");
     expect(siteId).toBe("recSITE");
     expect(fields).toMatchObject({
       "Search Console Outcome": "resolved",
@@ -173,7 +177,7 @@ describe("report --rerender binds the leads refresh to the real IO (P1-127)", ()
   it("reads the report's site's leads and stores the measured pair on the report", async () => {
     const out = await runReportCommand(undefined, { rerender: "report_X" });
     expect(out.code).toBe(0);
-    expect(vi.mocked(listLeadTimestampsForSite).mock.calls.at(-1)).toEqual([{}, SITE]);
+    expect(vi.mocked(listLeadTimestampsForSite).mock.calls.at(-1)![1]).toEqual(SITE);
     expect(vi.mocked(storeLeadCounts).mock.calls.at(-1)).toEqual([
       {},
       "report_X",

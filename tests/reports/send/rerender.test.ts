@@ -407,7 +407,7 @@ describe("rerenderReport — Google Indexed re-measure", () => {
         leadsChange: null,
       }),
     ).toBe(
-      "REPORT_RERENDER report=recREP status=no-header evidence=unchanged search=unavailable scores=site-missing lookup=not-run ga=skipped",
+      "REPORT_RERENDER report=recREP status=no-header stored=no evidence=unchanged search=unavailable scores=site-missing lookup=not-run ga=skipped",
     );
   });
 
@@ -1093,13 +1093,11 @@ describe("redatedRerenderDeps (#2157)", () => {
         return true;
       },
     );
-    expect(bound.stored()).toBe(false);
-    const r = await rerenderReport(bound.deps, "recREP");
+    const r = await rerenderReport(bound, "recREP");
     expect(r.status).toBe("rendered");
     expect(rendered).toEqual(["2026-06-02"]);
     expect(plainStores).toEqual([]);
     expect(writes).toEqual([{ id: "recREP", html: "<p>2026-06-02</p>" }]);
-    expect(bound.stored()).toBe(true);
   });
 
   it("passes the rendered header through to the conditional write (2026-12-16)", async () => {
@@ -1113,7 +1111,7 @@ describe("redatedRerenderDeps (#2157)", () => {
         return true;
       },
     );
-    await rerenderReport(bound.deps, "recREP");
+    await rerenderReport(bound, "recREP");
     expect(headers).toEqual([{ bytes: HEADER, plateAt: "G1" }]);
   });
 
@@ -1127,14 +1125,13 @@ describe("redatedRerenderDeps (#2157)", () => {
         return true;
       },
     );
-    await rerenderReport(bound.deps, "recREP");
+    await rerenderReport(bound, "recREP");
     expect(headers).toEqual([null]);
   });
 
   it("says when the conditional write matched nothing", async () => {
     const bound = redatedRerenderDeps(deps(), "2026-06-02", async () => false);
-    expect((await rerenderReport(bound.deps, "recREP")).status).toBe("rendered");
-    expect(bound.stored()).toBe(false);
+    expect((await rerenderReport(bound, "recREP")).status).toBe("not-stored");
   });
 
   it("keeps a missing row missing", async () => {
@@ -1143,8 +1140,7 @@ describe("redatedRerenderDeps (#2157)", () => {
       "2026-06-02",
       async () => true,
     );
-    expect((await rerenderReport(bound.deps, "recREP")).status).toBe("not-found");
-    expect(bound.stored()).toBe(false);
+    expect((await rerenderReport(bound, "recREP")).status).toBe("not-found");
   });
 });
 

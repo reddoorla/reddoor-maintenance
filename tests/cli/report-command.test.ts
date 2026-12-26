@@ -1242,13 +1242,25 @@ describe("draftDueReports — P1-117 early drafts", () => {
   });
 
   it("an approval given again after the take-back stands: the report sends on its old date (#2224)", async () => {
-    const back = { "Unapproved by": "nightly: due date moved 2026-06-01 → 2026-06-02" };
+    const back = {
+      "Unapproved by": "nightly: due date moved 2026-06-01 → 2026-06-02",
+      "Unapproved at": "2026-05-25T13:00:00.000Z",
+    };
     const { res, calls } = await redateRun({ maintenanceDay: "2026-05-02" }, [readyRow(back)]);
     expect(calls).toEqual([]);
     expect(res.output).toContain(
       `• ${MOVED} — left as it is: approved again after the nightly took the approval back for this move, so it sends on 2026-06-01`,
     );
     expect(res.code).toBe(0);
+  });
+
+  it("a first approval is not one given again: a mark with no take-back moves the row (#2225)", async () => {
+    const marked = { "Unapproved by": "nightly: due date moved 2026-06-01 → 2026-06-02" };
+    const { calls } = await redateRun({ maintenanceDay: "2026-05-02" }, [readyRow(marked)]);
+    expect(calls).toEqual([
+      "unapprove rec_drafted on 2026-06-01",
+      "rerender rec_drafted 2026-06-01 to 2026-06-02",
+    ]);
   });
 
   it("takes the approval back again for a different move (#2224: once per move)", async () => {
