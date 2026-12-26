@@ -7,10 +7,10 @@
 // large binary costs one string and no per-character arrays.
 import { SECRET_PATTERNS } from "../../src/util/redact-secrets.ts";
 
-// A numeric entity; the semicolon is optional, as HTML reads it (the digits
-// or hex run ends where the next character cannot extend the number).
-const ENTITY = /&#(?:x([0-9a-f]+)|(\d+));?/gi;
-const HAS_ENTITY = /&#(?:x[0-9a-f]+|\d+)/i;
+// A numeric entity, semicolon included, as decodeEntities in lib.mjs reads it:
+// the page and the asset's name must be redacted by the same rule.
+const ENTITY = /&#(?:x([0-9a-f]+)|(\d+));/gi;
+const HAS_ENTITY = /&#(?:x[0-9a-f]+|\d+);/i;
 
 /** For a body of any encoding: the same Buffer when nothing matched, else the
  *  body with each match replaced, and counts by kind. */

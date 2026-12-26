@@ -16,7 +16,7 @@ The first version built per-character arrays and ran per pattern. On random byte
 | 20 MB | 102 ms, 96 MB  | 272 ms, 136 MB |
 | 60 MB | 215 ms, 177 MB | 644 ms, 297 MB |
 
-The `&#` form also accepts no semicolon, as HTML does, so `&#45` followed by a character that cannot extend the number is decoded too. Not handled, and left so: named entities (`&lowbar;`, `&hyphen;`) and double-encoded forms (`&amp;#45;`). No real page is known to write a key that way, and gitleaks would not catch them either.
+An entity without its semicolon (`&#45`) was decoded for one round and cut: `decodeEntities` in `lib.mjs` needs the semicolon, so the page and the asset's name disagreed and a capture that passes on `main` exited 2. Not handled, and left so: `&#45` with no semicolon, named entities (`&lowbar;`, `&hyphen;`) and double-encoded forms (`&amp;#45;`). No real page is known to write a key that way, and gitleaks would not catch them either.
 
 **#2028, a failed master download named no step.** `downloadTo` labels any error from the fetch or the stream as `FAILED download`, with the cause appended; a `StepError` from inside passes through once, so the size-limit message keeps a single label. Messages name the origin and path, never the query, which can hold a credential. A cause with an empty message (an AggregateError) is named by its code.
 

@@ -930,10 +930,11 @@ describe("redactEntityEncoded (#2391 review)", () => {
     expect(r.counts).toEqual({ "gcp-api-key": 1 });
   });
 
-  it("redacts a '-' entity written without its semicolon, where the next character ends the number", () => {
-    const r = run(`k="${k1.replace(/-/g, "&#45")}"`);
-    expect(r.buf.toString("latin1")).toBe(`k="${MARK}"`);
-    expect(r.counts).toEqual({ "gcp-api-key": 1 });
+  it("leaves an entity without its semicolon alone, as the asset names' decoder does (lib.mjs)", () => {
+    const body = `k="${k1.replace(/-/g, "&#45")}"`;
+    const r = run(body);
+    expect(r.buf.toString("latin1")).toBe(body);
+    expect(r.counts).toEqual({});
   });
 
   it("stays fast on an 8 MB binary with stray '&#' and one '&#45;', and returns it byte-identical", () => {
