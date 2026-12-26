@@ -682,6 +682,61 @@ describe("pm-cockpit --since", () => {
   });
 });
 
+describe("pm-cockpit — a transitive-only vuln's dates (#1906, #1921)", () => {
+  const transitiveSite = (id: string, name: string) =>
+    site({
+      id,
+      name,
+      url: `https://${id.toLowerCase()}.example.com`,
+      securityVulnsCritical: 1,
+      securityVulnsHigh: 2,
+      securityAdvisories: [
+        {
+          module: "a",
+          severity: "critical",
+          title: "",
+          cves: [],
+          url: null,
+          relationship: "transitive",
+        },
+        {
+          module: "b",
+          severity: "high",
+          title: "",
+          cves: [],
+          url: null,
+          relationship: "transitive",
+        },
+        {
+          module: "c",
+          severity: "high",
+          title: "",
+          cves: [],
+          url: null,
+          relationship: "transitive",
+        },
+      ],
+    });
+  it("past its first window it reads 'past its window' and is never NEW (#1906)", () => {
+    const t = transitiveSite("recTRANS", "Transit Co");
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          websites: [HEALTHY, t],
+          prior: { ...PRIOR, "vuln:recTRANS": { metric: 3, firstFlaggedAt: "2026-09-27" } },
+        }),
+        NOW,
+        "2026-10-01T00:00:00Z",
+      ),
+    );
+    expect(out).toContain("Transit Co · /s/transit-co");
+    expect(out).toContain("(past its window 2026-09-30)");
+    expect(out).not.toContain("(escalated");
+    expect(out).not.toContain("NEW Transit Co");
+    expect(out).toMatch(/new=0/);
+  });
+});
+
 describe("pm-cockpit — the connection is SELECT-only, proven before the first read", () => {
   let dir: string | null = null;
   afterEach(() => {

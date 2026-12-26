@@ -11,5 +11,31 @@
     ],
     "test": "tests/scripts/pm-cockpit.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "2-past-window-labelled-escalated",
+    "why": "#1906: the transitive first window reads 'escalated' again",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "how: \"past its window\",",
+        "replace": "how: \"escalated\","
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-past-window-counts-new",
+    "why": "#1906: a reason with rose: false reads NEW again",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "        r.rose !== false &&",
+        "replace": "        true &&"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
   }
 ]

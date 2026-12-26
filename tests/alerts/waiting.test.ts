@@ -141,6 +141,26 @@ describe("markWaiting — transitive-only vuln", () => {
   });
 });
 
+describe("markWaiting — a transitive vuln's rise is badged only when it goes back to Attention (#1906)", () => {
+  const item = vuln({
+    transitiveOnly: true,
+    status: "standing",
+    title: "3 critical/high vulns — transitive-only, fix rides the weekly lockfile window",
+  });
+  it("past its first window it is Watch, not a rise, so it is not badged WORSE", () => {
+    const at = transitiveVulnEscalatesAt("2026-09-27")!;
+    const [out] = markWaiting([item], flagged("2026-09-27"), at, true);
+    expect(out!.waiting).toBeUndefined();
+    expect(out!.status).toBe("standing");
+  });
+  it("going back to Attention after its windows is a rise, badged WORSE", () => {
+    const stuckAt = transitiveVulnAttentionAt("2026-08-20")!;
+    const [out] = markWaiting([item], flagged("2026-08-20"), stuckAt, true);
+    expect(out!.transitiveStuck).toBe(true);
+    expect(out!.status).toBe("worse");
+  });
+});
+
 describe("markWaiting — direct vuln", () => {
   const item = vuln();
   const at = directVulnEscalatesAt("2026-10-01")!;
