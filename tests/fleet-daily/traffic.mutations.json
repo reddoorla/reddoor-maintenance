@@ -109,8 +109,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/traffic.ts",
-        "find": "    const timer = setTimeout(() => reject(new Error(`read timed out after ${ms / 1000} s`)), ms);",
-        "replace": "    const timer = setTimeout(() => {}, ms);"
+        "find": "      reject(late);\n",
+        "replace": ""
       }
     ],
     "test": "tests/fleet-daily/traffic.test.ts",
