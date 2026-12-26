@@ -73,7 +73,7 @@ describe("#2066: a morning before 6am loses nothing but tonight's night", () => 
 
   it("the nightly's own lines and the PRs merged stop at the same night", () => {
     const nights = [
-      night("2026-10-26", { prsMerged: { value: 900 }, steps: {} }),
+      night("2026-10-26", { prsMerged: { value: 900 } }),
       night("2026-10-25", { prsMerged: { value: 610 } }),
       night("2026-10-24", { prsMerged: { value: 600 } }),
     ];
@@ -81,8 +81,7 @@ describe("#2066: a morning before 6am loses nothing but tonight's night", () => 
     expect(at(FIVE).prsMerged).toBe("10 over the last night");
     expect(at(SIX).prsMerged).toBe("300 over the last 2 nights");
     expect(at(FIVE).nightly.reliability).toContain("over the last 2 nights");
-    // From 6am tonight's row, with no step on it, is the newest night.
-    expect(at(FIVE).nightly).not.toEqual(at(SIX).nightly);
+    expect(at(SIX).nightly.reliability).toContain("over the last 3 nights");
   });
 
   it("/how's levels do not take the ladder's version from tonight's row", () => {
