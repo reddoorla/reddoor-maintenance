@@ -96,8 +96,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "e.type === \"backup_verified\" ? backupText(e.data) : (PLAIN_EVENT[e.type] ?? e.summary),",
-        "replace": "e.type === \"backup_verified\" ? backupText(e.data) : e.type === \"prismic_sync_opened\" ? `${PLAIN_EVENT[e.type]} ${(e.data as { url?: string } | null)?.url ?? \"\"}` : (PLAIN_EVENT[e.type] ?? e.summary),"
+        "find": "const text = PLAIN_EVENT[e.type] ?? e.summary;",
+        "replace": "const text =\n      e.type === \"prismic_sync_opened\"\n        ? `${PLAIN_EVENT[e.type]} ${(e.data as { url?: string } | null)?.url ?? \"\"}`\n        : (PLAIN_EVENT[e.type] ?? e.summary);"
       }
     ],
     "test": ["cockpit/tests/overview/view.ssr.test.ts"],

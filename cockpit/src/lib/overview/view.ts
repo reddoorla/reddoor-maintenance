@@ -2864,8 +2864,8 @@ export function latelyView(
   }> = [];
   // `id` names a line whose words (and time) can change while it stays the same line: a site's
   // leads that day, a night's run. Its key is then the id alone, so a refresh that changes its
-  // count does not slide it in as new (P1-87 minors, #2167). A line without one never changes
-  // its words, and is keyed by them.
+  // count does not slide it in as new (P1-87 minors, #2167). A line without one is keyed by
+  // its words, so a report that bounces after it was sent slides in as new: that is news.
   const push = (iso: string, text: string, site: string | null, rank: number, id?: string) => {
     const t = Date.parse(iso);
     if (!Number.isFinite(t) || t < since) return;

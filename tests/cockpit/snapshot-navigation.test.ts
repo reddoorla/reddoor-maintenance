@@ -245,8 +245,9 @@ async function seed(url: string): Promise<void> {
           ),
           prsMerged: { value: merged },
           events: { value: { pr_automerged: merged / 6, vuln_cleared: 3 } },
-          // The newest night carries its levels, so the level chart draws both end dots: a line
-          // gets one only where it reaches the newest night (#1867).
+          // The newest night carries its levels, so the level chart draws a dot for each series and
+          // the 390px check can read their contrast. The night before has none, so these are lone
+          // dots, not a line's end: that rule (#1867) is pinned in trends.ssr.test.ts.
           ...(night === newest
             ? {
                 ...newestTraffic,
