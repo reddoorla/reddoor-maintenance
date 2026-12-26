@@ -5,8 +5,8 @@
     "edits": [
       {
         "file": "src/forms/spam-classifier.ts",
-        "find": "/[-\u2013\u2014\\s]+/g",
-        "replace": "/[-\u2013\u2014]+/g"
+        "find": "    .replace(/\\s+/g, \" \")\n",
+        "replace": ""
       }
     ],
     "test": "tests/forms/spam-classifier.test.ts",
@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "src/forms/spam-classifier.ts",
-        "find": "/[-\u2013\u2014\\s]+/g",
-        "replace": "/[-\u2013\u2014\\s]/g"
+        "find": ".replace(/\\s+/g, \" \")",
+        "replace": ".replace(/\\s/g, \" \")"
       }
     ],
     "test": "tests/forms/spam-classifier.test.ts",
@@ -31,8 +31,8 @@
     "edits": [
       {
         "file": "src/forms/spam-classifier.ts",
-        "find": "/[-\u2013\u2014\\s]+/g",
-        "replace": "/\\s+/g"
+        "find": "(run.length === 1 ? \" \" : \"|\")",
+        "replace": "(run.length === 1 ? run : \"|\")"
       }
     ],
     "test": "tests/forms/spam-classifier.test.ts",
@@ -109,8 +109,8 @@
     "edits": [
       {
         "file": "src/forms/spam-classifier.ts",
-        "find": "    .replace(SPACED_DASH_RE, \"|\")\n",
-        "replace": ""
+        "find": "(run.length === 1 ? \" \" : \"|\")",
+        "replace": "\" \""
       }
     ],
     "test": "tests/forms/spam-classifier.test.ts",

@@ -514,6 +514,9 @@ describe("classifySpam — cold-outreach / gibberish / bare-domain tuning (2026-
     ["bulleted lines", "Rebuild https://acme.com:\r\n• a landing page\r\n• one contact form"],
     ["a blank line", "Our site is https://acme.com, and it needs a home page\n\none contact form"],
     ["a spaced dash", "Replace our landing page - one that converts. Site: https://acme.com"],
+    ["a dash typed after a word", "Replace our landing page- one that converts. https://acme.com"],
+    ["a dash typed before a word", "Replace our landing page -one that converts. https://acme.com"],
+    ["a double dash", "Replace our landing page--one that converts. https://acme.com"],
     ["a spaced em dash", "A new home page — one that loads faster than https://acme.com does"],
   ])("does not join a phrase across %s (#2466 review)", (_label, message) => {
     const v = clean({ message });
