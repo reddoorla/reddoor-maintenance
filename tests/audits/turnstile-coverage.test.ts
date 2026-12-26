@@ -186,6 +186,10 @@ Object.assign(PAGES, {
       sessionStorage.setItem("seen", "1");
     </script>`,
   ),
+  // A covered modal opens; beside it sits a closed dialog with a bare form.
+  "/closed-beside-modal": page(
+    `${keyed([["a", true]])}<dialog><form><input type="email" name="email"></form></dialog>`,
+  ),
   // A closed dialog whose form already has its widget, with nothing that opens it.
   "/closed-dialog-covered": page(
     `<dialog><form><input type="email" name="email"><div class="cf-turnstile"></div></form></dialog>${HYDRATED}`,
@@ -320,6 +324,11 @@ describe("turnstile coverage, in a real browser", () => {
 
   it("clicks each trigger by its key when a reload drops one", async () => {
     expect(uncoveredPaths(await run(["/keyed-vanishing"]))).toEqual(["/keyed-vanishing"]);
+  });
+
+  it("does not judge a dialog that stayed closed as the one the click opened", async () => {
+    const c = await run(["/closed-beside-modal"]);
+    expect(c.pages[0]).toMatchObject({ modalForm: true, modalCovered: true, unjudged: "modal" });
   });
 
   it("still counts a closed dialog's covered form", async () => {
