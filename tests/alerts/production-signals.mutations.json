@@ -332,8 +332,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "        : stored -\n          Math.max(0, Math.floor((now.getTime() - Date.parse(s.domainCheckedAt!)) / MS_PER_DAY));",
-        "replace": "        : stored;"
+        "find": "    : stored - Math.max(0, Math.floor((now.getTime() - Date.parse(checkedAt)) / MS_PER_DAY));",
+        "replace": "    : stored;"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
@@ -553,8 +553,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "        s.a11yRoutesTotal !== null &&\n",
-        "replace": ""
+        "find": "        (s.a11yViolations ?? 0) > 0 &&\n        s.a11yRoutesTotal !== null &&\n",
+        "replace": "        (s.a11yViolations ?? 0) > 0 &&\n"
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
@@ -683,8 +683,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "Math.max(0, Math.floor((now.getTime() - Date.parse(s.domainCheckedAt!)) / MS_PER_DAY))",
-        "replace": "Math.floor((now.getTime() - Date.parse(s.domainCheckedAt!)) / MS_PER_DAY)"
+        "find": "Math.max(0, Math.floor((now.getTime() - Date.parse(checkedAt)) / MS_PER_DAY))",
+        "replace": "Math.floor((now.getTime() - Date.parse(checkedAt)) / MS_PER_DAY)"
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
@@ -917,8 +917,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "accessibility finding${",
-        "replace": "accessibility violation${"
+        "find": "accessibility finding${n === 1 ? \"\" : \"s\"}`,",
+        "replace": "accessibility violation${n === 1 ? \"\" : \"s\"}`,"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
@@ -995,8 +995,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "accessibility finding${n === 1 ? \"\" : \"s\"}",
-        "replace": "accessibility finding${n === 1 ? \"s\" : \"s\"}"
+        "find": "accessibility finding${n === 1 ? \"\" : \"s\"}`,",
+        "replace": "accessibility finding${n === 1 ? \"s\" : \"s\"}`,"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",

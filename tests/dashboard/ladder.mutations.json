@@ -125,7 +125,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/site/view.ts",
-        "find": "return { cls: \"broken\", word: \"blocks\" };",
+        "find": "return { cls: \"blocks\", word: \"blocks\" };",
         "replace": "return { cls: \"attention\", word: \"blocks\" };"
       }
     ],
@@ -156,8 +156,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/core.ts",
-        "find": "export const LADDER_VERSION = 1;",
-        "replace": "export const LADDER_VERSION = 0;"
+        "find": "LADDER_VERSION = 2;",
+        "replace": "LADDER_VERSION = 0;"
       }
     ],
     "test": "tests/fleet-daily/write.test.ts",
