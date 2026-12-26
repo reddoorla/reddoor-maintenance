@@ -143,6 +143,13 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   370 open issues, 332 of them review follow-ups and minors, and closed about
   one for every ten filed.
 
+- **Every open issue sits in a backlog item, with a priority** (the operator,
+  2026-12-26: "issues should get wrapped in a backlog item, they should always
+  be in a priority"). A session that files an issue names, in the issue and in
+  its report, the item it belongs to in the workspace's `BACKLOG.md`: an
+  existing ID, or a new item with a proposed tier (P0, P1 or later). A rolling
+  `<area>: minors` issue sits in an item too. Only the morning pass and the
+  cockpit write `BACKLOG.md`; the full rule is the workspace's `CLAUDE.md`.
 - **From round 3, a round reviews the previous fix; when that fix caused the
   finding, offer a cut first** (the operator, 2026-12-14: "take all 3", R1 of
   the workspace's `audits/2026-12-14-agent-review-practice/report.md`).

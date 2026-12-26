@@ -13,3 +13,5 @@ His answer (`decisions/2026-12-26-1554-issue-cleanup-scope.md`, 7:53am PT) was o
 **Left as it was:** a finding that needs content no live page has is still filed as its own issue. His answer covers minors, and that case is labelled `decision`, not `minor`.
 
 Nothing enforces this. A session that files a minor as its own issue will not be stopped, so the count of new follow-up issues is the check.
+
+Added the same morning, on a second answer of the operator's: every open issue sits in a backlog item with a priority. `CLAUDE.md` carries the short form and points at the workspace for the rest, so the two cannot drift far.
