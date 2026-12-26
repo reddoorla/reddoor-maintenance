@@ -89,6 +89,28 @@ describe("/triage's backlog fetch", () => {
     expect(text(".backlog-unavailable")).toContain("The backlog read failed (HTTP 502).");
   });
 
+  it("says the answer was not JSON when it was not, not that none came (#2243)", async () => {
+    fetchMock.mockResolvedValue(new Response("<!doctype html>", { status: 200 }));
+    mountPage();
+    await new Promise((r) => setTimeout(r));
+    await settle();
+    expect(text(".backlog-unavailable")).toContain("the cockpit's answer was not JSON");
+  });
+
+  it("drops the request when the page goes away, and shows nothing from it (#2243)", async () => {
+    let reject!: (e: unknown) => void;
+    fetchMock.mockImplementation(() => new Promise((_, r) => (reject = r)));
+    mountPage();
+    const { signal } = fetchMock.mock.calls[0]![1] as RequestInit;
+    expect(signal!.aborted).toBe(false);
+    unmount(app!);
+    app = null;
+    expect(signal!.aborted).toBe(true);
+    reject(new DOMException("gone", "AbortError"));
+    await settle();
+    expect(text(".backlog-unavailable")).toBeNull();
+  });
+
   it("says so when the request itself fails", async () => {
     answer(new TypeError("offline"));
     mountPage();

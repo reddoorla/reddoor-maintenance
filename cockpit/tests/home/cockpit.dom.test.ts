@@ -313,6 +313,38 @@ describe("↻ Audit fleet", () => {
     expect(rowsText()).toEqual(["lighthouse — in progress5m / ~48m"]);
   });
 
+  it("resumes it beside the backlog's own read, each getting its own answer (#2244)", async () => {
+    localStorage.setItem(
+      RF_KEY,
+      JSON.stringify({ since: "S0", startedAt: NOW.getTime() - 5 * 60_000 }),
+    );
+    fetchMock.mockImplementation((url: string) =>
+      reply({
+        json: url.startsWith("/api/backlog")
+          ? {
+              kind: "ok",
+              rerankedAt: null,
+              writtenAt: null,
+              items: [{ rank: 1, id: "P1-901", title: "Paint", tier: null, status: null }],
+            }
+          : { status: { perWorkflow: [{ workflow: "fleet-lighthouse.yml", state: "queued" }] } },
+      }),
+    );
+    app = mount(Page, {
+      target,
+      props: { data: { view: viewOf(), backlogSource: "/api/backlog" } },
+    });
+    flushSync();
+    await settle();
+    expect(fetchMock.mock.calls.map((c) => c[0]).sort()).toEqual([
+      "/api/backlog",
+      "/api/fleet/refresh/status?since=S0",
+    ]);
+    expect(target.querySelector("li.backlog-item")!.getAttribute("data-id")).toBe("P1-901");
+    expect(button().textContent).toBe("Audit running…");
+    expect(rowsText()).toHaveLength(1);
+  });
+
   it("forgets a saved run older than the ceiling instead of resuming it", async () => {
     localStorage.setItem(
       RF_KEY,

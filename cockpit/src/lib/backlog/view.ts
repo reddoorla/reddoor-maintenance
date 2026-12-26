@@ -18,10 +18,20 @@ export type BacklogView =
 
 export const BACKLOG_FILE_HREF = `https://github.com/${WORKSPACE_REPO}/blob/main/${BACKLOG_PATH}`;
 
-/** "2026-11-11" → "Nov 11", the date as written (a calendar day, no time zone). */
-function writtenDay(ymd: string): string {
+/** "2026-11-11" → "Nov 11", the date as written (a calendar day, no time zone), with
+ *  its year when that is not this one in PT. */
+function writtenDay(ymd: string, now: Date): string {
   const d = new Date(`${ymd}T12:00:00Z`);
-  return d.toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+  const thisYear = now.toLocaleDateString("en-US", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+  });
+  return d.toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    ...(ymd.slice(0, 4) === thisYear ? {} : { year: "numeric" as const }),
+  });
 }
 
 export function buildBacklogView(panel: BacklogPanel, now: Date): BacklogView {
@@ -45,7 +55,11 @@ export function buildBacklogView(panel: BacklogPanel, now: Date): BacklogView {
       title: it.title,
       tier: it.tier,
       status: it.status
-        ? { when: writtenDay(it.status.date), sentence: it.status.sentence, refs: it.status.refs }
+        ? {
+            when: writtenDay(it.status.date, now),
+            sentence: it.status.sentence,
+            refs: it.status.refs,
+          }
         : null,
     })),
   };

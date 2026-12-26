@@ -3,7 +3,6 @@ import { parse } from "node-html-parser";
 import type { RequestEvent } from "@sveltejs/kit";
 import Page from "../../src/routes/triage/+page.svelte";
 import BacklogTop from "../../src/lib/backlog/BacklogTop.svelte";
-import { fallback } from "../../src/routes/api/backlog/+server.js";
 import { buildCockpitView } from "../../src/lib/cockpit/view.js";
 import { buildBacklogView, BACKLOG_FILE_HREF } from "../../src/lib/backlog/view.js";
 import type { BacklogPanel } from "../../../src/dashboard/backlog-source.js";
@@ -88,6 +87,29 @@ describe("/triage's backlog section", () => {
     expect(meta.querySelector("a")!.getAttribute("href")).toBe(BACKLOG_FILE_HREF);
   });
 
+  it("says so when the re-rank time or the table's rows are missing", () => {
+    const doc = render({ kind: "ok", rerankedAt: null, writtenAt: null, items: [] });
+    const said = doc.querySelector("section.backlog")!.text.replace(/\s+/g, " ");
+    expect(said).toContain("Re-rank time not written · BACKLOG.md →");
+    expect(said).toContain("The P1 table has no rows.");
+  });
+
+  it("shows a status's year when it is not this one, by the PT calendar", () => {
+    const when = (date: string, now: string) => {
+      const items = [
+        { rank: 1, id: "P1-1", title: "T", tier: null, status: { date, sentence: "x", refs: [] } },
+      ];
+      const v = buildBacklogView(
+        { kind: "ok", rerankedAt: null, writtenAt: null, items },
+        new Date(now),
+      );
+      return v.kind === "ok" && v.items[0]!.status!.when;
+    };
+    expect(when("2025-11-11", "2026-11-23T19:35:00Z")).toBe("Nov 11, 2025");
+    // Still 2026 in PT.
+    expect(when("2026-12-30", "2027-01-01T05:00:00Z")).toBe("Dec 30");
+  });
+
   it("shows why when the backlog cannot be read", () => {
     const doc = render({ kind: "unavailable", reason: "The dashboard has no GH_TOKEN set." });
     expect(doc.querySelector(".backlog-unavailable")!.text).toContain(
@@ -128,8 +150,12 @@ describe("GET /api/backlog", () => {
   const SECRET = "test-session-secret-0123456789abcdef";
   const MD = "## P1\n| # | Item |\n| --- | --- |\n| P1-901 | **Paint the fence** |\n";
   let fetchMock: ReturnType<typeof vi.fn>;
+  let fallback: (typeof import("../../src/routes/api/backlog/+server.js"))["fallback"];
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // A fresh endpoint each time: it keeps its last answer for a minute.
+    vi.resetModules();
+    ({ fallback } = await import("../../src/routes/api/backlog/+server.js"));
     process.env = {
       ...ORIGINAL_ENV,
       DASHBOARD_SESSION_SECRET: SECRET,
@@ -172,6 +198,14 @@ describe("GET /api/backlog", () => {
   it("gives any allowlisted address the same, not only the operator's", async () => {
     const body = (await (await get("erik@example.com")).json()) as BacklogPanel;
     expect(body.kind === "ok" && body.items.map((i) => i.id)).toEqual(["P1-901"]);
+  });
+
+  it("reads GitHub once for two requests in the same minute (#2244)", async () => {
+    await get("op@example.com");
+    const reads = fetchMock.mock.calls.length;
+    const body = (await (await get("erik@example.com")).json()) as BacklogPanel;
+    expect(body.kind).toBe("ok");
+    expect(fetchMock.mock.calls).toHaveLength(reads);
   });
 
   it("gives a signed-out caller a 401 and none of the backlog, without reading it", async () => {
