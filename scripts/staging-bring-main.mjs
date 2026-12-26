@@ -464,8 +464,8 @@ function byLine(pkgs) {
  * put-back, held to the side's major), and says nothing when no copy is left in its line (nothing
  * depends on that copy now: `cssesc` once `postcss-selector-parser` 7.2.0 dropped it). A
  * dependency that drops a major under a bumped dependent is a regression unless an override names
- * the package, or the alias key the dependent gave it, in either lockfile. A resolution the side
- * already held under that same copy of the dependent is kept by the merge, so it is not listed.
+ * the package, or the alias key the dependent gave it, in either lockfile. A lower-major
+ * resolution the side already held under that same copy of the dependent is kept by the merge, so it is not listed.
  * A put-back reached only through a dependent the merge put back is listed only beside that
  * dependent. Not a regression either: a version the merged
  * importer's own range rejects (P1-106 moved `@types/node` from 25 to 24 on purpose), or one an override (not scoped under a parent) whose selector

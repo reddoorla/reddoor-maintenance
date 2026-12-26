@@ -163,7 +163,7 @@ setting or the order below, so this is a runbook rather than a template there.
   (the package is the key's last `>` part, with its range cut off, so
   `parent@1>lib@<3` names `lib`), or the alias key the dependent gave it names
   it (`foo: npm:bar@^1` is checked as `bar`, under its alias `foo`). A
-  resolution the side already held under that same copy of the dependent is
+  lower-major resolution the side already held under that same copy of the dependent is
   kept by the merge, so it is not listed. A dependent whose range spans two
   majors may truly ask for the lower one, and the refusal says so: check that
   dependent's own range before accepting it. A dependent the merge put back
