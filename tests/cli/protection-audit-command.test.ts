@@ -61,7 +61,9 @@ describe("runProtectionAuditCommand", () => {
         throw new Error("HTTP 403\n  gh: refused | later gap");
       },
     } as unknown as ProtectionAuditDeps);
-    expect(r.output).toMatch(/^GAP {5}reddoorla\/espada — .*HTTP 403 gh: refused \| later gap$/m);
+    expect(r.output).toMatch(
+      /^GAP {5}reddoorla\/espada — .*HTTP 403 gh: refused \| later gap \| /m,
+    );
   });
 
   it("full sweep: per-repo lines + machine summary + exit 1 on a gap", async () => {

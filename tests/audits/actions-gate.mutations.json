@@ -135,8 +135,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "      const v = perBranch ? startVerdictPerBranch(runs) : startVerdict(runs);",
-        "replace": "      const v = startVerdict(runs);"
+        "find": "perBranch ? startVerdictPerBranch(runs, repo) : startVerdict(runs, repo)",
+        "replace": "startVerdict(runs, repo)"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
