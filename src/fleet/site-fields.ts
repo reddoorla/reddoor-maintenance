@@ -90,7 +90,8 @@ export function mapRow(rec: { id: string; fields: Record<string, unknown> }): We
     searchQuery: (f["Search query"] as string | undefined) ?? null,
     searchConsoleProperty: (f["Search Console property"] as string | undefined) ?? null,
     analyticsSoftFailAt: (f["Analytics soft-fail at"] as string | undefined) ?? null,
-    gitRepo: (f["Git repo"] as string | undefined) ?? null,
+    // Trimmed for every reader at once (#2364): the sweeps refuse a padded `owner/repo`.
+    gitRepo: trimToNull(f["Git repo"]),
     reportRecipientsTo: (f["Report recipients (To)"] as string | undefined) ?? null,
     reportRecipientsCc: (f["Report recipients (CC)"] as string | undefined) ?? null,
     reddoorContact: (f["Reddoor contact"] as string | undefined) ?? null,

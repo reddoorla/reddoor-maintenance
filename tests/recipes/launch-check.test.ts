@@ -37,6 +37,7 @@ function row(fields: Record<string, unknown> = {}): WebsiteRow {
         "Search Console property": "sc-domain:example.com",
         "Header image": [{ url: "", filename: "exampleHeader.jpg", type: "image/jpeg" }],
         "Git repo": "reddoorla/example-co",
+        "Netlify ID": "nf-example",
         ...fields,
       },
     },
@@ -80,6 +81,7 @@ function goodDeps(over: Partial<LaunchCheckDeps> = {}): LaunchCheckDeps {
       [URL_]: { status: 200, url: URL_, body: HOME },
       "https://www.example.com/privacy": { status: 200, url: "", body: "<h1>Privacy</h1>" },
     }),
+    readNetlifyDomains: async () => ["www.example.com", "example-co.netlify.app"],
     now: () => new Date("2026-10-14T12:00:00Z"),
     readSearch: async (r) => ({
       ok: true,
@@ -711,6 +713,51 @@ describe("launchCheck", () => {
       const accepted = row({ url: mirror, "Accepted Watch Conditions": ["no custom domain"] });
       expect(stateOf(await launchCheck(accepted, onMirror), "url")).toBe("ok");
     });
+
+    // #2455: the headers prove Netlify answered, not that this site's project did.
+    it("is missing when another Netlify project answers on the domain", async () => {
+      const seen: string[] = [];
+      const lines = await launchCheck(
+        row(),
+        goodDeps({
+          readNetlifyDomains: async (id) => {
+            seen.push(id);
+            return ["old-example.netlify.app", "notexample.com"];
+          },
+        }),
+      );
+      expect(seen).toEqual(["nf-example"]);
+      expect(stateOf(lines, "url")).toBe("missing");
+      expect(detailOf(lines, "url")).toContain("another Netlify project");
+      expect(detailOf(lines, "url")).toContain("old-example.netlify.app, notexample.com");
+    });
+
+    it.each([
+      ["the apex of a www row", ["Example.com"]],
+      ["an alias", ["other.example", "www.example.com"]],
+    ])("is ok when the project answers for %s", async (_name, domains) => {
+      const lines = await launchCheck(row(), goodDeps({ readNetlifyDomains: async () => domains }));
+      expect(stateOf(lines, "url")).toBe("ok");
+    });
+
+    it.each([
+      ["there is no Netlify token", {}, { readNetlifyDomains: null }, "no Netlify token"],
+      ["the row has no netlify_id", { "Netlify ID": " " }, {}, "no netlify_id"],
+      [
+        "Netlify does not answer",
+        {},
+        {
+          readNetlifyDomains: async () => {
+            throw new Error("Netlify answered 503");
+          },
+        },
+        "answered 503",
+      ],
+    ])("is unverified, not ok, when %s", async (_name, fields, over, why) => {
+      const lines = await launchCheck(row(fields), goodDeps(over));
+      expect(stateOf(lines, "url")).toBe("unverified");
+      expect(detailOf(lines, "url")).toContain(why);
+    });
   });
 
   describe("canonical (F09-02)", () => {
@@ -746,6 +793,8 @@ describe("launchCheck", () => {
       ["plain http", "http://www.example.com/"],
       ["an unparseable href", "https://"],
       ["a blank href", ""],
+      ["the mirror with no scheme", "example-co.netlify.app"],
+      ["the row's own host with no scheme, a path to a browser", "www.example.com/about"],
     ])("is missing for %s", async (_name, href) => {
       const lines = await launchCheck(row(), withHead(`<link rel="canonical" href="${href}">`));
       expect(stateOf(lines, "canonical")).toBe("missing");
@@ -768,8 +817,20 @@ describe("launchCheck", () => {
       ["absolute", `<link rel="canonical" href="${URL_}">`],
       ["unquoted, no trailing slash", `<link href=https://www.example.com rel=canonical>`],
       ["relative", `<link rel="canonical" href="/">`],
+      ["a file name", `<link rel="canonical" href="index.html">`],
+      ["one of several rel tokens", `<link rel="alternate Canonical" href="${URL_}">`],
     ])("is ok for the row's own host, %s", async (_name, head) => {
       expect(stateOf(await launchCheck(row(), withHead(head)), "canonical")).toBe("ok");
+    });
+
+    it("reads canonical among several rel tokens", async () => {
+      const head = `<link rel="alternate Canonical" href="https://example-co.netlify.app/">`;
+      expect(stateOf(await launchCheck(row(), withHead(head)), "canonical")).toBe("missing");
+    });
+
+    it("resolves a relative canonical against <base href>, as a browser does (#2455)", async () => {
+      const head = `<base href="https://example-co.netlify.app/"><link rel="canonical" href="/">`;
+      expect(stateOf(await launchCheck(row(), withHead(head)), "canonical")).toBe("missing");
     });
 
     it("is ok, and says so, when the page names no canonical at all", async () => {
@@ -805,6 +866,13 @@ describe("launchCheck", () => {
       ["a placeholder split by markup", "<p>Contact [<em>legal name</em>]</p>"],
       ["an entity-encoded placeholder", "<p>Contact &#91;legal name&#93;</p>"],
       ["a lower-case draft heading", "<h1>Privacy policy (draft)</h1>"],
+      // #2455
+      ["a template variable", "<p>{{company}} collects email.</p>"],
+      ["a blank to fill in", "<p>Effective [____]</p>"],
+      ["TBD", "<p>Effective date: TBD</p>"],
+      ["a placeholder that wraps", "<p>Contact [legal<br>name]</p>"],
+      ["a linked placeholder", `<p>Write to <a href="mailto:">[email address]</a></p>`],
+      ["a placeholder after [sic]", "<p>Informations [sic] kept by [legal name]</p>"],
     ])("is missing on %s", async (_name, body) => {
       const lines = await launchCheck(row(), withPolicy(body));
       expect(stateOf(lines, "privacy")).toBe("missing");
@@ -818,6 +886,23 @@ describe("launchCheck", () => {
       [
         "MSOT's bracket-styled button",
         "<a href=/contact><div>[</div><div>Contact Us</div><div>]</div></a>",
+      ],
+      ["[sic]", "<p>We keep informations [sic] for a year.</p>"],
+      [
+        "a form's prompts",
+        "<form><label>[your message]</label></form><textarea>[your message]</textarea>",
+      ],
+      [
+        "brackets drawn as blocks outside any link",
+        "<div><div>[</div><div>Contact Us</div><div>]</div></div>",
+      ],
+      [
+        "a bracket button drawn with inline spans",
+        "<a href=/contact><span>[</span><span>Contact Us</span><span>]</span></a>",
+      ],
+      [
+        "text no visitor sees",
+        "<template><p>[legal name]</p></template><noscript>[legal name]</noscript>",
       ],
       ["a numeric citation and a longer word", "<p>See note [1]. Drafting is not a draftsman.</p>"],
     ])("does not read %s as draft text", async (_name, body) => {
@@ -1067,6 +1152,7 @@ describe("prismic-token", () => {
     expect(stateOf(lines, "prismic-token")).toBe("missing");
   });
 
+  // The trim is the row reader's (#2364), so the sweeps and this step read one value.
   it("reads the Git repo trimmed, once", async () => {
     const seen: string[] = [];
     const lines = await launchCheck(
