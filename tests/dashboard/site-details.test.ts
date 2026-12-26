@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   setSiteDetail,
+  normalizeFieldValue,
   EDITABLE_SITE_FIELDS,
   WATCH_CONDITION_OPTIONS,
   CLEAR_SECRET,
@@ -533,5 +534,26 @@ describe("formsFrom is checked at save, with the send path's rule", () => {
     const r = await status("   ");
     expect(r.status).toBe("updated");
     expect(r.writes).toEqual([{ id: "recA", column: "Forms From", value: "" }]);
+  });
+});
+
+describe("optional enum fields: an empty value is a clear", () => {
+  const field = (name: string) => EDITABLE_SITE_FIELDS[name]!;
+
+  it("takes an empty value for planPeriod and billingState, which store NULL", () => {
+    expect(normalizeFieldValue(field("planPeriod"), "")).toBe("");
+    expect(normalizeFieldValue(field("billingState"), "   ")).toBe("");
+  });
+
+  it("still refuses an empty value for the other enums", () => {
+    expect(normalizeFieldValue(field("status"), "")).toBeNull();
+    expect(normalizeFieldValue(field("maintenanceFreq"), "")).toBeNull();
+    expect(normalizeFieldValue(field("testingFreq"), "")).toBeNull();
+  });
+
+  it("still takes an option, and refuses a value that is not one", () => {
+    expect(normalizeFieldValue(field("billingState"), "On hold")).toBe("On hold");
+    expect(normalizeFieldValue(field("planPeriod"), "Weekly")).toBeNull();
+    expect(normalizeFieldValue(field("billingState"), "on hold")).toBeNull();
   });
 });

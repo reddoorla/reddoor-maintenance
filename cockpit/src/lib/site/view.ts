@@ -19,6 +19,7 @@ import { reportRecipients } from "../../../../src/reports/send/addresses.js";
 import { isUnsentLead, isVisibleInStrip } from "../../../../src/dashboard/submission-rules.js";
 import { SUBMISSION_FORM_TYPES } from "../../../../src/forms/types.js";
 import {
+  EDITABLE_SITE_FIELDS,
   SITE_STATUS_OPTIONS,
   FREQ_OPTIONS,
   BILLING_STATE_OPTIONS,
@@ -125,7 +126,15 @@ export type AdvisoryView = {
 export type Chip = { cls: string; title: string | null; text: string };
 
 export type DetailRowView =
-  | { kind: "select"; label: string; field: string; options: string[]; current: string | null }
+  | {
+      kind: "select";
+      label: string;
+      field: string;
+      options: string[];
+      current: string | null;
+      /** An optional select offers a first "not set" choice, which saves an empty value. */
+      optional?: true;
+    }
   | { kind: "input"; label: string; field: string; value: string }
   | { kind: "date"; label: string; field: string; value: string }
   | { kind: "textarea"; label: string; field: string; value: string }
@@ -448,7 +457,14 @@ function detailRows(site: WebsiteRow, now: Date): DetailRowView[] {
     field: string,
     options: readonly string[],
     current: string | null,
-  ): DetailRowView => ({ kind: "select", label, field, options: [...options], current });
+  ): DetailRowView => ({
+    kind: "select",
+    label,
+    field,
+    options: [...options],
+    current,
+    ...(EDITABLE_SITE_FIELDS[field]?.optional ? { optional: true as const } : {}),
+  });
   const input = (label: string, field: string, value: string | null): DetailRowView => ({
     kind: "input",
     label,

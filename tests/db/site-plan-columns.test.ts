@@ -113,6 +113,20 @@ describe("filling a site's plan from Site details", () => {
     expect(await plan()).toEqual([null, [], null, null]);
   });
 
+  it("an empty period or billing state clears to NULL, the unset state", async () => {
+    const { db, set, plan } = await setup();
+    await set("planPeriod", "Quarterly");
+    await set("billingState", "On hold");
+    expect((await set("planPeriod", "")).status).toBe("updated");
+    expect((await set("billingState", "")).status).toBe("updated");
+    expect(await plan()).toEqual([null, [], null, null]);
+    const raw = await db
+      .selectFrom("sites")
+      .select(["plan_period", "billing_state"])
+      .executeTakeFirstOrThrow();
+    expect(raw).toEqual({ plan_period: null, billing_state: null });
+  });
+
   it("refuses a period or a billing state that is not one of the options", async () => {
     const { set, plan } = await setup();
     expect((await set("planPeriod", "Weekly")).status).toBe("invalid");

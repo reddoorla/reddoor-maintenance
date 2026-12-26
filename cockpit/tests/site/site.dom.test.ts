@@ -440,6 +440,25 @@ describe("site details editor", () => {
     expect(saved("maintenanceFreq")).toBe(" saved");
   });
 
+  it("an optional select offers a not-set option, and choosing it posts an empty value", async () => {
+    render(input({ site: siteRow({ planPeriod: "Quarterly" }) }));
+    const s = $<HTMLSelectElement>("#detail-planPeriod");
+    expect($<HTMLOptionElement>('#detail-planPeriod option[value=""]').textContent?.trim()).toBe(
+      "— not set —",
+    );
+    s.value = "";
+    fire(s, "change");
+    await settle();
+    expect(body()).toEqual({ field: "planPeriod", value: "" });
+    expect(saved("planPeriod")).toBe(" saved");
+  });
+
+  it("the not-set option is the selected one while the optional value is unset", () => {
+    render(input());
+    const s = $<HTMLSelectElement>("#detail-billingState");
+    expect(s.selectedOptions[0]?.textContent?.trim()).toBe("— not set —");
+  });
+
   it("a checkbox posts its checked state, never its 'on' value", async () => {
     render(input());
     const c = $<HTMLInputElement>("#detail-requireTurnstile");

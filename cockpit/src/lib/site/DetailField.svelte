@@ -81,7 +81,9 @@
           disabled={!m.ready}
           {onchange}
         >
-          {#if row.current === null || !row.options.includes(row.current)}<option
+          {#if row.optional}<option value="" selected={row.current === null}>
+              — not set —
+            </option>{:else if row.current === null || !row.options.includes(row.current)}<option
               value=""
               disabled
               selected
