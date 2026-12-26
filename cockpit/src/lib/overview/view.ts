@@ -1764,7 +1764,8 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
     const other = s.some((x) => x.points.some((p) => p.note === OTHER));
     const unversioned = s.some((x) => x.points.some((p) => p.note === NO_VERSION));
     // Any blank night that is not shaded, whatever its reason, is said under the chart (#1867).
-    const blank = s.some((x) => x.points.some((p) => p.value === null && !p.earlier));
+    // A hatched day is not blank: it is drawn as a lag mark, and its words are said elsewhere.
+    const blank = s.some((x) => x.points.some((p) => p.value === null && !p.earlier && !p.lag));
     const high = roundUp(Math.max(1, ...vals));
     return {
       title,
@@ -1785,9 +1786,11 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
           : []),
         ...(blank
           ? [
-              unversioned
-                ? `A blank ${one} has no count or could not be read, or did not record its rules; the table says why.`
-                : `A blank ${one} has no count or could not be read; the table says why.`,
+              one === "day"
+                ? "A blank day has no column; the table says why."
+                : unversioned
+                  ? `A blank ${one} has no count or could not be read, or did not record its rules; the table says why.`
+                  : `A blank ${one} has no count or could not be read; the table says why.`,
             ]
           : []),
       ].join(" "),
@@ -1941,17 +1944,10 @@ export type TrendGeometry = {
   midY: number | null;
   plotLeft: number;
   plotRight: number;
-  /** Each unbroken run of a line series: a gap or an earlier night ends it. */
-  lines: Array<{
-    series: number;
-    broken: boolean;
-    d: string;
-    points: Array<{ x: number; y: number; value: number }>;
-  }>;
-  /** A night alone between gaps, and each line's newest point: a dot. */
-  dots: Array<{ series: number; broken: boolean; x: number; y: number }>;
   /** Each run in the order it is drawn (the last series first, so Broken is on top): its path, if
-   *  it is a line, and its dots, together (#1866). */
+   *  it is a line, and its dots, together (#1866). A line is each unbroken run of a line series (a
+   *  gap or an earlier night ends it); a night alone between gaps, and each line's newest point, is
+   *  a dot. */
   marks: Array<{
     series: number;
     broken: boolean;
@@ -2001,8 +1997,6 @@ export function trendGeometry(chart: TrendChart, width = 320, height = 132): Tre
   const range = chart.high - chart.low || 1;
   const yAt = (v: number) => r1(baseline - ((v - chart.low) / range) * (baseline - top));
   const zero = yAt(0);
-  const lines: TrendGeometry["lines"] = [];
-  const dots: TrendGeometry["dots"] = [];
   const marks: TrendGeometry["marks"] = [];
   const bars: TrendGeometry["bars"] = [];
   const barW = r1(Math.max(1, Math.min(24, slot - 2)));
@@ -2027,25 +2021,27 @@ export function trendGeometry(chart: TrendChart, width = 320, height = 132): Tre
     const close = () => {
       if (run.length === 1) {
         const only = { x: run[0]!.x, y: run[0]!.y };
-        dots.push({ series: si, broken: s.broken, ...only });
         marks.push({ series: si, broken: s.broken, d: null, dots: [only] });
       } else if (run.length > 1) {
         const d = run.map((p, k) => `${k === 0 ? "M" : "L"}${p.x},${p.y}`).join("");
-        lines.push({ series: si, broken: s.broken, d, points: run });
         // A run gets an end dot only when it holds the axis's newest night (#1867): a run that
         // stops before a gap is not "the latest".
         const end = run.at(-1)!;
         const newest = end.x === xAt(n - 1) ? [{ x: end.x, y: end.y }] : [];
-        for (const dot of newest) dots.push({ series: si, broken: s.broken, ...dot });
         marks.push({ series: si, broken: s.broken, d, dots: newest });
       }
       run = [];
     };
     s.points.forEach((p, i) => {
       if (p.value === null) close();
-      // A line at 0 is drawn MIN_LINE above the axis, so it is not lost in it (#1867).
+      // A line at 0 is drawn MIN_LINE above the axis, so it is not lost in it (#1867); a
+      // low value is lifted the same way, so no value reads below a 0 (review minors).
       else
-        run.push({ x: xAt(i), y: p.value === 0 ? zero - MIN_LINE : yAt(p.value), value: p.value });
+        run.push({
+          x: xAt(i),
+          y: Math.min(yAt(p.value), zero - MIN_LINE),
+          value: p.value,
+        });
     });
     close();
   });
@@ -2095,8 +2091,6 @@ export function trendGeometry(chart: TrendChart, width = 320, height = 132): Tre
     midY: chart.mid === null ? null : yAt(chart.mid),
     plotLeft,
     plotRight,
-    lines,
-    dots,
     marks,
     midNight: mid < 0 ? null : { x: xAt(mid), label: chart.nights[mid]! },
     bars,

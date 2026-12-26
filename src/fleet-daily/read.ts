@@ -11,6 +11,7 @@ import type { FleetDailyCounts, Measured, TrafficCounts } from "./types.js";
 import { MALFORMED_HALF, OVERVIEW_NIGHTS } from "./types.js";
 import type { DepsReading, StoredRow } from "./core.js";
 import type { LatestDeps } from "../alerts/production-signals.js";
+import { NO_GA_PROPERTY, NO_SEARCH_PROPERTY } from "./traffic.js";
 
 const failed = (what: string, e: unknown): { value: null; reason: string } => ({
   value: null,
@@ -117,6 +118,8 @@ const TRAFFIC_REASONS: ReadonlySet<string> = new Set([
   "not in this row",
   "GA not configured",
   "no site read",
+  NO_GA_PROPERTY,
+  NO_SEARCH_PROPERTY,
   MALFORMED_HALF,
 ]);
 
@@ -355,7 +358,8 @@ export async function readLeads(db: Db): Promise<NonNullable<FleetDailyCounts["l
     .where("status", "in", ["new", "read", "archived"])
     .where("notify_status", "=", "sent")
     .executeTakeFirstOrThrow();
-  // Every sent lead whatever its status now: no path deletes a submission, so it only rises (#1865).
+  // Every lead whose notify_status is `sent` now, whatever its status: no path deletes a submission,
+  // but a bounce flips a sent lead to `bounced`, so this can fall (#1865).
   const everSent = await db
     .selectFrom("submissions")
     .select(sql<number>`count(*)`.as("n"))

@@ -638,6 +638,20 @@ describe("readOverviewNights normalises each half, and places each series on the
     },
   );
 
+  it("an older row's failed visits half with the writer's no-GA4 reason keeps it", async () => {
+    await put("2026-11-16", { traffic: { value: block(9) } });
+    await put("2026-11-15", {
+      traffic: {
+        value: { visits: { value: null, reason: "no GA4 property" }, search: NOT_IN_ROW },
+      },
+    });
+    const [, older] = await readOverviewNights(db);
+    expect(older!.counts.traffic.value!.visits).toEqual({
+      value: null,
+      reason: "no GA4 property",
+    });
+  });
+
   // A stored failed half keeps its reason, on the newest row and on an older one.
   it("an older row's failed visits half keeps its stored reason", async () => {
     await put("2026-11-16", { traffic: { value: block(9) } });
@@ -664,10 +678,9 @@ describe("readOverviewNights normalises each half, and places each series on the
       },
     });
     const [, older] = await readOverviewNights(db);
-    // #2113: "no Search Console property" is not one of the fixed reasons, so it reads as not readable.
     expect(older!.counts.traffic.value!.search).toEqual({
       value: null,
-      reason: "not readable",
+      reason: "no Search Console property",
     });
   });
 

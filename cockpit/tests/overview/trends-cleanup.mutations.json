@@ -336,5 +336,83 @@
     ],
     "test": "cockpit/tests/overview/page-identity.dom.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "b1-low-value-drawn-below-zero-on-tall-axis",
+    "why": "Review minors 1: a value of 1 on a high-100 axis is drawn below a 0 (only a 0 was lifted MIN_LINE)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "y: Math.min(yAt(p.value), zero - MIN_LINE),",
+        "replace": "y: p.value === 0 ? zero - MIN_LINE : yAt(p.value),"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1866-all-lines-then-all-dots",
+    "why": "#1866: the page draws every line, then every dot, so a dot can sit under a later series' line",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "            {#each g.marks as m, mi (mi)}\n              {#if m.d !== null}\n                <path\n                  class=\"ov-line-mark {m.broken ? 'broken' : ''} {m.series > 0 ? 'second' : ''}\"\n                  d={m.d}\n                  stroke-linejoin=\"round\"\n                  stroke-linecap=\"round\"\n                />\n              {/if}\n              {#each m.dots as d, di (di)}\n                <circle\n                  class=\"ov-dot {m.broken ? 'broken' : ''} {m.series > 0 ? 'second' : ''}\"\n                  cx={d.x}\n                  cy={d.y}\n                  r=\"4\"\n                />\n              {/each}\n            {/each}\n",
+        "replace": "            {#each g.marks as m, mi (mi)}\n              {#if m.d !== null}\n                <path\n                  class=\"ov-line-mark {m.broken ? 'broken' : ''} {m.series > 0 ? 'second' : ''}\"\n                  d={m.d}\n                  stroke-linejoin=\"round\"\n                  stroke-linecap=\"round\"\n                />\n              {/if}\n            {/each}\n            {#each g.marks as m, mi (mi)}\n              {#each m.dots as d, di (di)}\n                <circle\n                  class=\"ov-dot {m.broken ? 'broken' : ''} {m.series > 0 ? 'second' : ''}\"\n                  cx={d.x}\n                  cy={d.y}\n                  r=\"4\"\n                />\n              {/each}\n            {/each}\n"
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "b2-hatched-day-says-blank",
+    "why": "Review minors 2: a hatched (lag) day counts as blank, so a search chart with only hatched days gets the blank sentence",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "p.value === null && !p.earlier && !p.lag));",
+        "replace": "p.value === null && !p.earlier));"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "b2-day-chart-keeps-night-words",
+    "why": "Review minors 2: a traffic day chart says the night words (has no count or could not be read) instead of the new ones",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "? \"A blank day has no column; the table says why.\"",
+        "replace": "? `A blank ${one} has no count or could not be read; the table says why.`"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "b5-writer-reasons-dropped-from-set",
+    "why": "Review minors 5: the writer's own 'no GA4 property' and 'no Search Console property' are dropped from the reader's fixed set, so the page reads both as not readable",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "  NO_GA_PROPERTY,\n  NO_SEARCH_PROPERTY,\n  MALFORMED_HALF,",
+        "replace": "  MALFORMED_HALF,"
+      }
+    ],
+    "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "b6-line-end-dot-dropped-from-marks",
+    "why": "Review minors 6: after lines and dots left the geometry, a line's newest dot must still reach the page through marks",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "marks.push({ series: si, broken: s.broken, d, dots: newest });",
+        "replace": "marks.push({ series: si, broken: s.broken, d, dots: [] });"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
   }
 ]

@@ -89,7 +89,7 @@ export type FleetDailyCounts = {
     spamAuto: number;
     spam: number;
     notified: number;
-    /** Every lead whose notify_status is `sent`, whatever its status now (#1865): only rises. */
+    /** Every lead whose notify_status is `sent` now, whatever its status (#1865). A bounce flips a sent lead to `bounced`, so it can fall. */
     notifiedEver?: number;
   }>;
   /** `spam_screenouts`, all time: honeypot and too-fast only, never `marked_spam`. */
