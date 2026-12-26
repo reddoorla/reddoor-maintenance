@@ -2901,7 +2901,41 @@ export function latelyView(
       ? `${text}, then bounced`
       : text;
   };
-  for (const e of events) push(e.ts, eventText(e), eventSite(e), 0);
+  const named = new Set(events.map(eventReportId).filter((x): x is string => x !== null));
+  // A launch (#2071): a site_launched event and the Launch report sent for the same site on the
+  // same Pacific day are one line, at the later of the two. The report is then named by that
+  // line, as an override's report is named by its event, so the reports below skip it.
+  const launchReports = (s.reports ?? []).filter(
+    (r) =>
+      r.reportType === "Launch" &&
+      r.sentAt !== null &&
+      isTime(r.sentAt) &&
+      r.withdrawnAt === null &&
+      !isTestSend(r) &&
+      !named.has(r.reportId),
+  );
+  const launchWords = (r: ReportRow): string => {
+    const how = r.sendOverride ? "sent with an override" : "sent";
+    return `${r.reportType.toLowerCase()} report ${how}${r.deliveryStatus === "bounced" ? ", then bounced" : ""}`;
+  };
+  for (const e of events) {
+    const launch =
+      e.type === "site_launched" && e.siteId !== null && isTime(e.ts)
+        ? launchReports.find(
+            (r) =>
+              !named.has(r.reportId) &&
+              r.siteId === e.siteId &&
+              pacificYmd(new Date(r.sentAt!)) === pacificYmd(new Date(e.ts)),
+          )
+        : undefined;
+    if (launch === undefined) {
+      push(e.ts, eventText(e), eventSite(e), 0);
+      continue;
+    }
+    named.add(launch.reportId);
+    const later = Date.parse(launch.sentAt!) > Date.parse(e.ts) ? launch.sentAt! : e.ts;
+    push(later, `${eventText(e)}; ${launchWords(launch)}`, eventSite(e), 0);
+  }
   // The newest rehearsal in the window, and whether it is stale: its night is more than two
   // before the expected one (#2205). The feed read keeps the newest one, so the cap cannot hide it.
   const rehearsed = events
@@ -2910,7 +2944,6 @@ export function latelyView(
   const backupNote = unreadable.includes("events")
     ? null
     : backupRehearsalNote(rehearsed?.ts ?? null, now);
-  const named = new Set(events.map(eventReportId).filter((x): x is string => x !== null));
   // Reports sent (rank 1): not a test send, not withdrawn. A bounced one never reached the
   // client, so its line says so (#1852).
   for (const r of s.reports ?? []) {
