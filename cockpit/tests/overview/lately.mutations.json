@@ -96,8 +96,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "(PLAIN_EVENT[e.type] ?? e.summary),",
-        "replace": "(PLAIN_EVENT[e.type] ?? e.summary) + \" \" + String((e.data as { reason?: unknown } | null)?.reason ?? \"\"),"
+        "find": "const text = PLAIN_EVENT[e.type] ?? e.summary;",
+        "replace": "const text =\n      e.type === \"report_sent_with_override\" ? e.summary : (PLAIN_EVENT[e.type] ?? e.summary);"
       }
     ],
     "test": ["cockpit/tests/overview/view.ssr.test.ts"],
