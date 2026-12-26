@@ -594,8 +594,9 @@ export async function spotCheckSite(
     new Map([...failures].map(([url, f]) => [url, f.why])),
   );
   for (const [failed, why] of confirmed) {
-    // Vimeo's 401 asks a robot to prove it is human: it does not say what a visitor sees.
-    const robot = why.startsWith("401 ") && !sameSite(failed, site);
+    // A frame from another company that answers 401 to both, as Vimeo's does to ask a robot
+    // to prove it is human, does not say what a visitor sees.
+    const robot = why === "401 document, and 401 to a plain request" && !sameSite(failed, site);
     for (const [url, widths] of failures.get(failed)!.at)
       findings.push({
         level: robot ? "look" : "broken",

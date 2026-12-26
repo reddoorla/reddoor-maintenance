@@ -311,12 +311,15 @@ describe("failures are asked for again without the browser (the %2B trap)", () =
       res.setHeader("content-type", "text/html").end("prove it");
     };
     const other = site.replace("127.0.0.1", "localhost");
-    pages["/"] = GOOD + `<iframe src="${other}/robot"></iframe><iframe src="/robot?own"></iframe>`;
-    pages["/robot?own"] = pages["/robot"];
+    pages["/"] =
+      GOOD +
+      `<iframe src="${other}/robot"></iframe><iframe src="/robot?own"></iframe><img src="${other}/robot?pic">`;
+    pages["/robot?own"] = pages["/robot?pic"] = pages["/robot"];
     const r = await spotCheckSite("s", site, { browser, settle: 50, fetchFn });
     const found = r.findings.filter((f) => f.kind === "request");
     expect(found.map((f) => `${f.level} ${f.detail.split(" ")[0]}`).sort()).toEqual([
       `broken ${site}/robot?own`,
+      `broken ${other}/robot?pic`,
       `look ${other}/robot`,
     ]);
   }, 60_000);
