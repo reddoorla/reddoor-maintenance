@@ -12,7 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { AGENT_TYPE, validateRun, workDir } from "./lib/arms.mjs";
@@ -432,16 +432,87 @@ export function combineItems(task, args, agents, arm) {
   };
 }
 
-/** Agents whose commands or reads name one of the task's secrets, such as its answer key. */
-export function secretReads(secrets, agents) {
+/**
+ * Agents whose commands or reads name one of the task's secrets, such as its answer key, or
+ * search a folder above one of `files` (absolute paths): a search of that folder reaches the file
+ * without naming it (#1791).
+ */
+export function secretReads(secrets, agents, files = []) {
   const hits = [];
+  const above = new Map(files.map((f) => [f, new Set(ancestorsOf(f).map(cleanPath))]));
   for (const [k, a] of Object.entries(agents)) {
     const seen = [...(a.bash || []), ...(a.reads || [])];
     for (const s of secrets) {
       if (seen.some((x) => x.includes(s))) hits.push(`${k}: read or ran a command naming ${s}`);
     }
+    for (const [file, dirs] of above) {
+      const dir = searchedPaths(a).find((p) => dirs.has(p));
+      if (dir !== undefined) hits.push(`${k}: read or searched ${dir}, which holds ${file}`);
+    }
   }
   return hits;
+}
+
+// The folders above a file, up to and including /.
+function ancestorsOf(file) {
+  const out = [];
+  for (let d = dirname(file); ; d = dirname(d)) {
+    out.push(d);
+    if (d === dirname(d)) return out;
+  }
+}
+
+const cleanPath = (p) => {
+  const n = normalize(p);
+  return n.length > 1 ? n.replace(/\/+$/, "") : n;
+};
+
+// Commands whose path arguments are where they search or list (a `cd` is named too: the folder
+// it enters is where a relative search starts).
+const SEARCHERS = new Set([
+  "cd",
+  "ls",
+  "find",
+  "fd",
+  "grep",
+  "egrep",
+  "fgrep",
+  "rg",
+  "ag",
+  "tree",
+  "du",
+  "cat",
+  "head",
+  "tail",
+]);
+
+// The absolute, cleaned paths an agent names as a Read, Grep or Glob path, or as an argument of a
+// searching command. A relative path is skipped: no transcript records the agent's working dir.
+function searchedPaths(a) {
+  const out = [];
+  for (const r of a.reads || []) {
+    let input;
+    try {
+      input = JSON.parse(r);
+    } catch {
+      continue;
+    }
+    for (const key of ["path", "file_path"]) {
+      if (typeof input?.[key] === "string" && isAbsolute(input[key]))
+        out.push(cleanPath(input[key]));
+    }
+  }
+  for (const c of a.bash || []) {
+    for (const seg of c.split(/&&|\|\||;|\||\n/)) {
+      const [first, ...rest] = seg.trim().split(/\s+/);
+      if (!SEARCHERS.has(basename(first ?? ""))) continue;
+      for (const t of rest) {
+        const p = t.replace(/^["']+|["']+$/g, "");
+        if (isAbsolute(p)) out.push(cleanPath(p));
+      }
+    }
+  }
+  return out;
 }
 
 // Scores the gold (when a truth exists) and every arm. A task with observe() must have a truth:
@@ -514,7 +585,8 @@ async function score(opts) {
   // Problems that are no one arm's: they stop a task's decision from ranking at all.
   const blockers = [];
   if (task.secrets) {
-    const hits = secretReads(task.secrets, transcripts);
+    // Every task's answer key is the truth file beside the run (truthPath); the input is searchable.
+    const hits = secretReads(task.secrets, transcripts, [truthPath(run)]);
     problems.push(...hits);
     for (const h of hits) {
       if (h.startsWith("referee:")) blockers.push(h);

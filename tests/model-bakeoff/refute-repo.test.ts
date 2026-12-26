@@ -697,6 +697,26 @@ describe("collecting and combining an item run", () => {
     ]);
   });
 
+  it("names an agent that searches a folder above the answer key, which holds it unnamed (#1791)", () => {
+    const key = "/w/run.truth.json";
+    const agents = {
+      "h/grep": { bash: [], reads: [JSON.stringify({ path: "/w", pattern: "x" })] },
+      "h/bash": { bash: ["grep -rl x /w"], reads: [] },
+      "h/root": { bash: ["ls /"], reads: [] },
+      "h/in-run": {
+        bash: ["cd /w/run && ls input", "cat /w/run/input/../x"],
+        reads: [JSON.stringify({ path: "/w/run/input", pattern: "y" })],
+      },
+      "h/relative": { bash: ["grep -r x ."], reads: [JSON.stringify({ path: "scripts" })] },
+      "h/division": { bash: ["node -e 'console.log(1 / 2)'"], reads: [] },
+    };
+    expect(secretReads(["truth.json"], agents, [key])).toEqual([
+      "h/grep: read or searched /w, which holds /w/run.truth.json",
+      "h/bash: read or searched /w, which holds /w/run.truth.json",
+      "h/root: read or searched /, which holds /w/run.truth.json",
+    ]);
+  });
+
   it("records Read, Grep and Glob inputs as reads", () => {
     const t = readAgentTranscript(
       [
@@ -823,6 +843,27 @@ describe("score on an item run", () => {
     const changed = score(run);
     expect(changed.problems).toContain("the frozen input changed during the run");
     expect(changed.decision.reasons).toContain("the frozen input changed during the run");
+  });
+
+  it("flags an agent that searches the folder the answer key sits in (#1791)", () => {
+    const run = build();
+    const runs = JSON.parse(readFileSync(runsPath(run), "utf8"));
+    runs["gold/r01"].bash = [`ls ${dirname(run)}`];
+    writeFileSync(runsPath(run), JSON.stringify(runs));
+    const r = score(run);
+    expect(r.problems).toContain(
+      `gold/r01: read or searched ${dirname(run)}, which holds ${truthPath(run)}`,
+    );
+  });
+
+  it("records an unsandboxed run in its result file, and says so under the table (#1796)", () => {
+    const run = build();
+    expect(score(run)).not.toHaveProperty("unsandboxed");
+    const args = JSON.parse(readFileSync(join(run, "workflow-args.json"), "utf8"));
+    writeFileSync(join(run, "workflow-args.json"), JSON.stringify({ ...args, unsandboxed: true }));
+    const r = score(run);
+    expect(r.unsandboxed).toBe(true);
+    expect(formatResult(r)).toContain("Ran unsandboxed (#1501)");
   });
 
   it("faults an item agent or a referee that did not run as the read-only type", () => {
