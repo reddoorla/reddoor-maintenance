@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { OverviewNight } from "../../../src/fleet-daily/read.js";
+import { OVERVIEW_NIGHTS } from "../../../src/fleet-daily/types.js";
+import { howFromSnapshot } from "../../src/lib/how/view.js";
 import { overviewFromSnapshot } from "../../src/lib/overview/view.js";
 import { night, snapshot } from "./fixtures.js";
 
@@ -46,5 +48,58 @@ describe("#2066: the night the page names is the one expected by now", () => {
     expect(named.trends).not.toContain("Oct 27");
     expect(named.spam).toContain("as of Oct 26");
     expect(named.upkeep).toContain("night of Oct 26");
+  });
+});
+
+describe("#2066: a morning before 6am loses nothing but tonight's night", () => {
+  const FIVE = new Date("2026-10-27T12:00:00.000Z");
+  const SIX = new Date("2026-10-27T13:00:00.000Z");
+  const full = snapshot({ nights: run("2026-10-26", OVERVIEW_NIGHTS) });
+
+  it("a full read still gives the charts a base for their first night, at 5am and at 6am", () => {
+    for (const now of [FIVE, SIX]) {
+      const { charts } = overviewFromSnapshot(full, now).trends;
+      expect(charts).not.toBeNull();
+      const notes = charts!.flatMap((c) => c.series.flatMap((s) => s.points.map((x) => x.note)));
+      expect(notes).not.toContain("no count the night before, so nothing to subtract");
+    }
+  });
+
+  it("the nights written are counted whole, tonight's too", () => {
+    expect(howFromSnapshot(full, FIVE).nightsCollected).toBe(`at least ${OVERVIEW_NIGHTS} nights`);
+    const three = snapshot({ nights: run("2026-10-26", 3) });
+    expect(howFromSnapshot(three, FIVE).nightsCollected).toBe("3 nights");
+  });
+
+  it("the nightly's own lines and the PRs merged stop at the same night", () => {
+    const nights = [
+      night("2026-10-26", { prsMerged: { value: 900 }, steps: {} }),
+      night("2026-10-25", { prsMerged: { value: 610 } }),
+      night("2026-10-24", { prsMerged: { value: 600 } }),
+    ];
+    const at = (now: Date) => overviewFromSnapshot(snapshot({ nights }), now);
+    expect(at(FIVE).prsMerged).toBe("10 over the last night");
+    expect(at(SIX).prsMerged).toBe("300 over the last 2 nights");
+    expect(at(FIVE).nightly.reliability).toContain("over the last 2 nights");
+    // From 6am tonight's row, with no step on it, is the newest night.
+    expect(at(FIVE).nightly).not.toEqual(at(SIX).nightly);
+  });
+
+  it("/how's levels do not take the ladder's version from tonight's row", () => {
+    const nights = run("2026-10-26", 10).map((n, i) =>
+      i === 0 ? { ...n, counts: { ...n.counts, ladderVersion: 3 } } : n,
+    );
+    const levels = howFromSnapshot(snapshot({ nights }), FIVE).ladder.map((l) => l.nights);
+    for (const line of levels) expect(line).toMatch(/9 nights counted in the last 21/);
+  });
+
+  it("5:59am is before, on an ordinary day and on both days the clock changes", () => {
+    const deps = (last: string, at: string) =>
+      overviewFromSnapshot(snapshot({ nights: run(last, 5) }), new Date(at)).upkeep.depsBehind;
+    expect(deps("2026-10-26", "2026-10-27T12:59:00.000Z")).toContain("Oct 25");
+    expect(deps("2026-10-31", "2026-11-01T13:59:00.000Z")).toContain("Oct 30");
+    expect(deps("2026-10-31", "2026-11-01T14:00:00.000Z")).toContain("Oct 31");
+    expect(deps("2027-03-13", "2027-03-14T12:59:00.000Z")).toContain("Mar 12");
+    expect(deps("2027-03-13", "2027-03-14T13:00:00.000Z")).toContain("Mar 13");
   });
 });

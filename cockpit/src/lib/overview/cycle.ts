@@ -59,7 +59,8 @@ export type CycleView = {
   refresh: { fromIso: string; untilIso: string };
   /** The instant from which this view is wrong, so the page re-reads it at once and
    *  every 2 minutes until a fresh one replaces it: the window's end while running,
-   *  the next start otherwise (P1-87 PR 5a, decision 5). */
+   *  otherwise the next start (P1-87 PR 5a, decision 5) or, when it is sooner, the next
+   *  6am Pacific, when the page starts to read last night's counts (#2066). */
   staleAfterIso: string;
   /** The instant the view was made for, and the end of the run's window: the page
    *  moves the marker with its own clock from these (decision 2). */
@@ -162,6 +163,16 @@ export function markerAt(view: Pick<CycleView, "next">, lastEndIso: string, nowM
   const from = Date.parse(lastEndIso);
   const to = Date.parse(view.next.startIso);
   return Math.min(1, Math.max(0, (nowMs - from) / (to - from)));
+}
+
+/** The next 6am Pacific after `now`: 13:00 or 14:00 UTC, whichever is 6am that day. */
+function nextSixAm(now: Date): Date {
+  const day = Math.floor(now.getTime() / DAY_MS) * DAY_MS;
+  for (let d = day; ; d += DAY_MS)
+    for (const h of [13, 14]) {
+      const at = new Date(d + h * 3_600_000);
+      if (at > now && clockOf(at) === "6:00am") return at;
+    }
 }
 
 /** The next start strictly after `now`: at the start instant itself the run is the one
@@ -330,7 +341,10 @@ export function cycleView(
     next,
     marker: mode === "running" ? null : markerAt({ next }, windowEndIso, nowMs),
     refresh,
-    staleAfterIso: mode === "running" ? windowEndIso : next.startIso,
+    staleAfterIso:
+      mode === "running"
+        ? windowEndIso
+        : new Date(Math.min(nextStart.getTime(), nextSixAm(now).getTime())).toISOString(),
     nowIso: now.toISOString(),
     windowEndIso,
   };

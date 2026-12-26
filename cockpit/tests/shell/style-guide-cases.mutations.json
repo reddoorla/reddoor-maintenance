@@ -44,7 +44,7 @@
     "edits": [
       {
         "file": "cockpit/tests/shell/style-guide.ssr.test.ts",
-        "find": "(lastCompound(o) === lastCompound(c) && moreSpecific(o, c))",
+        "find": "(/^\\.verdict\\.broken [^\\s>+~]+$/.test(o) &&\n          lastCompound(o) === lastCompound(c) &&\n          moreSpecific(o, c))",
         "replace": "false"
       }
     ],
@@ -89,5 +89,31 @@
     ],
     "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
     "expect": "survives"
+  },
+  {
+    "id": "verdict-deeper-override",
+    "why": "A verdict rule under a further ancestor counts as an override",
+    "edits": [
+      {
+        "file": "cockpit/tests/shell/style-guide.ssr.test.ts",
+        "find": "/^\\.verdict\\.broken [^\\s>+~]+$/.test(o) &&",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "fixed-height-button-exempt",
+    "why": "A fixed-height button with a label counts as text-free",
+    "edits": [
+      {
+        "file": "cockpit/tests/shell/style-guide.ssr.test.ts",
+        "find": "  /(?:^|;|\\s)display\\s*:\\s*(?:inline-)?flex\\b/.test(body);",
+        "replace": "  false;"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
   }
 ]

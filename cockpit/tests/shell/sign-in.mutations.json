@@ -76,5 +76,18 @@
     ],
     "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "endpoint-sends-no-tokens",
+    "why": "The endpoint serves the page with no token sheet, so it has no colours",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/server/endpoints/auth.ts",
+        "find": "        tokensCss,\n",
+        "replace": "        tokensCss: \"\",\n"
+      }
+    ],
+    "test": "tests/dashboard/auth/auth-adapter.test.ts",
+    "expect": "red"
   }
 ]

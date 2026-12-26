@@ -4,6 +4,10 @@ import type { Context } from "@netlify/functions";
 // Only the two network-touching functions are stubbed; PKCE, the authorize-URL
 // builder and the endpoint constants stay real, so this exercises the actual
 // URL the operator would be sent to.
+// This project serves an imported stylesheet as an empty string, so the token sheet is stood in.
+vi.mock("../../../cockpit/src/lib/tokens.css?inline", () => ({
+  default: ":root { --ground: #fefefe; }",
+}));
 vi.mock("../../../src/dashboard/auth/google.js", async (orig) => {
   const real = (await orig()) as Record<string, unknown>;
   return {
@@ -75,6 +79,12 @@ describe("GET /auth/login — the page", () => {
     const body = await res.text();
     expect(body).toContain("Sign in with Google");
     expect(res.headers.get("content-type")).toMatch(/text\/html/);
+  });
+
+  it("carries the cockpit's token sheet, which every colour on the page reads (#1829)", async () => {
+    googleConfigured();
+    const body = await (await authFn(get("https://dash.reddoor.test/auth/login"), ctx)).text();
+    expect(body).toContain(":root { --ground: #fefefe; }");
   });
 
   it("is never cached or indexed", async () => {

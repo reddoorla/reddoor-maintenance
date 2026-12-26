@@ -1088,13 +1088,13 @@
     "expect": "red"
   },
   {
-    "id": "85-overview-nights-31",
-    "why": "(round 4, M1) the reader takes 31 rows again, so before 6am the 30-night windows are one night short",
+    "id": "85-overview-nights-one-fewer",
+    "why": "(round 4, M1) the reader takes one row fewer, so its floor is said a night early",
     "edits": [
       {
         "file": "src/fleet-daily/types.ts",
-        "find": "export const OVERVIEW_NIGHTS = 32;",
-        "replace": "export const OVERVIEW_NIGHTS = 31;"
+        "find": "export const OVERVIEW_NIGHTS = 33;",
+        "replace": "export const OVERVIEW_NIGHTS = 32;"
       }
     ],
     "test": ["cockpit/tests/overview/view.ssr.test.ts"],
