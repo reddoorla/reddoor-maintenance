@@ -3390,6 +3390,26 @@ describe("audits/a11y — the #2322 detection's pure pieces", () => {
     );
   });
 
+  // #2330: a node the pixels could not judge is not a measured defect, and says so.
+  it("counts the nodes the pixel check could not confirm apart, with why", () => {
+    const framed = { ...same("#f"), target: ["iframe", "p"], unconfirmed: "unresolved" as const };
+    const gone = { ...same("#g"), unconfirmed: "unresolved" as const };
+    const errored = { ...same("#e"), unconfirmed: "error" as const };
+    expect(contrastEqualHelp([same("#a"), framed, gone, errored, errored])).toBe(
+      "1 element(s) the same colour as the background behind them (1:1 contrast: #ffffff on #ffffff), so they cannot be seen — give the text a colour that contrasts with that background; 4 more element(s) axe measured at 1:1 that the pixel check could not confirm (1 in a frame, 1 not found again, 2 its check errored) — look at each",
+    );
+    // None confirmed: nothing says it cannot be seen.
+    // The colours are the confirmed ones', not every node's.
+    const mixed = contrastEqualHelp([
+      same("#a", "#000000", "#000000"),
+      { ...same("#b", "#ffffff", "#ffffff"), unconfirmed: "error" as const },
+    ]);
+    expect(mixed).toContain("(1:1 contrast: #000000 on #000000)");
+    expect(contrastEqualHelp([framed])).toBe(
+      "1 element(s) axe measured at 1:1: #ffffff on #ffffff that the pixel check could not confirm (1 in a frame) — look at each",
+    );
+  });
+
   // Injected with toString(), so it must not lean on anything outside itself.
   it("each piece survives serialization into the spec", () => {
     const revivedDetect = new Function(
@@ -3550,7 +3570,8 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
 
   /**
    * A page whose one element's three screenshots are given, recording what
-   * screenEqualNode asked of it. `shots` entries that are Errors throw.
+   * screenEqualNode asked of it. `shots` entries that are Errors throw; one
+   * asked for past the last is `loud`.
    */
   function fakePage(
     shots: Array<Uint8Array | Error>,
@@ -3569,10 +3590,13 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
       dispose: async () => void disposed.push("paint"),
     };
     const node = field ?? { tagName: "P", value: "" };
+    const clips: unknown[] = [];
     const el = {
-      evaluate: async <R>(fn: (e: Element) => R) => fn(node as unknown as Element),
+      evaluate: async <R, A>(fn: (e: Element, arg: A) => R, arg?: A) =>
+        fn(node as unknown as Element, arg as A),
       screenshot: async () => {
-        const s = shots[shot++];
+        // Past the shots given: the text forced to show, every pixel changed.
+        const s = shots[shot++] ?? loud;
         log.push(field ? `shot:${field.value}` : "shot");
         if (s instanceof Error) throw s;
         return s!;
@@ -3581,9 +3605,14 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
         log.push(`hide:${fn.name}`);
         return paint;
       },
+      scrollIntoViewIfNeeded: async () => undefined,
       dispose: async () => void disposed.push("element"),
     };
     const page = {
+      screenshot: async (opts: object) => {
+        clips.push((opts as { clip?: unknown }).clip);
+        return el.screenshot();
+      },
       evaluate: async () => void log.push("top"),
       evaluateHandle: async (fn: unknown, arg: unknown) => {
         args.push(arg);
@@ -3593,8 +3622,10 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
         };
       },
     };
-    return { page, log, args, disposed };
+    return { page, log, args, disposed, clips };
   }
+  /** Painted twice, hidden, black, white, hidden again: invisible text. */
+  const INVISIBLE_SHOTS = () => [text, text, text, text, loud, text];
   const deps = {
     resolveTargetElement: () => null,
     hideTextPaint: function hideTextPaint() {
@@ -3602,22 +3633,34 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     },
     restoreTextPaint: function restoreTextPaint() {},
     samePixels,
-    ownTextRegions: () => ({ regions: null, overflows: false }),
+    ownTextRegions: () => ({ regions: null, overflows: false, view: null }),
+    forceTextPaint: function forceTextPaint() {},
+    scrollToOwnText: () => ({ from: null, around: false }),
     inflate,
     tolerance: EQUAL_PIXEL_TOLERANCE,
     timeout: 5000,
   };
   const plain = png(4, pixels(4, 3));
   const text = png(4, pixels(4, 3, 3, { at: 7, by: 40 }));
+  const loud = png(
+    4,
+    pixels(4, 3).map((row) => row.map((v) => 255 - v)),
+  );
 
   it("reports a node whose text changes nothing when hidden: invisible", async () => {
-    const f = fakePage([text, text, text]);
+    const f = fakePage(INVISIBLE_SHOTS());
     expect(await screenEqualNode(f.page, ["#same"], deps)).toBe("invisible");
-    // Two painted shots before anything is touched; nothing after the restore.
+    // Two painted shots before anything is touched, one hidden, two with the
+    // text forced to show, one hidden again; nothing after the last restore.
     expect(f.log).toEqual([
       "top",
       "shot",
       "shot",
+      "hide:hideTextPaint",
+      "shot",
+      "shot",
+      "shot",
+      "restore:restoreTextPaint",
       "hide:hideTextPaint",
       "shot",
       "restore:restoreTextPaint",
@@ -3627,7 +3670,7 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
   it("applies the measured tolerance: mid-tone text hidden within 2 is still invisible", async () => {
     // Same-colour mid-tone text differs from its hidden box by up to 2 (measured).
     const hidden = png(4, pixels(4, 3, 3, { at: 7, by: 40 + EQUAL_PIXEL_TOLERANCE }));
-    const f = fakePage([text, text, hidden]);
+    const f = fakePage([text, text, hidden, text, loud, hidden]);
     expect(await screenEqualNode(f.page, ["#mid"], deps)).toBe("invisible");
     const past = png(4, pixels(4, 3, 3, { at: 7, by: 40 + EQUAL_PIXEL_TOLERANCE + 1 }));
     expect(await screenEqualNode(fakePage([text, text, past]).page, ["#mid"], deps)).toBe("drawn");
@@ -3641,6 +3684,7 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
       ownTextRegions: () => ({
         regions: [[0, 1, 4, 2]] as [number, number, number, number][],
         overflows: false,
+        view: null,
       }),
       samePixels: (
         a: Uint8Array,
@@ -3655,31 +3699,86 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
       },
     };
     // The change is at (2, 0), outside the text's region: not the text.
-    const f = fakePage([text, text, plain]);
+    const f = fakePage([text, text, plain, text, loud, text]);
     expect(await screenEqualNode(f.page, ["#icon"], spyDeps)).toBe("invisible");
-    expect(regions).toEqual([[[0, 1, 4, 2]], [[0, 1, 4, 2]]]);
-    // Both comparisons, the unsettled one too, at the measured tolerance.
-    expect(tolerances).toEqual([EQUAL_PIXEL_TOLERANCE, EQUAL_PIXEL_TOLERANCE]);
+    expect(regions).toEqual(Array(4).fill([[0, 1, 4, 2]]));
+    // All four comparisons, the unsettled one too, at the measured tolerance.
+    expect(tolerances).toEqual(Array(4).fill(EQUAL_PIXEL_TOLERANCE));
   });
 
-  it("names a node whose text paints outside its own box, without judging it", async () => {
+  // #2332: text scrolled out of its own scroller is judged where a visitor can read it.
+  it("measures after the scroll to the node's own text, and scrolls it back at the end", async () => {
+    const field = Object.assign(
+      { tagName: "DIV", value: "", at: [400, 0] },
+      { scrollTo: (o: { left: number; top: number }) => void (field.at = [o.left, o.top]) },
+    );
+    const measuredAt: number[][] = [];
+    const scrolling = {
+      ...deps,
+      scrollToOwnText: () => {
+        field.at = [0, 0];
+        return { from: [400, 0] as [number, number], around: false };
+      },
+      ownTextRegions: () => {
+        measuredAt.push(field.at);
+        return { regions: null, overflows: false, view: null };
+      },
+    };
+    expect(
+      await screenEqualNode(fakePage(INVISIBLE_SHOTS(), { field }).page, ["#row"], scrolling),
+    ).toBe("invisible");
+    expect(measuredAt).toEqual([[0, 0]]);
+    expect(field.at).toEqual([400, 0]);
+  });
+
+  it("names a node whose text is off the screen, without judging it", async () => {
     const field = { tagName: "INPUT", value: "" };
     const f = fakePage([text, text, text], { field });
-    const spill = { ...deps, ownTextRegions: () => ({ regions: null, overflows: true }) };
+    const spill = {
+      ...deps,
+      ownTextRegions: () => ({ regions: null, overflows: true, view: null }),
+    };
     expect(await screenEqualNode(f.page, ["#spill"], spill)).toBe("overflow");
     expect(f.log.filter((l) => l.startsWith("shot"))).toEqual([]);
     expect(field.value).toBe("");
   });
 
+  it("judges spilled text, or text a scroll box held, on the viewport's own pixels", async () => {
+    const clip = { x: 1, y: 2, width: 4, height: 3 };
+    const view = {
+      clip,
+      regions: [[0, 0, 4, 3]] as [number, number, number, number][],
+      cut: false,
+    };
+    const seen = { regions: null, overflows: true, view };
+    const f = fakePage(INVISIBLE_SHOTS());
+    const spill = { ...deps, ownTextRegions: () => seen };
+    expect(await screenEqualNode(f.page, ["#spill"], spill)).toBe("invisible");
+    expect(f.clips).toEqual(Array(6).fill(clip));
+    const g = fakePage([text, text, plain]);
+    const low = {
+      ...deps,
+      scrollToOwnText: () => ({ from: null, around: true }),
+      ownTextRegions: () => ({ ...seen, overflows: false }),
+    };
+    expect(await screenEqualNode(g.page, ["#low"], low)).toBe("drawn");
+    expect(g.clips).toEqual(Array(3).fill(clip));
+    const cut = { ...deps, ownTextRegions: () => ({ ...seen, view: { ...view, cut: true } }) };
+    expect(await screenEqualNode(fakePage([]).page, ["#cut"], cut)).toBe("overflow");
+    // Nothing painted there shows: not on the screen after all.
+    const nowhere = fakePage([text, text, text, text, text]);
+    expect(await screenEqualNode(nowhere.page, ["#nowhere"], spill)).toBe("overflow");
+    // In its own box, it keeps the element's screenshot.
+    const own = fakePage(INVISIBLE_SHOTS());
+    await screenEqualNode(own.page, ["#own"], deps);
+    expect(own.clips).toEqual([]);
+  });
+
   it("judges an empty field on a probe value, and empties it again", async () => {
     const field = { tagName: "INPUT", value: "" };
-    const f = fakePage([text, text, text], { field });
+    const f = fakePage(INVISIBLE_SHOTS(), { field });
     expect(await screenEqualNode(f.page, ["#email"], deps)).toBe("invisible");
-    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual([
-      "shot:Mg Wy 0",
-      "shot:Mg Wy 0",
-      "shot:Mg Wy 0",
-    ]);
+    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual(Array(6).fill("shot:Mg Wy 0"));
     expect(field.value).toBe("");
     // A textarea too, and emptied on an error.
     const g = { tagName: "TEXTAREA", value: "" };
@@ -3711,15 +3810,15 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
       };
     };
     const number = digitsOnly(/^\d+$/);
-    const f = fakePage([text, text, text], { field: number });
+    const f = fakePage(INVISIBLE_SHOTS(), { field: number });
     await screenEqualNode(f.page, ["#guests"], deps);
-    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual(["shot:80", "shot:80", "shot:80"]);
+    expect(f.log.filter((l) => l.startsWith("shot"))).toEqual(Array(6).fill("shot:80"));
     expect(number.value).toBe("");
     // A date field takes neither: judged on what it draws, never written.
     const date = digitsOnly(/^\d{4}-\d{2}-\d{2}$/);
-    const g = fakePage([text, text, text], { field: date });
+    const g = fakePage(INVISIBLE_SHOTS(), { field: date });
     await screenEqualNode(g.page, ["#when"], deps);
-    expect(g.log.filter((l) => l.startsWith("shot"))).toEqual(["shot:", "shot:", "shot:"]);
+    expect(g.log.filter((l) => l.startsWith("shot"))).toEqual(Array(6).fill("shot:"));
   });
 
   it("drops a node whose text changes the pixels: drawn", async () => {
@@ -3733,6 +3832,20 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     expect(await screenEqualNode(f.page, ["#carousel"], deps)).toBe("unsettled");
     // Decided before the paint is touched.
     expect(f.log).toEqual(["top", "shot", "shot"]);
+  });
+
+  // #2331: a popup over the node, or a slider that carried it away.
+  it("names a node whose text cannot be made to show, black or white: unsettled", async () => {
+    const colours: string[] = [];
+    const recording = { ...deps, forceTextPaint: (_: Element, c: string) => void colours.push(c) };
+    const covered = fakePage([text, text, text, text, text]);
+    expect(await screenEqualNode(covered.page, ["#covered"], recording)).toBe("unsettled");
+    expect(colours).toEqual(["#000", "#fff"]);
+    expect(covered.log.at(-1)).toBe("restore:restoreTextPaint");
+    // The forced text shows, but hidden again the box is not what it was: the
+    // popup closed in between.
+    const closed = fakePage([text, text, text, text, loud, loud]);
+    expect(await screenEqualNode(closed.page, ["#closed"], deps)).toBe("unsettled");
   });
 
   it("resolves the target's one entry whole: a shadow path is walked, never joined", async () => {
@@ -3780,7 +3893,6 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
 
   it("disposes every handle it made, on every path", async () => {
     for (const shots of [
-      [text, text, text],
       [text, text, plain],
       [text, text, new Error("x")],
     ]) {
@@ -3788,6 +3900,10 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
       await screenEqualNode(f.page, ["#n"], deps);
       expect(f.disposed.sort()).toEqual(["element", "paint"]);
     }
+    // Hidden twice, so two paint handles.
+    const f = fakePage(INVISIBLE_SHOTS());
+    await screenEqualNode(f.page, ["#n"], deps);
+    expect(f.disposed.sort()).toEqual(["element", "paint", "paint"]);
   });
 
   it("bounds the whole run's check by a time budget, and names what it left unchecked", async () => {
@@ -3864,7 +3980,7 @@ describe("audits/a11y — the #2322 pixel check's pure pieces", () => {
     const revivedScreen = new Function(
       `return (${screenEqualNode.toString()});`,
     )() as typeof screenEqualNode;
-    expect(await revivedScreen(fakePage([text, text, text]).page, ["#a"], deps)).toBe("invisible");
+    expect(await revivedScreen(fakePage(INVISIBLE_SHOTS()).page, ["#a"], deps)).toBe("invisible");
     expect(await revivedScreen(fakePage([text, text, plain]).page, ["#a"], deps)).toBe("drawn");
   });
 });

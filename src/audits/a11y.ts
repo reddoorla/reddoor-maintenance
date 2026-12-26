@@ -40,7 +40,9 @@ import {
   restoreTextPaint,
   samePixels,
   ownTextRegions,
+  forceTextPaint,
   screenEqualNode,
+  scrollToOwnText,
   type EqualVerdict,
 } from "./util/contrast-equal.js";
 import { readAxeResults } from "./util/axe-results.js";
@@ -73,7 +75,8 @@ type AxeViolation = {
   route: string;
   help?: string;
   helpUrl?: string;
-  nodes?: Array<{ html?: string; target?: string[] }>;
+  /** `unconfirmed`: a `contrast-equal` node the pixel check could not run on (#2330). */
+  nodes?: Array<{ html?: string; target?: string[]; unconfirmed?: "unresolved" | "error" }>;
   /** On a `client-error`: the first URL in the error's stack, or null when it
    *  names none — so the artifact says where the error came from. */
   source?: string | null;
@@ -500,6 +503,8 @@ const hideTextPaint = ${hideTextPaint.toString()};
 const restoreTextPaint = ${restoreTextPaint.toString()};
 const samePixels = ${samePixels.toString()};
 const ownTextRegions = ${ownTextRegions.toString()};
+const scrollToOwnText = ${scrollToOwnText.toString()};
+const forceTextPaint = ${forceTextPaint.toString()};
 const screenEqualNode = ${screenEqualNode.toString()};
 // Measured, see EQUAL_PIXEL_TOLERANCE in src/audits/util/contrast-equal.ts.
 const EQUAL_PIXEL_TOLERANCE = ${EQUAL_PIXEL_TOLERANCE};
@@ -896,9 +901,11 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
         const verdict = await screenEqualNode(page, n.target, {
           resolveTargetElement,
           hideTextPaint,
+          forceTextPaint,
           restoreTextPaint,
           samePixels,
           ownTextRegions,
+          scrollToOwnText,
           inflate: inflateSync,
           tolerance: EQUAL_PIXEL_TOLERANCE,
           timeout: EQUAL_SHOT_TIMEOUT_MS,
@@ -906,7 +913,7 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
         equalCheckMs += Date.now() - checkStarted;
         if (verdict === "drawn" || verdict === "unsettled" || verdict === "overflow") {
           equalRatioVisible.push({ route: name, target: n.target, reason: verdict });
-        } else equal.push(n);
+        } else equal.push(verdict === "invisible" ? n : { ...n, unconfirmed: verdict });
       }
       // Findings derived from axe's incomplete results. They are the site's on
       // the same terms as axe's own violations, so they go through the same
@@ -983,7 +990,7 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
                 ? contrastEqualHelp(v.nodes)
                 : v.help,
           helpUrl: v.helpUrl,
-          nodes: v.nodes.map((n) => ({ html: n.html, target: n.target })),
+          nodes: v.nodes.map((n) => ({ html: n.html, target: n.target, unconfirmed: n.unconfirmed })),
         });
       }
       // Coverage as a NUMBER, not a boolean. The unit that matters is nodes --
