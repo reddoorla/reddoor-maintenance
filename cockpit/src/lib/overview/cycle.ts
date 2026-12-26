@@ -161,6 +161,8 @@ export function untilWords(nextIso: string, nowMs: number): string {
 export function markerAt(view: Pick<CycleView, "next">, lastEndIso: string, nowMs: number): number {
   const from = Date.parse(lastEndIso);
   const to = Date.parse(view.next.startIso);
+  // The window can end at the next start (a late fallback run), leaving no wait to mark.
+  if (!(to > from)) return 1;
   return Math.min(1, Math.max(0, (nowMs - from) / (to - from)));
 }
 
@@ -189,10 +191,20 @@ export function cycleView(
 ): CycleView {
   const nowMs = now.getTime();
   const nextStart = nextStartAfter(now);
+  // The cron's start: the run's start when the cron's clock missed (#2087) is recorded below.
   const lastStartMs = nextStart.getTime() - DAY_MS;
-  const lastStart = new Date(lastStartMs);
-  const windowEndMs = lastStartMs + RUN_WINDOW_MINUTES * 60_000;
-  const runNight = pacificDate(lastStart);
+  const runNight = pacificDate(new Date(lastStartMs));
+  // The run's real start, when its record is for this night and falls between the cron and
+  // now (a record from another night, a later one, or an earlier one is ignored). GitHub's
+  // 02:17Z fallback can start a run hours after the cron, so the window is timed from it.
+  const recorded = s.nightlyStart;
+  const realMs =
+    recorded !== null && recorded.night === runNight ? Date.parse(recorded.startedAt) : NaN;
+  const startMs =
+    Number.isFinite(realMs) && realMs >= lastStartMs && realMs <= nowMs ? realMs : lastStartMs;
+  const start = new Date(startMs);
+  // Five hours from the start, and never past the next start.
+  const windowEndMs = Math.min(startMs + RUN_WINDOW_MINUTES * 60_000, nextStart.getTime());
   const row = s.nights?.find(
     (n) => n.night === runNight && Object.values(n.counts.steps).some((r) => r != null),
   );
@@ -242,7 +254,7 @@ export function cycleView(
     // enough maintained sites for the step to count as finished (see needFor).
     const tonightEnd = Math.min(windowEndMs, nowMs);
     const tonight = steps.map((step) => {
-      const hit = stampsIn(maintained, step.stamps, lastStartMs, tonightEnd);
+      const hit = stampsIn(maintained, step.stamps, startMs, tonightEnd);
       return hit.newest !== null && hit.sites >= needFor(step, s.nights, maintained.length)
         ? hit.newest
         : null;
@@ -292,7 +304,7 @@ export function cycleView(
           words: "not started yet",
         };
       });
-      line = `Running since ${clockOf(lastStart)} PT · now on ${runningLabel}`;
+      line = `Running since ${clockOf(start)} PT · now on ${runningLabel}`;
     } else {
       built = steps.map((step, i) =>
         i <= k
@@ -308,7 +320,7 @@ export function cycleView(
       line =
         s.nights === null
           ? `The nightly record could not be read · next run starts ${startsAt}`
-          : `The run that started ${dayOf(lastStart)}, ${clockOf(lastStart)} PT has not been recorded · next run starts ${startsAt}`;
+          : `The run that started ${dayOf(start)}, ${clockOf(start)} PT has not been recorded · next run starts ${startsAt}`;
     }
   }
 
