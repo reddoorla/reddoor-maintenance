@@ -318,7 +318,8 @@ async function runTestCommand(
   const words = [...(opts.positionals ?? []), ...afterDashes];
   if (words.length > 1 || afterDashes.length > 0) {
     usage(
-      `got ${words.length} words (${words.join(" ")}): quote the verdict, ` +
+      `got ${words.length} word${words.length === 1 ? "" : "s"} (${words.join(" ")}): ` +
+        `quote a verdict and leave out any bare --, ` +
         `e.g. report --test-verdict <sendId> "header is broken"`,
     );
   }
