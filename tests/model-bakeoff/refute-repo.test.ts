@@ -803,6 +803,25 @@ describe("collecting and combining an item run", () => {
       expect(flagged(tool(CWD, "Grep", { pattern: "x", path: "../.." }))).toHaveLength(1);
     });
 
+    it("reads a bracket in a path as a literal, not a glob class, and does not throw", () => {
+      const reads = [
+        JSON.stringify({ file_path: "/w/a[\\]b" }),
+        JSON.stringify({ file_path: "/w/[9-0]x" }),
+      ];
+      expect(() => secretReads([], { "h/r01": { bash: [], reads } }, [KEY])).not.toThrow();
+      expect(secretReads([], { "h/r01": { bash: [], reads } }, [KEY])).toEqual([]);
+      expect(flagged(bash(CWD, "cat '/w/[x]/a.json'"))).toEqual([]);
+    });
+
+    it("reads a quoted script as one word, and a heredoc's body as no command (#1791)", () => {
+      const quoted = `sed -i 's/^export function /function /' x.ts`;
+      const heredoc = "cat > note.mjs <<'E'\nconst s = '/';\nhead /\nE\n";
+      expect(flagged(bash(CWD, quoted))).toEqual([]);
+      expect(flagged(bash(CWD, heredoc))).toEqual([]);
+      expect(flagged(bash(CWD, "grep -r 'a b' /w"))).toHaveLength(1);
+      expect(flagged(bash(CWD, 'grep -r x "/w"'))).toHaveLength(1);
+    });
+
     it("flags a recursive search with no path, run in a folder above the key", () => {
       expect(flagged(bash("/w", "grep -r x"))).toHaveLength(1);
       expect(flagged(bash("/w", "rg x"))).toHaveLength(1);

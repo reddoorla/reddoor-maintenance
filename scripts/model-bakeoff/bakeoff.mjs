@@ -25,7 +25,7 @@ import {
   scoreRun,
 } from "./lib/score.mjs";
 import { LOWER_BOUND_NOTE, formatCost } from "./lib/ledger.mjs";
-import { readAgentTranscript, textStructured } from "./lib/transcripts.mjs";
+import { readAgentTranscript, textStructured, withoutHeredocs } from "./lib/transcripts.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
@@ -588,12 +588,7 @@ const TIMEOUT_VALUE = new Set(["-s", "-k", "--signal", "--kill-after"]);
 
 // The command a segment runs, past its VAR=value words, its wrappers (timeout N) and its keywords,
 // and the words after it.
-function commandWords(segment) {
-  const words = segment
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w.replace(/^["']+|["']+$/g, ""));
+function commandWords(words) {
   let i = 0;
   while (i < words.length) {
     const w = words[i];
@@ -605,6 +600,46 @@ function commandWords(segment) {
     } else break;
   }
   return { name: basename(words[i] ?? ""), args: words.slice(i + 1) };
+}
+
+// A command as its segments, each a list of unquoted words: a quoted run is one word, and the
+// operators (&&, ||, ;, |, &, newlines, parentheses, backquotes, $( ) end a segment only outside
+// quotes.
+function segmentsOf(command) {
+  const segs = [];
+  let words = [];
+  let cur = null;
+  let quote = null;
+  const endWord = () => {
+    if (cur !== null) words.push(cur);
+    cur = null;
+  };
+  const endSegment = () => {
+    endWord();
+    if (words.length) segs.push(words);
+    words = [];
+  };
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else cur += ch;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      cur ??= "";
+    } else if (ch === "\\" && i + 1 < command.length) {
+      cur = (cur ?? "") + command[++i];
+    } else if (ch === " " || ch === "\t" || ch === "\r") {
+      endWord();
+    } else if (ch === "$" && command[i + 1] === "(") {
+      endSegment();
+      i++;
+    } else if ("\n;|&()`".includes(ch)) {
+      endSegment();
+    } else cur = (cur ?? "") + ch;
+  }
+  endSegment();
+  return segs;
 }
 
 // The words of a command that are its path operands: options and the values they take are
@@ -668,21 +703,24 @@ function globRegExp(p) {
       }
     } else if (c === "*") re += "[^/]*";
     else if (c === "?") re += "[^/]";
-    else if (c === "[" && p.indexOf("]", i) !== -1) {
+    else if (c === "[" && /^\[!?[^\]\\/]+\]/.test(p.slice(i))) {
       const end = p.indexOf("]", i);
       re += `[${p.slice(i + 1, end).replace(/^!/, "^")}]`;
       i = end;
     } else re += c.replace(/[.+^${}()|\\[\]]/g, "\\$&");
   }
-  return new RegExp(`^${re}$`);
+  try {
+    return new RegExp(`^${re}$`);
+  } catch {
+    return null;
+  }
 }
 
 // Whether a path, or a glob naming paths, names `target`.
 function matchesPath(pattern, target) {
   for (const p of expandBraces(pattern)) {
-    if (!GLOB_CHARS.test(p)) {
-      if (p === target) return true;
-    } else if (globRegExp(p).test(target)) return true;
+    const re = GLOB_CHARS.test(p) ? globRegExp(p) : null;
+    if (re ? re.test(target) : p === target) return true;
   }
   return false;
 }
@@ -734,8 +772,8 @@ function searchTargets(a) {
   });
   a.bash?.forEach((command, i) => {
     let dir = a.bashCwd?.[i] ?? null;
-    for (const seg of command.split(/&&|\|\||;|\||\n|\$\(|[()`]/)) {
-      const { name, args } = commandWords(seg);
+    for (const words of segmentsOf(withoutHeredocs(command))) {
+      const { name, args } = commandWords(words);
       if (!name) continue;
       if (name === "cd") {
         const to = args[0];
