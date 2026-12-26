@@ -214,7 +214,8 @@ export const DIALOG_STATE_EXPR = `(() => {
   const opened = [];
   let found = false;
   let covered = true;
-  // judge() skips a form in a dialog still closed. Every new dialog with a lead form, not the first: a marked dialog the
+  // judge() skips a form in a dialog that is still closed.
+  // Every new dialog with a lead form, not the first: a marked dialog the
   // framework re-created after marking carries no mark, and must not stand in
   // for the modal (a covered copy would hide its gap).
   for (const d of ${DIALOGS}) {
