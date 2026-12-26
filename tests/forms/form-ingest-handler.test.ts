@@ -89,7 +89,12 @@ describe("form-ingest — the site resolves from Turso", () => {
     const res = await formIngest(post(), ctx);
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, id: expect.any(String) });
+    expect(await res.json()).toEqual({
+      ok: true,
+      id: expect.any(String),
+      spam: false,
+      turnstile: false,
+    });
   });
 
   it("a slug Turso does not hold is an unknown site", async () => {
