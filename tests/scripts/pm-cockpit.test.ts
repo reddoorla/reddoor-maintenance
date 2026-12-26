@@ -176,9 +176,9 @@ describe("pm-cockpit — what the cockpit's own feed leaves out is still listed"
     };
     const since = new Date(NOW.getTime() - 86_400_000).toISOString();
     const out = formatPmCockpit(buildPmCockpit({ ...base, prior }, NOW, since));
-    const today = NOW.toISOString().slice(0, 10);
     expect(out).toContain("- NEW Reno Co · attention · /s/reno-co");
-    expect(out).toContain(`1 Renovate PR failing CI (escalated ${today})`);
+    // The rise is midnight UTC on 10-07, which reads as the Pacific day before (#1798).
+    expect(out).toContain("1 Renovate PR failing CI (escalated 2026-10-06)");
   });
 
   it("a Watch item new since yesterday does not make an Attention row NEW (P1-78b)", () => {
@@ -569,11 +569,77 @@ describe("pm-cockpit --since", () => {
           prior: { ...PRIOR, "vuln:recLATE": { metric: 1, firstFlaggedAt: "2026-10-02" } },
         }),
         NOW,
-        "2026-10-06T12:00:00Z",
+        "2026-10-05T12:00:00Z",
       ),
     );
     expect(out).toContain("- NEW Late Co · attention · /s/late-co");
-    expect(out).toContain("(escalated 2026-10-06)");
+    // The escalation instant is 00:00Z on 10-06, which is 5pm Pacific on 10-05 (#1798).
+    expect(out).toContain("(escalated 2026-10-05)");
+  });
+  it("compares a known instant as an instant: earlier on the since day, it is not NEW (#1798)", () => {
+    const late = site({
+      id: "recLATE2",
+      name: "Late Two",
+      url: "https://late2.example.com",
+      securityVulnsCritical: 1,
+    });
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          websites: [HEALTHY, late],
+          prior: { ...PRIOR, "vuln:recLATE2": { metric: 1, firstFlaggedAt: "2026-10-02" } },
+        }),
+        NOW,
+        "2026-10-06T12:00:00Z",
+      ),
+    );
+    // Escalated at 00:00Z on 10-06, before this 12:00Z pass: the pass has seen it.
+    expect(out).toContain("- Late Two · attention · /s/late-two");
+    expect(out).not.toContain("NEW Late Two");
+  });
+  it("a known instant earlier on the since day is not NEW, though its day is the since day (#1798)", () => {
+    const zed = site({ id: "recZED2", name: "Zed Two", status: "archived" });
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          websites: [BROKEN, HEALTHY, WAITING, zed],
+          deadLetters: new Map([["zed-two", 1]]),
+          // The hold ends 20:00Z on 10-06, an hour before --since on the same day.
+          deadLetterOldest: new Map([["zed-two", "2026-10-06T08:00:00.000Z"]]),
+        }),
+        NOW,
+        "2026-10-06T21:00:00.000Z",
+      ),
+    );
+    expect(out).toContain("Zed Two");
+    expect(out).not.toContain("NEW Zed Two");
+  });
+  it("an item first flagged on the since day reads NEW on its first morning and not on the next (#1798)", () => {
+    const prior = (day: string | null) => ({
+      "vuln:recWAIT": { metric: 1, firstFlaggedAt: "2026-10-06" },
+      ...(day === null
+        ? {}
+        : { "lighthouse:recBROKEN:performance": { metric: 40, firstFlaggedAt: day } }),
+    });
+    const morning1 = formatPmCockpit(
+      buildPmCockpit(
+        inputs({ prior: prior(null) }),
+        new Date("2026-10-26T16:00:00Z"),
+        "2026-10-26T08:00:00Z",
+      ),
+    );
+    expect(morning1).toContain("- NEW Broken Co · attention · /s/broken-co");
+    expect(morning1).toContain("Lighthouse Performance 60 (below 75) (first flagged 2026-10-26)");
+    const morning2 = formatPmCockpit(
+      buildPmCockpit(
+        inputs({ prior: prior("2026-10-26") }),
+        new Date("2026-10-27T16:00:00Z"),
+        "2026-10-26T16:00:00Z",
+      ),
+    );
+    expect(morning2).toContain("- Broken Co · attention · /s/broken-co");
+    expect(morning2).not.toContain("NEW Broken Co");
+    expect(morning2.split("\n")[0]).toContain(" new=0 ");
   });
 
   it("marks an item first flagged on or after the since day, and not an older one", () => {

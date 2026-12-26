@@ -161,6 +161,13 @@ export type DatedReason = {
    *  is Watch, not escalated), so it never reads NEW. Absent counts as a rise or a
    *  first flag. */
   rose?: boolean;
+  /** #1798: the instant the reason's clock gives (a dead letter's hold, a vuln or
+   *  Renovate escalation). When set, NEW compares it with --since as an instant, and
+   *  `day` is its Pacific calendar day. Absent: `day` is the snapshot's UTC day. */
+  at?: Date;
+  /** #1798: the prior digest snapshot already held this key, so the digest saw it on
+   *  its day. A reason on the --since day is NEW only when this is not set. */
+  recorded?: boolean;
 };
 
 export type PmEntry = {
@@ -205,40 +212,47 @@ function itemLevelOf(it: AttentionItem): Level {
   return it.level ?? levelOf(it, undefined, new Date(0));
 }
 
+/** A known instant's day, read on the Pacific calendar (the operator reads Pacific). */
+export function pacificDay(at: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at);
+}
+
+function escalatedAt(text: string, at: Date): DatedReason {
+  return { text, day: pacificDay(at), how: "escalated", at };
+}
+
 function askedFrom(it: AttentionItem, prior: DigestSnapshot, today: string): DatedReason {
   // OD 87: a held dead letter became an ask when its hold ran out, whatever the
   // snapshot says. Its clock is the oldest row's received_at, not firstFlaggedAt.
   if (it.kind === "deadletter" && it.oldestReceivedAt !== undefined) {
     const at = deadLetterEscalatesAt(it.oldestReceivedAt);
-    if (at !== null)
-      return { text: it.title, day: at.toISOString().slice(0, 10), how: "escalated" };
+    if (at !== null) return escalatedAt(it.title, at);
   }
   // P1-78c: a cockpit-only Watch item never reaches the digest's snapshot, so it has
   // no first-flagged day; it prints undated, like every other Watch reason, never NEW.
   if (isCockpitOnly(it)) return { text: it.title, day: null, how: null };
   const was = prior[it.key];
-  if (was === undefined) return { text: it.title, day: today, how: "first flagged" };
+  if (was === undefined)
+    return { text: it.title, day: today, how: "first flagged", recorded: false };
   if (it.kind === "vuln" && it.autoFixExhausted === true)
     return was.exhausted === true
       ? { text: it.title, day: null, how: null }
-      : { text: it.title, day: today, how: "auto-fix exhausted" };
+      : { text: it.title, day: today, how: "auto-fix exhausted", recorded: true };
   if (it.kind === "vuln" && it.transitiveOnly === true && it.transitiveStuck !== true) {
     // #1906: a transitive vuln past its first lockfile window is Watch, not a rise.
     const at = transitiveVulnEscalatesAt(was.firstFlaggedAt);
-    if (at !== null)
-      return {
-        text: it.title,
-        day: at.toISOString().slice(0, 10),
-        how: "past its window",
-        rose: false,
-      };
+    if (at !== null) return { ...escalatedAt(it.title, at), how: "past its window", rose: false };
   } else if (it.kind === "vuln") {
     const at =
       it.transitiveOnly === true
         ? transitiveVulnAttentionAt(was.firstFlaggedAt)
         : directVulnEscalatesAt(was.firstFlaggedAt);
-    if (at !== null)
-      return { text: it.title, day: at.toISOString().slice(0, 10), how: "escalated" };
+    if (at !== null) return escalatedAt(it.title, at);
   }
   // P1-78b: a Renovate PR is Watch until its 7th day red, then Attention. Its NEW
   // morning is the day it rose, as a vuln's is the day its wait failed.
@@ -246,10 +260,9 @@ function askedFrom(it: AttentionItem, prior: DigestSnapshot, today: string): Dat
     const at = new Date(
       Date.parse(was.firstFlaggedAt.slice(0, 10)) + RENOVATE_ATTENTION_DAYS * 86_400_000,
     );
-    if (Number.isFinite(at.getTime()))
-      return { text: it.title, day: at.toISOString().slice(0, 10), how: "escalated" };
+    if (Number.isFinite(at.getTime())) return escalatedAt(it.title, at);
   }
-  return { text: it.title, day: was.firstFlaggedAt, how: "first flagged" };
+  return { text: it.title, day: was.firstFlaggedAt, how: "first flagged", recorded: true };
 }
 
 /** The cockpit model from the inputs `loadCockpitInputs` read, every input threaded:
@@ -293,16 +306,22 @@ export function buildPmCockpit(inputs: CockpitInputs, now: Date, since?: string)
       if (!was || (was.day ?? "") < (d.day ?? "")) dated.set(k, d);
     }
   }
+  const sinceMs = since ? Date.parse(since) : null;
   const sinceDay = since ? new Date(since).toISOString().slice(0, 10) : null;
+  // #1798: a reason with a known instant is NEW when that instant is at or after --since.
+  // A snapshot day only has a day: it is NEW when it is after the --since day, or on it
+  // when the digest had not yet recorded the item (the first morning it was seen).
+  const newSince = (r: DatedReason): boolean => {
+    if (sinceDay === null || r.day === null || r.rose === false) return false;
+    if (r.at !== undefined) return sinceMs !== null && r.at.getTime() >= sinceMs;
+    return r.day > sinceDay || (r.day === sinceDay && r.recorded !== true);
+  };
   // P1-78b: a row is NEW only for a reason at its own level or worse; a day-one
   // Renovate PR (Watch) on an Attention row is housekeeping, not news.
   const isNew = (reasons: DatedReason[], group: NeedsYouItem["group"]): boolean =>
-    sinceDay !== null &&
     reasons.some(
       (r) =>
-        r.day !== null &&
-        r.day >= sinceDay &&
-        r.rose !== false &&
+        newSince(r) &&
         (r.level === undefined || group === "approval" || GROUP_RANK[r.level] <= GROUP_RANK[group]),
     );
   const entries = buildNeedsYouFeed(model).map((f): PmEntry => {

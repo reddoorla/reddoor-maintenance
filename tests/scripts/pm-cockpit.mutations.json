@@ -37,5 +37,44 @@
     ],
     "test": "tests/scripts/pm-cockpit.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "4-instant-compared-by-day",
+    "why": "#1798: an instant is compared by its day, so a same-day escalation before --since reads NEW",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "    if (r.at !== undefined) return sinceMs !== null && r.at.getTime() >= sinceMs;",
+        "replace": "    if (r.at !== undefined) return r.day !== null && r.day >= sinceDay;"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-first-morning-day-not-recorded",
+    "why": "#1798: a day on the since day reads NEW whatever the snapshot holds, so it is NEW again the next morning",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "    return r.day > sinceDay || (r.day === sinceDay && r.recorded !== true);",
+        "replace": "    return r.day >= sinceDay;"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-instant-printed-utc",
+    "why": "#1798: an instant prints as its UTC day, so a 00:00Z escalation reads a day late in Pacific terms",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "  return { text, day: pacificDay(at), how: \"escalated\", at };",
+        "replace": "  return { text, day: at.toISOString().slice(0, 10), how: \"escalated\", at };"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
   }
 ]
