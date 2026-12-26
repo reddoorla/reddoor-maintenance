@@ -84,7 +84,7 @@ export function resolveDesignRulesUrls(
       return { error: "--base takes no user or password: they would be printed in every result" };
     }
     if (parsed.search || parsed.hash || base.includes("?") || base.includes("#")) {
-      return { error: `--base takes no ?query or #hash, got ${base}` };
+      return { error: "--base takes no ?query or #hash" };
     }
     if (!parsed.pathname.endsWith("/")) parsed.pathname += "/";
     root = parsed.href;

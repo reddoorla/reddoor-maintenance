@@ -468,6 +468,32 @@ await check("selfPackageVersion via dist returns real version from arbitrary cwd
   if (out !== pkgVersion) throw new Error(`expected '${pkgVersion}', got '${out}'`);
 });
 
+// LHCI_VERSION is read from package.json at run time (self-version.ts), and
+// lighthouse.ts is not on dist/index.js. Several dist chunks are named
+// lighthouse-*, so the check takes the one that exports the constant, and fails
+// by name when there is not exactly one.
+await check("LHCI_VERSION in dist is the @lhci/cli range in package.json", async () => {
+  const dir = resolve(repoRoot, "dist");
+  const candidates = readdirSync(dir).filter((f) => /^lighthouse-.*\.js$/.test(f));
+  const exporting = [];
+  for (const f of candidates) {
+    const mod = await import(pathToFileURL(resolve(dir, f)).toString());
+    if ("LHCI_VERSION" in mod) exporting.push({ f, mod });
+  }
+  if (exporting.length !== 1) {
+    const found = exporting.map((e) => e.f).join(", ") || "none";
+    throw new Error(
+      `expected one dist/lighthouse-*.js chunk exporting LHCI_VERSION, found ${exporting.length} (${found}); lighthouse-* chunks: ${candidates.join(", ") || "none"}`,
+    );
+  }
+  const want = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf-8")).devDependencies[
+    "@lhci/cli"
+  ];
+  const got = exporting[0].mod.LHCI_VERSION;
+  if (got !== want)
+    throw new Error(`LHCI_VERSION in ${exporting[0].f} is '${got}', package.json has '${want}'`);
+});
+
 await check("loadBundledImages returns a non-empty buffer without ENOENT", async () => {
   const { check: checkPng } = await mod.loadBundledImages();
   if (!(checkPng.bytes instanceof Uint8Array) || checkPng.bytes.byteLength === 0) {
