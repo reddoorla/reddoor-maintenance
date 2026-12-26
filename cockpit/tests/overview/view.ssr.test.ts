@@ -403,6 +403,12 @@ describe("section 4: client reports", () => {
       "A report past its due day reads as overdue, with how many days it has waited",
     );
     expect(text("Lighthouse")).toContain('the middle reads "not checked lately"');
+    expect(text("The nightly audit bar")).toContain(
+      "A run that starts late is timed from when it really began, once that is recorded; until then, or if it could not be recorded, its usual start time stands in.",
+    );
+    expect(text("The nightly audit bar")).toContain(
+      "Five hours after the run started, with no record for its night, the bar says the run was not recorded, unless the next start comes first.",
+    );
   });
 
   it("names the six checks a report carries, each with the job that proves it", () => {

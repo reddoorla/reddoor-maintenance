@@ -76,5 +76,44 @@
     ],
     "test": "tests/fleet-daily/start.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "88-run-attempt-not-passed",
+    "why": "The script gets no run attempt, so it cannot read the conduct job of this attempt",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-nightly-start.yml",
+        "find": "          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}",
+        "replace": "          RUN_ATTEMPT_X: ${{ github.event.workflow_run.run_attempt }}"
+      }
+    ],
+    "test": "tests/build/fleet-nightly-start-workflow.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "88-turso-at-job-env",
+    "why": "The Turso token is held at job level, so every step of the job can read it",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-nightly-start.yml",
+        "find": "    timeout-minutes: 15",
+        "replace": "    timeout-minutes: 15\n    env:\n      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}"
+      }
+    ],
+    "test": "tests/build/fleet-nightly-start-workflow.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "88-queue-dropped",
+    "why": "The start workflow has no queue, so a third run cancels one still waiting",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-nightly-start.yml",
+        "find": "queue: max",
+        "replace": "queue: none"
+      }
+    ],
+    "test": "tests/build/fleet-nightly-start-workflow.test.ts",
+    "expect": "red"
   }
 ]

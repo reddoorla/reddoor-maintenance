@@ -746,6 +746,25 @@ describe("the run's real start, from its recorded start (#2087)", () => {
     expect(v.mode).toBe("unrecorded");
   });
 
+  it("an unrecorded run names its real start, not the cron's, when a start for its night is recorded", () => {
+    const late = { night: "2026-12-25", startedAt: "2026-12-26T06:47:00.000Z" };
+    const v = cycle(
+      snapshot({ nights: [], nightlyStart: late, sites: [site("recA")] }),
+      new Date("2026-12-26T11:50:00.000Z"),
+    );
+    expect(v.mode).toBe("unrecorded");
+    expect(v.line).toBe(
+      "The run that started Dec 25, 10:47pm PT has not been recorded · next run starts 10:07pm PT",
+    );
+  });
+
+  it("a start exactly at now counts: the run is timed from it, and is running", () => {
+    const atNow = { night: "2026-12-25", startedAt: "2026-12-27T03:00:00.000Z" };
+    const v = cycle(snapshot({ nights: [], nightlyStart: atNow, sites: [site("recA")] }), AT);
+    expect(v.mode).toBe("running");
+    expect(v.line.startsWith("Running since 7:00pm PT · now on ")).toBe(true);
+  });
+
   it("markerAt with the window's end equal to the next start is 1, never NaN", () => {
     const next = { startIso: "2026-12-27T06:07:00.000Z", startsAt: "10:07pm PT" };
     const m = markerAt({ next }, "2026-12-27T06:07:00.000Z", Date.parse("2026-12-27T05:00:00Z"));

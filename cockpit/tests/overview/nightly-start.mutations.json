@@ -128,5 +128,70 @@
     ],
     "test": "tests/dashboard/snapshot-nightly-start.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "88-unrecorded-line-cron-start",
+    "why": "The unrecorded line names the cron's start, not the real one, when a start is recorded for the night",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "The run that started ${dayOf(start)}, ${clockOf(start)} PT has not been recorded",
+        "replace": "The run that started ${dayOf(new Date(lastStartMs))}, ${clockOf(new Date(lastStartMs))} PT has not been recorded"
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "88-start-equal-now-excluded",
+    "why": "A recorded start exactly equal to now is ignored, so the bar times the run from the cron at that instant",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "realMs <= nowMs ? realMs",
+        "replace": "realMs < nowMs ? realMs"
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "88-snapshot-gap-renamed",
+    "why": "A failed nightly_starts read is named under the wrong gap",
+    "edits": [
+      {
+        "file": "src/dashboard/snapshot.ts",
+        "find": "read<CockpitSnapshot[\"nightlyStart\"]>(\"fleet-daily\"",
+        "replace": "read<CockpitSnapshot[\"nightlyStart\"]>(\"nightly\""
+      }
+    ],
+    "test": "tests/dashboard/snapshot-nightly-start.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "88-how-late-start-sentence-dropped",
+    "why": "How we count no longer says a late run is timed from when it really began",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "A run that starts late is timed from when it really began, once that is recorded;",
+        "replace": "A run that starts late is timed from its usual start;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "88-how-unless-dropped",
+    "why": "How we count no longer says the bar waits for the next start before it reads not recorded",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "the run was not recorded, unless the next start comes first.",
+        "replace": "the run was not recorded."
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
   }
 ]

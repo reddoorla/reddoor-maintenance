@@ -5,7 +5,7 @@
 // (GITHUB_TOKEN, `actions: read`) and the Turso connection (the nightly's TURSO_* secrets).
 // It never fails the conductor: a run that was not recorded is a `::warning::`, and the bar then
 // reads the cron, as it did before.
-import { openDb, readDbConfig } from "../src/db/client.js";
+import { openDb, readDbConfig, type Db } from "../src/db/client.js";
 import { recordNightlyStart, watchStart } from "../src/fleet-daily/start.js";
 import { exitWhenSettled, isMain } from "./lib/cli.mjs";
 import { DISPATCHER, NIGHTLIES } from "./nightly-conductor.mjs";
@@ -23,6 +23,8 @@ export function githubStartReads(
 ): {
   runStatus: (runId: number) => Promise<string>;
   firstDispatchedSince: (startedAt: string) => Promise<boolean>;
+  /** When the conduct job of this attempt started, or null when it is absent or unparseable. */
+  conductStartedAt: (runId: number, attempt: number) => Promise<string | null>;
 } {
   const headers = {
     authorization: `Bearer ${token}`,
@@ -52,11 +54,20 @@ export function githubStartReads(
         throw new Error(`${NIGHTLIES[0]!.file} runs listing had no workflow_runs`);
       return body.workflow_runs.some((r) => r.actor?.login === DISPATCHER);
     },
+    async conductStartedAt(runId, attempt) {
+      // The run's own start is when it was queued, which can be hours before its conduct job
+      // ran. A re-run is a new attempt with its own jobs, so the attempt is part of the path.
+      const body = (await get(`actions/runs/${runId}/attempts/${attempt}/jobs?per_page=10`)) as {
+        jobs?: Array<{ name?: string; started_at?: string }>;
+      };
+      const started = body.jobs?.find((j) => j.name === "conduct")?.started_at;
+      return started !== undefined && Number.isFinite(Date.parse(started)) ? started : null;
+    },
   };
 }
 
-function need(name: string): string {
-  const v = process.env[name];
+function need(env: NodeJS.ProcessEnv, name: string): string {
+  const v = env[name];
   if (!v) throw new Error(`${name} must be set`);
   return v;
 }
@@ -66,46 +77,82 @@ export function isMainRun(env: NodeJS.ProcessEnv): boolean {
   return (env.RUN_HEAD_BRANCH ?? "") === "main";
 }
 
-async function main(): Promise<void> {
-  if (!isMainRun(process.env)) {
-    process.stdout.write(`NIGHTLY_START not-main branch=${process.env.RUN_HEAD_BRANCH ?? ""}\n`);
+/** What recordStart reads from outside: GitHub, the database, the clock, and the step's output. */
+export type StartDeps = {
+  reads: ReturnType<typeof githubStartReads>;
+  openDb: () => Promise<Db>;
+  sleep: (ms: number) => Promise<void>;
+  clock: () => number;
+  out: (line: string) => void;
+};
+
+/**
+ * Decide one run's start and record it. Every decision is watchStart's or recordNightlyStart's;
+ * this orders them, so the branches are testable without GitHub or Turso.
+ */
+export async function recordStart(env: NodeJS.ProcessEnv, deps: StartDeps): Promise<void> {
+  const { reads, out } = deps;
+  if (!isMainRun(env)) {
+    out(`NIGHTLY_START not-main branch=${env.RUN_HEAD_BRANCH ?? ""}\n`);
     return;
   }
-  const runId = Number(need("RUN_ID"));
-  const startedAt = need("RUN_STARTED_AT");
-  const reads = githubStartReads(globalThis.fetch, need("GITHUB_TOKEN"), need("GITHUB_REPOSITORY"));
+  const runId = Number(need(env, "RUN_ID"));
+  const attempt = Number(need(env, "RUN_ATTEMPT"));
+  const runStartedAt = need(env, "RUN_STARTED_AT");
+  // A run queued behind another began when its conduct job started, not when it was queued, so
+  // the job's start is preferred. A failed read falls back to the run's own start.
+  let startedAt = runStartedAt;
+  try {
+    startedAt = (await reads.conductStartedAt(runId, attempt)) ?? runStartedAt;
+  } catch {
+    // The run's own start stands in.
+  }
   const result = await watchStart({
     startedAt,
     runStatus: () => reads.runStatus(runId),
     firstDispatchedSince: reads.firstDispatchedSince,
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    clock: () => Date.now(),
+    sleep: deps.sleep,
+    clock: deps.clock,
   });
   if (result === "nothing") {
-    process.stdout.write(`NIGHTLY_START nothing run=${runId}\n`);
+    out(`NIGHTLY_START nothing run=${runId}\n`);
     return;
   }
   if (result === "unknown") {
-    process.stdout.write(
+    out(
       `::warning::nightly start not recorded for run ${runId}: no first nightly was seen in ten minutes; the bar falls back to the cron\n`,
     );
     return;
   }
   try {
-    const db = await openDb(readDbConfig());
+    const db = await deps.openDb();
     try {
       const night = await recordNightlyStart(db, { startedAt, runId });
-      process.stdout.write(
+      out(
         `NIGHTLY_START night=${night} started=${new Date(Date.parse(startedAt)).toISOString()} run=${runId}\n`,
       );
     } finally {
       await db.destroy();
     }
   } catch (e) {
-    process.stdout.write(
+    out(
       `::warning::nightly start not recorded for run ${runId}: ${e instanceof Error ? e.message : String(e)}\n`,
     );
   }
+}
+
+async function main(): Promise<void> {
+  await recordStart(process.env, {
+    reads: githubStartReads(
+      globalThis.fetch,
+      need(process.env, "GITHUB_TOKEN"),
+      need(process.env, "GITHUB_REPOSITORY"),
+    ),
+    openDb: () => openDb(readDbConfig()),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    clock: () => Date.now(),
+    out: (line) => process.stdout.write(line),
+  });
 }
 
 if (isMain(import.meta.url)) {

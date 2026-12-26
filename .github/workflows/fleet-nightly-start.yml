@@ -15,6 +15,8 @@ on:
 concurrency:
   group: fleet-nightly-start
   cancel-in-progress: false
+  # Keeps up to 100 pending runs, so a third run does not cancel one still waiting.
+  queue: max
 
 permissions:
   contents: read # the scripts and their install
@@ -45,6 +47,8 @@ jobs:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
+          # The conduct job's own start is preferred: a run queued before it ran began later.
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           pnpm tsx scripts/nightly-start.mts

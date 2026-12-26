@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sql } from "kysely";
 import { openDb, type Db } from "../../src/db/client.js";
 import { recordNightlyStart } from "../../src/fleet-daily/start.js";
 import { loadCockpitSnapshot } from "../../src/dashboard/snapshot.js";
@@ -28,6 +29,13 @@ describe("loadCockpitSnapshot — the nightly run's recorded start (#2087)", () 
     const snap = await loadCockpitSnapshot(db, NOW, "https://dash");
     expect(snap.nightlyStart).toBeNull();
     expect(snap.gaps).toEqual([]);
+  });
+
+  it("with the record unreadable, still loads: no start, and the gap is named", async () => {
+    await sql`DROP TABLE nightly_starts`.execute(db);
+    const snap = await loadCockpitSnapshot(db, NOW, "https://dash");
+    expect(snap.nightlyStart).toBeNull();
+    expect(snap.gaps).toEqual(["fleet-daily"]);
   });
 
   it("carries the newest night's night and start", async () => {

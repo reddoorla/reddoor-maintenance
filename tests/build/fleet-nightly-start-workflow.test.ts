@@ -53,6 +53,10 @@ describe("fleet-nightly-start workflow: its permissions and queue", () => {
     expect(parsed.concurrency?.["cancel-in-progress"]).toBe(false);
   });
 
+  it("queues up to 100 pending runs, as fleet-daily does, so a third run does not cancel one waiting", () => {
+    expect(parsed.concurrency?.queue).toBe("max");
+  });
+
   it("caps the job at 15 minutes", () => {
     const jobs = Object.values(parsed.jobs ?? {});
     expect(jobs).toHaveLength(1);
@@ -64,6 +68,16 @@ describe("fleet-nightly-start workflow: where the Turso secrets are", () => {
   it("gives the Turso secrets to the script step and to no other step", () => {
     const withTurso = workflowSteps(workflow).filter((s) => /TURSO_/.test(s.source));
     expect(withTurso.map((s) => s.label)).toEqual([WRITE_STEP]);
+  });
+
+  it("holds no Turso secret at the workflow or job level, only in the script step's env", () => {
+    const job = Object.values(parsed.jobs ?? {})[0] as { env?: Record<string, unknown> };
+    for (const env of [parsed.env, job.env]) {
+      expect(Object.keys(env ?? {}).filter((k) => /^TURSO_/.test(k))).toEqual([]);
+    }
+  });
+
+  it("gives the Turso secrets to the script step", () => {
     const env = stepEnv(workflow, WRITE_STEP);
     expect(env.TURSO_DATABASE_URL).toBe("${{ secrets.TURSO_DATABASE_URL }}");
     expect(env.TURSO_AUTH_TOKEN).toBe("${{ secrets.TURSO_AUTH_TOKEN }}");
@@ -80,6 +94,12 @@ describe("fleet-nightly-start workflow: event values reach the script through en
     expect(env.RUN_ID).toBe("${{ github.event.workflow_run.id }}");
     expect(env.RUN_STARTED_AT).toBe("${{ github.event.workflow_run.run_started_at }}");
     expect(env.RUN_HEAD_BRANCH).toBe("${{ github.event.workflow_run.head_branch }}");
+  });
+
+  it("passes the run's attempt, so the script can read the conduct job of this attempt", () => {
+    expect(stepEnv(workflow, WRITE_STEP).RUN_ATTEMPT).toBe(
+      "${{ github.event.workflow_run.run_attempt }}",
+    );
   });
 
   it("runs the start script", () => {
