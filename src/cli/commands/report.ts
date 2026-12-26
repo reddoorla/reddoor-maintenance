@@ -172,7 +172,7 @@ export async function runReportCommand(
     const { mirrorWrite } = await import("../../db/mirror-write.js");
     const { openDb, readDbConfig } = await import("../../db/client.js");
     const {
-      mirrorReportPatch,
+      stampReportSent,
       listSendableReports,
       listApprovedUnqueuedReports,
       listSites,
@@ -233,10 +233,7 @@ export async function runReportCommand(
         reportSentMirror: (reportId, sentAt, messageId) =>
           mirrorWrite(`stamp-sent ${reportId}`, async () => {
             const db = await openDb(readDbConfig());
-            return mirrorReportPatch(db, reportId, {
-              sent_at: sentAt.toISOString(),
-              ...(messageId !== null ? { resend_message_id: messageId } : {}),
-            });
+            return stampReportSent(db, reportId, sentAt.toISOString(), messageId);
           }),
         claimForSend: async (reportId, approvedAt, at) =>
           claimReportForSend(await getFleetDb(), reportId, approvedAt, at),
@@ -414,7 +411,8 @@ async function bindRerender(db: Db): Promise<RerenderDeps> {
     getSite: (id) => getSiteById(db, id),
     loadHeaderPlate: async (id) => (await loadHeaderImage(db, id))?.bytes ?? null,
     render: (site, report, plate) => renderReportFromRow(site, report, plate),
-    store: (id, html, previewHeader) => storeRenderedHtml(db, id, html, previewHeader),
+    store: (id, html, previewHeader, dueOn) =>
+      storeRenderedHtml(db, id, html, previewHeader, { dueOn }),
     storeEvidence: (id, checklist, autoEvidence, search) =>
       storeChecklistEvidence(db, id, checklist, autoEvidence, search),
     storeScores: (id, scores) => storeLighthouseScores(db, id, scores),

@@ -80,7 +80,7 @@ function deps(over: Partial<RerenderDeps> = {}): RerenderDeps {
     getSite: async () => SITE,
     loadHeaderPlate: async () => new Uint8Array([9, 9, 9]),
     render: async () => ({ html: "<html>rendered</html>" }),
-    store: async () => {},
+    store: async () => true,
     storeEvidence: async () => true,
     storeScores: async () => true,
     now: () => NOW,
@@ -92,7 +92,7 @@ describe("rerenderReport", () => {
   it("renders from the current row and stores the result", async () => {
     const stored: Array<{ id: string; html: string }> = [];
     const r = await rerenderReport(
-      deps({ store: async (id, html) => void stored.push({ id, html }) }),
+      deps({ store: async (id, html) => stored.push({ id, html }) > 0 }),
       "recREP",
     );
     expect(r.status).toBe("rendered");
@@ -124,7 +124,7 @@ describe("rerenderReport", () => {
           rendered = true;
           return { html: "x" };
         },
-        store: async () => void (stored = true),
+        store: async () => (stored = true),
       }),
       "recREP",
     );
@@ -142,7 +142,7 @@ describe("rerenderReport", () => {
     const r = await rerenderReport(
       deps({
         getReport: async () => report({ sentAt: "2026-08-20T09:00:00.000Z" }),
-        store: async () => void (stored = true),
+        store: async () => (stored = true),
       }),
       "recREP",
     );
@@ -1079,7 +1079,7 @@ describe("redatedRerenderDeps (#2157)", () => {
           rendered.push(r.dueOn);
           return { html: `<p>${r.dueOn}</p>` };
         },
-        store: async (id) => void plainStores.push(id),
+        store: async (id) => plainStores.push(id) > 0,
       }),
       "2026-06-02",
       async (id, dueOn, html) => {

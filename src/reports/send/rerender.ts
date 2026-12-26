@@ -35,8 +35,15 @@ export type RerenderDeps = {
     headerPlate: Uint8Array,
   ) => Promise<{ html: string; previewHeader?: Uint8Array }>;
   /** Stores the body and, beside it, the header the send attaches (for the
-   *  dashboard preview; null when the renderer gave none). */
-  store: (reportId: string, html: string, previewHeader: Uint8Array | null) => Promise<void>;
+   *  dashboard preview; null when the renderer gave none), only while the row is
+   *  unsent and still has the `dueOn` the body was rendered with. Returns whether
+   *  it stored (#2222). */
+  store: (
+    reportId: string,
+    html: string,
+    previewHeader: Uint8Array | null,
+    dueOn: string | null,
+  ) => Promise<boolean>;
   storeEvidence: (
     reportId: string,
     checklist: Record<string, boolean>,
@@ -117,6 +124,9 @@ export type RerenderResult =
       ga: GaStatus;
       gaChange: string | null;
     }
+  /** Rendered, but the row was sent or took another due date meanwhile (the
+   *  nightly's re-date), so its newer body was kept (#2222). */
+  | { status: "not-stored"; reportId: string }
   /** Already sent: its stored body is the record of what the client received. */
   | { status: "already-sent"; reportId: string }
   | {
@@ -211,7 +221,9 @@ export async function rerenderReport(
   }
 
   const { html, previewHeader } = await deps.render(site, current, plate);
-  await deps.store(reportId, html, previewHeader ?? null);
+  if (!(await deps.store(reportId, html, previewHeader ?? null, current.dueOn))) {
+    return { status: "not-stored", reportId };
+  }
   return {
     status: "rendered",
     reportId,
@@ -258,6 +270,9 @@ export function redatedRerenderDeps(
       },
       store: async (id, html, previewHeader) => {
         stored = await storeBody(id, dueOn, html, previewHeader);
+        // `stored()` carries this write's own answer, and the nightly has its own
+        // line for it, so the render reads as "rendered" either way.
+        return true;
       },
     },
     stored: () => stored,

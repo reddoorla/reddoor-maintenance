@@ -899,6 +899,34 @@ export async function mirrorReportPatch(
   return res.numUpdatedRows > 0n;
 }
 
+/** The sent stamp. A new message has its own delivery, so its status starts again:
+ *  a report sent again after a bounce would otherwise read "bounced" for good,
+ *  because the webhook never lowers a bounce to delivered. The same message stamped
+ *  again (Resend replays a repeated key with the first id, or answers 409 and
+ *  `messageId` is null) keeps the status its webhook wrote. Returns whether the
+ *  UPDATE matched a row, as `mirrorReportPatch` does. */
+export async function stampReportSent(
+  db: Db,
+  reportId: string,
+  sentAt: string,
+  messageId: string | null,
+): Promise<boolean> {
+  let q = db.updateTable("reports").set({ sent_at: sentAt }).where("id", "=", reportId);
+  if (messageId !== null) {
+    q = q.set((eb) => ({
+      resend_message_id: messageId,
+      delivery_status: eb
+        .case()
+        .when("resend_message_id", "=", messageId)
+        .then(eb.ref("delivery_status"))
+        .else("pending")
+        .end(),
+    }));
+  }
+  const res = await q.executeTakeFirst();
+  return res.numUpdatedRows > 0n;
+}
+
 /** P1-28: the approve and withdraw writes, conditioned on the state their
  *  handler decided on. Both require the row ready, unsent and unwithdrawn (ready
  *  so a supersede between the read and the write wins); a withdraw also
@@ -1147,24 +1175,37 @@ export async function insertReportRow(db: Db, rec: RawRecord): Promise<void> {
  * produced by a batch job with sharp, never by a dashboard POST. Keeping it out
  * means a handler cannot accidentally write megabytes of HTML from a request.
  *
- * It REPLACES unconditionally. The importer's `when-missing` mode skipped a report
- * that already had a body — correct for an import, wrong here: a refresh whose
- * entire purpose is showing the newest commentary must overwrite.
+ * It replaces any body already there: a refresh whose entire purpose is showing
+ * the newest commentary must overwrite.
+ *
+ * `renderedFor`, when given, is the `due_on` the body was rendered with: the write
+ * then lands only on a row that still has that date and is unsent, so a refresh that
+ * overlaps the nightly's re-date cannot put the old date's body over the new one
+ * (#2222). A draft storing its own new row's first body passes none.
+ * Returns whether a row matched.
  */
 export async function storeRenderedHtml(
   db: Db,
   reportId: string,
   html: string,
   previewHeader: Uint8Array | null = null,
-): Promise<void> {
+  renderedFor?: { dueOn: string | null },
+): Promise<boolean> {
   // The header is written with the body, always: a body stored without one
   // clears the old header rather than leaving an image from an earlier plate
   // beside it, and the preview then falls back to the site's current plate.
-  await db
+  let q = db
     .updateTable("reports")
     .set({ rendered_html: html, preview_header: previewHeader })
-    .where("id", "=", reportId)
-    .execute();
+    .where("id", "=", reportId);
+  if (renderedFor) {
+    const { dueOn } = renderedFor;
+    q = q
+      .where("sent_at", "is", null)
+      .where((eb) => (dueOn === null ? eb("due_on", "is", null) : eb("due_on", "=", dueOn)));
+  }
+  const res = await q.executeTakeFirst();
+  return res.numUpdatedRows > 0n;
 }
 
 export async function storeChecklistEvidence(
@@ -1191,13 +1232,14 @@ export async function storeChecklistEvidence(
     })
     .where("id", "=", reportId)
     .where("sent_at", "is", null)
+    .where("withdrawn_at", "is", null)
     .where("approved_to_send", "=", 0)
     .executeTakeFirst();
   return res.numUpdatedRows > 0n;
 }
 
-/** P1-34: the site row's current Lighthouse scores into an unsent, unapproved
- *  report, guarded like `storeChecklistEvidence`. Returns whether a row matched. */
+/** P1-34: the site row's current Lighthouse scores into an unsent, unapproved,
+ *  unwithdrawn report, guarded like `storeChecklistEvidence`. Returns whether a row matched. */
 export async function storeLighthouseScores(
   db: Db,
   reportId: string,
@@ -1213,13 +1255,14 @@ export async function storeLighthouseScores(
     })
     .where("id", "=", reportId)
     .where("sent_at", "is", null)
+    .where("withdrawn_at", "is", null)
     .where("approved_to_send", "=", 0)
     .executeTakeFirst();
   return res.numUpdatedRows > 0n;
 }
 
 /** P1-127: a report's lead counts, on the same terms as {@link storeGaVisits}:
- *  only while the row is unsent and unapproved. Returns whether a row matched. */
+ *  only while the row is unsent, unapproved and unwithdrawn. Returns whether a row matched. */
 export async function storeLeadCounts(
   db: Db,
   reportId: string,
@@ -1230,13 +1273,14 @@ export async function storeLeadCounts(
     .set({ leads_current: leads.current, leads_previous: leads.previous })
     .where("id", "=", reportId)
     .where("sent_at", "is", null)
+    .where("withdrawn_at", "is", null)
     .where("approved_to_send", "=", 0)
     .executeTakeFirst();
   return res.numUpdatedRows > 0n;
 }
 
 /** P1-73: a re-measured analytics pair (engaged visits, last 30 complete days)
- *  into an unsent, unapproved report, guarded like `storeLighthouseScores`.
+ *  into an unsent, unapproved, unwithdrawn report, guarded like `storeLighthouseScores`.
  *  The columns keep their `ga_users_*` names. Returns whether a row matched. */
 export async function storeGaVisits(
   db: Db,
@@ -1248,6 +1292,7 @@ export async function storeGaVisits(
     .set({ ga_users_current: visits.current, ga_users_previous: visits.previous })
     .where("id", "=", reportId)
     .where("sent_at", "is", null)
+    .where("withdrawn_at", "is", null)
     .where("approved_to_send", "=", 0)
     .executeTakeFirst();
   return res.numUpdatedRows > 0n;

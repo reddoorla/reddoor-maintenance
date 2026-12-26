@@ -1,6 +1,6 @@
 /**
  * #647: the send batch's sent-stamp mirror (`report --send-ready`) hands
- * `mirrorReportPatch`'s row count to `mirrorWrite`, so a stamp for a report row
+ * `stampReportSent`'s row count to `mirrorWrite`, so a stamp for a report row
  * Turso never held is `missed` rather than a green no-op. `mirrorWrite`'s own
  * behaviour on a `false` result is proven in `tests/db/mirror-write.test.ts`;
  * this suite pins only the WIRING — that the closure the CLI builds actually

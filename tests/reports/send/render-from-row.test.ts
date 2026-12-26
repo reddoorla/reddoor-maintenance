@@ -233,6 +233,7 @@ describe("refresh preview (rerender through renderReportFromRow)", () => {
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
         store: async (_id, html) => {
           stored.push(html);
+          return true;
         },
         storeEvidence: async () => true,
         storeScores: async () => true,
@@ -256,6 +257,7 @@ describe("refresh preview (rerender through renderReportFromRow)", () => {
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
         store: async (_id, _html, header) => {
           headers.push(header);
+          return true;
         },
         storeEvidence: async () => true,
         storeScores: async () => true,
@@ -285,7 +287,7 @@ describe("refresh preview takes the site row's current scores (P1-34)", () => {
         getSite: async () => site(live),
         loadHeaderPlate: async () => PLATE,
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
-        store: async (_id, html) => void stored.push(html),
+        store: async (_id, html) => stored.push(html) > 0,
         storeEvidence: async () => true,
         storeScores: async () => true,
         now: () => new Date("2026-09-28T12:00:00Z"),
