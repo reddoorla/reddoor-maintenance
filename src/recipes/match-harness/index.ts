@@ -275,22 +275,6 @@ export const MATCH_HARNESS_INSTALLED_PATHS: readonly string[] = [
   ...APPENDED_BLOCKS.map(([rel]) => rel),
 ];
 
-/**
- * Installs the matching harness into a site: the dev-guarded `/dev/match/[uid]`
- * route, a `site-pages.js` scaffold and its fixture-vs-model test,
- * `matching/harness.json` + the read layer, the round scripts, the site records,
- * and the `.gitignore` / `.prettierignore` / `CLAUDE.md` blocks.
- *
- * Install-if-absent throughout. Files a site edits are never rewritten. A
- * recipe-owned script that matches a previously shipped render is safe-replaced;
- * one that has been hand-edited is FLAGGED in the notes and left alone.
- *
- * ONE EXCEPTION TO PER-FILE INDEPENDENCE: the scripts in MATCH_HARNESS_COUPLED
- * upgrade as a SET. If any one of them is hand-edited, none of them is written,
- * because gate.sh calls `harness.mjs --check-run` and next.mjs imports from
- * harness.mjs — upgrading the others around a pinned one leaves a harness that
- * cannot run at all. See the measurement on MATCH_HARNESS_COUPLED.
- */
 /** One option the caller gave, and what the site's harness.json must hold for
  *  it. `absent` is what a missing key means: 0 for scrollPageTime, which the
  *  template reads as off, and nothing for the rest. */
@@ -322,7 +306,9 @@ export function harnessJsonDrift(existing: string, asked: readonly AskedKey[]): 
   for (const a of asked) {
     const present = a.key in there;
     const held = present ? there[a.key] : a.absent;
-    if (JSON.stringify(held) === JSON.stringify(a.value)) continue;
+    const norm = (v: unknown) =>
+      a.key === "ref" && typeof v === "string" ? v.replace(/\/$/, "") : v;
+    if (JSON.stringify(norm(held)) === JSON.stringify(norm(a.value))) continue;
     notes.push(
       `matching/harness.json: ${a.key} ${present ? JSON.stringify(held) : "none"} but ${a.flag} asks for ${JSON.stringify(a.value)} — the site's own file, so set "${a.key}" to ${JSON.stringify(a.value)} in it by hand`,
     );
@@ -330,6 +316,22 @@ export function harnessJsonDrift(existing: string, asked: readonly AskedKey[]): 
   return notes;
 }
 
+/**
+ * Installs the matching harness into a site: the dev-guarded `/dev/match/[uid]`
+ * route, a `site-pages.js` scaffold and its fixture-vs-model test,
+ * `matching/harness.json` + the read layer, the round scripts, the site records,
+ * and the `.gitignore` / `.prettierignore` / `CLAUDE.md` blocks.
+ *
+ * Install-if-absent throughout. Files a site edits are never rewritten. A
+ * recipe-owned script that matches a previously shipped render is safe-replaced;
+ * one that has been hand-edited is FLAGGED in the notes and left alone.
+ *
+ * ONE EXCEPTION TO PER-FILE INDEPENDENCE: the scripts in MATCH_HARNESS_COUPLED
+ * upgrade as a SET. If any one of them is hand-edited, none of them is written,
+ * because gate.sh calls `harness.mjs --check-run` and next.mjs imports from
+ * harness.mjs — upgrading the others around a pinned one leaves a harness that
+ * cannot run at all. See the measurement on MATCH_HARNESS_COUPLED.
+ */
 export async function matchHarness(
   site: Site,
   opts: MatchHarnessOptions,

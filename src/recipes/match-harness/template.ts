@@ -1086,26 +1086,16 @@ const groupReasons = (runs) => {
 };
 
 const blanked = [...dropped.keys()].filter((p) => !latest.has(p)).sort();
-// A page whose newest report came from a different page-diff still refuses the
-// whole score, as it always has: its schema is the one reason re-running the
-// gate is the only fix.
-const schemaBlanked = blanked.filter((p) => dropped.get(p).some((r) => r.why === "schema"));
-if (schemaBlanked.length) {
-  console.error(
-    \`next: \${schemaBlanked.length} page(s) have no run at report schema \${REPORT_SCHEMA} — \` +
-      \`their newest reports came from a different page-diff (\${schemaBlanked.join(", ")}).\\n\` +
-      \`      Re-run: bash matching/gate.sh <tag> \${schemaBlanked.join(" ")}\`,
-  );
-  process.exit(2);
-}
-// Any other refused run is named with its reason. A page left with nothing
-// countable is shown as NOT MEASURED below, and the rest still score.
+// Any page with nothing to count is named with every reason its runs were
+// refused for, in one block, and the re-run line covers them all. A schema
+// refusal still stops the score, as it always has: the gate has to run again.
 if (blanked.length) {
-  const named =
+  console.error(
     \`next: \${blanked.length} page(s) have no countable run under matching/ — every run for them was refused:\\n\` +
-    blanked.map((p) => \`      \${p}: \${groupReasons(dropped.get(p))}\`).join("\\n") +
-    \`\\n      Re-run: bash matching/gate.sh <tag> \${blanked.join(" ")}\`;
-  console.error(named);
+      blanked.map((p) => \`      \${p}: \${groupReasons(dropped.get(p))}\`).join("\\n") +
+      \`\\n      Re-run: bash matching/gate.sh <tag> \${blanked.join(" ")}\`,
+  );
+  if (blanked.some((p) => dropped.get(p).some((r) => r.why === "schema"))) process.exit(2);
   if (latest.size === 0) process.exit(2);
 }
 if (latest.size === 0) {
@@ -1116,6 +1106,7 @@ if (latest.size === 0) {
   process.exit(2);
 }
 for (const [page, runs] of dropped) {
+  if (!latest.has(page)) continue;
   const kept = runs.filter((r) => !DIAGNOSTIC.test(r.why));
   if (kept.length)
     console.error(\`next: \${page}: \${kept.length} run(s) not counted — \${groupReasons(kept)}\`);
