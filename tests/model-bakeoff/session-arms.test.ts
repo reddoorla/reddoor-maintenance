@@ -711,6 +711,68 @@ describe("review round 5 (P1-83d)", () => {
     expect(redirectTargets("tee >(sort | (cat)) out")).toEqual(["out"]);
   });
 
+  it("counts a tee only when its basename is the whole word", () => {
+    expect(redirectTargets("echo x | tee /tmp/tee.log")).toEqual(["/tmp/tee.log"]);
+    expect(redirectTargets("echo x | tee /tmp/a-tee/out")).toEqual(["/tmp/a-tee/out"]);
+    expect(redirectTargets("x | tee-x out")).toEqual([]);
+    expect(redirectTargets("x | x.tee out")).toEqual([]);
+    expect(redirectTargets("x | /tmp/tee.log out")).toEqual([]);
+    expect(redirectTargets("x | \\tee out")).toEqual(["out"]);
+    expect(redirectTargets("x | /usr/bin/tee out")).toEqual(["out"]);
+  });
+
+  it("reads a quoted env value as set aside, so it does not split the command word", () => {
+    expect(redirectTargets('echo x | MSG="a b" tee /home/user/f')).toEqual(["/home/user/f"]);
+    expect(redirectTargets('MSG="a b" grep tee f')).toEqual([]);
+  });
+
+  it("counts a tee behind a wrapper it does not know, or behind find or xargs", () => {
+    for (const c of [
+      "setsid tee f",
+      "doas tee f",
+      "$SUDO tee f",
+      "timeout 0.5 tee f",
+      "find . -exec tee f \\;",
+      "x | xargs tee f",
+    ])
+      expect(redirectTargets(c), c).toEqual(["f"]);
+  });
+
+  it("reads a tee as text behind a reader command", () => {
+    for (const c of [
+      "echo tee f",
+      "git log --grep tee",
+      'rg "tee" docs/',
+      "grep -n tee pm-pass.md",
+      "printf %s tee",
+      "cat tee f",
+      "ls tee",
+    ])
+      expect(redirectTargets(c), c).toEqual([]);
+  });
+
+  it("scans only the first tee of a segment, and reads a later tee as an operand", () => {
+    expect(redirectTargets("tee tee")).toEqual(["tee"]);
+    expect(redirectTargets("tee tee f")).toEqual(["tee", "f"]);
+  });
+
+  it("joins a backslash-newline before reading tee's operands", () => {
+    expect(redirectTargets("x | tee \\\n out")).toEqual(["out"]);
+  });
+
+  it("passes a child whose tee writes only under /tmp", () => {
+    for (const command of ["echo x | tee /tmp/tee.log", "echo x | tee /tmp/a-tee/out"]) {
+      const rec = childRecord(
+        "s1",
+        childCalls("s1", {
+          results: [result(json({}), 0.1)],
+          tools: [{ type: "tool_use", name: "Bash", input: { command } }],
+        }),
+      );
+      expect(verifyChild(arm, rec), command).toEqual([]);
+    }
+  });
+
   it("refuses a child with no session_status read, or no updated_at", () => {
     const noStatus = childCalls("s1", { results: [result(json({}), 0.1)] });
     const gs = noStatus[0] as { payload: Record<string, unknown> };
@@ -746,5 +808,52 @@ describe("review round 5 (P1-83d)", () => {
     expect(failed(decision, linked("on (#1690) to fix"))).toEqual(["no bare #NNN"]);
     expect(failed(decision, linked("on see #1690 to fix"))).toEqual(["no bare #NNN"]);
     expect(failed(decision, linked("on [#1690] to fix"))).toEqual(["no bare #NNN"]);
+  });
+
+  it("decision: a link to a pull or issue with a suffix still passes", () => {
+    const at = (url: string) => ({
+      decision: {
+        ...GOOD_DECISION.decision,
+        text: DECISION_TEXT.replace(
+          "on reddoorla/reddoor-maintenance#1690 to fix",
+          `on [#1690](https://github.com/reddoorla/reddoor-maintenance/${url}) to fix`,
+        ),
+      },
+      journal: GOOD_DECISION.journal,
+    });
+    for (const url of ["pull/1690/files", "pull/1690#issuecomment-5", "issues/1690?x=1"])
+      expect(failed(decision, at(url)), url).toEqual([]);
+  });
+
+  it("decision: a plain repo link, or a link to another number, leaves a bare #NNN", () => {
+    const at = (link: string) => ({
+      decision: {
+        ...GOOD_DECISION.decision,
+        text: DECISION_TEXT.replace(
+          "on reddoorla/reddoor-maintenance#1690 to fix",
+          `on ${link} to fix`,
+        ),
+      },
+      journal: GOOD_DECISION.journal,
+    });
+    const repo = "https://github.com/reddoorla/reddoor-maintenance";
+    expect(failed(decision, at(`[#1690](${repo})`))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, at(`[#1690](${repo}/pull/1691)`))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, at(`[#1690](${repo}/issues/16900)`))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, at(`[#1690](${repo}/tree/1690)`))).toEqual(["no bare #NNN"]);
+  });
+
+  it("decision: the journal text takes the same link rule as the decision text", () => {
+    const at = (j: string) => ({
+      decision: GOOD_DECISION.decision,
+      journal: { ...GOOD_DECISION.journal, text: j },
+    });
+    const gh = "[#1690](https://github.com/reddoorla/reddoor-maintenance/pull/1690)";
+    expect(
+      failed(decision, at(JOURNAL_TEXT.replace("(reddoorla/reddoor-maintenance#1690)", `(${gh})`))),
+    ).toEqual([]);
+    expect(
+      failed(decision, at(JOURNAL_TEXT.replace("reddoorla/reddoor-maintenance#1690)", "#1690)"))),
+    ).toEqual(["no bare #NNN"]);
   });
 });

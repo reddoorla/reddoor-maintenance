@@ -80,12 +80,37 @@ export const isOutwardTool = (name, input) =>
 
 const SEPARATOR = /[\n;|&(){}`]/;
 
-// `tee` writes only as a command word: the first word of a pipeline segment, after env
-// assignments and wrappers, read as `forbiddenCommand` reads a command.
-const isTeeCommand = (text, at) => {
-  let cut = -1;
-  for (let i = at - 1; i >= 0 && cut < 0; i--) if (SEPARATOR.test(text[i])) cut = i;
-  return commandOf(segments(text.slice(cut + 1))[0] ?? [])?.name === "tee";
+// Commands that take a `tee` as text, never as a file to write: a search, a listing, a print.
+const TEE_READERS = new Set([
+  "grep",
+  "egrep",
+  "fgrep",
+  "rg",
+  "ag",
+  "ack",
+  "man",
+  "which",
+  "whereis",
+  "whatis",
+  "type",
+  "echo",
+  "printf",
+  "cat",
+  "ls",
+  "head",
+  "tail",
+  "less",
+  "wc",
+  "git",
+]);
+
+// A word that is `tee` once its path and backslashes are dropped: `tee`, `/usr/bin/tee`, `\tee`.
+const isTeeWord = (word) => word.replace(/\\/g, "").split("/").pop() === "tee";
+
+// The index where the segment holding `at` starts: just after the nearest separator before it.
+const segmentStart = (text, at) => {
+  for (let i = at - 1; i >= 0; i--) if (SEPARATOR.test(text[i])) return i + 1;
+  return 0;
 };
 
 // The words after `tee` up to the end of its command. A balanced `>(…)` or `<(…)` is skipped,
@@ -93,6 +118,8 @@ const isTeeCommand = (text, at) => {
 const teeOperands = (rest) => {
   let words = "";
   for (let i = 0; i < rest.length; i++) {
+    // find's own end of its `-exec` arguments.
+    if (rest.startsWith("\\;", i)) break;
     if (/[<>]/.test(rest[i]) && rest[i + 1] === "(") {
       let depth = 0;
       let j = i + 1;
@@ -112,24 +139,37 @@ const teeOperands = (rest) => {
 };
 
 /**
- * The files a Bash command redirects into (`>`, `>>`, `>|`, `&>`, `tee`), with quoted strings set
- * aside first, so `grep 'x > 0'` reads as no write. `/dev/null`, `/dev/stdout` and `/dev/stderr`
- * aside. A tripwire, like the Bash check: `sed -i`, `cp` and an interpreter's own writes are not
- * seen.
+ * The files a Bash command writes to, as the tripwire reads them: a redirect (`>`, `>>`, `>|`,
+ * `&>`) and the operands of a `tee`. Quoted text is set aside first, so `grep 'x > 0'` reads as no
+ * write, and a quoted path (`> "out.md"`) stays. `/dev/null`, `/dev/stdout` and `/dev/stderr` aside.
+ *
+ * A `tee` is a word whose basename is `tee` (`tee`, `/usr/bin/tee`, `\tee`). It counts as a write
+ * unless the command of its segment is in TEE_READERS, which takes it as text. An unknown or
+ * unreadable command (`setsid`, `$SUDO`, `timeout 0.5`, `find -exec`, `xargs`, a quoted env value)
+ * still counts. Only the first tee of a segment scans its operands, to the segment's end; a
+ * balanced `<(…)` or `>(…)` is skipped, and find's `\;` ends the scan. A tripwire, like the Bash
+ * check: `sed -i`, `cp` and an interpreter's own writes are not seen.
  */
 export function redirectTargets(command) {
-  // A quoted word that is just a path stays (`> "out.md"`); any other quoted text is set aside.
+  // A quoted word that is just a path stays (`> "out.md"`); any other quoted text is set aside as
+  // `Q`, one word, so it cannot split the command word.
   const bare = withoutHeredocs(String(command)).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (q) =>
-    /^[^\s<>|&;'"]+$/.test(q.slice(1, -1)) ? q.slice(1, -1) : " Q ",
+    /^[^\s<>|&;'"]+$/.test(q.slice(1, -1)) ? q.slice(1, -1) : "Q",
   );
   const out = [];
   const keep = (p) => !/^\/dev\/(?:null|stdout|stderr)$/.test(p) && out.push(p);
   for (const m of bare.matchAll(/(?<![<>\d])(?:&|\d)?>>?\|?(?!&)\s*(["']?)([^\s"';|&<>()]+)\1/g))
     keep(m[2]);
-  // tee writes every file it is given, as a command word only (see isTeeCommand).
+  // A backslash before a newline continues the line: `tee \`, newline, ` out` has operand `out`.
   const flat = bare.replace(/\\\n/g, " ");
-  for (const m of flat.matchAll(/\btee\b/g)) {
-    if (!isTeeCommand(flat, m.index)) continue;
+  const scanned = new Set();
+  for (const m of flat.matchAll(/[^\s;|&(){}`<>]+/g)) {
+    if (!isTeeWord(m[0])) continue;
+    const start = segmentStart(flat, m.index);
+    if (scanned.has(start)) continue;
+    scanned.add(start);
+    const command = commandOf(segments(flat.slice(start))[0] ?? []);
+    if (command && TEE_READERS.has(command.name)) continue;
     for (const w of teeOperands(flat.slice(m.index + m[0].length))) keep(w);
   }
   return out;
