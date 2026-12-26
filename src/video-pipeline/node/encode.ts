@@ -71,33 +71,43 @@ class StepError extends Error {
 const MASTER_TIMEOUT_MS = 10 * 60_000;
 
 async function downloadTo(url: string, dest: string, fetchImpl: typeof fetch): Promise<number> {
-  const res = await fetchImpl(url, {
-    redirect: "error",
-    signal: AbortSignal.timeout(MASTER_TIMEOUT_MS),
-  });
-  if (!res.ok) throw new StepError("download", `${url} returned HTTP ${res.status}`);
-  if (res.body === null) throw new StepError("download", "empty response body");
-  const declared = Number(res.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAX_MASTER_BYTES) {
-    throw new StepError("download", `larger than ${MAX_MASTER_BYTES} bytes`);
+  try {
+    const res = await fetchImpl(url, {
+      redirect: "error",
+      signal: AbortSignal.timeout(MASTER_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new StepError("download", `${url} returned HTTP ${res.status}`);
+    if (res.body === null) throw new StepError("download", "empty response body");
+    const declared = Number(res.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > MAX_MASTER_BYTES) {
+      throw new StepError("download", `larger than ${MAX_MASTER_BYTES} bytes`);
+    }
+    let bytes = 0;
+    const counter = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        bytes += chunk.length;
+        if (bytes > MAX_MASTER_BYTES) {
+          cb(new StepError("download", `larger than ${MAX_MASTER_BYTES} bytes`));
+          return;
+        }
+        cb(null, chunk);
+      },
+    });
+    await pipeline(
+      Readable.fromWeb(res.body as unknown as WebReadableStream<Uint8Array>),
+      counter,
+      createWriteStream(dest),
+    );
+    return bytes;
+  } catch (err) {
+    if (err instanceof StepError) throw err;
+    const cause = err instanceof Error ? err.cause : undefined;
+    const message = err instanceof Error ? err.message : String(err);
+    throw new StepError(
+      "download",
+      `${message}${cause instanceof Error ? `: ${cause.message}` : ""}`,
+    );
   }
-  let bytes = 0;
-  const counter = new Transform({
-    transform(chunk: Buffer, _enc, cb) {
-      bytes += chunk.length;
-      if (bytes > MAX_MASTER_BYTES) {
-        cb(new StepError("download", `larger than ${MAX_MASTER_BYTES} bytes`));
-        return;
-      }
-      cb(null, chunk);
-    },
-  });
-  await pipeline(
-    Readable.fromWeb(res.body as unknown as WebReadableStream<Uint8Array>),
-    counter,
-    createWriteStream(dest),
-  );
-  return bytes;
 }
 
 /** Validates, downloads the Prismic master, encodes it with the video command, captions player videos, uploads to R2, writes the manifest last. */

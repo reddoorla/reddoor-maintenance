@@ -70,6 +70,14 @@ function failingDownload(): typeof globalThis.fetch {
     })) as unknown as typeof globalThis.fetch;
 }
 
+/** The manifest GET is 404 (no manifest yet); the master fetch rejects with err. */
+function rejectingMaster(err: unknown): typeof globalThis.fetch {
+  return (async (input: string | URL | Request) => {
+    if (new URL(String(input)).origin === R2) return new Response(null, { status: 404 });
+    throw err;
+  }) as unknown as typeof globalThis.fetch;
+}
+
 /** failingDownload, with every call recorded. */
 function recordingFailingDownload(calls: Call[]): typeof globalThis.fetch {
   const inner = failingDownload();
@@ -380,6 +388,70 @@ describe("node encode: end to end with fakes", () => {
       },
     );
     expect(r.code).toBe(1);
+    expect(r.output).toContain("larger than");
+  }, 60_000);
+
+  it("a master fetch that rejects names the download step and the cause, code 1", async () => {
+    const tmp = await mkdtemp(join(tmpdir(), "enc-dl-cause-"));
+    const err = new TypeError("fetch failed", { cause: new Error("unexpected redirect") });
+    const r = await runPipelineEncode(
+      { url: PRISMIC, class: "background", site: "reddoor-website" },
+      { env, fetch: rejectingMaster(err), tmpDir: tmp, now: () => NOW },
+    );
+    expect(r.code).toBe(1);
+    expect(r.output).toBe("FAILED download: fetch failed: unexpected redirect");
+  });
+
+  it("a master download that times out names the download step, code 1", async () => {
+    const tmp = await mkdtemp(join(tmpdir(), "enc-dl-timeout-"));
+    const err = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    const r = await runPipelineEncode(
+      { url: PRISMIC, class: "background", site: "reddoor-website" },
+      { env, fetch: rejectingMaster(err), tmpDir: tmp, now: () => NOW },
+    );
+    expect(r.code).toBe(1);
+    expect(r.output).toBe("FAILED download: The operation was aborted due to timeout");
+  });
+
+  it("a master stream that breaks midway names the download step, code 1", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(1024));
+        controller.error(new Error("socket hang up"));
+      },
+    });
+    const tmp = await mkdtemp(join(tmpdir(), "enc-dl-break-"));
+    const r = await runPipelineEncode(
+      { url: PRISMIC, class: "background", site: "reddoor-website" },
+      {
+        env,
+        fetch: masterFetch(new Response(body, { status: 200 }), []),
+        tmpDir: tmp,
+        now: () => NOW,
+      },
+    );
+    expect(r.code).toBe(1);
+    expect(r.output).toBe("FAILED download: socket hang up");
+  });
+
+  it("a size-limit failure is labelled once, not wrapped again", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+    });
+    const tmp = await mkdtemp(join(tmpdir(), "enc-dl-once-"));
+    const r = await runPipelineEncode(
+      { url: PRISMIC, class: "background", site: "reddoor-website" },
+      {
+        env,
+        fetch: masterFetch(new Response(body, { status: 200 }), []),
+        tmpDir: tmp,
+        now: () => NOW,
+      },
+    );
+    expect(r.code).toBe(1);
+    expect(r.output.match(/FAILED download/g)).toHaveLength(1);
     expect(r.output).toContain("larger than");
   }, 60_000);
 
