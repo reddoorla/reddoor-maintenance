@@ -92,7 +92,7 @@
       {
         "file": ".github/workflows/fleet-lighthouse.yml",
         "find": "          # A site that couldn't even be prepared (bad/scheme-less URL + no repo)\n",
-        "replace": "          if [ \"$failed\" -gt 0 ]; then\n            notwritten=$(grep -oE \"[0-9]+ site\\(s\\) not written:.*\" \"${RUNNER_TEMP:-/tmp}/audit.out\" | tail -n1 || true)\n            echo \"::warning::fleet Lighthouse: $failed/$total site(s) not written \u2014 $notwritten\"\n          fi\n\n          # A site that couldn't even be prepared (bad/scheme-less URL + no repo)\n"
+        "replace": "          if [ \"$failed\" -gt 0 ]; then\n            notwritten=$(grep -oE \"[0-9]+ site\\(s\\) not written:.*\" \"${RUNNER_TEMP:-/tmp}/audit.out\" | tail -n1 || true)\n            echo \"::warning::fleet Lighthouse: $failed/$total site(s) not written — $notwritten\"\n          fi\n\n          # A site that couldn't even be prepared (bad/scheme-less URL + no repo)\n"
       }
     ],
     "test": "tests/build/fleet-write-gate-workflows.test.ts",
@@ -149,7 +149,7 @@
       {
         "file": ".github/workflows/fleet-prismic-drift.yml",
         "find": "          if [ \"$wrote\" -eq 0 ]; then\n",
-        "replace": "          if [ \"$failed\" -gt 0 ]; then\n            notwritten=$(grep -oE \"[0-9]+ site\\(s\\) not written:.*\" \"$out\" | tail -n1 || true)\n            echo \"::warning::fleet prismic drift: $failed/$total verdict(s) not written \u2014 $notwritten\"\n          fi\n\n          if [ \"$wrote\" -eq 0 ]; then\n"
+        "replace": "          if [ \"$failed\" -gt 0 ]; then\n            notwritten=$(grep -oE \"[0-9]+ site\\(s\\) not written:.*\" \"$out\" | tail -n1 || true)\n            echo \"::warning::fleet prismic drift: $failed/$total verdict(s) not written — $notwritten\"\n          fi\n\n          if [ \"$wrote\" -eq 0 ]; then\n"
       }
     ],
     "test": "tests/build/fleet-write-gate-workflows.test.ts",
@@ -161,8 +161,8 @@
     "edits": [
       {
         "file": "src/audits/write-audits.ts",
-        "find": "  if (failed > 0) warnings.push(`${failed} of ${owed} site(s) not written: ${failedList(result)}`);\n  const short = failed + missing.length;\n  if (short * 4 > owed) {\n    reasons.push(`${short} of ${owed} site(s) not written or missing (>25%)`);\n  } else if (missing.length > 0) {\n    warnings.push(\n      `${missing.length} of ${owed} site(s) never reached write-back: ${missing.join(\", \")}`,\n    );\n  }\n  const permanent = permanentFailures(result);",
-        "replace": "  const short = failed + missing.length;\n  if (short * 4 > owed) {\n    reasons.push(`${short} of ${owed} site(s) not written or missing (>25%)`);\n  } else {\n    if (failed > 0) warnings.push(`${failed} of ${owed} site(s) not written: ${failedList(result)}`);\n    if (missing.length > 0) {\n      warnings.push(\n        `${missing.length} of ${owed} site(s) never reached write-back: ${missing.join(\", \")}`,\n      );\n    }\n  }\n  const permanent = permanentFailures(result);"
+        "find": "if (failed > 0) warnings.push(`${failed} of",
+        "replace": "if (failed > 0 && (failed + missing.length) * 4 <= owed) warnings.push(`${failed} of"
       }
     ],
     "test": [

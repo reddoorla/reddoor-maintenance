@@ -475,7 +475,7 @@
     "edits": [
       {
         "file": "src/reports/digest.ts",
-        "find": "  } catch (e) {\n    console.warn(`\u26a0 fleet_daily dependency readings unavailable: ${(e as Error).message}`);\n    return null;\n  }",
+        "find": "  } catch (e) {\n    console.warn(`⚠ fleet_daily dependency readings unavailable: ${(e as Error).message}`);\n    return null;\n  }",
         "replace": "  } finally {\n  }"
       }
     ],
@@ -644,8 +644,8 @@
     "edits": [
       {
         "file": "src/audits/browser.ts",
-        "find": "return summary.desktopOk && summary.mobileOk &&",
-        "replace": "return summary.mobileOk &&"
+        "find": "summary.desktopOk === true &&",
+        "replace": ""
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
@@ -657,8 +657,8 @@
     "edits": [
       {
         "file": "src/audits/browser.ts",
-        "find": "return summary.desktopOk && summary.mobileOk &&",
-        "replace": "return summary.desktopOk &&"
+        "find": "summary.mobileOk === true &&",
+        "replace": ""
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
