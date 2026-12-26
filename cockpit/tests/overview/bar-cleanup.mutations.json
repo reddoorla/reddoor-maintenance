@@ -9,9 +9,7 @@
         "replace": ""
       }
     ],
-    "test": [
-      "cockpit/tests/overview/bar-cleanup.dom.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/bar-cleanup.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -24,9 +22,7 @@
         "replace": ""
       }
     ],
-    "test": [
-      "cockpit/tests/overview/bar-cleanup.dom.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/bar-cleanup.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -39,9 +35,7 @@
         "replace": "  return nextDailyFiring(NIGHTLY_CRON, now);"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/cycle.ssr.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/cycle.ssr.test.ts"],
     "expect": "red"
   },
   {
@@ -54,9 +48,7 @@
         "replace": "  const mountOffset = data.clockOffsetMs;\n  const pageNow = () => Date.now() + mountOffset;"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/bar-cleanup.dom.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/bar-cleanup.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -69,9 +61,7 @@
         "replace": "    const gap = REREAD_MS - REREAD_JITTER_MS;"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/cycle-clock.ssr.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/cycle-clock.ssr.test.ts"],
     "expect": "red"
   },
   {
@@ -84,9 +74,7 @@
         "replace": "const REREAD_JITTER_MS = 10;"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/cycle-clock.ssr.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/cycle-clock.ssr.test.ts"],
     "expect": "red"
   },
   {
@@ -99,9 +87,7 @@
         "replace": "const REREAD_JITTER_MS = TICK_MS - 1;"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/cycle-clock.ssr.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/cycle-clock.ssr.test.ts"],
     "expect": "red"
   },
   {
@@ -114,9 +100,7 @@
         "replace": "        true &&\n"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/page-drag.dom.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/page-drag.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -129,9 +113,7 @@
         "replace": "        true &&\n"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/page-drag.dom.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/page-drag.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -144,9 +126,7 @@
         "replace": "    for (const t of freshTimers) clearTimeout(t);"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/page-identity.dom.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/page-identity.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -159,9 +139,7 @@
         "replace": "      } else if (false) {"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/page-intro.dom.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/page-intro.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -174,9 +152,7 @@
         "replace": "        introLeft = INTRO_MS;"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/page-intro.dom.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/page-intro.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -189,9 +165,7 @@
         "replace": "      if (false) {\n        rereadHeld = false;"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/page-intro.dom.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/page-intro.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -204,9 +178,7 @@
         "replace": "      if (rereadHeld)"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/page-intro.dom.test.ts"
-    ],
+    "test": ["cockpit/tests/overview/page-intro.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -219,9 +191,98 @@
         "replace": "      clearTimeout(introTimer);"
       }
     ],
-    "test": [
-      "cockpit/tests/overview/page-intro.dom.test.ts"
+    "test": ["cockpit/tests/overview/page-intro.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2088-a-stripes-rotated",
+    "why": "#2088: the tile is rotated again, so its seams show the old dots and its corners do not join",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "patternUnits=\"userSpaceOnUse\"",
+        "replace": "patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\""
+      }
     ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2088-b-diagonal-stops-at-corners",
+    "why": "#2088: the diagonal runs corner to corner with no piece past each corner, so a seam shows a notch",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "<path d=\"M -2 13.3137 L 13.3137 -2\" />",
+        "replace": "<path d=\"M 0 11.3137 L 11.3137 0\" />"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2088-c-gradient",
+    "why": "#2088: the stripes are a CSS gradient, which the style guide refuses",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": ".ov-cycle-stripes {\n  position: absolute;",
+        "replace": ".ov-cycle-stripes {\n  background: repeating-linear-gradient(45deg, var(--ink) 0 2px, transparent 2px 8px);\n  position: absolute;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2093-a-fill-not-scoped-out",
+    "why": "#2093: the base marker's width and fill apply under forced colours too, so the forced border is beaten (the original bug)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "@media not all and (forced-colors: active) {\n  .ov-cycle-marker {",
+        "replace": "@media all {\n  .ov-cycle-marker {"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2093-b-marker-short-of-the-border",
+    "why": "#2093: the forced marker measures from the padding box, so it is 13.6px tall, not 19.6px",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "    top: calc(-0.3rem - 3px);\n    bottom: calc(-0.3rem - 3px);",
+        "replace": "    top: -0.3rem;\n    bottom: -0.3rem;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2094-a-space-before-colon",
+    "why": "#2094: a space before the colon in the hidden words, which the accessible name then carries",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": ": {step.words}",
+        "replace": " : {step.words}"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2094-b-space-before-comma",
+    "why": "#2094: a space before the wait's comma",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "<span class=\"visually-hidden\">,</span>",
+        "replace": "<span class=\"visually-hidden\"> ,</span>"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
     "expect": "red"
   }
 ]

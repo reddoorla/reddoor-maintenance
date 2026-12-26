@@ -575,17 +575,18 @@
     <p class="ov-cycle-line">{v.cycle.line}</p>
     {#if cycleRunning}
       <!-- One pattern per page: the running bars fill with it (decision 1, an SVG pattern,
-           not a gradient). -->
+           not a gradient). The tile is unrotated, 8 * sqrt(2) on a side, so its diagonal runs corner
+           to corner and the next tile carries it on across each edge; the stroke runs 2 units past
+           each corner, so no seam shows a dot (#2088). Stripes stay 8 apart. -->
       <svg class="ov-cycle-defs" width="0" height="0" aria-hidden="true" focusable="false">
         <defs>
           <pattern
             id="ov-cycle-stripes"
-            width="8"
-            height="8"
+            width="11.3137"
+            height="11.3137"
             patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
           >
-            <line x1="0" y1="0" x2="0" y2="8" />
+            <path d="M -2 13.3137 L 13.3137 -2" />
           </pattern>
         </defs>
       </svg>
@@ -603,8 +604,12 @@
                 <rect width="100%" height="100%" fill="url(#ov-cycle-stripes)" />
               </svg>{/if}
           </span>
-          <span class="ov-cycle-name">{step.short}</span><span class="visually-hidden">
-            : {step.words}
+          <!-- The name and its hidden words sit in one inline wrapper, so a screen reader reads
+               "Backup: finished" with no space before the colon (#2094). -->
+          <span class="ov-cycle-label">
+            <span class="ov-cycle-name">{step.short}</span><span class="visually-hidden">
+              : {step.words}
+            </span>
           </span>
           <!-- The time is read once, in the hidden words after the name (P1-87 PR 5a). -->
           <span class="ov-cycle-time" aria-hidden="true">{step.time ?? ""}</span>
@@ -615,7 +620,9 @@
           {#if marker !== null}<span class="ov-cycle-marker" style="left: {marker * 100}%"
             ></span>{/if}
         </span>
-        <span class="ov-cycle-name">Next run</span><span class="visually-hidden">,</span>
+        <span class="ov-cycle-label">
+          <span class="ov-cycle-name">Next run</span><span class="visually-hidden">,</span>
+        </span>
         <span class="ov-cycle-time">
           <span class="ov-cycle-when">{v.cycle.next.startsAt}</span>
           {#if clock !== null}<span class="ov-cycle-until">

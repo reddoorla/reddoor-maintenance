@@ -1835,6 +1835,47 @@ describe("the nightly audit bar on the page (P1-87 PR 5a)", () => {
     expect(EDOC.querySelectorAll(".ov-cycle-seg.running")).toHaveLength(0);
   });
 
+  // P1-87 PR 5a, review round 3 (#2094): the name and its hidden words are read as one line, so the
+  // accessible name has no space before the colon or the comma.
+  it("keeps each name and its hidden words in one inline label, with no space before the colon or comma (#2094)", () => {
+    const labels = RDOC.querySelectorAll(".ov-cycle-track > li .ov-cycle-label");
+    expect(labels).toHaveLength(9);
+    expect(labels.slice(0, 8).map((l) => l.textContent)).toEqual(
+      RUNNING.cycle.steps.map((x) => `${x.short}: ${x.words}`),
+    );
+    expect(labels[8]!.textContent).toBe("Next run,");
+    for (const l of labels) {
+      expect(l.textContent).not.toMatch(/\s[:,]/);
+    }
+  });
+
+  // P1-87 PR 5a, review round 3 (#2088): the stripes tile is unrotated, its diagonal runs corner to
+  // corner and past each corner, so the tiles join with no dot at a seam. 8 apart, as before.
+  it("tiles the running stripes unrotated, with the diagonal running past each corner (#2088)", () => {
+    const pattern = RDOC.querySelector(".ov-cycle pattern#ov-cycle-stripes")!;
+    expect(pattern.getAttribute("patternTransform")).toBeUndefined();
+    const side = Number(pattern.getAttribute("width"));
+    expect(Number(pattern.getAttribute("height"))).toBe(side);
+    expect(side).toBeCloseTo(8 * Math.SQRT2, 3);
+    const [x1, y1, x2, y2] = pattern
+      .querySelector("path")!
+      .getAttribute("d")!
+      .match(/-?[\d.]+/g)!
+      .map(Number);
+    // The line runs along x + y = side, and starts and ends beyond the tile's two corners.
+    expect(x1! + y1!).toBeCloseTo(side, 3);
+    expect(x2! + y2!).toBeCloseTo(side, 3);
+    expect(x1!).toBeLessThan(0);
+    expect(y1!).toBeGreaterThan(side);
+    expect(x2!).toBeGreaterThan(side);
+    expect(y2!).toBeLessThan(0);
+    const raw = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    );
+    expect(raw.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/gradient\(/);
+  });
+
   it("says each step's words to a screen reader, after its name", () => {
     const words = RDOC.querySelectorAll(".ov-cycle-track > li")
       .slice(0, 8)
@@ -1877,6 +1918,46 @@ describe("the nightly audit bar on the page (P1-87 PR 5a)", () => {
 
   // P1-87 PR 5a, review round 1, Group C: forced colours replace every bar's fill, so each
   // state is a border; a waiting bar is seen on the page; and each step's time is read once.
+  // P1-87 PR 5a, review round 3 (#2093): off forced colours the marker is a 2px fill; under them a
+  // 2px border, as tall as off them. The base rule's width and fill stay out of forced colours.
+  it("draws the marker 2px wide and as tall as off forced colours, scoping the fill out of forced colours (#2093)", () => {
+    const raw = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    ).replace(/\/\*[\s\S]*?\*\//g, "");
+    // Every block under a query's header, as its text: a query can open more than one.
+    const bodiesOf = (header: string): string[] => {
+      const out: string[] = [];
+      for (let at = raw.indexOf(header); at > -1; at = raw.indexOf(header, at + 1)) {
+        let depth = 0;
+        const open = raw.indexOf("{", at);
+        for (let i = open; i < raw.length; i++) {
+          if (raw[i] === "{") depth++;
+          if (raw[i] === "}" && --depth === 0) {
+            out.push(raw.slice(open + 1, i));
+            break;
+          }
+        }
+      }
+      return out;
+    };
+    const notForced = bodiesOf("@media not all and (forced-colors: active)").join("\n");
+    expect(notForced).toMatch(/\.ov-cycle-marker\s*\{[^}]*width:\s*2px/);
+    expect(notForced).toMatch(/\.ov-cycle-marker\s*\{[^}]*background:\s*var\(--ink\)/);
+    const forced = bodiesOf("@media (forced-colors: active)").join("\n");
+    expect(forced).toMatch(
+      /\.ov-cycle-seg\.wait \.ov-cycle-marker\s*\{[^}]*top:\s*calc\(-0\.3rem - 3px\)/,
+    );
+    expect(forced).toMatch(
+      /\.ov-cycle-seg\.wait \.ov-cycle-marker\s*\{[^}]*bottom:\s*calc\(-0\.3rem - 3px\)/,
+    );
+    // The unscoped marker rule, the one that positions it, sets no width or fill of its own.
+    const bases = [...raw.matchAll(/\.ov-cycle-marker\s*\{([^}]*)\}/g)].map((m) => m[1]!);
+    const positioned = bases.filter((b) => /position:\s*absolute/.test(b));
+    expect(positioned).toHaveLength(1);
+    expect(positioned[0]).not.toMatch(/width:|background:/);
+  });
+
   it("gives every state its own border under forced colours, and a waiting bar a visible outline (review round 1, C)", () => {
     const raw = readFileSync(
       new URL("../../src/lib/overview/overview.css", import.meta.url),
