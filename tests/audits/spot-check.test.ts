@@ -39,13 +39,17 @@ let server: Server;
 let browser: Browser;
 let site: string;
 /** Each test's own pages, by path. */
-let pages: Record<string, string | ((req: IncomingMessage, res: ServerResponse) => void)> = {};
+type Page = string | ((req: IncomingMessage, res: ServerResponse) => void);
+let pages: Record<string, Page> = {};
+/** What answers every path instead, for the one test that needs it. */
+let everyPath: ((path: string) => Page) | undefined;
 let requests: string[] = [];
 
 beforeAll(async () => {
   server = createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
-    const page = pages[req.url ?? ""];
+    const path = req.url ?? "";
+    const page = everyPath?.(path) ?? new Map(Object.entries(pages)).get(path);
     if (typeof page === "function") return page(req, res);
     if (typeof page === "string") return res.setHeader("content-type", "text/html").end(doc(page));
     if (req.url === "/ok.png") return res.setHeader("content-type", "image/png").end(PNG);
@@ -62,6 +66,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   pages = { "/": GOOD };
+  everyPath = undefined;
   requests = [];
 });
 
@@ -353,13 +358,10 @@ describe("the control", () => {
 
   it("fails when a fault it planted is not caught", async () => {
     // A server that answers everything: the changed address and the missing page both load.
-    pages = new Proxy(pages, {
-      get: (_t, path) =>
-        String(path).endsWith(".png")
-          ? (_req: IncomingMessage, res: ServerResponse) =>
-              void res.setHeader("content-type", "image/png").end(PNG)
-          : GOOD,
-    });
+    everyPath = (path) =>
+      path.endsWith(".png")
+        ? (_req, res) => void res.setHeader("content-type", "image/png").end(PNG)
+        : GOOD;
     const r = await runControl(browser, `${site}/`, { settle: 50 });
     expect(r.ok).toBe(false);
     expect(r.lines.at(-1)).toBe(
