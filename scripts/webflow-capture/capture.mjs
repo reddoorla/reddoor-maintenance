@@ -22,6 +22,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 // Importing a .ts file needs Node 22.18 or later (type stripping); .nvmrc pins 24.
 import { redactSecrets, redactSecretsInBuffer } from "../../src/util/redact-secrets.ts";
+import { redactEntityEncoded } from "./redact-entities.mjs";
 import {
   exclusionFor,
   extractFromFile,
@@ -85,8 +86,10 @@ rmSync(join(out, "files"), { recursive: true, force: true });
 const redacted = {};
 const redact = (buf) => {
   const r = redactSecretsInBuffer(buf);
-  for (const [k, n] of Object.entries(r.counts)) redacted[k] = (redacted[k] ?? 0) + n;
-  return r.buf;
+  const e = redactEntityEncoded(r.buf);
+  for (const counts of [r.counts, e.counts])
+    for (const [k, n] of Object.entries(counts)) redacted[k] = (redacted[k] ?? 0) + n;
+  return e.buf;
 };
 // A URL is recorded, named and logged by its redacted form, and fetched by
 // its real one: a key-gated asset (a Maps static image) needs the key to

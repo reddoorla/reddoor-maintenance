@@ -213,8 +213,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "...RESOLUTION_INPUTS]).code !== 0",
-        "replace": "...RESOLUTION_INPUTS]).code !== 0 && false"
+        "find": "          if (differ.length) {\n",
+        "replace": "          if (false && differ.length) {\n"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -304,8 +304,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": " && !PARENT.test(key)",
-        "replace": ""
+        "find": "        if (!PARENT.test(key)) {\n",
+        "replace": "        if (true) {\n"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -326,12 +326,12 @@
   },
   {
     "id": "M15-no-range-exemption",
-    "why": "a downgrade the merged package.json asks for is reported (P1-106's @types/node)",
+    "why": "a downgrade the merged package.json asks for is reported (P1-106's @types/node); retargeted when the aliasOfAnother guard went (#2023)",
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "                satisfies(had, e.specifier) === false\n",
-        "replace": "                false\n"
+        "find": "!(e.specifier !== undefined && satisfies(had, e.specifier) === false),",
+        "replace": "true,"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -416,26 +416,13 @@
     "expect": "red"
   },
   {
-    "id": "M36-alias-range-counts",
-    "why": "an npm: alias of another package excuses a put-back of the package it shadows (review round 5)",
-    "edits": [
-      {
-        "file": "scripts/staging-bring-main.mjs",
-        "find": "                !aliasOfAnother(name, e.specifier) &&\n",
-        "replace": ""
-      }
-    ],
-    "test": "tests/scripts/staging-bring-main.test.ts",
-    "expect": "red"
-  },
-  {
     "id": "M37-every-alias-ignored",
-    "why": "a same-name npm: alias (`npm:cookie@^0.7.0`) is ignored, so a deliberate rollback through it is refused (review round 6)",
+    "why": "a npm: alias's range is ignored, so a deliberate rollback through it is refused (review round 6; retargeted from aliasOfAnother when that guard went, 2026-12-26)",
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "  return (at > 0 ? rest.slice(0, at) : rest) !== name;",
-        "replace": "  return true;"
+        "find": "!(e.specifier !== undefined && satisfies(had, e.specifier) === false)",
+        "replace": "!(e.specifier !== undefined && !e.specifier.startsWith(\"npm:\") && satisfies(had, e.specifier) === false)"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -499,8 +486,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "                      lineOf(v) === lineOf(depVersion) &&\n",
-        "replace": ""
+        "find": "                      parseVersion(v) &&\n                      lineOf(v) === lineOf(depVersion) &&\n                      compareVersions(v, depVersion) > 0,\n",
+        "replace": "                      parseVersion(v) &&\n                      compareVersions(v, depVersion) > 0,\n"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -530,8 +517,8 @@
       },
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "                      parseVersion(v) &&\n",
-        "replace": ""
+        "find": "                  .filter(\n                    (v) =>\n                      parseVersion(v) &&\n",
+        "replace": "                  .filter(\n                    (v) =>\n"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -543,8 +530,8 @@
     "edits": [
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "                  .filter((v) => lineOf(v) === lineOf(had));\n",
-        "replace": "                  .filter(Boolean);\n"
+        "find": "                        lineOf(x) === lineOf(had) ||\n                        (majorOf(x) < majorOf(had) && !overridden && !held.includes(x)),\n",
+        "replace": "                        true,\n"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
@@ -558,6 +545,318 @@
         "file": "scripts/staging-bring-main.mjs",
         "find": "                  : [...(imp?.values() ?? [])].filter((e) => e.pkg === name);\n",
         "replace": "                  : [];\n"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M47-patches-input-dropped",
+    "why": "patches/** is not a resolution input: a side whose patches differ from the merged tree's still seeds the retry",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  \":(glob)patches/**\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M48-npmrc-input-dropped",
+    "why": ".npmrc is not a resolution input: a side whose .npmrc differs from the merged tree's still seeds the retry",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  \".npmrc\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M49-pnpmfile-cjs-input-dropped",
+    "why": ".pnpmfile.cjs is not a resolution input: a side whose pnpmfile differs from the merged tree's still seeds the retry",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  \".pnpmfile.cjs\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M50-pnpmfile-mjs-input-dropped",
+    "why": ".pnpmfile.mjs is not a resolution input: a side whose pnpmfile differs from the merged tree's still seeds the retry",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  \".pnpmfile.mjs\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M51-package-json-input-dropped",
+    "why": "the package.json files are not resolution inputs: a side whose package.json differs from the merged tree's still seeds the retry",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  \":(glob)**/package.json\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M52-skip-file-list-emptied",
+    "why": "the exit-2 skip reason names no file: the list of differing resolution inputs is emptied",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "reason: `the merged ${differ.join(\", \")} ${differ.length === 1",
+        "replace": "reason: `the merged ${\"\"} ${differ.length === 1"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M53-nested-put-back-dropped",
+    "why": "a dependent that was itself put back is not compared with the merged copy that replaced it, so its dependency's put-back is hidden (2026-11-10 Alamo)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "if (!got.length && !copies.includes(depVersion)) {",
+        "replace": "if (false) {"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M55-leading-slash-kept",
+    "why": "pnpm 8's `version: /bar@1.2.0` keeps its leading slash, so the alias edge is read as the package `/bar` and dropped (#2025)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "const s = stripPeers(v).replace(/^\\//, \"\");",
+        "replace": "const s = stripPeers(v);"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M56-exit2-message-no-patch-caveat",
+    "why": "the exit-2 refusal does not say a put-back may be a dependent that pins an older patch on purpose (#2025 item 2)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "          `${describeRegressions(r.regressions)}. ${tried} A put-back may be a dependent that pins an older ` +\n          \"patch on purpose: a v9 lockfile records no ranges for a transitive dependent, so this cannot tell \" +\n          \"that from a put-back here, and each one is checked by hand with the runbook's exit-2 steps. \" +\n",
+        "replace": "          `${describeRegressions(r.regressions)}. ${tried} ` +\n"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M57-two-major-rule-removed",
+    "why": "a put-back to a lower major under a bumped dependent is never judged (the cross-major rule is off)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "(majorOf(x) < majorOf(had) && !overridden && !held.includes(x))",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M58-override-exemption-removed",
+    "why": "an override naming the dependency does not exempt a cross-major put-back",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "const overridden = [name, p.key].some((k) => m.names.has(k) || g.names.has(k));",
+        "replace": "const overridden = false;"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M59-range-left-on-key",
+    "why": "an override key's version range is not cut off, so `lib@<3` names no package `lib`",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "  return overrideTarget(key.slice(start))[0];",
+        "replace": "  return key.slice(start);"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M60-merged-overrides-only",
+    "why": "only the merged lockfile's overrides are read; an override in the side's own lockfile does not exempt",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "[name, p.key].some((k) => m.names.has(k) || g.names.has(k))",
+        "replace": "[name, p.key].some((k) => m.names.has(k))"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M61-dependent-not-listed-required",
+    "why": "a nested put-back is listed even when its dependent is not, so it can refuse alone (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "if (out.has(key) || ![...c.dependents].some((d) => out.has(d))) continue;",
+        "replace": "if (out.has(key)) continue;"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M62-lower-major-by-full-version",
+    "why": "the lower-major rule compares full versions, so a 0.x minor drop counts (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "(majorOf(x) < majorOf(had) && !overridden && !held.includes(x))",
+        "replace": "(compareVersions(x, had) < 0 && !overridden && !held.includes(x))"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M63-replacement-major-filter-dropped",
+    "why": "a replacement's dependency of another major is listed (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "(v) => majorOf(v) === majorOf(had),",
+        "replace": "() => true,"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M64-oldest-replacement",
+    "why": "the oldest copy in the line stands in for the dependent, not the newest (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "const replaced = newest(",
+        "replace": "const replaced = oldest("
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M65-replacement-guard-dropped",
+    "why": "a replacement stands in for a dependent whose own version is still in the merge (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "if (!got.length && !copies.includes(depVersion)) {",
+        "replace": "if (!got.length) {"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M66-skip-names-quoted",
+    "why": "the skip reason lists git's quoted, NUL-less names instead of the paths (review round 1)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "            \"-z\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M67-side-held-skip-removed",
+    "why": "the lower-major arm lists a resolution the side already held under the same copy of the dependent (round 2: staging's dep 1.0.1 > lib 1.9.0 read as a put-back)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "!overridden && !held.includes(x))",
+        "replace": "!overridden)"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M68-edge-key-not-seen",
+    "why": "an override that names only the package, not the alias key the dependent gave it, does not exempt a lower major (round 2)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "const overridden = [name, p.key].some(",
+        "replace": "const overridden = [name].some("
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M69-fixed-point-removed",
+    "why": "the nested listing makes one pass, so a put-back under a leaf listed before its dependent is missed (round 2)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "      out.set(key, { name: c.name, side: c.side, had: c.had, merged: c.merged });\n      grew = true;\n",
+        "replace": "      out.set(key, { name: c.name, side: c.side, had: c.had, merged: c.merged });\n"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M70-nested-pinnedBy-removed",
+    "why": "a nested put-back an override pins lower is listed anyway (round 2)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "      if (pinnedBy(c.name, c.had)) continue;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M71-nested-first-merged-kept",
+    "why": "a package reached through two put-back dependents keeps the first merged copy, not the lowest (round 2)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "if (compareVersions(to, c.merged) < 0) c.merged = to;",
+        "replace": "c.merged = c.merged;"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",

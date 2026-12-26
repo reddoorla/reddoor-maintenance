@@ -1402,6 +1402,106 @@ describe("mutate, against a real repo", () => {
       const out = JSON.parse(stdout);
       expect(out.stopped).toBe("SIGINT");
       expect(out.results).toEqual([]);
+      expect(out.sha).toMatch(/^[0-9a-f]{40}$/);
+      expect(out.planned).toBe(1);
+    });
+
+    // A signal that lands while the run still lists its staged files: the report is not built yet.
+    const stopBeforeReport = async (extra: Partial<Options>) => {
+      const f = fixture();
+      const p = sidecar(f.side, [toValue("m", "fail")]);
+      const handlers: Record<string, () => void> = {};
+      const fakeProc = {
+        on: (sig: string, h: () => void) => (handlers[sig] = h),
+        off: () => {},
+        exit: (code: number) => {
+          throw new Error(`exit ${code}`);
+        },
+      };
+      const real = makeRunner();
+      const run = Object.assign(
+        async (cmd: string, args: string[], o?: Parameters<typeof real>[2]) => {
+          if (cmd === "git" && args.includes("ls-files") && args.includes("-s"))
+            handlers.SIGINT?.();
+          return real(cmd, args, o);
+        },
+        { active: real.active },
+      );
+      const written: string[] = [];
+      await expect(
+        mutate(opts(p, { json: true, ...extra }), {
+          cwd: f.dir,
+          run,
+          process: fakeProc as never,
+          writeOut: (t: string) => written.push(t),
+          ...quiet,
+        }),
+      ).rejects.toThrow(/exit 130/);
+      return JSON.parse(written.join(""));
+    };
+
+    it("--json stopped before the report is built still carries sha and planned", async () => {
+      const out = await stopBeforeReport({});
+      expect(out).toMatchObject({ planned: 1, results: [], stopped: "SIGINT" });
+      expect(out.sha).toMatch(/^[0-9a-f]{40}$/);
+      expect(out).not.toHaveProperty("ok");
+    });
+
+    it("--check --json stopped after a mutant failed to parse names it in unparsed", async () => {
+      const f = fixture();
+      const p = sidecar(f.side, [
+        {
+          ...toValue("broken", "x"),
+          edits: [
+            { file: "src/cli.mjs", find: "console.log(1 + 1);", replace: "console.log(1 +;" },
+          ],
+          syntax: true,
+        },
+        {
+          ...toValue("fine", "x"),
+          edits: [{ file: "src/cli.mjs", find: "console.log(1 + 1);", replace: "console.log(2);" }],
+          syntax: true,
+        },
+      ]);
+      const handlers: Record<string, () => void> = {};
+      const fakeProc = {
+        on: (sig: string, h: () => void) => (handlers[sig] = h),
+        off: () => {},
+        exit: (code: number) => {
+          throw new Error(`exit ${code}`);
+        },
+      };
+      const real = makeRunner();
+      // The first parse check is the file at HEAD, the second is the broken mutant, which
+      // is then recorded; the third, for the next mutant, is where the signal lands.
+      let parses = 0;
+      const run = Object.assign(
+        async (cmd: string, args: string[], o?: Parameters<typeof real>[2]) => {
+          if (cmd === process.execPath && args[0] === "--check" && ++parses === 3)
+            handlers.SIGINT?.();
+          return real(cmd, args, o);
+        },
+        { active: real.active },
+      );
+      const written: string[] = [];
+      await expect(
+        mutate(opts(p, { check: true, json: true }), {
+          cwd: f.dir,
+          run,
+          process: fakeProc as never,
+          writeOut: (t: string) => written.push(t),
+          ...quiet,
+        }),
+      ).rejects.toThrow(/exit 130/);
+      const out = JSON.parse(written.join(""));
+      expect(out).toMatchObject({ ok: false, stopped: "SIGINT" });
+      expect(out.unparsed).toEqual([expect.stringContaining("broken: src/cli.mjs (SyntaxError")]);
+    });
+
+    it("--check --json stopped before the report is built also carries ok false and unparsed", async () => {
+      const out = await stopBeforeReport({ check: true });
+      expect(out).toMatchObject({ ok: false, planned: 1, unparsed: [], stopped: "SIGINT" });
+      expect(out.sha).toMatch(/^[0-9a-f]{40}$/);
     });
   });
 });

@@ -11,8 +11,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatResult,
@@ -272,5 +274,39 @@ describe("prepare", () => {
     };
     await expect(prepare({ out, root: src }, fake({ truth }))).rejects.toThrow("truth failed");
     expect(existsSync(out)).toBe(false);
+  });
+});
+
+describe("the prepare command's --unsandboxed flag (#1796)", () => {
+  const CLI = fileURLToPath(new URL("../../scripts/model-bakeoff/bakeoff.mjs", import.meta.url));
+  // The command's stderr for a run that stops: a writing task with no root to build from.
+  const cli = (args: string[]) => {
+    try {
+      execFileSync(process.execPath, [CLI, ...args], { encoding: "utf8", stdio: "pipe" });
+      return "";
+    } catch (e) {
+      return String((e as { stderr: string }).stderr);
+    }
+  };
+
+  it("parses --unsandboxed, and refuses a writing task without it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "prepare-cli-"));
+    try {
+      expect(cli(["prepare", "--task", "t4-plan-task", "--out", join(dir, "a")])).toContain(
+        "pass --unsandboxed",
+      );
+      const flagged = cli([
+        "prepare",
+        "--task",
+        "t4-plan-task",
+        "--out",
+        join(dir, "b"),
+        "--unsandboxed",
+      ]);
+      expect(flagged).not.toContain("Unknown option");
+      expect(flagged).toContain("needs --root");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

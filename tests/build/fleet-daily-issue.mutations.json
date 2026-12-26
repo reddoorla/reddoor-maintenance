@@ -1,0 +1,93 @@
+[
+  {
+    "id": "20-open-no-branch-guard",
+    "why": "review r1 item 3: the open step files for a conductor run from a branch",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-daily.yml",
+        "find": "if: (failure() || cancelled()) && github.ref == 'refs/heads/main' && github.event.workflow_run.head_branch == 'main'",
+        "replace": "if: (failure() || cancelled()) && github.ref == 'refs/heads/main'"
+      }
+    ],
+    "test": "tests/build/tracking-issue-conditions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "21-close-no-branch-guard",
+    "why": "review r1 item 3: the close step closes on a branch's green run",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-daily.yml",
+        "find": "wrote == 'yes' && github.ref == 'refs/heads/main' && github.event.workflow_run.head_branch == 'main'",
+        "replace": "wrote == 'yes' && github.ref == 'refs/heads/main'"
+      }
+    ],
+    "test": "tests/build/tracking-issue-conditions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "22-close-plain-success",
+    "why": "the close step does not require a written row",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-daily.yml",
+        "find": "if: success() && steps.write.outputs.wrote == 'yes' && github.ref == 'refs/heads/main' && github.event.workflow_run.head_branch == 'main'",
+        "replace": "if: success() && github.ref == 'refs/heads/main' && github.event.workflow_run.head_branch == 'main'"
+      }
+    ],
+    "test": "tests/build/tracking-issue-conditions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "23-open-failure-only",
+    "why": "the open step misses a cancelled run",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-daily.yml",
+        "find": "if: (failure() || cancelled()) && github.ref == 'refs/heads/main' && github.event.workflow_run.head_branch == 'main'",
+        "replace": "if: failure() && github.ref == 'refs/heads/main' && github.event.workflow_run.head_branch == 'main'"
+      }
+    ],
+    "test": "tests/build/tracking-issue-conditions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "24-issues-write-removed",
+    "why": "review r1 item 5 / coordinator item 5: the open and close steps have no permission to write issues",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-daily.yml",
+        "find": "  issues: write # the row-failure tracking issue, as the other nightlies' is\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/build/tracking-issue-conditions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "25-backlog-line-removed",
+    "why": "the issue body lacks the backlog line",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-daily.yml",
+        "find": "\\n\\nBacklog: no item yet; add a new one, proposed tier P1.' ",
+        "replace": "' "
+      }
+    ],
+    "test": "tests/build/tracking-issue-conditions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "26-header-names-24h",
+    "why": "review r1 item 8: the header describes the old 24-hour --only merge",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-daily.yml",
+        "find": "#   - an `--only` run: merges its steps into the night its own clock names, or writes",
+        "replace": "#   - an `--only` run: merges its steps into the newest night started in the last 24 h, or writes"
+      }
+    ],
+    "test": "tests/build/fleet-daily-workflow.test.ts",
+    "expect": "red"
+  }
+]

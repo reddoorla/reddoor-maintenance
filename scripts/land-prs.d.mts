@@ -174,10 +174,23 @@ export type CheckBucket = "pass" | "fail" | "pending" | "skipping" | "cancel";
 export function checkBucket(state: string | null | undefined): CheckBucket;
 
 export function checksFromRest(
-  checkRuns: Array<{ name: string; status: string; conclusion: string | null }>,
+  checkRuns: Array<{
+    name: string;
+    status: string;
+    conclusion: string | null;
+    app?: { id?: number } | null;
+  }>,
   statuses: Array<{ context: string; state: string }>,
-): Array<{ name: string; bucket: CheckBucket }>;
-/** The contexts the base's `required_status_checks` rules name, in order, once each (#2035). */
+): Array<{ name: string; bucket: CheckBucket; source: "run" | "status"; appId: number | null }>;
+
+/** A required check: its context, and the app its check run must come from (null: any). */
+export interface RequiredCheck {
+  context: string;
+  appId: number | null;
+}
+
+/** The required checks the base's `required_status_checks` rules name, in order, once per
+ *  context and app (#2035). Bypass is not read: see the doc comment in land-prs.mjs. */
 export function requiredChecksFrom(
   rules:
     | Array<{
@@ -187,13 +200,18 @@ export function requiredChecksFrom(
       } | null>
     | null
     | undefined,
-): string[];
-/** The contexts classic branch protection requires, from `GET branches/{b}` (#2035). */
-export function classicRequiredChecksFrom(branch: unknown): string[];
-/** Each required context the head's checks do not yet satisfy. */
+): RequiredCheck[];
+/** The checks classic branch protection requires, from `GET branches/{b}` (#2035). */
+export function classicRequiredChecksFrom(branch: unknown): RequiredCheck[];
+/** Each required check the head's checks do not yet satisfy. */
 export function unmetRequiredChecks(
-  required: string[],
-  checks: Array<{ name: string; bucket: CheckBucket }>,
+  required: RequiredCheck[],
+  checks: Array<{
+    name: string;
+    bucket: CheckBucket;
+    source?: "run" | "status";
+    appId?: number | null;
+  }>,
 ): Array<{ name: string; state: "missing" | "fail" | "pending" | "cancel" }>;
 
 /** A branch name as a REST path: only `%`, `#`, `?` and space are percent-encoded. */
@@ -224,8 +242,27 @@ export interface PrFile {
  *  `*.test.*` / `*.spec.*` name). */
 export function isTestFile(path: string): boolean;
 
+/** One side of a test file's line states: how the line starts and ends, and where it is. */
+export interface LineState {
+  start: "code" | "comment" | "template";
+  end: "code" | "comment" | "template";
+  snapshot: boolean;
+  value: boolean;
+}
+/** A file's line states before and after the PR, for `testChangeFlags` (#1936). */
+export interface FileTexts {
+  before: LineState[];
+  after: LineState[];
+}
 /** The test files a PR deletes, skips or weakens, each with why it was flagged. */
-export function testChangeFlags(files: PrFile[]): Array<{ file: string; reasons: string[] }>;
+export function testChangeFlags(
+  files: Array<PrFile & { texts?: FileTexts }>,
+): Array<{ file: string; reasons: string[] }>;
+/** The states each line of `text` starts and ends in, as the TypeScript parser reads it, or
+ *  `null` when the file does not parse cleanly, holds JSX, or is too deep to walk. */
+export function lineStatesOf(text: string, fileName: string): Promise<LineState[] | null>;
+/** The text before the PR, rebuilt from its text after it and its patch, or `null`. */
+export function rebuildBefore(after: string, patch: string): string | null;
 
 /** The PR body's `Test changes:` section, or null when it has none. */
 export function testChangesSection(body: string | null | undefined): string | null;
