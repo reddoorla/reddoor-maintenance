@@ -1066,6 +1066,37 @@ describe("review round 2", () => {
     );
   });
 
+  it.each(["not a date", ""])(
+    "a run start of %j says its night, and does not throw (#2089)",
+    (startedAt) => {
+      const n = night("2026-10-26");
+      n.counts.run!.startedAt = startedAt;
+      const v = overviewFromSnapshot(snapshot({ nights: [n] }), NOW);
+      expect(v.nightly.steps.find((s) => s.label.includes("Backup"))!.lastFinished).toBe(
+        "on the night of Oct 26 (ran to the end)",
+      );
+    },
+  );
+
+  it("a failed deploy whose check time cannot be read says so, and does not throw (#2089)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        sites: [
+          healthy({
+            id: "recA",
+            name: "Acme",
+            deployStatus: "error",
+            deployCheckedAt: "not a date",
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.status.broken.map((b) => b.reasons)).toEqual([
+      "the latest deploy had failed when last checked (date not recorded, no check since)",
+    ]);
+  });
+
   it("a vulnerability count from a stale audit is not open now (C9)", () => {
     const v = overviewFromSnapshot(
       snapshot({

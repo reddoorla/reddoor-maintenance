@@ -127,7 +127,11 @@ const PACIFIC_STAMP = new Intl.DateTimeFormat("en-US", {
   hour12: true,
 });
 
-/** "Oct 27, 11:40pm PT". */
+/** A stored time the formatters can read: they throw on any other (#2089). */
+const isTime = (iso: string | null | undefined): iso is string =>
+  typeof iso === "string" && Number.isFinite(Date.parse(iso));
+
+/** "Oct 27, 11:40pm PT". Throws on a string that is not a time: check `isTime` first. */
 export function pacificStamp(iso: string): string {
   const parts = PACIFIC_STAMP.formatToParts(new Date(iso));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
@@ -228,7 +232,7 @@ function plainWords(it: AttentionItem, site: WebsiteRow | undefined, now: Date):
     !freshWithin(site.deployCheckedAt, PRODUCTION_STALE_DAYS, now)
   )
     // One clause, no semicolon: reasons are joined with "; " (review round 6, R6-2).
-    return `the latest deploy had failed when last checked (${site.deployCheckedAt ? pacificStamp(site.deployCheckedAt) : "date not recorded"}, no check since)`;
+    return `the latest deploy had failed when last checked (${isTime(site.deployCheckedAt) ? pacificStamp(site.deployCheckedAt) : "date not recorded"}, no check since)`;
   return BROKEN_IN_PLAIN_WORDS[it.kind] ?? it.title;
 }
 
@@ -1271,7 +1275,7 @@ function nightlyView(s: CockpitSnapshot, now: Date): NightlyView {
               ? UNREADABLE
               : lastRun === undefined
                 ? NOT_YET
-                : `${lastRun.counts.run?.startedAt ? `in the run that started ${pacificStamp(lastRun.counts.run.startedAt)}` : `on the night of ${nightLabel(lastRun.night)}`} (${outcomeText(lastRun.counts.steps[step.file])})`,
+                : `${isTime(lastRun.counts.run?.startedAt) ? `in the run that started ${pacificStamp(lastRun.counts.run.startedAt)}` : `on the night of ${nightLabel(lastRun.night)}`} (${outcomeText(lastRun.counts.steps[step.file])})`,
       sites:
         step.reach ??
         (unread
