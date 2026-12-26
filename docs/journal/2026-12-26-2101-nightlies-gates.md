@@ -1,6 +1,6 @@
 # 2026-12-26: the nightlies say what they did not measure
 
-Landed with 23 issues of the cleanup's `maint-nightlies` package and the live-runner split (its own entry, `2026-12-26-2043-split-live-runner.md`; reddoorla/reddoor-maintenance#2502 was folded in here).
+Landed with 25 issues of the cleanup's `maint-nightlies` package and the live-runner split (its own entry, `2026-12-26-2043-split-live-runner.md`; reddoorla/reddoor-maintenance#2502 was folded in here).
 
 **The protection audit.** The actions gate read only the default branch, so a `pull_request_target` workflow that existed on `staging` alone was never seen, although `staging` is where `claude/` and Renovate PRs land. It now reads `staging` and Renovate's own base branches. It also says three things it used to pass over: runs held for approval, open PRs still without a required check after the fault behind it was fixed (31 of them on 12-06), and every fix a file needs instead of the first one it met. A plain job called `ci` in another file no longer counts as the poster of `ci / ci`.
 
