@@ -79,9 +79,9 @@ describe("the CI workflow and `pnpm verify` are one gate", () => {
 const ENGINES = ["chromium", "firefox", "webkit"];
 
 /**
- * Whether one shell command runs the vitest suite: `vitest run` with no test file named
- * (a named file is a targeted run, as fleet-form-e2e.yml makes), or a `pnpm` script that
- * `suite` already holds.
+ * Whether one shell command runs the vitest suite: `vitest run` that names no test file
+ * (a run naming one is a targeted run, as fleet-form-e2e.yml makes), or a `pnpm` script
+ * that `suite` already holds. Flags, redirects, pipes and a shard do not name a file.
  */
 function isSuiteCommand(cmd: string, suite: Set<string>): boolean {
   const c = unwrap(cmd);
@@ -90,7 +90,7 @@ function isSuiteCommand(cmd: string, suite: Set<string>): boolean {
     return !vitest[1]!
       .trim()
       .split(/\s+/)
-      .some((t) => t !== "" && !t.startsWith("-"));
+      .some((t) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(t));
   const script = /^pnpm\s+(?:-\S+\s+)*(?:run\s+)?([\w:.-]+)(?=\s|$)/.exec(c);
   return script !== null && suite.has(script[1]!);
 }
@@ -117,7 +117,8 @@ const SUITE_SCRIPTS = suiteScripts(pkg.scripts);
 
 /**
  * A command with its shell wrappers off: `if ! pnpm test; then` is `pnpm test`, and so are
- * `(pnpm test)`, `time pnpm test`, `timeout 300 pnpm test` and `CI=1 pnpm test`.
+ * `(pnpm test)`, `time pnpm test`, `timeout 300 pnpm test`, `env CI=1 pnpm test` and
+ * `while`, `until`, `elif` and `else` prefixes.
  */
 function unwrap(cmd: string): string {
   let c = cmd.trim();
@@ -125,7 +126,7 @@ function unwrap(cmd: string): string {
     prev = c;
     c = c
       .replace(
-        /^(?:\w+=\S*\s+|timeout\s+\S+\s+|time\s+|exec\s+|if\s+|then\s+|do\s+|!\s*|[({]\s*)/,
+        /^(?:\w+=\S*\s+|env\s+|timeout\s+\S+\s+|time\s+|exec\s+|if\s+|then\s+|else\s+|elif\s+|while\s+|until\s+|do\s+|!\s*|[({]\s*)/,
         "",
       )
       .replace(/\s*[)}]$/, "")
@@ -136,8 +137,9 @@ function unwrap(cmd: string): string {
 
 /**
  * The commands one `run:` string gives a shell: backslash-continued lines joined; a `#`
- * comment dropped; split on newlines, `;`, `&&` and `||`, but not inside quotes; and
- * `echo` commands dropped, so a quoted `echo "x && pnpm verify"` is one echo and runs nothing.
+ * comment dropped; split on newlines, `;`, `&&` and `||`, but not inside quotes or after a
+ * backslash outside single quotes. Not read, as no workflow uses them today: `bash -c`
+ * strings, command substitution, `npm`, a single `&`, heredocs, `timeout -k`.
  */
 function shellCommands(run: string): string[] {
   const text = run.replace(/\\\r?\n/g, " ");
@@ -146,7 +148,10 @@ function shellCommands(run: string): string[] {
   let quote = "";
   for (let i = 0; i < text.length; i++) {
     const c = text[i]!;
-    if (quote) {
+    if (c === "\\" && quote !== "'") {
+      cur += c + (text[i + 1] ?? "");
+      i++;
+    } else if (quote) {
       if (c === quote) quote = "";
       cur += c;
     } else if (c === '"' || c === "'") {
@@ -165,13 +170,16 @@ function shellCommands(run: string): string[] {
     } else cur += c;
   }
   parts.push(cur);
-  return parts.map((p) => p.trim()).filter((p) => p !== "" && !/^echo\b/.test(p));
+  return parts.map((p) => p.trim()).filter((p) => p !== "");
 }
 
-/** The engines a `playwright install` line installs: its named ones, or all when bare. */
+/**
+ * The engines a `playwright install` line installs: its named ones, or all when bare. Its
+ * arguments end at a redirect or a pipe; `--list`, `--help` and `--dry-run` install nothing.
+ */
 function enginesInstalled(args: string): string[] {
-  const tokens = args.trim().split(/\s+/).filter(Boolean);
-  if (tokens.includes("--dry-run")) return [];
+  const tokens = args.split(/[|<>]/)[0]!.trim().split(/\s+/).filter(Boolean);
+  if (tokens.some((t) => ["--dry-run", "--list", "--help", "-h"].includes(t))) return [];
   const named = tokens.filter((t) => !t.startsWith("-"));
   return named.length === 0 ? ENGINES : named;
 }
@@ -436,6 +444,57 @@ describe("a workflow that runs the suite installs the browser it needs", () => {
       expect(
         browserCheck(
           fixture({ test: ["echo hi && pnpm exec playwright install chromium\npnpm test"] }),
+        ),
+      ).toEqual([{ job: "test", missing: ["firefox", "webkit"] }]);
+    });
+
+    it("reads a vitest run that names no test file as the suite, flags and redirects included", () => {
+      for (const cmd of [
+        "pnpm vitest run --reporter json",
+        "pnpm vitest run 2>&1 | tee out.log",
+        "pnpm vitest run > out.log",
+        "pnpm vitest run --shard 1/2",
+        "pnpm vitest run tests/",
+      ])
+        expect(browserCheck(fixture({ test: [cmd] })), cmd).toEqual([
+          { job: "test", missing: ALL },
+        ]);
+    });
+
+    it("does not read a backslash-escaped quote as opening a quote", () => {
+      expect(browserCheck(fixture({ test: ["echo it\\'s\npnpm test"] }))).toEqual([
+        { job: "test", missing: ALL },
+      ]);
+    });
+
+    it("sees a suite command under while, until, elif, else and env wrappers", () => {
+      for (const cmd of [
+        "while ! pnpm test; do sleep 1; done",
+        "until pnpm test; do sleep 1; done",
+        "if false; then echo a; elif pnpm test; then echo b; else echo c; fi",
+        "if false; then echo a; else pnpm test; fi",
+        "env CI=1 pnpm test",
+      ])
+        expect(browserCheck(fixture({ test: [cmd] })), cmd).toEqual([
+          { job: "test", missing: ALL },
+        ]);
+    });
+
+    it("takes a playwright install that lists or prints help as installing nothing", () => {
+      for (const flag of ["--list", "--help"])
+        expect(
+          browserCheck(fixture({ test: [`pnpm exec playwright install ${flag}\npnpm test`] })),
+          flag,
+        ).toEqual([{ job: "test", missing: ALL }]);
+    });
+
+    it("takes a redirect or pipe after playwright install as no browser name", () => {
+      expect(
+        browserCheck(fixture({ test: ["pnpm exec playwright install > out.log\npnpm test"] })),
+      ).toEqual([{ job: "test", missing: [] }]);
+      expect(
+        browserCheck(
+          fixture({ test: ["pnpm exec playwright install chromium | tee out.log\npnpm test"] }),
         ),
       ).toEqual([{ job: "test", missing: ["firefox", "webkit"] }]);
     });

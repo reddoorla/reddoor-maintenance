@@ -24,6 +24,8 @@ function runStep(
     yesterday?: string;
     /** A failed run's job ids, and its job log (#1639). */
     ghJobs?: string;
+    /** The jobs read prints its ids, then fails (#1822). */
+    ghJobsCut?: boolean;
     ghLog?: string;
     ghLogFail?: boolean;
     /** Per-job logs by job id; `cut` prints the log, then the read fails (#1822). */
@@ -53,7 +55,7 @@ ${fakes.ghFail ? "exit 1" : ""}
 case "$1" in
   api) case "$2" in
     */logs) ${logCmd} ;;
-    */jobs) printf '%s\\n' "${fakes.ghJobs ?? ""}" ;;
+    */jobs) printf '%s\\n' "${fakes.ghJobs ?? ""}"${fakes.ghJobsCut ? "; exit 1" : ""} ;;
     *) printf '%s\\n' "${fakes.ghOut ?? "0 0"}" ;;
   esac ;;
   issue) [ "$2" = list ] && printf '%s\\n' "${fakes.ghOut ?? ""}" ;;
@@ -241,6 +243,20 @@ describe("daily-reports — the send step, run as GitHub runs it", () => {
         "4321": { log: [...echoed, `${ts} ${line}`].join("\n"), cut: true },
         "4322": { log: jobLog("✓ sent: BETA-2026-10-M (Beta)") },
       },
+    });
+    expect(sends(r.calls)).toHaveLength(1);
+    expect(r.out).toContain("send-run-failed");
+    expect(r.out).not.toContain("unqueued-approval");
+  });
+
+  it("a jobs read that prints an id and fails still retries the send", async () => {
+    const line = await stuckLine("Acme Co — Testing — 2026-10");
+    const r = fallback({
+      hhmm: "1900",
+      ghOut: "1 0 98765",
+      ghJobs: "4321",
+      ghJobsCut: true,
+      ghLog: jobLog(line),
     });
     expect(sends(r.calls)).toHaveLength(1);
     expect(r.out).toContain("send-run-failed");

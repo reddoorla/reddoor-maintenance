@@ -272,9 +272,10 @@ jobs:
             # line start skips the step scripts GitHub echoes into the same log.
             if [ "${fired:-0}" -gt 0 ] && [ -n "${failed_run:-}" ]; then
               # A cut log can hide the failures after it, so only a complete log may suppress the retry.
-              joblog=$(for job in $(gh api "repos/$REPO/actions/runs/$failed_run/jobs" --jq '.jobs[].id'); do
-                gh api "repos/$REPO/actions/jobs/$job/logs" || exit 1
-              done) || joblog=""
+              joblog=$(jobs=$(gh api "repos/$REPO/actions/runs/$failed_run/jobs" --jq '.jobs[].id') || exit 1
+                for job in $jobs; do
+                  gh api "repos/$REPO/actions/jobs/$job/logs" || exit 1
+                done) || joblog=""
               marks=$(printf '%s\n' "$joblog" | sed -E 's/^[0-9TZ:.-]+ //' | grep -E '^ *(✗|⚠)' || true)
               stuck=$(printf '%s\n' "$marks" | sed -nE 's/^✗ (.+) — approved but not in the send queue .*/\1/p')
               if [ -n "$stuck" ] && [ "$(printf '%s\n' "$marks" | grep -c .)" -eq "$(printf '%s\n' "$stuck" | grep -c .)" ]; then
