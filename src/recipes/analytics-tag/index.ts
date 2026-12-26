@@ -9,7 +9,6 @@ import { hostnameOf, isHttpUrl } from "../../util/url.js";
 import { siteHostnames } from "../../client/site-host.js";
 import { HOOKS_CLIENT_RELATIVE, MEASUREMENT_ID_RE, hooksClientTemplate } from "./template.js";
 import { HAND_ADD_HOSTS, maskNonCode, planCspEdit, type CspEditPlan } from "./csp-edit.js";
-import { ANALYTICS_CSP } from "../../configs/svelte.js";
 import { SCAN_FILE_CAP, scanCheckout } from "../../audits/analytics.js";
 import { readKitMajor } from "../sync-configs/kit-major.js";
 import { pathExists } from "../../util/fs.js";
@@ -44,10 +43,9 @@ function kit3CspPlan(configs: KitConfig[]): CspEditPlan {
   const codes = configs.map((c) => ({ ...c, code: maskNonCode(c.text) }));
   const factory = codes.some((c) => /\bcreateKitConfig\s*\(/.test(c.code));
   const found = codes.find((c) => CSP_OPTION.test(c.code));
-  if (found && factory && /\banalytics\s*:\s*true\b/.test(found.code)) return { kind: "already" };
-  const hosts = Object.values(ANALYTICS_CSP).flat();
-  if (found && hosts.every((h) => found.text.includes(h)))
-    return { kind: "listed", file: found.file };
+  if (found && factory && /\bcsp\s*:\s*\{[^}]*\banalytics\s*:\s*true\b/.test(found.code)) {
+    return { kind: "already" };
+  }
   return {
     kind: "refuse",
     reason:
@@ -56,7 +54,7 @@ function kit3CspPlan(configs: KitConfig[]): CspEditPlan {
       (found ? `; ${found.file} mentions csp` : ""),
     policy: found ? "present" : "possible",
     handAdd: factory
-      ? "`csp: { analytics: true }` in the options of createKitConfig, not the hosts themselves"
+      ? "`analytics: true` inside the `csp` option of createKitConfig, not the hosts themselves"
       : `${HAND_ADD_HOSTS} (in csp.directives)`,
     file: found?.file ?? KIT3_CSP_FILES,
   };
@@ -511,8 +509,6 @@ function cspNote(plan: CspEditPlan): string {
       return "CSP: analytics hosts enabled via `csp: { analytics: true }`.";
     case "already":
       return "CSP: already had `analytics: true`.";
-    case "listed":
-      return `CSP: ${plan.file} already names every analytics host, so nothing was changed.`;
     case "none":
       // Says what was CHECKED, not what is true. reddoor-website and
       // gallerysonder set an enforcing Content-Security-Policy in

@@ -9,7 +9,6 @@ import {
   hooksClientTemplate,
 } from "../../src/recipes/analytics-tag/template.js";
 import { HAND_ADD_HOSTS } from "../../src/recipes/analytics-tag/csp-edit.js";
-import { ANALYTICS_CSP } from "../../src/configs/svelte.js";
 import { PRETTIER_FLAG_NOTE } from "../../src/recipes/_prettier.js";
 import { RESTORED_NOTE } from "../../src/recipes/_head-guard.js";
 import { runAnalyticsTagCommand } from "../../src/cli/commands/analytics-tag.js";
@@ -599,25 +598,20 @@ describe("recipes/analytics-tag on a SvelteKit 3 site", () => {
     );
     expect(res.status).toBe("applied");
     expect(res.notes).toContain("CSP NOT CHANGED");
-    expect(res.notes).toContain("`csp: { analytics: true }` in the options of createKitConfig");
+    expect(res.notes).toContain("`analytics: true` inside the `csp` option of createKitConfig");
     expect(res.notes).not.toContain(HAND_ADD_HOSTS);
   });
 
-  it("does not ask for what a kit 3 policy already has", async () => {
-    const on = await run(
+  it.each([
+    ["csp: { analytics: true }", "CSP: already had `analytics: true`."],
+    ["csp: true, vercel: { analytics: true }", "CSP NOT CHANGED"],
+  ])("reads `analytics: true` as done only inside csp: %s", async (options, note) => {
+    const res = await run(
       await kit3Site({
-        "sveltekit.config.js": "export default createKitConfig({ csp: { analytics: true } });\n",
+        "sveltekit.config.js": `export default createKitConfig({ ${options} });\n`,
       }),
     );
-    expect(on.notes).toContain("CSP: already had `analytics: true`.");
-    const directives = JSON.stringify(ANALYTICS_CSP);
-    const listed = await run(
-      await kit3Site({
-        "sveltekit.config.js": `export default { csp: { directives: ${directives} } };\n`,
-      }),
-    );
-    expect(listed.notes).toContain("sveltekit.config.js already names every analytics host");
-    expect(listed.notes).not.toContain("CSP NOT CHANGED");
+    expect(res.notes).toContain(note);
   });
 
   it("still reads as done on a kit 3 site that already runs the same tag", async () => {

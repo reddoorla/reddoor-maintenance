@@ -143,13 +143,13 @@
     "expect": "red"
   },
   {
-    "id": "kit3-listed-ignored",
-    "why": "a policy that already names the hosts is reported as refusing the tag",
+    "id": "kit3-already-anywhere",
+    "why": "an analytics option outside csp reads as the policy already allowing the tag",
     "edits": [
       {
         "file": "src/recipes/analytics-tag/index.ts",
-        "find": "if (found && hosts.every(",
-        "replace": "if (false && hosts.every("
+        "find": "/\\bcsp\\s*:\\s*\\{[^}]*\\banalytics\\s*:\\s*true\\b/",
+        "replace": "/\\banalytics\\s*:\\s*true\\b/"
       }
     ],
     "test": "tests/recipes/analytics-tag.test.ts",
