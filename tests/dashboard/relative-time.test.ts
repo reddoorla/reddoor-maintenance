@@ -42,7 +42,7 @@ describe("relativeTimeFromNow", () => {
     expect(relativeTimeFromNow(ago(60), NOW)).toBe("2mo ago");
   });
 
-  it("returns 'Nmo ago' beyond 4 weeks", () => {
+  it("returns 'Nmo ago' from 30 days", () => {
     expect(relativeTimeFromNow("2026-03-28T12:00:00Z", NOW)).toBe("2mo ago");
     expect(relativeTimeFromNow("2025-05-28T12:00:00Z", NOW)).toBe("12mo ago");
   });

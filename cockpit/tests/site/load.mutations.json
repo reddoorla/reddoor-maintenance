@@ -2,7 +2,11 @@
   {
     "id": "route-passes-null-slug",
     "edits": [
-      { "file": "cockpit/src/routes/s/[slug]/+page.ts", "find": "        params.slug,\n      ),", "replace": "        null,\n      )," }
+      {
+        "file": "cockpit/src/routes/s/[slug]/+page.ts",
+        "find": "        params.slug,\n      ),",
+        "replace": "        null,\n      ),"
+      }
     ],
     "test": "cockpit/tests/site/load.ssr.test.ts",
     "expect": "red"
@@ -10,7 +14,11 @@
   {
     "id": "view-ignores-stored-slug",
     "edits": [
-      { "file": "cockpit/src/lib/site/view.ts", "find": "encodeURIComponent(storedSlug ?? siteSlug(site.name))", "replace": "encodeURIComponent(siteSlug(site.name))" }
+      {
+        "file": "cockpit/src/lib/site/view.ts",
+        "find": "encodeURIComponent(storedSlug ?? siteSlug(site.name))",
+        "replace": "encodeURIComponent(siteSlug(site.name))"
+      }
     ],
     "test": "cockpit/tests/site/load.ssr.test.ts",
     "expect": "red"

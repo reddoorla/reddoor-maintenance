@@ -26,7 +26,7 @@ import { isVerifiedSenderAddress } from "../forms/sender.js";
 export const SITE_STATUS_OPTIONS: readonly string[] = [...CANONICAL_STATUSES];
 export const FREQ_OPTIONS = ["None", "Monthly", "Quarterly", "Yearly"] as const;
 /** What a site's billing is doing. "Not billed" is an answer (Reddoor's own site);
- *  a site nobody has filled in stays NULL and shows "— select —". */
+ *  a site nobody has filled in stays NULL and shows "— not set —". */
 export const BILLING_STATE_OPTIONS = ["Not billed", "Paid up", "Behind", "On hold"] as const;
 
 /**

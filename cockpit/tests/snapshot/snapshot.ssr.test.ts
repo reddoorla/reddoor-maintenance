@@ -563,7 +563,7 @@ describe("loadCockpitSnapshot on a batchReads Db", () => {
       )
     )) as { stringify(v: unknown): string };
     // The budget is checked before each row, so the row that crosses it keeps all of its
-    // fields: up to seven at 20,000 characters of six bytes each past the budget. The
+    // fields: up to eight at 20,000 characters of six bytes each past the budget. The
     // email is kept at that length now, so the total can reach that overshoot.
     expect(Buffer.byteLength(devalue.stringify(s))).toBeLessThan(SNAPSHOT_TEXT_BUDGET + 1_000_000);
     // Every row is still there; the oldest crafted ones and the real lead behind

@@ -32,3 +32,8 @@ export function fanoutFailures(fanoutStatus: string | null | undefined): string[
     .map((t) => t.trim())
     .filter((t) => t !== "" && !t.endsWith(":ok"));
 }
+
+/** The most characters of one visitor-written field the cockpit's snapshot keeps (snapshot.ts
+ *  says why). A longer stored value is a cut one: the kept text and a note of what was cut.
+ *  It lives here because the pages read it too, and snapshot.ts is server-only. */
+export const SNAPSHOT_FIELD_MAX = 20_000;

@@ -15,6 +15,7 @@ import { prismicAckNamesReport } from "../alerts/digest-collectors.js";
 import { readLatestDeps, readOverviewNights } from "../fleet-daily/read.js";
 import type { SubmissionRow } from "../reports/submission-row.js";
 import { isTestSender } from "../reports/lead-source.js";
+import { SNAPSHOT_FIELD_MAX } from "./submission-rules.js";
 import {
   DEPLOY_AFTER_MERGE_MS,
   RECENT_AUDITS_LIMIT,
@@ -234,7 +235,7 @@ const GAP = Symbol("gap");
  *
  *  Neither has cut a real lead yet; when one does, the marker says so, and the
  *  whole lead is still in Turso. */
-export const SNAPSHOT_FIELD_MAX = 20_000;
+export { SNAPSHOT_FIELD_MAX };
 export const SNAPSHOT_TEXT_BUDGET = 1_500_000;
 export const TEXT_PAST_BUDGET =
   "[cut by the cockpit: too much lead text to send; the whole lead is in Turso]";

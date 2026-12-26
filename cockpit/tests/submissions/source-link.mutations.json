@@ -1,0 +1,28 @@
+[
+  {
+    "id": "cut-address-linked",
+    "why": "A cut page address is linked with the cockpit's note in it",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/submission/view.ts",
+        "find": "sourceUrl.length > SNAPSHOT_FIELD_MAX ?",
+        "replace": "false ?"
+      }
+    ],
+    "test": "cockpit/tests/submissions/source-link.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "address-at-the-cap-cut",
+    "why": "A whole address exactly at the cap loses its path",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/submission/view.ts",
+        "find": "sourceUrl.length > SNAPSHOT_FIELD_MAX ?",
+        "replace": "sourceUrl.length >= SNAPSHOT_FIELD_MAX ?"
+      }
+    ],
+    "test": "cockpit/tests/submissions/source-link.ssr.test.ts",
+    "expect": "red"
+  }
+]
