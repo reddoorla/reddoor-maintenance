@@ -156,13 +156,13 @@
     "expect": "red"
   },
   {
-    "id": "2099-fixed-offset",
-    "why": "The night is read at a fixed UTC-8, so summer nights shift",
+    "id": "2099-utc-date",
+    "why": "The night is named by its UTC date",
     "edits": [
       {
         "file": "src/fleet-daily/core.ts",
         "find": "timeZone: \"America/Los_Angeles\"",
-        "replace": "timeZone: \"Etc/GMT+8\""
+        "replace": "timeZone: \"UTC\""
       }
     ],
     "test": "tests/fleet-daily/traffic-wiring.test.ts",
@@ -439,6 +439,19 @@
       }
     ],
     "test": "tests/audits/protection-coverage.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2099-clock-on-the-hour",
+    "why": "The night starts at 6:00Z, not at the conductor's clock",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "const CLOCK_UTC_MINUTE = 7;",
+        "replace": "const CLOCK_UTC_MINUTE = 0;"
+      }
+    ],
+    "test": "tests/fleet-daily/traffic-wiring.test.ts",
     "expect": "red"
   }
 ]
