@@ -640,5 +640,18 @@
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "M55-leading-slash-kept",
+    "why": "pnpm 8's `version: /bar@1.2.0` keeps its leading slash, so the alias edge is read as the package `/bar` and dropped (#2025)",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "const s = stripPeers(v).replace(/^\\//, \"\");",
+        "replace": "const s = stripPeers(v);"
+      }
+    ],
+    "test": "tests/scripts/staging-bring-main.test.ts",
+    "expect": "red"
   }
 ]

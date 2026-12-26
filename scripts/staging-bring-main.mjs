@@ -315,7 +315,7 @@ const stripPeers = (v) => String(v).split("(")[0];
  * `npm:` alias of another package, as pnpm 9 writes it) is bar's.
  */
 const resolved = (key, v) => {
-  const s = stripPeers(v);
+  const s = stripPeers(v).replace(/^\//, "");
   const at = s.lastIndexOf("@");
   return !parseVersion(s) && at > 0 && parseVersion(s.slice(at + 1))
     ? [s.slice(0, at), s.slice(at + 1)]

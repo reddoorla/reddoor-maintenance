@@ -749,6 +749,15 @@ describe("lockfile regressions", () => {
     ]);
   });
 
+  it("an alias edge written by pnpm 8 (`version: /bar@1.2.0`) is bar's, with the leading slash stripped (#2025)", () => {
+    const staging = doc({ foo: ["npm:bar@^1.0.0", "/bar@1.2.0"] }, ["bar@1.2.0"]);
+    // merged keeps a newer bar 1.3.0, so only foo's edge (put back to 1.1.0) can show the regression
+    const back = doc({ foo: ["npm:bar@^1.0.0", "/bar@1.1.0"] }, ["bar@1.1.0", "bar@1.3.0"]);
+    expect(lockfileRegressions(back, { staging })).toEqual([
+      { name: "bar", side: "staging", had: "1.2.0", merged: "1.1.0" },
+    ]);
+  });
+
   it("reads pnpm 8's `/name@version` keys, so a side on the older format is still compared", () => {
     const staging = [
       "lockfileVersion: '6.0'",
