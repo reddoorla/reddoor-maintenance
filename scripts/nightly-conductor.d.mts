@@ -53,3 +53,9 @@ export function conduct(o: {
   log?: (line: string) => void;
 }): Promise<{ skipped: boolean; clockMissed: boolean; results: Result[]; code: number }>;
 export function outputLines(r: { skipped: boolean }): string;
+export function envOptions(env: Record<string, string | undefined>): {
+  token: string;
+  repo: string;
+  event: string;
+  runId: string | undefined;
+};

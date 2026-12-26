@@ -128,6 +128,9 @@ async function schedulesSince(api, since) {
 // A log that cannot be read settles nothing and is said so. A log covers the window it
 // looked back over only when it got to its last line (checks-done), or when it is from
 // before the plan line, when only the summary was printed, after the checks.
+// An API error on one line, so a multi-line body cannot split the log's line.
+const oneLine = (e) => String(e.message).replace(/\s+/g, " ").slice(0, 200);
+
 async function readSettled(api, runs, say) {
   const settled = new Map();
   const covered = [];
@@ -139,8 +142,7 @@ async function readSettled(api, runs, say) {
       if (!job) throw new Error("no conduct job");
       text = await api("GET", `actions/jobs/${job.id}/logs`);
     } catch (e) {
-      const why = String(e.message).replace(/\s+/g, " ").slice(0, 200);
-      say(`NIGHTLY_CONDUCTOR settled-log unreadable run=${r.id} error=${why}`);
+      say(`NIGHTLY_CONDUCTOR settled-log unreadable run=${r.id} error=${oneLine(e)}`);
       continue;
     }
     const done =
@@ -265,7 +267,7 @@ export async function conduct({
       try {
         return await fn();
       } catch (e) {
-        say(`NIGHTLY_CONDUCTOR ${what} check error=${e.message} (attempt ${attempt} of 2)`);
+        say(`NIGHTLY_CONDUCTOR ${what} check error=${oneLine(e)} (attempt ${attempt} of 2)`);
         if (attempt === 1) await wait(POLL_SECONDS * 1000);
       }
     }
@@ -288,7 +290,7 @@ export async function conduct({
         say,
       ));
     } catch (e) {
-      say(`NIGHTLY_CONDUCTOR settled-runs unreadable error=${e.message}`);
+      say(`NIGHTLY_CONDUCTOR settled-runs unreadable error=${oneLine(e)}`);
     }
   }
   // No grace for the clock: clockRanSince runs after the whole pass, so it already sees
@@ -346,19 +348,17 @@ export function outputLines(r) {
   return `skipped=${r.skipped ? "yes" : "no"}\n`;
 }
 
+// The workflow's environment, as conduct reads it: this run's own id is GITHUB_RUN_ID.
+export function envOptions(env) {
+  const token = env.GITHUB_TOKEN;
+  const repo = env.GITHUB_REPOSITORY;
+  if (!token || !repo) throw new Error("GITHUB_TOKEN and GITHUB_REPOSITORY must be set");
+  return { token, repo, event: env.GITHUB_EVENT_NAME ?? "", runId: env.GITHUB_RUN_ID };
+}
+
 async function main() {
   const o = parseArgs(process.argv.slice(2));
-  const token = process.env.GITHUB_TOKEN;
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (!token || !repo) throw new Error("GITHUB_TOKEN and GITHUB_REPOSITORY must be set");
-  const r = await conduct({
-    fetch: globalThis.fetch,
-    token,
-    repo,
-    event: process.env.GITHUB_EVENT_NAME ?? "",
-    runId: process.env.GITHUB_RUN_ID,
-    ...o,
-  });
+  const r = await conduct({ fetch: globalThis.fetch, ...envOptions(process.env), ...o });
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, outputLines(r));
   process.exitCode = r.code;
 }

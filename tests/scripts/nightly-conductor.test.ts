@@ -9,6 +9,7 @@ import {
   POLL_SECONDS,
   FETCH_TIMEOUT_MS,
   conduct,
+  envOptions,
   nightStart,
   outputLines,
   parseArgs,
@@ -1385,6 +1386,146 @@ describe("nightly-conductor — what a cut-off, unreadable or unnamed log settle
       expect(two.code).toBe(0);
     });
   }
+});
+
+describe("nightly-conductor — round 3: the lines a run writes, and the options its environment gives", () => {
+  const at = (t: string) => Date.parse(t);
+  const clockRun = (created: string) =>
+    conductedRun(CONDUCTOR, at(created), { triggering_actor: { login: "tucksravin" } });
+  const missLines = (lines: string[]) => lines.filter((l) => l.includes("clock-missed"));
+  const checks = (night: string, result: string) =>
+    `NIGHTLY_CONDUCTOR night-check night=${night} result=${result}`;
+  // The two nights before the one each test reports on ran their pass.
+  const EARLY = [...passOn("2026-12-02"), ...passOn("2026-12-03")];
+  const body = "<Error>\n  boom\n</Error>";
+  // Fails the first `times` requests whose url matches, answering a 502 with `body`.
+  const failingWith = (
+    gh: ReturnType<typeof fakeGitHub>,
+    match: (url: string) => boolean,
+    times: number,
+  ) => {
+    let left = times;
+    const fetch: FetchLike = async (url, init) =>
+      match(url) && left-- > 0
+        ? { ok: false, status: 502, text: async () => body }
+        : gh.fetch(url, init);
+    return { ...gh, fetch };
+  };
+
+  it("checks-done is the last line of a schedule run, and a dispatch run never prints it", async () => {
+    const sched = await run(
+      fakeGitHub({
+        start: at("2026-12-05T15:17:00Z"),
+        prior: [...EARLY, clockRun("2026-12-05T06:07:08Z"), ...passOn("2026-12-05")],
+      }),
+      { event: "schedule" },
+    );
+    expect(sched.lines.at(-1)).toBe("NIGHTLY_CONDUCTOR checks-done");
+    expect(sched.lines.filter((l) => l.includes("checks-done"))).toHaveLength(1);
+    expect(sched.lines).toContain(checks("2026-12-04T06:07:00Z", "missed"));
+    const dispatch = await run(fakeGitHub());
+    expect(dispatch.lines.some((l) => l.includes("checks-done"))).toBe(false);
+  });
+
+  it("an --only run prints the total it will run, not the whole plan", async () => {
+    const r = await run(fakeGitHub(), { only: ["fleet-smoke.yml"] });
+    expect(r.lines[0]).toBe("NIGHTLY_CONDUCTOR_PLAN total=1");
+  });
+
+  it("the run's own id comes from GITHUB_RUN_ID as a string, and the options carry it", () => {
+    expect(
+      envOptions({
+        GITHUB_TOKEN: "t",
+        GITHUB_REPOSITORY: "reddoorla/reddoor-maintenance",
+        GITHUB_EVENT_NAME: "schedule",
+        GITHUB_RUN_ID: "533",
+      }),
+    ).toEqual({
+      token: "t",
+      repo: "reddoorla/reddoor-maintenance",
+      event: "schedule",
+      runId: "533",
+    });
+  });
+
+  it("the night before is always judged, even when a fallback earlier in this night checked it", async () => {
+    const r = await run(
+      fakeGitHub({
+        start: at("2026-12-05T15:17:00Z"),
+        prior: [
+          ...EARLY,
+          clockRun("2026-12-05T06:07:08Z"),
+          ...passOn("2026-12-05"),
+          fallbackRun("2026-12-05T10:00:00Z", "NIGHTLY_CONDUCTOR checks-done"),
+        ],
+      }),
+      { event: "schedule" },
+    );
+    expect(missLines(r.lines)).toEqual([
+      `::error::NIGHTLY_CONDUCTOR clock-missed: the night from 2026-12-04T06:07:00Z had no clock run, and the conductor dispatched none of its 8 nightlies (${ALL.join(", ")}); this fallback started 2026-12-05T15:17:00Z, after that night ended`,
+    ]);
+  });
+
+  it("a fallback that started after this run does not settle the night before for it", async () => {
+    const r = await run(
+      fakeGitHub({
+        start: at("2026-12-05T15:17:00Z"),
+        pollsToComplete: { "fleet-smoke.yml": 2 },
+        prior: [
+          ...EARLY,
+          clockRun("2026-12-05T06:07:08Z"),
+          ...passOn("2026-12-05").filter((x) => x.file !== "fleet-smoke.yml"),
+          fallbackRun(
+            "2026-12-05T15:17:30Z",
+            `${checks("2026-12-04T06:07:00Z", "clean")}\nNIGHTLY_CONDUCTOR checks-done`,
+          ),
+        ],
+      }),
+      { event: "schedule" },
+    );
+    expect(r.results.filter((x) => x.outcome !== "skipped").map((x) => x.file)).toEqual([
+      "fleet-smoke.yml",
+    ]);
+    expect(missLines(r.lines)).toEqual([
+      `::error::NIGHTLY_CONDUCTOR clock-missed: the night from 2026-12-04T06:07:00Z had no clock run, and the conductor dispatched none of its 8 nightlies (${ALL.join(", ")}); this fallback started 2026-12-05T15:17:00Z, after that night ended`,
+    ]);
+  });
+
+  it("an unreadable listing of the schedule runs is one line, its body squashed", async () => {
+    const gh = failingWith(
+      fakeGitHub({
+        start: at("2026-12-05T15:17:00Z"),
+        prior: [...EARLY, clockRun("2026-12-05T06:07:08Z"), ...passOn("2026-12-05")],
+      }),
+      (u) => u.includes("event=schedule"),
+      1,
+    );
+    const r = await run(gh, { event: "schedule" });
+    const line = r.lines.find((l) => l.includes("settled-runs unreadable"))!;
+    expect(line).toBeDefined();
+    expect(line).not.toContain("\n");
+    expect(line).toContain("<Error> boom </Error>");
+  });
+
+  it("a failed clock check is one line on each attempt, its body squashed", async () => {
+    const gh = failingWith(
+      fakeGitHub({
+        start: at("2026-12-05T06:20:00Z"),
+        prior: [...EARLY, clockRun("2026-12-04T06:07:09Z"), ...passOn("2026-12-04")],
+      }),
+      (u) =>
+        u.includes(`/workflows/${CONDUCTOR}/runs`) &&
+        u.includes(encodeURIComponent(">=2026-12-05T06:07:00Z")),
+      2,
+    );
+    const r = await run(gh, { event: "schedule" });
+    const lines = r.lines.filter((l) => l.includes("clock check error="));
+    expect(lines).toHaveLength(2);
+    for (const l of lines) {
+      expect(l).not.toContain("\n");
+      expect(l).toContain("<Error> boom </Error>");
+    }
+  });
 });
 
 describe("nightly-conductor — what the workflow reads back", () => {
