@@ -265,7 +265,7 @@
     "edits": [
       {
         "file": "src/fleet-daily/write.ts",
-        "find": "    coverage: keep(\n      await measure(\"coverage\", async () =>\n        explainCoverage(await readCoverage(i.db, since), steps),\n      ),\n      target.counts.coverage,\n    ),",
+        "find": "    coverage: keep(\n      await measure(\"coverage\", async () => {\n        const fresh = explainCoverage(await readCoverage(i.db, since), steps);\n        return Object.fromEntries(\n          Object.entries(fresh).map(([col, m]) => [col, keep(m, stored[col] ?? m)]),\n        );\n      }),\n      target.counts.coverage,\n    ),",
         "replace": "    coverage: target.counts.coverage,"
       }
     ],
@@ -330,7 +330,7 @@
     "edits": [
       {
         "file": "src/fleet-daily/write.ts",
-        "find": "  if (rows.some((r) => r.night > target.night)) {",
+        "find": "  if (!newest) {",
         "replace": "  if (false) {"
       }
     ],
