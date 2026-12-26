@@ -109,8 +109,8 @@
     "edits": [
       {
         "file": "src/reports/send/rerender.ts",
-        "find": "  if (!(await deps.store(reportId, html, previewHeader ?? null, current.dueOn))) {",
-        "replace": "  if ((await deps.store(reportId, html, previewHeader ?? null, current.dueOn)) === undefined) {"
+        "find": "  if (!(await deps.store(reportId, html, header, current.dueOn))) {",
+        "replace": "  if ((await deps.store(reportId, html, header, current.dueOn)) === undefined) {"
       }
     ],
     "test": "tests/cli/report-rerender-binding.test.ts",
@@ -148,7 +148,7 @@
     "edits": [
       {
         "file": "src/cli/commands/report.ts",
-        "find": "return stampReportSent(db, reportId, sentAt.toISOString(), messageId);",
+        "find": "return stampReportSent(db, reportId, sentAt.toISOString(), messageId, sentHeader);",
         "replace": "return (\n              (await db\n                .updateTable(\"reports\")\n                .set({ sent_at: sentAt.toISOString(), ...(messageId ? { resend_message_id: messageId } : {}) })\n                .where(\"id\", \"=\", reportId)\n                .executeTakeFirst()).numUpdatedRows > 0n\n            );"
       }
     ],
