@@ -94,7 +94,7 @@ function lighthouseFromFields(f: Record<string, unknown>): LighthouseScores | nu
 export type ReportEnrichment = {
   gaUsersCurrent?: number;
   gaUsersPrevious?: number;
-  /** P1-127: leads over the same 30-day windows (`leadPeriods`). */
+  /** P1-127: leads over the same 30-day windows (`reportWindows`). */
   leadsCurrent?: number;
   leadsPrevious?: number;
   searchFoundPage1?: boolean;

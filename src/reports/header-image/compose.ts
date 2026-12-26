@@ -47,11 +47,13 @@ function escapeXml(s: string): string {
  * would render a visibly different domain line.
  *
  * This matters because report drafting (which regenerates the header) runs on
- * ubuntu-latest in `.github/workflows/daily-reports.yml`. That workflow now
- * installs `fonts-urw-base35`, which provides Nimbus Sans — metrically
- * equivalent to Helvetica and third in the stack below — so a CI-generated
- * header's domain line matches a locally-generated one. Any OTHER environment
- * that runs this code still needs a Helvetica-metric font installed.
+ * ubuntu-latest in `.github/workflows/daily-reports.yml`. That workflow installs
+ * `fonts-urw-base35` in the runs that draft (preview, mode=draft, mode=all), which
+ * provides Nimbus Sans — metrically equivalent to Helvetica and third in the stack
+ * below — so a CI-generated header's domain line matches a locally-generated one.
+ * Send runs skip the install: nothing on the send path draws text (it only stamps
+ * the bundled headline bitmap), so this domain line is never drawn there. Any
+ * OTHER environment that runs this code still needs a Helvetica-metric font.
  */
 function domainSvg(domain: string): Buffer {
   return Buffer.from(

@@ -2,7 +2,8 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { readFile, mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { lighthouseAudit } from "../../src/audits/lighthouse.js";
+import { lighthouseAudit, lhciInvocation } from "../../src/audits/lighthouse.js";
+import { missingLighthouseCategories } from "../../src/audits/lighthouse-fields.js";
 import type { SpawnFn, SpawnResult } from "../../src/audits/util/spawn.js";
 
 async function tmpSite(): Promise<string> {
@@ -770,5 +771,151 @@ describe("audits/lighthouse", () => {
       expect(summary).toContain("something else broke");
       expect(summary).not.toMatch(/npm warn/i);
     });
+  });
+
+  // #1662: a category is averaged only when more than half the runs carry it.
+  // The other three categories sit on every run, so the result stays scored and
+  // only performance is in question.
+  describe("a category must be on more than half the runs (#1662)", () => {
+    const rest = { accessibility: 1, "best-practices": 1, seo: 1 };
+    const run = (performance: number | null) => ({
+      url: "http://localhost:5173/dev/a11y-fixtures",
+      summary: performance === null ? rest : { ...rest, performance },
+    });
+
+    it("leaves a category that one run of three carries out of the summary", async () => {
+      const result = await lighthouseAudit({
+        site: { path: await tmpSite() },
+        spawn: lhciSpawn([run(null), run(null), run(0.42)]),
+      });
+      const details = result.details as { summary: Record<string, number> };
+      expect(details.summary).not.toHaveProperty("performance");
+      expect(details.summary.accessibility).toBe(1);
+      expect(result.status).toBe("warn");
+      expect(result.summary).toBe(
+        "lighthouse: performance not measured on half or more of the runs",
+      );
+      expect(missingLighthouseCategories(result)).toEqual(["performance"]);
+    });
+
+    it("averages a category that two runs of three carry", async () => {
+      const result = await lighthouseAudit({
+        site: { path: await tmpSite() },
+        spawn: lhciSpawn([run(null), run(0.4), run(0.6)]),
+      });
+      const details = result.details as { summary: Record<string, number> };
+      expect(details.summary.performance).toBeCloseTo(0.5);
+      expect(missingLighthouseCategories(result)).toEqual([]);
+    });
+
+    it("leaves a category that one run of two carries out: half is not more than half", async () => {
+      const result = await lighthouseAudit({
+        site: { path: await tmpSite() },
+        spawn: lhciSpawn([run(0.4), run(null)]),
+      });
+      const details = result.details as { summary: Record<string, number> };
+      expect(details.summary).not.toHaveProperty("performance");
+      expect(missingLighthouseCategories(result)).toEqual(["performance"]);
+    });
+  });
+
+  // #1924: checkedAt is the time lhci started, so it is never later than the
+  // moment the spawn was called. The fake spawn waits, so a stamp taken after
+  // the spawn returns lands after the recorded time and fails.
+  describe("checkedAt is taken before lhci starts (#1924)", () => {
+    function timedSpawn(started: number[]): SpawnFn {
+      return async (_cmd, _args, opts): Promise<SpawnResult> => {
+        started.push(Date.now());
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const dir = join(opts?.cwd ?? process.cwd(), ".lighthouseci");
+        await mkdir(dir, { recursive: true });
+        await writeFile(
+          join(dir, "lhr-0.json"),
+          JSON.stringify({
+            requestedUrl: "https://x.example/",
+            categories: { performance: { score: 0.9 } },
+          }),
+          "utf-8",
+        );
+        await writeFile(join(dir, "assertion-results.json"), "[]", "utf-8");
+        return { code: 0, stdout: "", stderr: "" };
+      };
+    }
+
+    function expectStampedBeforeStart(checkedAt: unknown, started: number[]): void {
+      expect(typeof checkedAt).toBe("string");
+      expect(new Date(checkedAt as string).toISOString()).toBe(checkedAt);
+      expect(Date.parse(checkedAt as string)).toBeLessThanOrEqual(started[0]!);
+    }
+
+    it("deployed: stamps checkedAt no later than the lhci spawn", async () => {
+      const started: number[] = [];
+      const result = await lighthouseAudit({
+        site: { path: "/x", deployedUrl: "https://x.example/" },
+        spawn: timedSpawn(started),
+      });
+      expect(started).toHaveLength(1);
+      expectStampedBeforeStart((result.details as { checkedAt: unknown }).checkedAt, started);
+    });
+
+    it("checkout: stamps checkedAt no later than the lhci spawn", async () => {
+      const started: number[] = [];
+      const result = await lighthouseAudit({
+        site: { path: await tmpSite() },
+        spawn: timedSpawn(started),
+      });
+      expect(started).toHaveLength(1);
+      expectStampedBeforeStart((result.details as { checkedAt: unknown }).checkedAt, started);
+    });
+  });
+
+  // #2282: both paths must run exactly what lhciInvocation names for the config
+  // they wrote. REDDOOR_LHCI_BIN is stubbed empty so the resolved lhci is the one
+  // under test, whatever the shell that runs the suite has set.
+  describe("both paths spawn what lhciInvocation names (#2282)", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    function recordingSpawn(seen: Array<{ cmd: string; args: string[] }>): SpawnFn {
+      return async (cmd, args, opts): Promise<SpawnResult> => {
+        seen.push({ cmd, args: [...args] });
+        const dir = join(opts?.cwd ?? process.cwd(), ".lighthouseci");
+        await mkdir(dir, { recursive: true });
+        await writeFile(
+          join(dir, "lhr-0.json"),
+          JSON.stringify({
+            requestedUrl: "https://x.example/",
+            categories: { performance: { score: 0.9 } },
+          }),
+          "utf-8",
+        );
+        await writeFile(join(dir, "assertion-results.json"), "[]", "utf-8");
+        return { code: 0, stdout: "", stderr: "" };
+      };
+    }
+
+    const modes = [
+      ["deployed", { deployedUrl: "https://x.example/" }],
+      ["checkout", {}],
+    ] as const;
+
+    for (const [mode, extra] of modes) {
+      it(`${mode}: spawns the cmd and args lhciInvocation(configPath) returns`, async () => {
+        vi.stubEnv("REDDOOR_LHCI_BIN", "");
+        const seen: Array<{ cmd: string; args: string[] }> = [];
+        await lighthouseAudit({
+          site: { path: await tmpSite(), ...extra },
+          spawn: recordingSpawn(seen),
+        });
+        expect(seen).toHaveLength(1);
+        const call = seen[0]!;
+        const configArg = call.args.find((a) => a.startsWith("--config="));
+        expect(configArg).toBeDefined();
+        const expected = lhciInvocation(configArg!.slice("--config=".length));
+        expect(call.cmd).toBe(expected.cmd);
+        expect(call.args).toEqual(expected.args);
+      });
+    }
   });
 });

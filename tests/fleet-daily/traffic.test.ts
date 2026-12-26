@@ -39,13 +39,7 @@ const site = (id: string, extra: Partial<TrafficSiteInput> = {}): TrafficSiteInp
 });
 
 /** Readers that answer every site the same way, unless `per` says otherwise. */
-function readers(opts: {
-  visits?: (s: TrafficSiteInput, r: TrafficWindow) => Promise<Map<string, number>>;
-  search?: (
-    s: TrafficSiteInput,
-    r: TrafficWindow,
-  ) => Promise<Map<string, { clicks: number; impressions: number }>>;
-}): TrafficReaders {
+function readers(opts: Partial<TrafficReaders>): TrafficReaders {
   return {
     visits: opts.visits ?? (async (_s, r) => flat(r, 2)),
     search:
@@ -492,6 +486,35 @@ describe("readTraffic: the review's assembly cases", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(settled).toBe(true);
       expect((await pending).sites[0]!.search.reason).toMatch(/timed out after 30 s/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fires a timed-out read's signal, and leaves an answered one's alone (#2097)", async () => {
+    vi.useFakeTimers();
+    try {
+      const signals: Record<string, AbortSignal> = {};
+      const pending = readTraffic(
+        [site("alpha", { url: "", searchConsoleProperty: "sc-domain:alpha.example" })],
+        NIGHT,
+        readers({
+          visits: (_s, _r, signal) => {
+            signals.visits = signal;
+            return new Promise(() => {});
+          },
+          search: async (_s, _r, signal) => {
+            signals.search = signal;
+            return new Map();
+          },
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(signals.visits!.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(signals.visits!.aborted).toBe(true);
+      expect(signals.search!.aborted).toBe(false);
     } finally {
       vi.useRealTimers();
     }

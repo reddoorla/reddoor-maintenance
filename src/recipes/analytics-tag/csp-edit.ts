@@ -31,7 +31,14 @@ export type CspEditPlan =
    * the note never claims the browser refuses a loader on a site with no CSP.
    * `handAdd` is always the full host list, whatever the reason.
    */
-  | { kind: "refuse"; reason: string; policy: "present" | "possible"; handAdd: string };
+  | {
+      kind: "refuse";
+      reason: string;
+      policy: "present" | "possible";
+      handAdd: string;
+      /** The file the note names when the policy is only "possible". Absent means svelte.config.js. */
+      file?: string;
+    };
 
 /** {@link ANALYTICS_CSP}, spelled for a human to add by hand, one directive per
  *  clause. Derived from the constant, never transcribed: a copied host list
