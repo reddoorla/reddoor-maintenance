@@ -1010,15 +1010,20 @@ describe("draftDueReports — P1-117 early drafts", () => {
   });
 
   it("moves only one of two held drafts into the same new month (#2221)", async () => {
-    const other: RawRow = {
-      id: "rec_other",
-      fields: { ...readyRow().fields, Period: "2026-05", "Due on": "2026-05-31" },
-    };
-    const { res, calls } = await redateRun({ maintenanceDay: "2026-06-05" }, [readyRow(), other]);
-    expect(calls.filter((c) => c.startsWith("rerender"))).toEqual([
-      "rerender rec_drafted 2026-06-01 to 2026-07-05",
+    const at = (id: string, period: string, dueOn: string): RawRow => ({
+      id,
+      fields: { ...readyRow().fields, Period: period, "Due on": dueOn },
+    });
+    const { res, calls } = await redateRun({ maintenanceDay: "2026-05-05" }, [
+      at("rec_after", "2026-07", "2026-07-01"),
+      at("rec_before", "2026-05", "2026-05-31"),
     ]);
-    expect(res.output).toContain("due date 2026-05-31 → 2026-07-05: Acme Co Maintenance — left");
+    expect(calls.filter((c) => c.startsWith("rerender"))).toEqual([
+      "rerender rec_after 2026-07-01 to 2026-06-05",
+    ]);
+    expect(res.output).toContain(
+      "due date 2026-05-31 → 2026-06-05: Acme Co Maintenance — left as it is: the site already has a 2026-06 report",
+    );
   });
 
   it("a send mid-cycle that puts the cycle in another month does not carry the draft there (#2221)", async () => {
