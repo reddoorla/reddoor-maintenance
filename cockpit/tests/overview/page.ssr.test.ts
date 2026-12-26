@@ -2968,6 +2968,11 @@ describe("the first screen's cleanup on the page (P1-87 minors)", () => {
   });
 
   it("sets an unmeasured Lighthouse median at the small size, and a measured one at the large (#2077)", () => {
+    // No maintained site, so every median is not yet collected: all four are small.
+    const none = parse(pageHtml(overviewFromSnapshot(snapshot({ sites: [] }), NOW)));
+    const unmeasured = none.querySelectorAll(".ov-medians dd");
+    expect(unmeasured.length).toBe(4);
+    for (const dd of unmeasured) expect(dd.classList.contains("unknown")).toBe(true);
     const dds = DOC.querySelectorAll(".ov-medians dd");
     expect(dds.length).toBe(4);
     for (const dd of dds)

@@ -4446,6 +4446,22 @@ describe("the first screen's cleanup (P1-87 minors)", () => {
       NOW,
     );
     expect(blankLeads.leads.perSite.map((x) => x.siteName)).toEqual(["A site no longer listed"]);
+    // latelyView alone: a name of spaces from its caller is no name either (#2079).
+    const direct = latelyView(
+      snapshot({
+        reports: [
+          report({
+            id: "rB2",
+            reportId: "REP-7",
+            siteId: "recA",
+            sentAt: "2026-10-27T10:00:00.000Z",
+          }),
+        ],
+      }),
+      () => "  ",
+      NOW,
+    );
+    expect(direct.lines.map((l) => l.site)).toEqual(["A site no longer listed"]);
     const fresh = overviewFromSnapshot(
       snapshot({
         feedEvents: [
