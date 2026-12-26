@@ -945,6 +945,7 @@ describe("Renovate shapes the audit does not model leave the cap unknown (round 
   it.each([
     ["ignorePresets under a manager", { npm: { ignorePresets: [ORG] } }],
     ["an extends two levels down", { npm: { lockFileMaintenance: { extends: [LIFT] } } }],
+    ["an extends four levels down", { npm: { major: { minor: { patch: { extends: [LIFT] } } } } }],
     [
       "an extends inside an array that is not packageRules",
       { customManagers: [{ extends: [LIFT] }] },
