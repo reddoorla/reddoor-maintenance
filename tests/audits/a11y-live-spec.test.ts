@@ -2964,10 +2964,7 @@ describe("audits/a11y — a route scanned with localStorage set (reddoorla/julia
   // Chromium may still be on its way to about:blank after a failed load, and then the restore
   // fails too. Only sometimes, so here the restore always fails.
   const restoreFails: SpawnFn = async (cmd, args, opts) => {
-    const path = join(
-      opts!.cwd!,
-      args.find((a) => a.endsWith(".spec.ts"))!,
-    );
+    const path = args.at(-1)!;
     const spec = await readFile(path, "utf-8");
     const from = "const seedLocalStorage = ";
     expect(spec.split(from)).toHaveLength(2);
