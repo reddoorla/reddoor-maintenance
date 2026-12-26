@@ -1,0 +1,366 @@
+[
+  {
+    "id": "1997-count-all",
+    "why": "a route that did not load counts as looked at",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "  const loaded = look.loaded ?? 0;",
+        "replace": "  const loaded = paths.length;"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1997-contact-unread",
+    "why": "a contact route that errored still reads n/a",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "const unread = [...(contactLook.unread ?? []), ...discovered.unread];",
+        "replace": "const unread = [...discovered.unread];"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1997-stale-is-unread",
+    "why": "a 404 in the sitemap holds the site uncovered",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "if (status !== 404 && status !== 410) unread();",
+        "replace": "unread();"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1997-workflow-silent",
+    "why": "the workflow does not list the site as uncovered",
+    "edits": [
+      {
+        "file": ".github/workflows/fleet-form-e2e.yml",
+        "find": "|no form found, but .* did not load\"",
+        "replace": "\""
+      }
+    ],
+    "test": "tests/build/fleet-form-e2e-workflow.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1991-410",
+    "why": "a /contact at 410 is not gone",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "if (path !== \"/\" && (status === 404 || status === 410)) continue;",
+        "replace": "if (path !== \"/\" && status === 404) continue;"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1991-testmode-guard",
+    "why": "a testMode site claiming no form loses its widget fail",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "outcome.formsHealth?.none === true && !outcome.formsHealth.testMode",
+        "replace": "outcome.formsHealth?.none === true"
+      }
+    ],
+    "test": "tests/audits/form-e2e.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1999-one-look",
+    "why": "a declared route gets one look",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "if (!found && attempt === 1) {\n              await page.waitForTimeout",
+        "replace": "if (!found && attempt === 9) {\n              await page.waitForTimeout"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2000-case",
+    "why": "the email name is matched as spelled only",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "input[name=\"email\" i]",
+        "replace": "input[name=\"email\"]"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2000-any-case-first",
+    "why": "an EMAIL newsletter box takes the fill",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "const exact = `[name=\"${name}\"]`;",
+        "replace": "const exact = `[name=\"${name}\" i]`;"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2000-detail",
+    "why": "a form with no email field reads as no form",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "if (emailless.length > 0)",
+        "replace": "if (emailless.length < 0)"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2001-before-fill",
+    "why": "a page that already left is filled",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "if (leftBeforeFill) return leftBeforeFill;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2001-before-click",
+    "why": "a page that left during the settle is clicked",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "if (leftBeforeClick) return leftBeforeClick;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2002-unchecked",
+    "why": "the other declared routes are not loaded",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "              others.length > 0\n",
+        "replace": "              others.length < 0\n"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2005-no-deadline",
+    "why": "discovery ignores its time budget",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "const deadlineAt = Date.now() + budgetMs;",
+        "replace": "const deadlineAt = Infinity;"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1817-follow",
+    "why": "a 308 is the answer",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": " && r.status() !== 307 && r.status() !== 308",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1818-prevalent",
+    "why": "a region already showing counts as shown first",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "            !statusWasVisible &&\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1819-no-sent-check",
+    "why": "an unanswered POST is claimed with none sent",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "actionResp === null && markerPostSent && !offHostPost",
+        "replace": "actionResp === null && !offHostPost"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1819-timer",
+    "why": "a 20 s cap on the POST wait comes back",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "const settledPost = ok ? await postResponse : null;",
+        "replace": "const settledPost = ok ? await Promise.race([postResponse, new Promise<null>((r) => setTimeout(() => r(null), 20_000).unref())]) : null;"
+      }
+    ],
+    "test": "tests/audits/form-e2e-runner-timing.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1820-upload",
+    "why": "an unreadable upload counts for a form with no file field",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "req.headers()[\"content-type\"], takesFiles)",
+        "replace": "req.headers()[\"content-type\"])"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1820-snapshot",
+    "why": "a snapshot naming the marker input counts as a sent form",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "  return (\n    postData !== null &&\n    /(?:^|&)",
+        "replace": "  return postData?.includes(\"testMode\") ?? false;\n  return (\n    postData !== null &&\n    /(?:^|&)"
+      }
+    ],
+    "test": "tests/audits/form-e2e.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1800-consent-post",
+    "why": "the consent form's POST is taken for the action's",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "!(consent.pressed && emailFilled && lacksProbeEmail(req.postData()))",
+        "replace": "true"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1800-latch",
+    "why": "a gate is answered once per page",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "    answeredHere = false;\n    clickRefused = false;\n",
+        "replace": "    clickRefused = false;\n"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1800-forever",
+    "why": "a gate that keeps coming back is never named",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "        seen.returned = true;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1800-no-trial",
+    "why": "a reload on the answer lands inside the real click",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": ".click({ trial: true, timeout: Math.min(TRIAL_CLICK_MS, submitTimeoutMs) })",
+        "replace": ".click({ trial: true, timeout: 1 })"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1800-submit-method",
+    "why": "form.submit() sends an unmarked form",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "        mark(this);\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1803-beacon",
+    "why": "any same-site POST stops the retry",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "  return (\n    url.pathname === formPath ||",
+        "replace": "  return true;\n  return (\n    url.pathname === formPath ||"
+      }
+    ],
+    "test": "tests/audits/form-e2e-live-runner.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1803-get",
+    "why": "a self-submit by GET is not seen",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "if (url.searchParams.has(\"testMode\")) return true;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/form-e2e.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1803-stall",
+    "why": "an absent field waits 30 s",
+    "edits": [
+      {
+        "file": "src/audits/form-e2e.ts",
+        "find": "{ selector: exact, value, timeout: ABSENT_FIELD_MS }",
+        "replace": "{ selector: exact, value }"
+      }
+    ],
+    "test": "tests/audits/form-e2e-runner-timing.test.ts",
+    "expect": "red"
+  }
+]

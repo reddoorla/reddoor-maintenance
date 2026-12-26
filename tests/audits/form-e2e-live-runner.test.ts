@@ -33,10 +33,14 @@ const contactPage = (opts: {
   autoSubmit: boolean;
   clientError: boolean;
   offHost: boolean;
+  statusVisible: boolean;
+  upload: boolean;
+  loadBeacon: boolean;
 }) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Contact</title></head>
 <body>
-  <form id="contact" method="POST">
+  <form id="contact" method="POST"${opts.encoding === "file" && opts.native ? ' enctype="multipart/form-data"' : ""}>
+    ${opts.encoding === "file" ? '<input type="file" name="resume">' : ""}
     <input type="hidden" name="ts" value="1">
     <input type="text" name="bot-field" tabindex="-1" autocomplete="off" style="display:none">
     <input type="text" name="name" required>
@@ -57,8 +61,9 @@ const contactPage = (opts: {
     <textarea name="message" required></textarea>
     <button type="submit"${opts.disabledSubmit ? " disabled" : ""}>Send</button>
   </form>
-  <p role="status" id="ok" hidden>Thanks, we will be in touch.</p>
+  <p role="status" id="ok"${opts.statusVisible ? "" : " hidden"}>Thanks, we will be in touch.</p>
   <script>
+    if (${opts.loadBeacon ? "true" : "false"}) fetch("/beacon", { method: "POST", body: "ping" });
     const state = {};
     const f = document.getElementById("contact");
     const note = (e) => {
@@ -99,6 +104,11 @@ const contactPage = (opts: {
         s.hidden = false;
         // A same-site keepalive with no body, which is not the form's action.
         if (${opts.beacon ? "true" : "false"}) await fetch("/beacon", { method: "POST" });
+        if (${opts.upload ? "true" : "false"}) {
+          const d = new FormData();
+          d.append("shot", new File(["x".repeat(64)], "shot.png", { type: "image/png" }));
+          await fetch("/beacon", { method: "POST", body: d });
+        }
         return;
       }
       if (${opts.statusFirst ? "true" : "false"}) {
@@ -161,7 +171,8 @@ const contactPage = (opts: {
       f.querySelector('[name="message"]').addEventListener("input", () => {
         if (sent) return;
         sent = true;
-        f.dispatchEvent(new Event("submit", { cancelable: true }));
+        if (${opts.native ? "true" : "false"}) f.submit();
+        else f.dispatchEvent(new Event("submit", { cancelable: true }));
       });
     }
   </script>
@@ -169,7 +180,7 @@ const contactPage = (opts: {
 </body></html>`;
 
 /** Which answers the cookie-consent gate offers (#1736). */
-type Consent = "both" | "acceptOnly" | "none" | "covered" | "lateButtons" | "accordion";
+type Consent = "both" | "acceptOnly" | "none" | "covered" | "lateButtons" | "accordion" | "form";
 
 /** gallerysonder's gate, reduced: a full-screen `role="dialog"` named "Cookie
  *  consent" that mounts on a timer (3 s there) over the whole page, so it
@@ -188,7 +199,10 @@ const consentGate = (offer: Consent) => `
         // An accordion toggle whose name mentions "necessary", before the real answer.
         (${JSON.stringify(offer)} === "accordion"
           ? '<button type="button">Strictly necessary cookies ▸</button><button type="button" data-answer="reject">Reject all</button>' : "") +
-        (["none", "accordion", "lateButtons"].includes(${JSON.stringify(offer)}) ? "" :
+        // "form": the answer is a form of its own, sent to the site (#1800).
+        (${JSON.stringify(offer)} === "form"
+          ? '<form><input type="hidden" name="cookies" value="no"><button type="submit" data-answer="reject">Reject</button></form>' : "") +
+        (["none", "accordion", "lateButtons", "form"].includes(${JSON.stringify(offer)}) ? "" :
           '<button type="button" data-answer="accept">Accept</button>' +
           (${JSON.stringify(offer)} === "both" || ${JSON.stringify(offer)} === "covered"
             ? '<button type="button" data-answer="reject">Reject</button>' : "") +
@@ -205,6 +219,10 @@ const consentGate = (offer: Consent) => `
         gate.style.opacity = "0.5";
         setTimeout(() => gate.remove(), 600);
       });
+      gate.addEventListener("submit", (e) => {
+        e.preventDefault();
+        fetch("/consent", { method: "POST", body: new URLSearchParams(new FormData(e.target)) });
+      });
       document.body.appendChild(gate);
       // The shell first, its buttons 300 ms later, as some consent managers mount.
       if (${JSON.stringify(offer)} === "lateButtons") setTimeout(() => {
@@ -218,7 +236,7 @@ const consentGate = (offer: Consent) => `
  *  waiting on the button, as gallerysonder's does. With `reload`, answering it
  *  reloads the page (once per tab), as some consent managers do, so the click
  *  that follows meets a fresh form with no fills and no marker (#1736 review). */
-const lateGatePage = (gateAfterMs: number, reload: boolean) => `<!doctype html>
+const lateGatePage = (gateAfterMs: number, reload: boolean, forgets: boolean) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Contact</title></head>
 <body>
   <form id="contact" method="POST">
@@ -245,7 +263,7 @@ const lateGatePage = (gateAfterMs: number, reload: boolean) => `<!doctype html>
       gate.innerHTML = '<p>We use cookies.</p><button type="button">Accept</button><button type="button">Reject</button>';
       gate.addEventListener("click", (e) => {
         if (e.target.tagName !== "BUTTON") return;
-        sessionStorage.setItem("answered", "1");
+        if (!${forgets}) sessionStorage.setItem("answered", "1");
         if (${reload ? "true" : "false"}) location.reload();
         else gate.remove();
       });
@@ -357,7 +375,15 @@ type Fixture = {
   /** A cookie-consent gate mounts over the page 300 ms after load (#1736). */
   consent?: Consent;
   /** Serve lateGatePage instead: its gate mounts after this many ms. */
-  lateGate?: { afterMs: number; reload: boolean };
+  lateGate?: { afterMs: number; reload: boolean; forgets?: boolean };
+  /** The action answers 308 to /act on this host, which gives the real answer (#1817). */
+  redirectPost?: "same" | "other";
+  /** The role="status" region is visible from the start (#1818). */
+  statusVisible?: boolean;
+  /** With clientError: the page uploads a file to /beacon after it (#1820). */
+  upload?: boolean;
+  /** The page posts a beacon as it loads (#1803). */
+  loadBeacon?: boolean;
   /** The form is removed 200 ms after load: on the first load of /contact
    *  only, or on every load (#1737). */
   vanish?: "once" | "always";
@@ -492,7 +518,13 @@ beforeAll(async () => {
         return;
       }
       if (fixture.lateGate) {
-        res.end(lateGatePage(fixture.lateGate.afterMs, fixture.lateGate.reload));
+        res.end(
+          lateGatePage(
+            fixture.lateGate.afterMs,
+            fixture.lateGate.reload,
+            fixture.lateGate.forgets ?? false,
+          ),
+        );
         return;
       }
       res.end(
@@ -513,6 +545,9 @@ beforeAll(async () => {
           autoSubmit: fixture.autoSubmit ?? false,
           clientError: fixture.clientError ?? false,
           offHost: fixture.offHost ?? false,
+          statusVisible: fixture.statusVisible ?? false,
+          upload: fixture.upload ?? false,
+          loadBeacon: fixture.loadBeacon ?? false,
         }),
       );
       return;
@@ -530,7 +565,22 @@ beforeAll(async () => {
       });
       return;
     }
-    if (req.method === "POST" && req.url === "/contact") {
+    if (req.method === "POST" && req.url === "/consent") {
+      req.resume();
+      setTimeout(() => {
+        res.writeHead(204);
+        res.end();
+      }, 600);
+      return;
+    }
+    if (req.method === "POST" && req.url === "/contact" && fixture.redirectPost) {
+      req.resume();
+      const to = fixture.redirectPost === "same" ? base : base.replace("127.0.0.1", "localhost");
+      res.writeHead(308, { location: `${to}act` });
+      res.end();
+      return;
+    }
+    if (req.method === "POST" && (req.url === "/contact" || req.url === "/act")) {
       let raw = "";
       req.on("data", (c) => (raw += c));
       req.on("end", () => {
@@ -865,6 +915,62 @@ describe("form-e2e live runner — a pass needs the marker POST to have answered
       /^the status region showed, but no POST was sent — /,
     );
   }, 20_000);
+
+  it("judges the answer a 308 leads to, not the 308 (#1817)", async () => {
+    const good = await submit({ health: DECLARED, banner: true, redirectPost: "same" });
+    expect(good).toMatchObject({ success: true });
+    const bad = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        statusOnError: true,
+        redirectPost: "same",
+        postStatus: 500,
+      },
+      FAST_FAIL,
+    );
+    expect(bad).toMatchObject({ success: false });
+    expect((bad as { detail?: string }).detail).toContain("POST 500");
+  }, 90_000);
+
+  it("names the host a 308 sent the POST to (#1817)", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, statusFirst: true, redirectPost: "other" },
+      FAST_FAIL,
+    );
+    expect((out as { detail?: string }).detail).toMatch(/the marked POST went to localhost:/);
+  }, 90_000);
+
+  it("does not say the answer came late when the status region was always showing (#1818)", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, statusVisible: true, postStatus: 500, postDelayMs: 600 },
+      FAST_FAIL,
+    );
+    expect((out as { detail?: string }).detail).toContain("POST 500");
+    expect((out as { detail?: string }).detail).not.toContain("answered after the status showed");
+  }, 90_000);
+
+  it("a native multipart form with a file field passes (#1819)", async () => {
+    const out = await submit({ health: DECLARED, banner: true, native: true, encoding: "file" });
+    expect(out).toMatchObject({ formPresent: true, success: true });
+    expect(posts).toHaveLength(1);
+  }, 90_000);
+
+  it("no banner and a POST that never answers: says it was sent (#1819)", async () => {
+    const out = await submit({ health: DECLARED, banner: false, postDelayMs: 10_000 }, FAST_FAIL);
+    expect((out as { detail?: string }).detail).toContain(
+      "no success banner after submit — the POST was sent but got no answer",
+    );
+  }, 90_000);
+
+  it("a file upload beside a form with no file field is not the action (#1820)", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, clientError: true, upload: true },
+      FAST_FAIL,
+    );
+    expect(out).toMatchObject({ success: false });
+    expect((out as { detail?: string }).detail).toContain("no POST was sent");
+  }, 90_000);
 
   it("a marked POST to another host fails, and the detail names that host", async () => {
     const out = await submit(
@@ -1268,13 +1374,52 @@ describe("form-e2e live runner — a cookie-consent gate over the form (#1736)",
   }, 90_000);
 
   it("a late gate that reloads the page on its answer never lets an unmarked form through", async () => {
-    await submit(
+    const out = await submit(
       { health: DECLARED, banner: true, lateGate: { afterMs: 1500, reload: true } },
       { ...FAST, submitTimeoutMs: 8000 },
     );
+    // The reload emptied the form; it was filled again before the click (#1800).
+    expect(out).toMatchObject({ success: true, consentAnswered: "Reject" });
+    expect(out).not.toHaveProperty("refilled");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ email: "monitor+e2e@reddoorla.com" });
     // Whatever the click sent after the reload, it carried the marker.
     for (const p of posts) expect(p.testMode).toBe("true");
     expect(posts.length).toBeGreaterThan(0);
+  }, 90_000);
+
+  it("a gate that reloads and forgets its answer is named, not reported as answered (#1800)", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, lateGate: { afterMs: 300, reload: true, forgets: true } },
+      FAST_FAIL,
+    );
+    expect(out).toMatchObject({ success: false, consentUnanswered: true });
+    expect((out as { detail?: string }).detail).toContain("came back after it was answered");
+    expect(posts).toHaveLength(0);
+  }, 90_000);
+
+  it("does not take the consent form's own POST for the action's (#1800)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        statusFirst: true,
+        consent: "form",
+        postStatus: 500,
+        postDelayMs: 1500,
+      },
+      FAST_FAIL,
+    );
+    expect(out).toMatchObject({ success: false, consentAnswered: "Reject" });
+    expect((out as { detail?: string }).detail).toContain("POST 500");
+  }, 90_000);
+
+  it("marks a form the site submits with form.submit(), which fires no event (#1800)", async () => {
+    await submit(
+      { health: DECLARED, banner: true, autoSubmit: true, native: true },
+      { ...FAST_FAIL, fillTimeoutMs: 300 },
+    );
+    expect(String(posts[0]?.unparsed)).toContain("testMode=true");
   }, 90_000);
 
   it("a gate whose buttons arrive after its shell is still answered", async () => {
@@ -1351,8 +1496,18 @@ describe("form-e2e live runner — a refusal to click is retried once on a fresh
     expect(posts).toHaveLength(1);
     expect(contactLoads).toBe(1);
     expect((out as { detail?: string }).detail).toContain(
-      "the page made a same-site POST, so no retry",
+      "the page may already have sent the form, so no retry",
     );
+  }, 90_000);
+
+  it("still retries when the page's only POST was an analytics beacon (#1803)", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, vanish: "once", loadBeacon: true },
+      NO_FIELD,
+    );
+    expect(out).toMatchObject({ formPresent: true, success: true });
+    expect(out).toHaveProperty("retried");
+    expect(posts).toHaveLength(1);
   }, 90_000);
 
   it("names the checks that threw, which a refusal used to swallow", async () => {

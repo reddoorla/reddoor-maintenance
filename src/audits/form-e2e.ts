@@ -947,6 +947,13 @@ export const SYNTHESIZE_REQUIRED_EXPR = `
  *  never reached), so the probe waits past this before submitting. */
 const FILL_SETTLE_MS = 1200;
 const PAGE_TIMEOUT_MS = 30_000;
+/** The cap on the dry run of the submit click. gallerysonder's gate mounts at 3 s. */
+const TRIAL_CLICK_MS = 10_000;
+/** The cap on filling a field the hydrated page does not have. Four such fields at
+ *  Playwright's 30 s, twice on a retry, cost about four minutes (#1803). */
+const ABSENT_FIELD_MS = 5_000;
+/** How much later than the status region an answer must land to be called later. */
+const STATUS_ORDER_SLACK_MS = 100;
 const HEALTH_TIMEOUT_MS = 10_000;
 
 /** An error's first line, for a detail that has to stay one line. */
@@ -974,7 +981,19 @@ export type ConsentGates = {
   /** A gate was seen that no button could answer (yet). Reported only while
    *  `answered` is unset, so a gate whose buttons arrived late is not blamed. */
   unanswerable: boolean;
+  /** An answer was pressed, set before the press: its own POST may start first. */
+  pressed?: true;
+  /** The gate reloaded the page on its answer and came back, more than once. */
+  returned?: true;
 };
+
+/** How many documents of one page a gate is answered in. A gate that reloads the
+ *  page and forgets the answer would otherwise be answered forever. */
+const MAX_CONSENT_ANSWERS = 2;
+
+/** The probe could not get past the gate, or could not keep it away. */
+const consentBlocked = (c: Pick<ConsentGates, "answered" | "unanswerable" | "returned">) =>
+  c.returned === true || (c.unanswerable && c.answered === undefined);
 
 /**
  * Answer a cookie-consent gate whenever one covers the page (#1736).
@@ -1005,13 +1024,25 @@ export async function answerConsentGates(
   const seen: ConsentGates = {
     unanswerable: false,
   };
+  // Per document and not per page: a gate that reloads the page on its answer and
+  // forgets it shows again, and has to be answered again (#1800).
+  let answeredHere = false;
+  let answers = 0;
+  page.on("domcontentloaded", () => {
+    answeredHere = false;
+    clickRefused = false;
+  });
   await page.addLocatorHandler(
     gate,
     async (dialog) => {
       // Answered once already: this is the same gate on its way out. Svelte keeps an
       // outroing element in the DOM, inert, for its fade, so it still matches, and
       // a second click on it lands on the page beneath (gallerysonder, 2026-10-27).
-      if (seen.answered !== undefined) return;
+      if (answeredHere) return;
+      if (answers >= MAX_CONSENT_ANSWERS) {
+        seen.returned = true;
+        return;
+      }
       // A button that refused its click once is not tried again: each try costs
       // CONSENT_CLICK_MS, and Playwright calls the handler on every retry of the
       // action. A gate seen with no button yet is looked at again (late buttons).
@@ -1030,15 +1061,19 @@ export async function answerConsentGates(
           return;
         }
         const label = ((await button.textContent().catch(() => null)) ?? "").trim().slice(0, 40);
+        seen.pressed = true;
+        answeredHere = true;
         const clicked = await button
           .click({ timeout: CONSENT_CLICK_MS })
           .then(() => true)
           .catch(() => false);
         if (!clicked) {
+          answeredHere = false;
           clickRefused = true;
           seen.unanswerable = true;
           return;
         }
+        answers++;
         seen.answered = label;
       } catch {
         seen.unanswerable = true;
@@ -1071,15 +1106,24 @@ export function markerGuardExpr(tokenValue: string): string {
         }
         el.value = value;
       };
+      const mark = (form) => {
+        add(form, "testMode", "true");
+        add(form, "cf-turnstile-response", ${JSON.stringify(tokenValue)});
+      };
       window.addEventListener(
         "submit",
         (e) => {
-          if (!(e.target instanceof HTMLFormElement)) return;
-          add(e.target, "testMode", "true");
-          add(e.target, "cf-turnstile-response", ${JSON.stringify(tokenValue)});
+          if (e.target instanceof HTMLFormElement) mark(e.target);
         },
         true,
       );
+      // form.submit() fires no submit event, so a site script calling it would send
+      // an unmarked form (#1800).
+      const submit = HTMLFormElement.prototype.submit;
+      HTMLFormElement.prototype.submit = function () {
+        mark(this);
+        return submit.call(this);
+      };
     })();
   `;
 }
@@ -1089,7 +1133,7 @@ export function markerGuardExpr(tokenValue: string): string {
  *  which a plain cut at 120 characters dropped (#1736). */
 export function probeErrorDetail(
   err: unknown,
-  consent?: Pick<ConsentGates, "answered" | "unanswerable">,
+  consent?: Pick<ConsentGates, "answered" | "unanswerable" | "returned">,
 ): string {
   const text = String(err);
   const head = (text.split("\n")[0] ?? "").slice(0, 120);
@@ -1100,8 +1144,10 @@ export function probeErrorDetail(
   return (
     head +
     (blocker ? ` — ${blocker}` : "") +
-    (consent?.unanswerable && consent.answered === undefined
-      ? " — a cookie-consent dialog covered the page and the probe could not answer it"
+    (consent !== undefined && consentBlocked(consent)
+      ? consent.returned
+        ? " — a cookie-consent dialog came back after it was answered"
+        : " — a cookie-consent dialog covered the page and the probe could not answer it"
       : "")
   );
 }
@@ -1358,11 +1404,65 @@ function declaredPaths(v: unknown): { paths?: string[] } {
  *  to answer first (#1610 review). Multipart, URL-encoded and JSON bodies all spell the
  *  field name. A body Playwright cannot read stays a candidate rather than be missed
  *  when it is multipart (a file upload, or one past Chromium's inline limit); a POST with no body at all is not one (#1668 review:
- *  a bodyless keepalive passed a form that sent nothing). */
-export function carriesProbeMarker(postData: string | null, contentType?: string): boolean {
+ *  a bodyless keepalive passed a form that sent nothing). `takesFiles: false` = the
+ *  form has no file field, so its own body is readable and an unreadable one is some
+ *  other upload (#1820). */
+export function carriesProbeMarker(
+  postData: string | null,
+  contentType?: string,
+  takesFiles = true,
+): boolean {
   return postData === null
-    ? /multipart\/form-data/i.test(contentType ?? "")
+    ? takesFiles && /multipart\/form-data/i.test(contentType ?? "")
     : postData.includes("testMode");
+}
+
+/** True when a body sends `testMode` as a field: URL-encoded, multipart or JSON (a
+ *  JSON string inside JSON included). Stricter than {@link carriesProbeMarker}, for
+ *  a request to another host: a session recorder's page snapshot holds the marker
+ *  input's name without sending the form (#1820). */
+export function sendsMarkerField(postData: string | null): boolean {
+  return (
+    postData !== null &&
+    /(?:^|&)testMode=|form-data; name="testMode"|\\*"testMode\\*"\s*:/.test(postData)
+  );
+}
+
+/** The mailbox name in the address the probe types, which every body encoding
+ *  leaves readable. */
+const PROBE_MAILBOX = "monitor";
+
+/** True when a readable body has no trace of the address the probe typed, so it is
+ *  not the contact form's: a cookie-consent form, say, which the marker guard marks
+ *  like any other (#1800). */
+export function lacksProbeEmail(postData: string | null): boolean {
+  return postData !== null && !postData.includes(PROBE_MAILBOX);
+}
+
+/**
+ * Whether a request the page made before the probe clicked may have sent the form,
+ * so that a retry could send it twice (#1737). A same-site analytics beacon has not
+ * (#1803), and a self-submit by GET or to another host may have. PURE.
+ */
+export function maySendForm(
+  req: { method: string; url: string; body: string | null; contentType?: string | undefined },
+  baseUrl: string,
+  formPath: string | undefined,
+): boolean {
+  let url: URL;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return false;
+  }
+  if (url.searchParams.has("testMode")) return true;
+  if (req.method !== "POST") return false;
+  if (!isSameSitePost(req.url, baseUrl)) return sendsMarkerField(req.body);
+  return (
+    url.pathname === formPath ||
+    carriesProbeMarker(req.body, req.contentType) ||
+    (req.body?.includes(PROBE_MAILBOX) ?? false)
+  );
 }
 
 /** The failure a SvelteKit form action reports inside an HTTP 200: an enhanced
@@ -1631,9 +1731,7 @@ export async function defaultFormRunner(
       // later: a dialog that merely mentions cookies must not mark a pass.
       const consentNote = (failed: boolean) => ({
         ...(consent.answered !== undefined ? { consentAnswered: consent.answered } : {}),
-        ...(failed && consent.unanswerable && consent.answered === undefined
-          ? { consentUnanswered: true as const }
-          : {}),
+        ...(failed && consentBlocked(consent) ? { consentUnanswered: true as const } : {}),
       });
       const browser = await launchBrowser(chromium);
       try {
@@ -1670,12 +1768,25 @@ export async function defaultFormRunner(
           // between reddoor's failing probe and its passing ones.
           let hydrationMismatch = false;
           let firstPageError: string | undefined;
-          // Any same-site POST this page made, the probe's own included: a refusal
-          // after one may have sent something, so it is never retried (#1737 review).
-          let postedSameSite = false;
+          // A request this page made that may have sent the form: a refusal after
+          // one is never retried (#1737 review).
+          let formMaySent = false;
+          let formPath: string | undefined;
+          let documents = 0;
+          page.on("domcontentloaded", () => {
+            documents++;
+          });
           page.on("request", (req) => {
-            if (req.method() === "POST" && isSameSitePost(req.url(), baseUrl))
-              postedSameSite = true;
+            formMaySent ||= maySendForm(
+              {
+                method: req.method(),
+                url: req.url(),
+                body: req.postData(),
+                contentType: req.headers()["content-type"],
+              },
+              baseUrl,
+              formPath,
+            );
           });
           // The site's REAL Turnstile widget renders here — the probe never swaps
           // the sitekey (see the note on TurnstileObservation), so this is the one
@@ -1804,6 +1915,8 @@ export async function defaultFormRunner(
             return { formPresent: false, formsHealth };
           }
 
+          formPath = new URL(found).pathname;
+
           // Sampled on the route findFormPath SETTLED on, so a `.cf-turnstile` seen
           // on `/contact` is never attributed to a `/` probe or vice versa. The
           // container is server-rendered by the starter's TurnstileWidget (its
@@ -1876,13 +1989,19 @@ export async function defaultFormRunner(
           // exactly what to expect. The whole sequence is re-runnable on purpose.
           // The name as written wins, and any other case only when there is none
           // (#2000): an `EMAIL` newsletter box above the form must not take the fill.
-          const field = async (name: string) =>
-            (await page
-              .locator(`[name="${name}"]`)
-              .count()
-              .catch(() => 1)) > 0
-              ? `[name="${name}"]`
-              : `[name="${name}" i]`;
+          const field = async (name: string, value: string) => {
+            const has = async (selector: string) =>
+              (await page
+                .locator(selector)
+                .count()
+                .catch(() => 1)) > 0;
+            const exact = `[name="${name}"]`;
+            if (await has(exact)) return { selector: exact, value };
+            const anyCase = `[name="${name}" i]`;
+            return (await has(anyCase))
+              ? { selector: anyCase, value }
+              : { selector: exact, value, timeout: ABSENT_FIELD_MS };
+          };
           // A route is checked for a move off the site when it loads. A script or
           // meta refresh can still move it later, and what follows would then act
           // on another host's form (#2001). Asked before the fills and again
@@ -1899,14 +2018,18 @@ export async function defaultFormRunner(
                   turnstile: turnstileSeen(),
                   formsHealth,
                 };
-          const filled: { selector: string; value: string }[] = [];
+          const filled: { selector: string; value: string; timeout?: number }[] = [];
           const fillAll = async () => {
             for (const f of fills) {
               const landed = await page
                 .fill(
                   f.selector,
                   f.value,
-                  fillTimeoutMs === undefined ? {} : { timeout: fillTimeoutMs },
+                  fillTimeoutMs !== undefined
+                    ? { timeout: fillTimeoutMs }
+                    : f.timeout !== undefined
+                      ? { timeout: f.timeout }
+                      : {},
                 )
                 .then(() => true)
                 .catch(() => false);
@@ -1932,10 +2055,10 @@ export async function defaultFormRunner(
           const leftBeforeFill = leftSite();
           if (leftBeforeFill) return leftBeforeFill;
           const fills = [
-            { selector: await field("name"), value: "Reddoor Monitor" },
-            { selector: await field("email"), value: "monitor+e2e@reddoorla.com" },
-            { selector: await field("phone"), value: "5555550123" },
-            { selector: await field("message"), value: SYNTHETIC_TEXT },
+            await field("name", "Reddoor Monitor"),
+            await field("email", "monitor+e2e@reddoorla.com"),
+            await field("phone", "5555550123"),
+            await field("message", SYNTHETIC_TEXT),
           ];
           const fillStartedAt = Date.now();
           await fillAll();
@@ -1944,6 +2067,20 @@ export async function defaultFormRunner(
           // Beat the bot-timing screen, then submit and wait for the success banner
           // (role="status") the starter renders on a successful action.
           await page.waitForTimeout(settleMs);
+
+          // A dry run of the submit click: everything the click waits for, a consent
+          // gate answered included, and no click. A gate that reloads the page on its
+          // answer does it here, so the fresh form is filled below and not sent empty
+          // (#1800). Its failure is the real click's to report.
+          const submitButton = page.locator('button[type="submit"], input[type="submit"]').first();
+          const documentsBefore = documents;
+          if ((await submitButton.count().catch(() => 0)) > 0)
+            await submitButton
+              .click({ trial: true, timeout: Math.min(TRIAL_CLICK_MS, submitTimeoutMs) })
+              .catch(() => {});
+          const reloaded = documents > documentsBefore;
+          if (reloaded && hydrationTimeoutMs > 0)
+            await waitForHydration(page, { timeoutMs: hydrationTimeoutMs });
 
           // Verify the fills survived the settle, and refill once if not. A client
           // re-render during the settle discards everything fillAll did — seen live
@@ -1988,10 +2125,23 @@ export async function defaultFormRunner(
               ? []
               : ((await page.evaluate(SYNTHESIZE_REQUIRED_EXPR).catch(() => [])) as string[]);
           for (const name of resynthesized) if (!synthesized.includes(name)) synthesized.push(name);
-          const refilled = wipedCount > 0;
+          // A reload is not a re-render: the consent note says why the page was new.
+          const refilled = wipedCount > 0 && !reloaded;
           const hydrationUnconfirmed = refilled && hydration !== "marker";
-          if (wipedCount > 0) await fillAll();
-          else if (resynthesized.length > 0) await page.evaluate(injectExpr);
+          if (wipedCount > 0) {
+            await fillAll();
+            // A new document starts the site's bot-timing clock again.
+            if (reloaded) await page.waitForTimeout(settleMs);
+          } else if (resynthesized.length > 0) await page.evaluate(injectExpr);
+          // Read here, not at the click, so nothing comes between the marker check and
+          // the click. A region already showing says nothing about the order (#1818).
+          const statusRegion = page.locator('[role="status"]').first();
+          const statusWasVisible = await statusRegion.isVisible().catch(() => false);
+          const takesFiles =
+            (await page
+              .locator('form input[type="file"]')
+              .count()
+              .catch(() => 1)) > 0;
           // The last thing before the click: the marker must be on the form. A page
           // that re-renders on a change event drops the hidden input this probe
           // added, and an unmarked submission is a real lead to the client. Refuse
@@ -2024,11 +2174,11 @@ export async function defaultFormRunner(
               ...(wipeCheckError ? [`wipe check threw: ${wipeCheckError}`] : []),
               ...(markerCheckError ? [`marker check threw: ${markerCheckError}`] : []),
               ...(firstPageError ? [`first page error: ${firstPageError}`] : []),
-              ...(postedSameSite && attempt === 1
-                ? ["the page made a same-site POST, so no retry"]
+              ...(formMaySent && attempt === 1
+                ? ["the page may already have sent the form, so no retry"]
                 : []),
             ].join("; ");
-            if (attempt === 1 && !postedSameSite) {
+            if (attempt === 1 && !formMaySent) {
               firstRefusal = evidence;
               await ctx.close().catch(() => {});
               continue;
@@ -2064,6 +2214,9 @@ export async function defaultFormRunner(
           // audit treats absent timing as "no claim to make".
           let startedAt = 0;
           let postElapsedMs: number | undefined;
+          // The consent dialog's own form is marked like any other, so its POST is told
+          // apart by what it lacks: the address the probe typed (#1800).
+          const emailFilled = filled.some((f) => f.value.includes(PROBE_MAILBOX));
           const isMarkerPost = (req: {
             method(): string;
             url(): string;
@@ -2072,7 +2225,8 @@ export async function defaultFormRunner(
           }) =>
             req.method() === "POST" &&
             isSameSitePost(req.url(), baseUrl) &&
-            carriesProbeMarker(req.postData(), req.headers()["content-type"]);
+            carriesProbeMarker(req.postData(), req.headers()["content-type"], takesFiles) &&
+            !(consent.pressed && emailFilled && lacksProbeEmail(req.postData()));
           // Sent, as against answered: "no POST was sent" and "it never answered"
           // are different failures (#1668).
           let markerPostSent = false;
@@ -2085,14 +2239,18 @@ export async function defaultFormRunner(
             else if (
               startedAt > 0 &&
               req.method() === "POST" &&
-              carriesProbeMarker(req.postData(), req.headers()["content-type"])
+              !isSameSitePost(req.url(), baseUrl) &&
+              sendsMarkerField(req.postData())
             )
               offHostPost ??= new URL(req.url()).host;
           });
           const postResponse = page
-            .waitForResponse((r) => isMarkerPost(r.request()), {
-              timeout: submitTimeoutMs,
-            })
+            .waitForResponse(
+              // A 307 or 308 sends the same POST on, marker and all, so the answer to
+              // judge is the one it leads to (#1817).
+              (r) => isMarkerPost(r.request()) && r.status() !== 307 && r.status() !== 308,
+              { timeout: submitTimeoutMs },
+            )
             .then((r) => {
               if (startedAt > 0) postElapsedMs = Date.now() - startedAt;
               return r;
@@ -2104,24 +2262,25 @@ export async function defaultFormRunner(
           // the site action plus its central ingest call — and not the page load,
           // the fills, or the deliberate FILL_SETTLE_MS pause.
           startedAt = Date.now();
-          await page
-            .locator('button[type="submit"], input[type="submit"]')
-            .first()
-            .click({ timeout: submitTimeoutMs });
-          const ok = await page
-            .locator('[role="status"]')
-            .first()
+          await submitButton.click({ timeout: submitTimeoutMs });
+          const ok = await statusRegion
             .waitFor({ state: "visible", timeout: submitTimeoutMs })
             .then(() => true)
             .catch(() => false);
           const elapsedMs = Date.now() - startedAt;
-          const postAfterStatus = ok && postElapsedMs === undefined;
           // The banner alone is not the verdict (#1610, #1668): a site can render
           // its error into the same `role="status"` region as its thanks, before or
           // without its POST. A pass is the marker POST answering below 400 (a
           // native form's 303 included), however long after the region showed, up
           // to the submit cap. The wait costs nothing when the POST has answered.
           const settledPost = ok ? await postResponse : null;
+          // Compared by their stamps, with slack for two browser messages that arrive
+          // out of order: a page that shows its error just after the answer (#1818).
+          const postAfterStatus =
+            ok &&
+            !statusWasVisible &&
+            postElapsedMs !== undefined &&
+            postElapsedMs > elapsedMs + STATUS_ORDER_SLACK_MS;
           // A SvelteKit action's failure arrives as a 200 whose JSON says so.
           const bodyFailure =
             settledPost !== null && settledPost.status() < 400
@@ -2213,8 +2372,10 @@ export async function defaultFormRunner(
               refilled,
               hydrationUnconfirmed,
               ...(bannerLied ? { bannerShown: true } : {}),
-              ...(actionResp === null && markerPostSent ? { postUnanswered: true } : {}),
-              ...(actionResp === null && !markerPostSent && offHostPost ? { offHostPost } : {}),
+              ...(actionResp === null && markerPostSent && !offHostPost
+                ? { postUnanswered: true }
+                : {}),
+              ...(actionResp === null && offHostPost ? { offHostPost } : {}),
               ...(bannerLied && postAfterStatus ? { postAfterStatus: true } : {}),
             }),
             turnstile: turnstileSeen(),

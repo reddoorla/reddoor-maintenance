@@ -12,6 +12,9 @@ import {
   isSameSitePost,
   actionFailureStatus,
   carriesProbeMarker,
+  lacksProbeEmail,
+  maySendForm,
+  sendsMarkerField,
   noBannerDetail,
   CONTACT_PATHS,
   BUDGET_WARN_RATIO,
@@ -1122,6 +1125,64 @@ describe("audits/form-e2e carriesProbeMarker", () => {
     expect(carriesProbeMarker("v=2&tid=G-XXXX&en=page_view")).toBe(false);
     expect(carriesProbeMarker('{"event":"submit_click"}')).toBe(false);
     expect(carriesProbeMarker("")).toBe(false);
+  });
+
+  it("does not take an unreadable multipart body for a form with no file field (#1820)", () => {
+    expect(carriesProbeMarker(null, "multipart/form-data; boundary=----b", false)).toBe(false);
+  });
+});
+
+describe("audits/form-e2e — which requests sent the form (#1820, #1803, #1800)", () => {
+  const MULTI = 'Content-Disposition: form-data; name="testMode"\r\n\r\ntrue';
+
+  it("sendsMarkerField reads the field in every encoding, and not a page snapshot", () => {
+    for (const sent of [
+      "testMode=true",
+      "name=x&testMode=true",
+      MULTI,
+      '{"testMode":"true"}',
+      '{"body":"{\\"testMode\\": \\"true\\"}"}',
+    ])
+      expect(sendsMarkerField(sent)).toBe(true);
+    for (const not of [
+      '<input type="hidden" name="testMode" value="true">',
+      '{"html":"<input name=\\"testMode\\" value=\\"true\\">"}',
+      '{"attributes":{"name":"testMode","value":"true"}}',
+      "",
+      null,
+    ])
+      expect(sendsMarkerField(not)).toBe(false);
+  });
+
+  const may = (method: string, url: string, body: string | null = null, contentType?: string) =>
+    maySendForm({ method, url, body, contentType }, "https://www.acme.com/", "/contact");
+
+  it("maySendForm: a beacon has not sent the form", () => {
+    expect(may("POST", "https://acme.com/_vercel/insights/view", '{"o":"/contact"}')).toBe(false);
+    expect(may("POST", "https://acme.com/beacon")).toBe(false);
+    expect(may("GET", "https://acme.com/contact")).toBe(false);
+    expect(may("POST", "https://www.google-analytics.com/g/collect", "en=page_view")).toBe(false);
+  });
+
+  it("maySendForm: a self-submit has, by POST, by GET, or to another host", () => {
+    expect(may("POST", "https://acme.com/api/lead", '{"email":"monitor+e2e@reddoorla.com"}')).toBe(
+      true,
+    );
+    expect(may("POST", "https://acme.com/api/lead", "email=monitor%2Be2e%40reddoorla.com")).toBe(
+      true,
+    );
+    expect(may("POST", "https://acme.com/contact", "AAEC")).toBe(true);
+    expect(may("POST", "https://acme.com/api/lead", null, "multipart/form-data; boundary=b")).toBe(
+      true,
+    );
+    expect(may("GET", "https://acme.com/thanks?name=x&testMode=true")).toBe(true);
+    expect(may("POST", "https://forms.example.com/x", MULTI)).toBe(true);
+  });
+
+  it("lacksProbeEmail tells a consent form's body from the contact form's", () => {
+    expect(lacksProbeEmail("cookies=no&testMode=true")).toBe(true);
+    expect(lacksProbeEmail("email=monitor%2Be2e%40reddoorla.com&testMode=true")).toBe(false);
+    expect(lacksProbeEmail(null)).toBe(false);
   });
 });
 
