@@ -168,7 +168,9 @@ export function buildFailureTail(stdout: string, stderr: string): string {
  * marker) is neither: the site may well have a suite, so it is a measurement
  * that broke, never "not applicable" (#1605).
  */
-async function smokeScriptState(sitePath: string): Promise<"no" | string | { build: boolean }> {
+async function smokeScriptState(
+  sitePath: string,
+): Promise<"no" | string | { build: boolean; suite: string }> {
   let raw: string;
   try {
     raw = await readFile(join(sitePath, "package.json"), "utf-8");
@@ -178,8 +180,9 @@ async function smokeScriptState(sitePath: string): Promise<"no" | string | { bui
   }
   try {
     const pkg = JSON.parse(raw) as { scripts?: Record<string, string> };
-    return typeof pkg.scripts?.["test:smoke"] === "string"
-      ? { build: typeof pkg.scripts.build === "string" }
+    const suite = pkg.scripts?.["test:smoke"];
+    return typeof suite === "string"
+      ? { build: typeof pkg.scripts?.build === "string", suite }
       : "no";
   } catch (err) {
     return `package.json unparseable — ${String(err)}`;
@@ -197,9 +200,11 @@ const PLAYWRIGHT_CONFIGS = ["ts", "js", "mts", "mjs", "cts", "cjs"].map(
  * REDDOOR_GATE_SERVER override) and takes the shared config's `webServer`,
  * which runs `npm run build && npm run preview`. A config with a `webServer`
  * of its own is not that: the smoke-suite template's serves `vite dev` on
- * REDDOOR_SMOKE_PORT whatever the gate server is, and builds nothing.
+ * REDDOOR_SMOKE_PORT whatever the gate server is, and builds nothing. Nor is a
+ * `test:smoke` that names a config of its own: which one it loads is not read here.
  */
-async function suiteBuildsSite(sitePath: string): Promise<boolean> {
+async function suiteBuildsSite(sitePath: string, suite: string): Promise<boolean> {
+  if (/\s(?:-c|--config)\b/.test(suite)) return false;
   const fromEnv = process.env.REDDOOR_GATE_SERVER;
   const gate =
     fromEnv === "preview" || fromEnv === "dev"
@@ -214,9 +219,15 @@ async function suiteBuildsSite(sitePath: string): Promise<boolean> {
   return false;
 }
 
-/** Playwright's own words when the suite's server never came up, so no test ran. */
-const SERVER_NEVER_STARTED =
-  /Process from config\.webServer (?:was not able to start|exited early)|Timed out waiting \d+ms from config\.webServer/;
+/** Playwright's own words when the suite's server command exited before any test ran. */
+const SERVER_EXITED = /Process from config\.webServer (?:was not able to start|exited early)/;
+
+/** The suite's server command is `build && preview`. Only vite's own build error says the
+ *  build half failed; a preview that crashes, or answers 500 until Playwright gives up, is
+ *  a site that built and cannot be served, which is the suite's verdict. */
+function serverBuildFailed(output: string): boolean {
+  return SERVER_EXITED.test(output) && output.includes("error during build:");
+}
 
 async function hasNodeModules(sitePath: string): Promise<boolean> {
   try {
@@ -348,7 +359,8 @@ export async function smokeAudit(ctx: AuditContext): Promise<AuditResult> {
   // fixtures flag) would race this one into one `.svelte-kit/output` (review).
   //
   // Not when the suite's own server makes that build (#1801).
-  const serverBuilds = script.build && !!process.env.CI && (await suiteBuildsSite(site.path));
+  const serverBuilds =
+    script.build && !!process.env.CI && (await suiteBuildsSite(site.path, script.suite));
   if (script.build && process.env.CI && !serverBuilds) {
     let build;
     try {
@@ -430,14 +442,14 @@ export async function smokeAudit(ctx: AuditContext): Promise<AuditResult> {
     };
   }
 
-  // The build moved into the suite's server, so a build that fails or wedges there is
-  // still no verdict on the suite, exactly as when the audit makes it.
-  if (serverBuilds && raw.code !== 0 && SERVER_NEVER_STARTED.test(spawnOutput(raw))) {
+  // The build moved into the suite's server, so a build that fails there is still no
+  // verdict on the suite, as when the audit makes it.
+  if (serverBuilds && raw.code !== 0 && serverBuildFailed(spawnOutput(raw))) {
     return {
       audit: "smoke",
       site: label,
       status: "fail",
-      summary: `${SMOKE_UNMEASURED_PREFIX} — the suite's server, which builds the site, never came up — ${buildFailureTail(raw.stdout, raw.stderr)}; prior stored value preserved`,
+      summary: `${SMOKE_UNMEASURED_PREFIX} — the build the suite's server makes failed — ${buildFailureTail(raw.stdout, raw.stderr)}; prior stored value preserved`,
     };
   }
 

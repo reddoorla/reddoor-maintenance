@@ -12,7 +12,6 @@ import {
   SMOKE_SPEC_TEMPLATE,
   PLAYWRIGHT_CONFIG_RELATIVE,
   PLAYWRIGHT_CONFIG_TEMPLATE,
-  PLAYWRIGHT_CONFIG_TEMPLATE_CJS,
   PLAYWRIGHT_CONFIG_PRE_R11,
 } from "./template.js";
 import { pathExists, readTextIfExists } from "../../util/fs.js";
@@ -40,7 +39,6 @@ export const SMOKE_SUITE_INSTALLED_PATHS = [
 ] as const;
 
 type PackageJson = {
-  type?: string;
   scripts?: Record<string, string>;
   devDependencies?: Record<string, string>;
   dependencies?: Record<string, string>;
@@ -211,17 +209,15 @@ export async function smokeSuite(
       //    write R1.1; already has REDDOOR_SMOKE_PORT → leave; exact pre-R1.1
       //    shared-base → safe-replace wholesale; anything else → flag for manual.
       const cfgPath = join(cwd, PLAYWRIGHT_CONFIG_RELATIVE);
-      const configTemplate =
-        planned.pkg.type === "module" ? PLAYWRIGHT_CONFIG_TEMPLATE : PLAYWRIGHT_CONFIG_TEMPLATE_CJS;
       const existingCfg = await readTextIfExists(cfgPath);
       if (existingCfg === null) {
-        await writeFile(cfgPath, configTemplate, "utf-8");
+        await writeFile(cfgPath, PLAYWRIGHT_CONFIG_TEMPLATE, "utf-8");
         written.push(PLAYWRIGHT_CONFIG_RELATIVE);
         before.set(PLAYWRIGHT_CONFIG_RELATIVE, null);
       } else if (existingCfg.includes("REDDOOR_SMOKE_PORT")) {
         // Already R1.1-aware; leave it.
       } else if (existingCfg.trim() === PLAYWRIGHT_CONFIG_PRE_R11.trim()) {
-        await writeFile(cfgPath, configTemplate, "utf-8");
+        await writeFile(cfgPath, PLAYWRIGHT_CONFIG_TEMPLATE, "utf-8");
         written.push(PLAYWRIGHT_CONFIG_RELATIVE);
         before.set(PLAYWRIGHT_CONFIG_RELATIVE, existingCfg);
       } else {

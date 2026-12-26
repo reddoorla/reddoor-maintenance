@@ -13,7 +13,6 @@ import {
   SMOKE_SPEC_TEMPLATE,
   PLAYWRIGHT_CONFIG_RELATIVE,
   PLAYWRIGHT_CONFIG_TEMPLATE,
-  PLAYWRIGHT_CONFIG_TEMPLATE_CJS,
   PLAYWRIGHT_CONFIG_PRE_R11,
 } from "../../src/recipes/smoke-suite/template.js";
 import { PRETTIER_FLAG_NOTE } from "../../src/recipes/_prettier.js";
@@ -121,20 +120,23 @@ describe("the emitted config's vite 8.4 lock bypass (#2312)", () => {
 
   // Loaded by the real Playwright, from the site's PARENT directory: the read used to
   // resolve against the shell's cwd and miss (#2329). Playwright's JSON report prints the
-  // config it loaded, `webServer.command` included. A site that is not `"type": "module"`
-  // gets its config loaded as CommonJS, where `import.meta` stops it loading at all.
-  function commandFor(type: "module" | "commonjs", config: string, vite: string | null): string {
+  // config it loaded, `webServer.command` included.
+  function commandFor(vite: string | null): string {
     const parent = mkdtempSync(join(tmpdir(), "reddoor-smoke-config-"));
     try {
       const site = join(parent, "site");
       const base = join(site, "node_modules/@reddoorla/maintenance/configs/playwright-a11y");
       mkdirSync(base, { recursive: true });
-      writeFileSync(join(site, "package.json"), JSON.stringify({ type }));
-      writeFileSync(join(base, "index.js"), "module.exports = { testDir: '.' };");
+      writeFileSync(join(site, "package.json"), JSON.stringify({ type: "module" }));
+      writeFileSync(join(base, "index.js"), "export default { testDir: '.' };");
       writeFileSync(
         join(site, "node_modules/@reddoorla/maintenance/package.json"),
+        // ESM only, like the real package's exports.
         JSON.stringify({
-          exports: { "./configs/playwright-a11y": "./configs/playwright-a11y/index.js" },
+          type: "module",
+          exports: {
+            "./configs/playwright-a11y": { import: "./configs/playwright-a11y/index.js" },
+          },
         }),
       );
       symlinkSync(
@@ -148,7 +150,7 @@ describe("the emitted config's vite 8.4 lock bypass (#2312)", () => {
           JSON.stringify({ version: vite }),
         );
       }
-      writeFileSync(join(site, "playwright.config.ts"), config);
+      writeFileSync(join(site, "playwright.config.ts"), PLAYWRIGHT_CONFIG_TEMPLATE);
       writeFileSync(
         join(site, "a.spec.ts"),
         'import { test } from "@playwright/test"; test("x", () => {});',
@@ -175,17 +177,10 @@ describe("the emitted config's vite 8.4 lock bypass (#2312)", () => {
   ])(
     "from the parent directory, with vite %s installed, runs %s",
     (vite, command) => {
-      expect(commandFor("module", PLAYWRIGHT_CONFIG_TEMPLATE, vite)).toBe(command);
+      expect(commandFor(vite)).toBe(command);
     },
     60_000,
   );
-
-  it("the CommonJS variant loads on a site that is not type: module, and reads the same", () => {
-    expect(commandFor("commonjs", PLAYWRIGHT_CONFIG_TEMPLATE_CJS, "8.4.0")).toBe(
-      `${PLAIN} --bypass-lock`,
-    );
-    expect(PLAYWRIGHT_CONFIG_TEMPLATE_CJS).not.toContain("import.meta");
-  }, 60_000);
 });
 
 describe("recipes/smoke-suite", () => {
@@ -430,18 +425,6 @@ describe("recipes/smoke-suite", () => {
 
     await smokeSuite({ path: cwd }, { spawn: fakeSpawn().fn });
     expect(await readFile(cfg, "utf-8")).toBe(PLAYWRIGHT_CONFIG_TEMPLATE);
-  });
-
-  it("writes the CommonJS config on a site whose package.json is not type: module", async () => {
-    const cwd = await copyFixtureToTmp(pristine);
-    const { type: _type, ...pkg } = (await readPkg(cwd)) as Record<string, unknown>;
-    await writeFile(join(cwd, "package.json"), JSON.stringify(pkg, null, 2));
-    commitSetup(cwd);
-
-    await smokeSuite({ path: cwd }, { spawn: fakeSpawn().fn });
-    expect(await readFile(join(cwd, PLAYWRIGHT_CONFIG_RELATIVE), "utf-8")).toBe(
-      PLAYWRIGHT_CONFIG_TEMPLATE_CJS,
-    );
   });
 
   it("flags an unusual existing config for manual patch, applies the rest", async () => {

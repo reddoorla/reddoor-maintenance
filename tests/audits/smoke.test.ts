@@ -519,11 +519,13 @@ describe("audits/smoke — the site's CI builds before its suite, so the fleet d
     async function run(o: {
       gateServer?: string;
       config?: string;
+      script?: string;
       suite?: { code: number; stdout: string; stderr: string };
     }) {
       const site = await siteWithBuild();
       const pkgPath = join(site.path, "package.json");
       const pkg = JSON.parse(await readFile(pkgPath, "utf-8"));
+      if (o.script) pkg.scripts["test:smoke"] = o.script;
       if (o.gateServer) pkg.reddoor = { gateServer: o.gateServer };
       await writeFile(pkgPath, JSON.stringify(pkg), "utf-8");
       if (o.config) await writeFile(join(site.path, "playwright.config.ts"), o.config, "utf-8");
@@ -562,19 +564,52 @@ describe("audits/smoke — the site's CI builds before its suite, so the fleet d
       expect((await run({ gateServer: "preview", config: "export default {};" })).builds).toBe(1);
     });
 
-    // Playwright 1.66.1's own words, for a server command that exits and one that hangs.
-    it.each([
-      "Error: Process from config.webServer was not able to start. Exit code: 1",
-      "Error: Timed out waiting 120000ms from config.webServer.",
-    ])("a server that never came up is NOT MEASURED: %s", async (stderr) => {
-      const suite = { code: 1, stdout: "", stderr };
+    // What Playwright 1.66.1 printed for each, its `[WebServer]` prefix on the server's stderr.
+    const EXITED = "Error: Process from config.webServer was not able to start. Exit code: 1";
+    it("a build that fails inside the server is NOT MEASURED, and names the error", async () => {
+      const suite = {
+        code: 1,
+        stdout: `${EXITED}\n`,
+        stderr: "[WebServer] error during build:\n[WebServer] Could not resolve ./gone.js\n",
+      };
       const preview = await run({ gateServer: "preview", config: SHARED, suite });
       expect(preview.result.summary).toContain(SMOKE_UNMEASURED_PREFIX);
+      expect(preview.result.summary).toContain("Could not resolve ./gone.js");
       expect(preview.result.details).toBeUndefined();
       // Where the audit made the build, the server's failure is the suite's, as before.
       const dev = await run({ config: SHARED, suite });
       expect(dev.result.details).toMatchObject({ ok: "fail" });
     });
+
+    // The site built and cannot be served: its visitors would meet the same.
+    it.each([
+      ["crashes", EXITED],
+      [
+        "answers 500 until time runs out",
+        "Error: Timed out waiting 300000ms from config.webServer.",
+      ],
+    ])("a preview that %s after a good build is a fail", async (_how, stdout) => {
+      const suite = { code: 1, stdout, stderr: "[WebServer] Error: boom\n" };
+      const { result } = await run({ gateServer: "preview", config: SHARED, suite });
+      expect(result.details).toMatchObject({ ok: "fail" });
+    });
+
+    it("a test that failed after an error during build: line is a fail", async () => {
+      const suite = {
+        code: 1,
+        stdout: "  1 failed\n",
+        stderr: "[WebServer] error during build:\n",
+      };
+      const { result } = await run({ gateServer: "preview", config: SHARED, suite });
+      expect(result.details).toMatchObject({ ok: "fail" });
+    });
+
+    it.each(["playwright test -c smoke.config.ts", "playwright test --config=smoke.config.ts"])(
+      "still builds when the suite names a config of its own: %s",
+      async (script) => {
+        expect((await run({ gateServer: "preview", config: SHARED, script })).builds).toBe(1);
+      },
+    );
 
     it("a failing test on such a site is still a fail", async () => {
       const suite = { code: 1, stdout: "  1 failed\n", stderr: "" };

@@ -190,14 +190,6 @@ export default defineConfig({
 });
 `;
 
-/** {@link PLAYWRIGHT_CONFIG_TEMPLATE} for a site whose package.json is not
- *  `"type": "module"`. Playwright loads that site's config as CommonJS, where
- *  `import.meta` is a syntax error that stops the config loading at all. */
-export const PLAYWRIGHT_CONFIG_TEMPLATE_CJS = PLAYWRIGHT_CONFIG_TEMPLATE.replace(
-  'new URL("node_modules/vite/package.json", import.meta.url)',
-  "`${__dirname}/node_modules/vite/package.json`",
-);
-
 /** The pre-R1.1 shared-base config (no port block). Used ONLY to recognize a
  *  site that adopted the shared base before R1.1, so it can be safely replaced
  *  wholesale with PLAYWRIGHT_CONFIG_TEMPLATE. Any other existing config is left

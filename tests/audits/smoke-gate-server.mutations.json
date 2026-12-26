@@ -57,8 +57,8 @@
     "edits": [
       {
         "file": "src/audits/smoke.ts",
-        "find": "if (serverBuilds && raw.code !== 0 && SERVER_NEVER_STARTED",
-        "replace": "if (false && SERVER_NEVER_STARTED"
+        "find": "if (serverBuilds && raw.code !== 0 && serverBuildFailed(spawnOutput(raw))) {",
+        "replace": "if (false as boolean) {"
       }
     ],
     "test": "tests/audits/smoke.test.ts",
@@ -70,8 +70,8 @@
     "edits": [
       {
         "file": "src/audits/smoke.ts",
-        "find": "if (serverBuilds && raw.code !== 0 && SERVER",
-        "replace": "if (raw.code !== 0 && SERVER"
+        "find": "if (serverBuilds && raw.code !== 0 && serverBuildFailed(spawnOutput(raw))) {",
+        "replace": "if (raw.code !== 0 && serverBuildFailed(spawnOutput(raw))) {"
       }
     ],
     "test": "tests/audits/smoke.test.ts",
@@ -83,7 +83,7 @@
     "edits": [
       {
         "file": "src/audits/smoke.ts",
-        "find": "if (serverBuilds && raw.code !== 0 && SERVER_NEVER_STARTED.test(spawnOutput(raw))) {",
+        "find": "if (serverBuilds && raw.code !== 0 && serverBuildFailed(spawnOutput(raw))) {",
         "replace": "if (serverBuilds && raw.code !== 0) {"
       }
     ],
@@ -104,25 +104,38 @@
     "expect": "red"
   },
   {
-    "id": "9-esm-on-cjs",
-    "why": "A CommonJS site gets the import.meta config, which does not load",
-    "edits": [
-      {
-        "file": "src/recipes/smoke-suite/index.ts",
-        "find": "planned.pkg.type === \"module\" ? PLAYWRIGHT_CONFIG_TEMPLATE : PLAYWRIGHT_CONFIG_TEMPLATE_CJS",
-        "replace": "PLAYWRIGHT_CONFIG_TEMPLATE"
-      }
-    ],
-    "test": "tests/recipes/smoke-suite.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "10-timeout-words",
-    "why": "Only a server that exits is recognised, not one that hangs",
+    "id": "11-any-dead-server",
+    "why": "A preview that crashes after a good build is not measured",
     "edits": [
       {
         "file": "src/audits/smoke.ts",
-        "find": "|Timed out waiting \\d+ms from config\\.webServer",
+        "find": "SERVER_EXITED.test(output) && output.includes(\"error during build:\")",
+        "replace": "SERVER_EXITED.test(output)"
+      }
+    ],
+    "test": "tests/audits/smoke.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "12-any-build-error",
+    "why": "A failed test beside a build error line is not measured",
+    "edits": [
+      {
+        "file": "src/audits/smoke.ts",
+        "find": "SERVER_EXITED.test(output) && output.includes",
+        "replace": "output.includes"
+      }
+    ],
+    "test": "tests/audits/smoke.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "13-own-config-flag",
+    "why": "A suite that names its own config is taken for the shared one",
+    "edits": [
+      {
+        "file": "src/audits/smoke.ts",
+        "find": "  if (/\\s(?:-c|--config)\\b/.test(suite)) return false;\n",
         "replace": ""
       }
     ],
