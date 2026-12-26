@@ -616,6 +616,71 @@ describe("the runs that are not a full night", () => {
   });
 });
 
+/** #1769 item 3: a conductor that died before its summary still printed its plan line. */
+describe("a conductor that died before its summary", () => {
+  const withoutSummary = (log: string) =>
+    log.replace(/\n[^\n]*NIGHTLY_CONDUCTOR_SUMMARY[^\n]*$/, "");
+  const withPlan = (log: string, total: number) =>
+    withoutSummary(log).replace(
+      `${ts}NIGHTLY `,
+      `${ts}NIGHTLY_CONDUCTOR_PLAN total=${total}\n${ts}NIGHTLY `,
+    );
+
+  it("a full plan with no summary is a full night, and its steps are written", async () => {
+    const out = await write(NIGHT_RUN, withPlan(FULL_LOG, 8));
+    expect(out).toEqual({ action: "wrote", night: "2026-10-25" });
+    const c = await only();
+    expect(c.steps["fleet-db-backup.yml"]).toEqual({
+      outcome: "completed",
+      runId: 101,
+      conclusion: "success",
+    });
+    expect(Object.keys(c.steps)).toHaveLength(PLANNED.length);
+  });
+
+  it("a step dispatched with no later line reads as running, and a step never named is null", async () => {
+    const cut = withPlan(FULL_LOG, 8)
+      .replace("NIGHTLY fleet-smoke.yml run=106 conclusion=failure minutes=30\n", "")
+      .replace("NIGHTLY daily-reports.yml dispatched run=108 at=2026-10-26T08:00:00Z\n", "")
+      .replace("NIGHTLY daily-reports.yml run=108 conclusion=success minutes=4", "");
+    await write(NIGHT_RUN, cut);
+    const c = await only();
+    expect(c.steps["fleet-smoke.yml"]).toEqual({
+      outcome: "running",
+      runId: 106,
+      conclusion: null,
+    });
+    expect(c.steps["daily-reports.yml"]).toBeNull();
+  });
+
+  it("a plan line with no nightly line after it still writes the night, its steps not run", async () => {
+    const plan = `${ts}##[group]Run node scripts/nightly-conductor.mjs --ref main\n${ts}NIGHTLY_CONDUCTOR_PLAN total=8`;
+    expect(await write(NIGHT_RUN, plan)).toEqual({ action: "wrote", night: "2026-10-25" });
+    const c = await only();
+    expect(Object.keys(c.steps)).toHaveLength(PLANNED.length);
+    expect(Object.values(c.steps).every((s) => s === null)).toBe(true);
+  });
+
+  it("a plan for fewer nightlies with no summary is an --only run, and merges", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9003,
+        createdAt: "2026-10-26T16:51:00Z",
+        startedAt: "2026-10-26T16:51:05Z",
+      },
+      withPlan(ONLY_SMOKE_LOG, 1),
+    );
+    expect(out).toEqual({ action: "merged", night: "2026-10-25" });
+    expect((await only()).steps["fleet-smoke.yml"]).toEqual({
+      outcome: "completed",
+      runId: 201,
+      conclusion: "success",
+    });
+  });
+});
+
 describe("the next night", () => {
   const NEXT = {
     ...NIGHT_RUN,

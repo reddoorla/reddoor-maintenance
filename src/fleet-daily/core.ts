@@ -16,6 +16,9 @@ export type ConductorSummary = {
 
 export type ConductorLog = {
   summary: ConductorSummary | null;
+  /** The nightlies the conductor planned, from its plan line printed before the first
+   *  dispatch: the only count a conductor that died before its summary left. */
+  plan: number | null;
   steps: Record<string, StepResult>;
 };
 
@@ -31,7 +34,13 @@ const SUMMARY =
 export function parseConductorLog(text: string): ConductorLog {
   const steps: Record<string, StepResult> = {};
   let summary: ConductorSummary | null = null;
+  let plan: number | null = null;
   for (const line of text.split(/\r?\n/)) {
+    const p = /NIGHTLY_CONDUCTOR_PLAN total=(\d+)/.exec(line);
+    if (p) {
+      plan = Number(p[1]);
+      continue;
+    }
     const s = SUMMARY.exec(line);
     if (s) {
       const [dispatched, completed, waitExceeded, skipped, dispatchFailed, total] = s
@@ -57,7 +66,7 @@ export function parseConductorLog(text: string): ConductorLog {
     else if ((m = /NIGHTLY (\S+) dispatched run=(\d+)/.exec(line)))
       steps[m[1]!] ??= { outcome: "running", runId: Number(m[2]), conclusion: null };
   }
-  return { summary, steps };
+  return { summary, plan, steps };
 }
 
 /** What a conductor run's log asks of the writer. */
@@ -73,7 +82,11 @@ export type RunKind =
 
 export function classifyRun(log: ConductorLog, fullTotal: number): RunKind {
   const s = log.summary;
-  if (s === null) return { kind: "unreadable" };
+  if (s === null) {
+    // No summary: the conductor died before it. Its plan line still says what it planned.
+    if (log.plan === null) return { kind: "unreadable" };
+    return { kind: log.plan === fullTotal ? "full" : "only" };
+  }
   if (s.dispatched === 0 && s.dispatchFailed === 0) return { kind: "skip" };
   if (s.total === fullTotal) return { kind: "full" };
   return { kind: "only" };

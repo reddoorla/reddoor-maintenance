@@ -176,10 +176,13 @@ export async function writeFleetDaily(i: WriteInputs): Promise<WriteOutcome> {
   // already hold, and stamp the old night with a later night's state.
   if (kind.kind === "full") {
     const night = nightOf(i.run.createdAt);
+    const skipped =
+      log.summary?.skipped ??
+      Object.values(log.steps).filter((s) => s.outcome === "skipped").length;
     // Read directly: a night older than the recent rows is still the same night.
     const same = await readRow(i.db, night);
     const later = rows.some((r) => r.night > night);
-    if (same && (log.summary!.skipped > 0 || later)) return mergeInto(i, rows, same, log, say);
+    if (same && (skipped > 0 || later)) return mergeInto(i, rows, same, log, say);
     // No row, and a later night is already written (a failed write re-run days on):
     // every window, stamp and list now belongs to later nights, so nothing written now
     // could be this night's. The night stays a gap, which trends read as missing.
