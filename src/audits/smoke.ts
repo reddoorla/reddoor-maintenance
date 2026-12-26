@@ -204,7 +204,7 @@ const PLAYWRIGHT_CONFIGS = ["ts", "js", "mts", "mjs", "cts", "cjs"].map(
  * `test:smoke` that names a config of its own: which one it loads is not read here.
  */
 async function suiteBuildsSite(sitePath: string, suite: string): Promise<boolean> {
-  if (/\s(?:-c|--config)\b/.test(suite)) return false;
+  if (/\s(?:-c|--config\b)/.test(suite)) return false;
   const fromEnv = process.env.REDDOOR_GATE_SERVER;
   const gate =
     fromEnv === "preview" || fromEnv === "dev"
@@ -224,7 +224,9 @@ const SERVER_EXITED = /Process from config\.webServer (?:was not able to start|e
 
 /** The suite's server command is `build && preview`. Only vite's own build error says the
  *  build half failed; a preview that crashes, or answers 500 until Playwright gives up, is
- *  a site that built and cannot be served, which is the suite's verdict. */
+ *  a site that built and cannot be served, which is the suite's verdict. So is a build
+ *  step of the site's own that fails around vite, or a build that hangs: Playwright prints
+ *  the same lines for those as for a bad preview. */
 function serverBuildFailed(output: string): boolean {
   return SERVER_EXITED.test(output) && output.includes("error during build:");
 }

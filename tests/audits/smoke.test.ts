@@ -604,12 +604,13 @@ describe("audits/smoke — the site's CI builds before its suite, so the fleet d
       expect(result.details).toMatchObject({ ok: "fail" });
     });
 
-    it.each(["playwright test -c smoke.config.ts", "playwright test --config=smoke.config.ts"])(
-      "still builds when the suite names a config of its own: %s",
-      async (script) => {
-        expect((await run({ gateServer: "preview", config: SHARED, script })).builds).toBe(1);
-      },
-    );
+    it.each([
+      "playwright test -c smoke.config.ts",
+      "playwright test -csmoke.config.ts",
+      "playwright test --config=smoke.config.ts",
+    ])("still builds when the suite names a config of its own: %s", async (script) => {
+      expect((await run({ gateServer: "preview", config: SHARED, script })).builds).toBe(1);
+    });
 
     it("a failing test on such a site is still a fail", async () => {
       const suite = { code: 1, stdout: "  1 failed\n", stderr: "" };
