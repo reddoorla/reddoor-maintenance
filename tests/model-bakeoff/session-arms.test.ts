@@ -42,6 +42,7 @@ function childCalls(
       payload: {
         id,
         updated_at: "2026-10-27T18:10:00Z",
+        session_status: "SESSION_STATUS_IDLE",
         configured_model: model,
         external_metadata: { last_served_model: served },
       },
@@ -685,5 +686,65 @@ describe("review round 4 (P1-83d)", () => {
     ]);
     gs.payload = { ...gs.payload, session_status: "SESSION_STATUS_ARCHIVED" };
     expect(verifyChild(arm, childRecord("s1", calls))).toEqual([]);
+  });
+});
+
+describe("review round 5 (P1-83d)", () => {
+  const arm = { id: "sonnet-1", model: "sonnet" };
+
+  it("counts tee only as a command word, not as a search term", () => {
+    expect(redirectTargets("grep -n tee pm-pass.md")).toEqual([]);
+    expect(redirectTargets('rg "tee" docs/')).toEqual([]);
+    expect(redirectTargets("cat notes | grep tee; ls")).toEqual([]);
+    expect(redirectTargets("x | tee out")).toEqual(["out"]);
+    expect(redirectTargets("sudo tee out")).toEqual(["out"]);
+    expect(redirectTargets("a && tee b c")).toEqual(["b", "c"]);
+    expect(redirectTargets("(echo x | tee out)")).toEqual(["out"]);
+    expect(redirectTargets("x | FOO=1 tee -a out")).toEqual(["out"]);
+    expect(redirectTargets("x | /usr/bin/tee out")).toEqual(["out"]);
+    expect(redirectTargets("echo x \\\n| tee out")).toEqual(["out"]);
+  });
+
+  it("reads tee's operands past a balanced process substitution", () => {
+    expect(redirectTargets("git log | tee >(cat) out")).toEqual(["out"]);
+    expect(redirectTargets("tee >(cat > a) out")).toEqual(["a", "out"]);
+    expect(redirectTargets("tee >(sort | (cat)) out")).toEqual(["out"]);
+  });
+
+  it("refuses a child with no session_status read, or no updated_at", () => {
+    const noStatus = childCalls("s1", { results: [result(json({}), 0.1)] });
+    const gs = noStatus[0] as { payload: Record<string, unknown> };
+    delete gs.payload.session_status;
+    expect(verifyChild(arm, childRecord("s1", noStatus))).toEqual([
+      "sonnet-1: no session_status read",
+    ]);
+    const noUpdated = childCalls("s1", { results: [result(json({}), 0.1)] });
+    const gu = noUpdated[0] as { payload: Record<string, unknown> };
+    delete gu.payload.updated_at;
+    expect(childRecord("s1", noUpdated).complete).toBe(false);
+  });
+
+  it("decision: a #NNN linked to a GitHub pull or issue passes; other links and bare refs fail", () => {
+    const linked = (line: string) => ({
+      decision: {
+        ...GOOD_DECISION.decision,
+        text: DECISION_TEXT.replace("on reddoorla/reddoor-maintenance#1690 to fix", line),
+      },
+      journal: GOOD_DECISION.journal,
+    });
+    const gh = "[#1690](https://github.com/reddoorla/reddoor-maintenance/pull/1690)";
+    expect(failed(decision, linked(`on ${gh} to fix`))).toEqual([]);
+    expect(
+      failed(
+        decision,
+        linked("on [#1690](https://github.com/reddoorla/reddoor-maintenance/issues/1690) to fix"),
+      ),
+    ).toEqual([]);
+    expect(failed(decision, linked("on [#1690](http://example.com) to fix"))).toEqual([
+      "no bare #NNN",
+    ]);
+    expect(failed(decision, linked("on (#1690) to fix"))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, linked("on see #1690 to fix"))).toEqual(["no bare #NNN"]);
+    expect(failed(decision, linked("on [#1690] to fix"))).toEqual(["no bare #NNN"]);
   });
 });

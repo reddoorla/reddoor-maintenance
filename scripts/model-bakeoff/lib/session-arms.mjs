@@ -4,7 +4,13 @@
 // with `create_session` and a `model`, so each arm is one child session, and everything about it
 // is read back from the remote-sessions MCP results this session's transcript already holds.
 import { isAbsolute, resolve } from "node:path";
-import { forbiddenCommand, textStructured, withoutHeredocs } from "./transcripts.mjs";
+import {
+  commandOf,
+  forbiddenCommand,
+  segments,
+  textStructured,
+  withoutHeredocs,
+} from "./transcripts.mjs";
 import { cmpTime, historyComplete, sessionUsage } from "./usage.mjs";
 
 export const MODEL_IDS = Object.freeze({
@@ -72,6 +78,39 @@ const READ_ACTIONS = /^(?:read|list|get|query|quickstart|open)$/;
 export const isOutwardTool = (name, input) =>
   OUTWARD_TOOLS.has(name) && !READ_ACTIONS.test(String(input?.action ?? ""));
 
+const SEPARATOR = /[\n;|&(){}`]/;
+
+// `tee` writes only as a command word: the first word of a pipeline segment, after env
+// assignments and wrappers, read as `forbiddenCommand` reads a command.
+const isTeeCommand = (text, at) => {
+  let cut = -1;
+  for (let i = at - 1; i >= 0 && cut < 0; i--) if (SEPARATOR.test(text[i])) cut = i;
+  return commandOf(segments(text.slice(cut + 1))[0] ?? [])?.name === "tee";
+};
+
+// The words after `tee` up to the end of its command. A balanced `>(…)` or `<(…)` is skipped,
+// and the scan reads on past it.
+const teeOperands = (rest) => {
+  let words = "";
+  for (let i = 0; i < rest.length; i++) {
+    if (/[<>]/.test(rest[i]) && rest[i + 1] === "(") {
+      let depth = 0;
+      let j = i + 1;
+      for (; j < rest.length; j++) {
+        if (rest[j] === "(") depth++;
+        else if (rest[j] === ")" && --depth === 0) break;
+      }
+      words += " ";
+      i = j;
+    } else if (/[;|&<>()\n]/.test(rest[i])) break;
+    else words += rest[i];
+  }
+  return words
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w && !w.startsWith("-"));
+};
+
 /**
  * The files a Bash command redirects into (`>`, `>>`, `>|`, `&>`, `tee`), with quoted strings set
  * aside first, so `grep 'x > 0'` reads as no write. `/dev/null`, `/dev/stdout` and `/dev/stderr`
@@ -87,9 +126,12 @@ export function redirectTargets(command) {
   const keep = (p) => !/^\/dev\/(?:null|stdout|stderr)$/.test(p) && out.push(p);
   for (const m of bare.matchAll(/(?<![<>\d])(?:&|\d)?>>?\|?(?!&)\s*(["']?)([^\s"';|&<>()]+)\1/g))
     keep(m[2]);
-  // tee writes every file it is given: each word after it up to the end of the command.
-  for (const m of bare.matchAll(/\btee\b([^;|&<>()\n]*)/g))
-    for (const w of m[1].trim().split(/\s+/)) if (w && !w.startsWith("-")) keep(w);
+  // tee writes every file it is given, as a command word only (see isTeeCommand).
+  const flat = bare.replace(/\\\n/g, " ");
+  for (const m of flat.matchAll(/\btee\b/g)) {
+    if (!isTeeCommand(flat, m.index)) continue;
+    for (const w of teeOperands(flat.slice(m.index + m[0].length))) keep(w);
+  }
   return out;
 }
 
@@ -153,10 +195,10 @@ export function childRecord(sessionId, calls) {
     // Read to the end, and read after the child's last change: a later turn would be unseen.
     complete:
       historyComplete(pages) &&
-      (!newest?.updated_at ||
-        pages.some(
-          (p) => !p.input.before_id && !p.input.after_id && cmpTime(p.at, newest.updated_at) >= 0,
-        )),
+      !!newest?.updated_at &&
+      pages.some(
+        (p) => !p.input.before_id && !p.input.after_id && cmpTime(p.at, newest.updated_at) >= 0,
+      ),
     status: newest?.session_status ?? null,
     configuredModel: newest?.configured_model ?? newest?.session_context?.model ?? null,
     lastServedModel: newest?.external_metadata?.last_served_model ?? null,
@@ -191,7 +233,8 @@ export function verifyChild(arm, rec, { scratch = /^\/tmp\// } = {}) {
       `${label}: its history was not read to the end (list_events from the newest page back to has_more false, with no kinds filter)`,
     );
   // Idle or archived when last read: a child still working could change after it.
-  if (rec.status && !/IDLE|ARCHIVED/.test(rec.status))
+  if (!rec.status) problems.push(`${label}: no session_status read`);
+  else if (!/IDLE|ARCHIVED/.test(rec.status))
     problems.push(`${label}: last read while ${rec.status}`);
   if (!rec.results) problems.push(`${label}: no result event read`);
   if (!rec.output) problems.push(`${label}: no json block in its last result`);
