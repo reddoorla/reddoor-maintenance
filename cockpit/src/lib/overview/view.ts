@@ -1318,9 +1318,13 @@ function nightlyView(s: CockpitSnapshot, now: Date): NightlyView {
               ? UNREADABLE
               : lastRun === undefined
                 ? NOT_YET
+<<<<<<< HEAD
                 : isTime(lastRun.counts.run?.startedAt)
                   ? `in the run that started ${pacificStamp(lastRun.counts.run.startedAt)}`
                   : `on the night of ${nightLabel(lastRun.night)}`,
+=======
+                : `${isTime(lastRun.counts.run?.startedAt) ? `in the run that started ${pacificStamp(lastRun.counts.run.startedAt)}` : `on the night of ${nightLabel(lastRun.night)}`} (${outcomeText(lastRun.counts.steps[step.file])})`,
+>>>>>>> origin/main
       sites:
         step.reach ??
         (unread
