@@ -268,34 +268,64 @@ export function bringsCommits(status) {
   return undefined;
 }
 
-/** For a PR into `staging`: the commit of `main` its head carries that `staging` lacks (the
- *  merge base of `main` and the head), or null when it brings nothing from `main`. Null, with
- *  no call made, for any other base.
+/** `GET compare/{base}...{head}` read to the end: its status, and every commit it lists as a
+ *  sha, oldest first. GitHub pages the list (`total_commits` says how many), so each page is
+ *  read. A listing that cannot be completed stops the run, as a missing answer does. */
+const COMPARE_PAGE_SIZE = 250;
+async function comparedCommits(ctx, base, head) {
+  const path = `compare/${refPath(base)}...${head}`;
+  const first = await apiJson(ctx, `${path}?per_page=${COMPARE_PAGE_SIZE}`);
+  const total = first?.total_commits;
+  if (!Number.isInteger(total) || total < 0) {
+    throw new Stop(`gh api ${path} named no commit count, so a bring-main cannot be ruled out`);
+  }
+  const shas = (Array.isArray(first.commits) ? first.commits : []).map((c) => c?.sha);
+  for (let page = 2; shas.length < total; page++) {
+    const more = await apiJson(ctx, `${path}?per_page=${COMPARE_PAGE_SIZE}&page=${page}`);
+    const got = (Array.isArray(more?.commits) ? more.commits : []).map((c) => c?.sha);
+    if (got.length === 0) {
+      throw new Stop(
+        `gh api ${path} page ${page} listed no commits, of ${total}, so a bring-main cannot be ruled out`,
+      );
+    }
+    shas.push(...got);
+  }
+  if (shas.length !== total || shas.some((sha) => !/^[0-9a-f]{40}$/.test(String(sha)))) {
+    throw new Stop(
+      `gh api ${path} listed commits that are not shas, so a bring-main cannot be ruled out`,
+    );
+  }
+  return { status: first.status, shas };
+}
+
+/** For a PR into `staging`: the commit of `main` its head carries that `staging` lacks, or
+ *  null when it brings nothing from `main`. Null, with no call made, for any other base.
  *
  *  Told by structure, not by the head's name: `staging-bring-main.mjs` takes `--branch`, the
  *  runbook's by-hand path names its own branch, and data-dynamiq#115, a bring-main, was
- *  `claude/p1-125-main-into-staging`. The merge base, not `main`'s tip among the head's
- *  parents, because `main` can move on after the script ran (a fast-track lands) and the
- *  head still carries what it brought. Squashing such a head drops `main` as a parent of
- *  `staging`, and the promotion PR then conflicts on pnpm-lock.yaml (data-dynamiq#126,
- *  2026-12-09; caltex-landing#88, 2026-10-19). */
+ *  `claude/p1-125-main-into-staging`. The commits the head has that `staging` lacks
+ *  (`compare/staging...head`), minus the commits the head has that `main` lacks
+ *  (`compare/main...head`): what is left is a commit of `main` that `staging` lacks. It does
+ *  not turn on one merge base, which GitHub names one of several of (a criss-cross history
+ *  can name a commit `staging` already has, and hide the bring-main). `main` can move on
+ *  after the script ran (a fast-track lands) and the head still carries what it brought.
+ *  Squashing such a head drops `main` as a parent of `staging`, and the promotion PR then
+ *  conflicts on pnpm-lock.yaml (data-dynamiq#126, 2026-12-09; caltex-landing#88,
+ *  2026-10-19). */
 async function bringsMain(ctx, pr) {
   if (pr.baseRefName !== BRING_MAIN_BASE) return null;
   const head = pr.headRefOid;
-  const toHead = `compare/${BRING_MAIN_FROM}...${head}`;
-  const mb = (await apiJson(ctx, `${toHead}?per_page=1`)).merge_base_commit?.sha;
-  if (typeof mb !== "string" || !/^[0-9a-f]{40}$/.test(mb)) {
-    throw new Stop(`gh api ${toHead} named no merge base, so a bring-main cannot be ruled out`);
-  }
-  const toMb = `compare/${refPath(BRING_MAIN_BASE)}...${mb}`;
-  const { status } = await apiJson(ctx, `${toMb}?per_page=1`);
-  const brings = bringsCommits(status);
+  const toBase = await comparedCommits(ctx, BRING_MAIN_BASE, head);
+  const brings = bringsCommits(toBase.status);
   if (brings === undefined) {
     throw new Stop(
-      `gh api ${toMb} gave an unknown status "${status}", so a bring-main cannot be ruled out`,
+      `gh api compare/${refPath(BRING_MAIN_BASE)}...${head} gave an unknown status "${toBase.status}", so a bring-main cannot be ruled out`,
     );
   }
-  return brings ? mb : null;
+  if (!brings) return null;
+  const toMain = await comparedCommits(ctx, BRING_MAIN_FROM, head);
+  const mainOnly = new Set(toMain.shas);
+  return toBase.shas.find((sha) => !mainOnly.has(sha)) ?? null;
 }
 
 /** The method `pr` merges with: today's choice, or for a bring-main PR a merge commit or a

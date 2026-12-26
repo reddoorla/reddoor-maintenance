@@ -202,11 +202,20 @@ const CLASSIC_OFF = ok(
   }),
 );
 const BRANCH = (branch = "main") => new RegExp(`^gh api ${P}/branches/${branch}$`);
-// GET compare/{base}...{head}, in the fields the bring-main check reads.
+// GET compare/{base}...{head}, page 1 and later pages, in the fields the bring-main check reads.
 const COMPARE = (base: string, head: string) =>
-  new RegExp(`^gh api ${P}/compare/${base}\\.\\.\\.${head}\\?per_page=1$`);
-const compared = (status: string, mergeBase: string): RunResult =>
-  ok(JSON.stringify({ status, merge_base_commit: { sha: mergeBase } }));
+  new RegExp(`^gh api ${P}/compare/${base}\\.\\.\\.${head}\\?per_page=250$`);
+const COMPARE_PAGE = (base: string, head: string, page: number) =>
+  new RegExp(`^gh api ${P}/compare/${base}\\.\\.\\.${head}\\?per_page=250&page=${page}$`);
+// `commits` is the listing, oldest first; `total` is `total_commits`, and defaults to its length.
+const compared = (status: string, commits: string[] = [], total = commits.length): RunResult =>
+  ok(
+    JSON.stringify({
+      status,
+      total_commits: total,
+      commits: commits.map((sha) => ({ sha })),
+    }),
+  );
 // A PR into `staging` that brings nothing from `main` (its head cut from `staging`), so a test
 // that is not about bring-main never trips it. A bring-main test routes COMPARE ahead of this.
 const methodRoutes: Route[] = [
@@ -214,7 +223,7 @@ const methodRoutes: Route[] = [
   [RULES(ANY_BRANCH), [MAINTENANCE_MAIN_RULES]],
   [BRANCH(ANY_BRANCH), [CLASSIC_OFF]],
   [FILES(), [ok("[]")]],
-  [COMPARE(ANY_BRANCH, SHA), [compared("identical", D)]],
+  [COMPARE(ANY_BRANCH, SHA), [compared("identical")]],
 ];
 
 // What Netlify posts on this repo's heads, about 2 s before Actions registers `build`
@@ -1682,15 +1691,20 @@ describe("land-prs: merge method", () => {
  * named `claude/p1-125-main-into-staging`, and the script takes `--branch`.
  */
 describe("land-prs: bring-main PRs merge with a merge commit", () => {
-  // data-dynamiq#126 on 2026-12-09: its head (A here) is `staging` 558e98b merged with
-  // `main` ee16e22 (E here). compare main...head named ee16e22 as the merge base, and
-  // compare staging...ee16e22 answered `diverged`, as replayed against the pinned shas.
+  // data-dynamiq#126 on 2026-12-09: its head (A here) is `staging` merged with `main` (E here),
+  // and the staging side of the merge (S here) is in `main`'s history too. The commits the
+  // head has that staging lacks are E and A; the ones main lacks are S and A. E is the bring.
   const BRING = "claude/main-into-staging-20261209-1857";
+  const S = "7".repeat(40);
+  // Commits of a feature branch cut from `main`, listed in both comparisons.
+  const FEATURE = Array.from({ length: 250 }, (_, i) => (i + 1).toString(16).padStart(40, "0"));
   const bringMain = (over: Partial<Model> = {}) =>
     view({ baseRefName: "staging", headRefName: BRING, title: "Merge main into staging", ...over });
+  // The head's two comparisons: the commits staging lacks (`ahead` or `diverged`), and the
+  // commits main lacks, which hold S and the head's merge.
   const bringsMainRoutes = (head = A, status = "diverged"): Route[] => [
-    [COMPARE("main", head), [compared("diverged", E)]],
-    [COMPARE("staging", E), [compared(status, E)]],
+    [COMPARE("staging", head), [compared(status, [E, head])]],
+    [COMPARE("main", head), [compared("ahead", [S, head])]],
   ];
   const landedAs = (branch: string): Route[] => [
     [
@@ -1724,8 +1738,8 @@ describe("land-prs: bring-main PRs merge with a merge commit", () => {
       `LAND #5 bring-main: head ${A.slice(0, 7)} carries main's ${E.slice(0, 7)}, which staging lacks, so it merges with a merge commit (docs/runbooks/staging-flow.md)`,
     );
     expect(r.calls.filter((c) => /\/compare\//.test(c))).toEqual([
-      `gh api ${P}/compare/main...${A}?per_page=1`,
-      `gh api ${P}/compare/staging...${E}?per_page=1`,
+      `gh api ${P}/compare/staging...${A}?per_page=250`,
+      `gh api ${P}/compare/main...${A}?per_page=250`,
     ]);
   });
 
@@ -1768,15 +1782,122 @@ describe("land-prs: bring-main PRs merge with a merge commit", () => {
         [
           [VIEW(5), [view({ baseRefName: "staging", headRefName: BRING })]],
           [RULES("staging"), [rules()]],
-          [COMPARE("main", A), [compared("diverged", D)]],
-          [COMPARE("staging", D), [compared(status, D)]],
+          [COMPARE("staging", A), [compared(status)]],
         ],
         { ...staging, dryRun: true },
       );
       expect(r.code).toBe(0);
       expect(r.lines.some((l) => l.includes("merge --squash pinned"))).toBe(true);
       expect(r.lines.some((l) => l.includes("bring-main"))).toBe(false);
+      // Behind or identical brings nothing, so `main` is not compared at all.
+      expect(r.calls.filter((c) => /\/compare\//.test(c))).toHaveLength(1);
     }
+  });
+
+  it("a head ahead of staging by a commit main also has, and not one main lacks, is not a bring-main", async () => {
+    // A feature cut from `staging` after `main` had S: its own commit D is in both listings.
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view({ baseRefName: "staging", headRefName: BRING })]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", [D])]],
+        [COMPARE("main", A), [compared("ahead", [S, D])]],
+      ],
+      { ...staging, dryRun: true },
+    );
+    expect(r.lines.some((l) => l.includes("merge --squash pinned"))).toBe(true);
+    expect(r.lines.some((l) => l.includes("bring-main"))).toBe(false);
+  });
+
+  it("the criss-cross history: a bring-main is seen though main's merge base is a commit staging has", async () => {
+    // The head merges S (in staging and in main) with main's E. GitHub may name S as the merge
+    // base of main and the head; the commits of the head that main lacks are the merge alone.
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [bringMain()]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", [E, A])]],
+        [COMPARE("main", A), [compared("ahead", [A])]],
+      ],
+      { ...staging, dryRun: true },
+    );
+    expect(r.lines).toContain(
+      `LAND #5 bring-main: head ${A.slice(0, 7)} carries main's ${E.slice(0, 7)}, which staging lacks, so it merges with a merge commit (docs/runbooks/staging-flow.md)`,
+    );
+  });
+
+  it("a comparison listing more than one page is read to the end, on both sides", async () => {
+    // 252 commits each: the head's own 250 are in both listings, so only E is the bring.
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [bringMain()]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", FEATURE, 252)]],
+        [COMPARE_PAGE("staging", A, 2), [compared("ahead", [E, A], 252)]],
+        [COMPARE("main", A), [compared("ahead", FEATURE, 252)]],
+        [COMPARE_PAGE("main", A, 2), [compared("ahead", [S, A], 252)]],
+      ],
+      { ...staging, dryRun: true },
+    );
+    expect(r.lines).toContain(
+      `LAND #5 bring-main: head ${A.slice(0, 7)} carries main's ${E.slice(0, 7)}, which staging lacks, so it merges with a merge commit (docs/runbooks/staging-flow.md)`,
+    );
+    expect(r.calls.filter((c) => /\/compare\//.test(c))).toHaveLength(4);
+  });
+
+  it("a comparison listing that runs out before its total stops, as a missing answer does", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [bringMain()]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", FEATURE, 252)]],
+        [COMPARE_PAGE("staging", A, 2), [compared("ahead", [], 252)]],
+      ],
+      staging,
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toBe(
+      `LAND #5 stopped reason=gh api compare/staging...${A} page 2 listed no commits, of 252, so a bring-main cannot be ruled out`,
+    );
+    expect(pastTheRefusal(r.calls)).toEqual([]);
+  });
+
+  it("a PR that is BEHIND at the start is updated, then its new head is picked again: a bring-main merges", async () => {
+    // A brings nothing from main, so it starts on squash; update-branch merges main in, and B
+    // is the bring-main that merges with a merge commit.
+    const r = await land(
+      [5],
+      [
+        [
+          VIEW(5),
+          [
+            view({ baseRefName: "staging", headRefName: BRING, mergeStateStatus: "BEHIND" }),
+            view({ baseRefName: "staging", headRefName: BRING, mergeStateStatus: "BEHIND" }),
+            bringMain({ headRefOid: B, mergeStateStatus: "BLOCKED" }),
+            bringMain({ headRefOid: B, mergeStateStatus: "CLEAN" }),
+            bringMain({ headRefOid: B, state: "MERGED" }),
+          ],
+        ],
+        [RULES("staging"), [rules()]],
+        [UPDATE(5), [ok()]],
+        [COMPARE("staging", A), [compared("behind")]],
+        ...bringsMainRoutes(B),
+        ...green,
+        ...landedAs(BRING),
+      ],
+      staging,
+    );
+    expect(r.code).toBe(0);
+    expect(
+      r.lines.some((l) =>
+        l.startsWith(`LAND #5 open head=${A.slice(0, 7)} merge=BEHIND method=squash`),
+      ),
+    ).toBe(true);
+    expect(r.calls.filter((c) => MERGE_CMD(5).test(c))).toEqual([mergeCall("merge", B)]);
   });
 
   it("a PR into main is never compared, and keeps today's choice", async () => {
@@ -1840,8 +1961,7 @@ describe("land-prs: bring-main PRs merge with a merge commit", () => {
           ],
         ],
         [RULES("staging"), [rules()]],
-        [COMPARE("main", A), [compared("diverged", D)]],
-        [COMPARE("staging", D), [compared("identical", D)]],
+        [COMPARE("staging", A), [compared("behind")]],
         ...bringsMainRoutes(B),
         ...green,
         ...landedAs(BRING),
@@ -1855,17 +1975,17 @@ describe("land-prs: bring-main PRs merge with a merge commit", () => {
 
   it("stops when the comparison cannot say whether the head brings main", async () => {
     for (const [answer, why] of [
-      [httpError(404, "Not Found"), "gh api compare/main..."],
-      [compared("sideways", E), "unknown status"],
-      [ok(JSON.stringify({ status: "diverged" })), "no merge base"],
+      [httpError(404, "Not Found"), "gh api compare/staging..."],
+      [compared("sideways", [E]), "unknown status"],
+      [ok(JSON.stringify({ status: "diverged" })), "named no commit count"],
     ] as Array<[RunResult, string]>) {
       const r = await land(
         [5],
         [
           [VIEW(5), [bringMain()]],
           [RULES("staging"), [rules()]],
+          [COMPARE("staging", A), [answer]],
           [COMPARE("main", A), [answer]],
-          [COMPARE("staging", SHA), [answer]],
         ],
         staging,
       );
