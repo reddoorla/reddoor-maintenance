@@ -9,11 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "kysely";
-import {
-  githubStartReads,
-  isMainRun,
-  recordStart,
-} from "../../scripts/nightly-start.mjs";
+import { githubStartReads, isMainRun, recordStart } from "../../scripts/nightly-start.mjs";
 import { DISPATCHER, NIGHTLIES } from "../../scripts/nightly-conductor.mjs";
 import { createClient, type Client } from "@libsql/client";
 import { runMigrations } from "../../src/db/migrate.js";

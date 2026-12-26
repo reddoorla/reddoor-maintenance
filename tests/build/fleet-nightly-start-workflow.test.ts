@@ -23,7 +23,7 @@ let workflow: string;
 let fleetDaily: string;
 let parsed: {
   permissions?: Record<string, string>;
-  concurrency?: { group?: string; "cancel-in-progress"?: boolean };
+  concurrency?: { group?: string; "cancel-in-progress"?: boolean; queue?: string };
   jobs?: Record<string, { "timeout-minutes"?: number }>;
   [key: string]: unknown;
 };
