@@ -808,6 +808,30 @@ describe("review round 1: the counts behind every shown number", () => {
     expect(at("2026-10-27T00:30:00.000Z")).toBe("Maintenance, due today");
   });
 
+  it("a type with no base date still reads due today when the other is dated the same evening (#1853)", () => {
+    // Maintenance is based (Sep 27, so due Oct 27 UTC); Testing has no day and no send, so
+    // it is due today. At 20:00 UTC on the 26th, and at 00:30 UTC on the 27th (still the
+    // 26th in Los Angeles), Testing is the one due today, not Maintenance a day later.
+    const at = (iso: string) =>
+      overviewFromSnapshot(
+        snapshot({
+          sites: [
+            healthy({
+              id: "recA",
+              name: "Acme",
+              maintenanceFreq: "Monthly",
+              maintenanceDay: "2026-09-27",
+              testingFreq: "Monthly",
+            }),
+          ],
+          reports: [],
+        }),
+        new Date(iso),
+      ).reports.perSite[0]!.nextDue;
+    expect(at("2026-10-26T20:00:00.000Z")).toBe("Testing, due today");
+    expect(at("2026-10-27T00:30:00.000Z")).toBe("Testing, due today");
+  });
+
   it("a site with a base date still reads by the Pacific day (#1853)", () => {
     // Sent Sep 27, so due Oct 27 (stored as that UTC day). At 00:30 UTC on the 27th it is
     // the 26th in Los Angeles, so the report is still upcoming, not due today.

@@ -894,6 +894,12 @@ const SHORT_DATE = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
 });
 
+/** The instant a type sorts by: its due instant when it has a base date, else the start of
+ *  today's Pacific day, so an unbased type due today ties with the day, not a day later. */
+function dueSortKey(due: { at: Date; based: boolean }, now: Date): number {
+  return due.based ? due.at.getTime() : Date.parse(`${pacificYmd(now)}T00:00:00Z`);
+}
+
 /** "Maintenance, Nov 2" when upcoming; past its day, "overdue since Oct 20 (7 days)"; on
  *  its day, "due today" (#1853). The due day is the UTC day it is stored as. With no base
  *  date the next report is due now, whatever the hour, so it reads "due today" (#1853). */
@@ -978,7 +984,9 @@ function reportsView(model: CockpitModel, reports: ReportRow[] | null, now: Date
             (d): d is { type: "Maintenance" | "Testing"; at: Date; based: boolean } =>
               d.at !== null && Number.isFinite(d.at.getTime()),
           )
-          .sort((a, b) => a.at.getTime() - b.at.getTime())[0];
+          // A type with no base date is due today, so it sorts by today's Pacific day, not by
+          // its instant: at 00:30 UTC the Pacific day is still the 26th (#1853).
+          .sort((a, b) => dueSortKey(a, now) - dueSortKey(b, now))[0];
         return {
           siteId: site.id,
           siteName: site.name,

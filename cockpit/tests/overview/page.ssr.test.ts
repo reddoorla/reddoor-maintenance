@@ -742,43 +742,29 @@ const READER_ATTRS = [
   "placeholder",
   "aria-valuetext",
   "aria-description",
-];
-
-/** The page's two fixed phrases, each taken out only of the element that holds it, found by
- *  its `data-term` (#1861): the Lighthouse scale and the checks count. A phrase typed
- *  anywhere else is a number the page reads. */
-const FIXED_PHRASES: Array<{ re: (checks: number) => RegExp; holder: string }> = [
-  { re: () => /out of 100\b/g, holder: "Lighthouse" },
-  { re: (checks) => new RegExp(`carries ${checks} checks`, "g"), holder: "Checks per report" },
+  "data-label",
 ];
 
 /** The digit runs a visitor reads outside How we count's definitions: every text node
  *  under the body, plus each reader-facing attribute, where every number must be a binding
  *  (review round 6: the whole body, not three selectors). */
-function boundNumbers(doc: HTMLElement, checks: number): string[] {
+function boundNumbers(doc: HTMLElement): string[] {
   const runs: string[] = [];
-  const clean = (text: string, el: HTMLElement): string => {
-    let out = text;
-    for (const f of FIXED_PHRASES) {
-      if (el.closest(`[data-term="${f.holder}"]`) !== null) out = out.replace(f.re(checks), "");
-    }
-    return out;
-  };
-  const walk = (n: Node, el: HTMLElement) => {
+  const walk = (n: Node) => {
     if (n instanceof TextNode) {
-      runs.push(clean(n.text, el));
+      runs.push(n.text);
       return;
     }
     const e = n as HTMLElement;
     if (e.tagName === "DL" && e.closest(".ov-how") !== null) return;
     for (const a of READER_ATTRS) {
       const v = e.getAttribute?.(a);
-      if (v) runs.push(clean(v, e));
+      if (v) runs.push(v);
     }
-    for (const c of n.childNodes) walk(c, e);
+    for (const c of n.childNodes) walk(c);
   };
   const body = doc.querySelector("body") ?? doc;
-  walk(body, body);
+  walk(body);
   return runs.join(" | ").match(/\d+/g) ?? [];
 }
 
@@ -787,10 +773,10 @@ describe("no count is typed into the page, over the sentinel render (review roun
   // digit run that is not one of them was typed into the template, whatever its value.
   const allowed = sentinelDigits(S.at);
   const n = SV.reports.checks.length;
-  const stray = (html: string) => boundNumbers(parse(html), n).filter((d) => !allowed.has(d));
+  const stray = (html: string) => boundNumbers(parse(html)).filter((d) => !allowed.has(d));
 
   it("every digit run outside How we count's definitions is a sentinel", () => {
-    expect(boundNumbers(SDOC, n).length).toBeGreaterThan(20);
+    expect(boundNumbers(SDOC).length).toBeGreaterThan(20);
     expect(stray(pageHtml(SV))).toEqual([]);
   });
 
@@ -808,6 +794,16 @@ describe("no count is typed into the page, over the sentinel render (review roun
     // In the attributes a reader gets as words, alt and placeholder included (#1861).
     expect(stray(html.replace("<h1", '<h1 alt="30 nights a month"'))).toEqual(["30"]);
     expect(stray(html.replace("<h1", '<h1 placeholder="30 nights a month"'))).toEqual(["30"]);
+    // And in the rest of the attributes a reader hears: the label, the slider's words, the
+    // description and the data-label the phone layout prints (#1861).
+    expect(stray(html.replace("<h1", '<h1 aria-label="30 nights a month"'))).toEqual(["30"]);
+    expect(stray(html.replace("<h1", '<h1 aria-valuetext="30 nights a month"'))).toEqual(["30"]);
+    expect(stray(html.replace("<h1", '<h1 aria-description="30 nights a month"'))).toEqual(["30"]);
+    expect(stray(html.replace("<h1", '<h1 data-label="30 nights a month"'))).toEqual(["30"]);
+    // Typed into a heading, "carries 7 checks" and "out of 100" are numbers the page reads.
+    expect(
+      stray(html.replace(leads, '<h2 id="ov-leads">Leads carries 7 checks, out of 100</h2>')),
+    ).toEqual(["7", "100"]);
     // The fixed phrases are taken out of their own element only: "out of 100" in the leads
     // heading is a number the page reads (#1861).
     expect(stray(html.replace(leads, '<h2 id="ov-leads">Leads out of 100</h2>'))).toEqual(["100"]);
@@ -1087,7 +1083,7 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
     expect(checked).toBeGreaterThan(150);
     const allowed = sentinelDigits(ST.at);
     const n = ST.view.reports.checks.length;
-    expect(boundNumbers(doc, n).filter((d) => !allowed.has(d))).toEqual([]);
+    expect(boundNumbers(doc).filter((d) => !allowed.has(d))).toEqual([]);
   });
 
   // #1861: the slider's words are its aria-valuetext, one night's words per position.
@@ -2132,7 +2128,7 @@ describe("P1-87 PR 7a: the traffic tiles on the page", () => {
     }
     expect(checked).toBe(6);
     const allowed = sentinelDigits(ST.at);
-    expect(boundNumbers(doc, PV.reports.checks.length).filter((d) => !allowed.has(d))).toEqual([]);
+    expect(boundNumbers(doc).filter((d) => !allowed.has(d))).toEqual([]);
   });
 });
 
@@ -2329,9 +2325,7 @@ describe("P1-87 PR 7b: the traffic charts on the page", () => {
     }
     expect(checked).toBeGreaterThan(20);
     const allowed = sentinelDigits(ST.at);
-    expect(boundNumbers(doc, VIEW.reports.checks.length).filter((d) => !allowed.has(d))).toEqual(
-      [],
-    );
+    expect(boundNumbers(doc).filter((d) => !allowed.has(d))).toEqual([]);
   });
 });
 

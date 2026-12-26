@@ -414,5 +414,83 @@
     ],
     "test": "cockpit/tests/how/page.ssr.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "1853-unbased-type-sorted-by-instant",
+    "why": "(#1853 minor) a type with no base date sorts by its instant, so an evening tie goes to the other type",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "return due.based ? due.at.getTime() : Date.parse(`${pacificYmd(now)}T00:00:00Z`);",
+        "replace": "return due.at.getTime();"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-boundnumbers-text-not-read",
+    "why": "(#1861 minor) boundNumbers reads no text node, so every typed number on the page passes",
+    "edits": [
+      {
+        "file": "cockpit/tests/overview/page.ssr.test.ts",
+        "find": "    if (n instanceof TextNode) {\n      runs.push(n.text);",
+        "replace": "    if (n instanceof TextNode) {\n      runs.push(\"\");"
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-reader-attr-aria-label-dropped",
+    "why": "(#1861 minor) aria-label is dropped from the reader attributes",
+    "edits": [
+      {
+        "file": "cockpit/tests/overview/page.ssr.test.ts",
+        "find": "  \"aria-label\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-reader-attr-aria-valuetext-dropped",
+    "why": "(#1861 minor) aria-valuetext is dropped from the reader attributes",
+    "edits": [
+      {
+        "file": "cockpit/tests/overview/page.ssr.test.ts",
+        "find": "  \"aria-valuetext\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-reader-attr-aria-description-dropped",
+    "why": "(#1861 minor) aria-description is dropped from the reader attributes",
+    "edits": [
+      {
+        "file": "cockpit/tests/overview/page.ssr.test.ts",
+        "find": "  \"aria-description\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-reader-attr-data-label-dropped",
+    "why": "(#1861 minor) data-label is dropped from the reader attributes",
+    "edits": [
+      {
+        "file": "cockpit/tests/overview/page.ssr.test.ts",
+        "find": "  \"data-label\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
   }
 ]
