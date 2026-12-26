@@ -695,8 +695,6 @@ export function a11yRunScannedNoRoute(total: number | null): boolean {
  *  `reddoor.absentFixtures` declaration names. Rows stored before `path` was kept lack it. */
 export type A11ySkippedRoute = { route: string; reason: string; path?: string };
 
-/** The a11y audit's skipped routes as stored: JSON `[{ route, reason, path? }]`. Anything
- *  else reads null ("not stored"), and an entry without both strings is dropped. */
 /** A stored JSON list of strings (a `site_health` package list): null when blank, not JSON, or
  *  not an array of strings. */
 export function parseStoredPackageList(raw: unknown): string[] | null {
@@ -709,6 +707,8 @@ export function parseStoredPackageList(raw: unknown): string[] | null {
   }
 }
 
+/** The a11y audit's skipped routes as stored: JSON `[{ route, reason, path? }]`. Anything
+ *  else reads null ("not stored"), and an entry without both strings is dropped. */
 export function parseA11ySkippedRoutes(raw: unknown): A11ySkippedRoute[] | null {
   if (typeof raw !== "string" || raw.trim() === "") return null;
   let parsed: unknown;

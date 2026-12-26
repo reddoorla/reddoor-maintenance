@@ -16,8 +16,7 @@ import {
   LIGHTHOUSE_CATEGORIES,
 } from "./lighthouse-fields.js";
 import { hasA11yCounts, a11yCountsFromResult } from "./a11y-fields.js";
-import { hasDepsCounts, depsCountsFromResult, carriedHeld } from "./deps-fields.js";
-import { ORG_PRESET, presetUrl } from "./deps-held.js";
+import { hasDepsCounts, depsCountsFromResult } from "./deps-fields.js";
 import {
   hasSecurityCounts,
   isPartialSecurityResult,
@@ -222,13 +221,6 @@ export function planAuditWrite(args: {
 
   const deps = results.find((r) => r.audit === "deps");
   if (deps && hasDepsCounts(deps)) {
-    const carried = carriedHeld(deps, target.depsHeldPackages);
-    // Said on stdout, where the workflow promotes it: the preset was unread, so the stored
-    // list stood in for the capped packages it could not read (#1953).
-    if (carried.length > 0)
-      console.log(
-        `DEPS_PRESET_UNREAD ${presetUrl(ORG_PRESET.file)}: ${slug}: the preset was unread, so last night's held list was used for ${carried.join(", ")}`,
-      );
     const counts = depsCountsFromResult(deps, target.depsHeldPackages);
     audits.deps = counts;
     writes.push({ audit: "deps", counts });

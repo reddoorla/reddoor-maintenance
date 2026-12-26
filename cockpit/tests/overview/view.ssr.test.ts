@@ -4632,6 +4632,28 @@ describe("P1-87 PR 8b: the per-site verdicts behind the health bars", () => {
     }
   });
 
+  it("reads an accessibility run that scanned no route as no verdict, not a pass (#1814)", () => {
+    const a11y = (routes: number) => {
+      const s = snapshot({
+        sites: [
+          healthy({
+            id: "recZ",
+            name: "Zulu",
+            a11yCheckedAt: NOW.toISOString(),
+            a11yViolations: 0,
+            a11yRoutesScanned: routes,
+            a11yRoutesTotal: routes,
+          }),
+        ],
+      });
+      return checkVerdictsFromSnapshot(s, cockpitModelFromSnapshot(s, NOW), NOW)[0]!.verdicts[
+        "Accessibility"
+      ];
+    };
+    expect(a11y(0)).toBe("noVerdict");
+    expect(a11y(5)).toBe(true);
+  });
+
   it("is the same function healthView counts from: the live rows are an input, not a copy", () => {
     const s = AGREE[1]!;
     const model = cockpitModelFromSnapshot(s, NOW);

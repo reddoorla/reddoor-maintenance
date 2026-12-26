@@ -62,6 +62,21 @@ describe("a run that scanned no route reads as never scanned (#1814)", () => {
     expect(noRoute).toEqual(never);
   });
 
+  it("keeps the dash, and names what was skipped, when every route is a declared skip", () => {
+    const { cell, health } = views(
+      zeta({
+        a11yViolations: 0,
+        a11yRoutesScanned: 0,
+        a11yRoutesTotal: 0,
+        a11yRoutesSkipped: [{ route: "Contact form", reason: "declared absent" }],
+        depsDrifted: 0,
+      }),
+    );
+    expect(cell).toBe(DASH);
+    expect(a11yTile(health)!.display).toBe(DASH);
+    expect(a11yTile(health)!.sub).toContain("Contact form");
+  });
+
   it("still shows a measured run's count and coverage", () => {
     const measured = views(zeta({ a11yViolations: 2, a11yRoutesScanned: 5, a11yRoutesTotal: 5 }));
     expect(measured.cell).toBe("2");

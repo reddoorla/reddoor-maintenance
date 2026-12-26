@@ -1,15 +1,15 @@
 [
   {
-    "id": "n1953-1-warn-to-stderr",
-    "why": "#1953: the unread-preset line goes back to stderr, where the workflow never sees it",
+    "id": "n1953-1-line-dropped",
+    "why": "#1953: the audit command does not print the unread-preset line, so the workflow never sees it",
     "edits": [
       {
-        "file": "src/audits/deps-held.ts",
-        "find": "        console.log(\n          `DEPS_PRESET_UNREAD",
-        "replace": "        console.warn(\n          `DEPS_PRESET_UNREAD"
+        "file": "src/cli/commands/audit.ts",
+        "find": "    if (line) output +=",
+        "replace": "    if (false) output +="
       }
     ],
-    "test": "tests/audits/deps-held.test.ts",
+    "test": "tests/cli/audit-preset-unread.test.ts",
     "expect": "red"
   },
   {
@@ -23,6 +23,32 @@
       }
     ],
     "test": "tests/build/fleet-write-gate-workflows.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-1-line-in-json",
+    "why": "the unread-preset line lands in --json output, which then does not parse",
+    "edits": [
+      {
+        "file": "src/cli/commands/audit.ts",
+        "find": "which.includes(\"deps\") && !opts.json",
+        "replace": "which.includes(\"deps\")"
+      }
+    ],
+    "test": "tests/cli/audit-preset-unread.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-1-line-always",
+    "why": "the line prints on a night the preset was read",
+    "edits": [
+      {
+        "file": "src/audits/deps-fields.ts",
+        "find": "if (sites.length === 0) return null;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/cli/audit-preset-unread.test.ts",
     "expect": "red"
   }
 ]

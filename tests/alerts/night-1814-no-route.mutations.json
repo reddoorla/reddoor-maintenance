@@ -76,5 +76,18 @@
     ],
     "test": "cockpit/tests/fleet/a11y-no-route.ssr.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "n1814-overview-passes-no-route",
+    "why": "#1814: the overview counts a run that scanned no route as an accessibility pass",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "s.a11yRoutesScanned < s.a11yRoutesTotal ||\n      a11yRunScannedNoRoute(s.a11yRoutesTotal)\n",
+        "replace": "s.a11yRoutesScanned < s.a11yRoutesTotal\n"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
   }
 ]

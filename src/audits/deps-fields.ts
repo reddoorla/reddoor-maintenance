@@ -1,5 +1,6 @@
 import type { AuditResult } from "../types.js";
 import type { DepsDetails, DepsDriftEntry } from "./deps.js";
+import { HELD_CAP_PACKAGES } from "./deps-held.js";
 
 /** True when a deps AuditResult carries the structured details (an entries
  *  array, per {@link DepsDetails}). */
@@ -10,12 +11,32 @@ export function hasDepsCounts(result: AuditResult): boolean {
 }
 
 /** The packages last night's held list keeps held on a night the org preset is unread: the
- *  ones the audit counts behind that the stored list holds (#1953). Empty unless the scan
- *  says the preset was unread and a list is stored, so a read night is written as it is. */
-export function carriedHeld(result: AuditResult, storedHeld: readonly string[] | null): string[] {
+ *  ones the audit counts behind that the stored list holds and the preset can cap (#1953).
+ *  `@types/node` is held by the site's own Node version, which that night still read, so it
+ *  is never carried. Empty unless the scan says the preset was unread and a list is stored,
+ *  so a read night is written as it is. */
+function carriedHeld(result: AuditResult, storedHeld: readonly string[] | null): string[] {
   const outdated = ((result.details ?? {}) as Partial<DepsDetails>).outdated;
   if (!outdated || outdated.presetUnread !== true || !storedHeld) return [];
-  return (outdated.behind ?? []).filter((k) => storedHeld.includes(k)).sort();
+  return (outdated.behind ?? [])
+    .filter((k) => storedHeld.includes(k) && HELD_CAP_PACKAGES.includes(k.replace(/@[^@]*$/, "")))
+    .sort();
+}
+
+/** One line naming the sites whose org preset was unread this run, for the workflow to
+ *  promote; null when none was. One line however many sites: GitHub shows about ten
+ *  warnings a step (#1953). */
+export function formatPresetUnreadLine(results: readonly AuditResult[]): string | null {
+  const sites = results
+    .filter(
+      (r) =>
+        r.audit === "deps" &&
+        ((r.details ?? {}) as Partial<DepsDetails>).outdated?.presetUnread === true,
+    )
+    .map((r) => r.site)
+    .sort();
+  if (sites.length === 0) return null;
+  return `DEPS_PRESET_UNREAD ${sites.length} site(s): a package the preset caps stays held where the last held list has it, and counts as behind elsewhere: ${sites.join(", ")}`;
 }
 
 /** The deps counts the write stores. `storedHeld` is the site's last held list, carried over

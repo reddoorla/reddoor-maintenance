@@ -198,16 +198,25 @@ describe("held by the preset's allowedVersions cap", () => {
     expect((await loadHoldRules(dir, reader(PRESET))).presetUnread).toBe(false);
   });
 
+  it("flags a second org preset file that is unread while the main one is read (#1953)", async () => {
+    const dir = await site({
+      outdated: TS6,
+      renovate: siteExtending(ORG, "github>reddoorla/.github:renovate-staging-flow"),
+    });
+    const holds = await loadHoldRules(dir, reader(PRESET));
+    expect(holds.presetUnread).toBe(true);
+    expect(holds.caps.size).toBe(0);
+  });
+
   it("prints DEPS_PRESET_UNREAD once for an unread preset, and still counts typescript behind", async () => {
-    // On stdout, not stderr: the workflow tees only stdout into its audit output (#1953).
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const { result } = await scan({ outdated: TS6 }, null);
       expect(result).toMatchObject({ behind: ["typescript@6"], held: [] });
-      const unread = log.mock.calls.filter((c) => String(c[0]).includes("DEPS_PRESET_UNREAD"));
+      const unread = warn.mock.calls.filter((c) => String(c[0]).includes("DEPS_PRESET_UNREAD"));
       expect(unread).toHaveLength(1);
     } finally {
-      log.mockRestore();
+      warn.mockRestore();
     }
   });
 

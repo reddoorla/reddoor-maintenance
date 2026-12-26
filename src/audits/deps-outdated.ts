@@ -16,7 +16,7 @@ export type OutdatedCounts = {
    *  `allowedVersions` cap, or `@types/node` at the runtime major), same
    *  `name@installed-major` form, sorted. Recorded, never counted in `major`. */
   held: string[];
-  /** Set only when the org preset was unread for a site that extends it (#1953): the
+  /** Set only when an org preset file the site needs was unread (#1953): the
    *  capped packages above count as behind for want of it, and the writer may carry last
    *  night's held list over them. */
   presetUnread?: true;

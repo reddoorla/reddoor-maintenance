@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { hasDepsCounts, depsCountsFromResult } from "../../src/audits/deps-fields.js";
+import {
+  hasDepsCounts,
+  depsCountsFromResult,
+  formatPresetUnreadLine,
+} from "../../src/audits/deps-fields.js";
 import { auditFields } from "../../src/fleet/site-fields.js";
 import type { AuditResult } from "../../src/types.js";
 import type { DepsDriftEntry } from "../../src/audits/deps.js";
@@ -56,6 +60,24 @@ describe("a night the org preset is unread (#1953)", () => {
     expect(counts.behindPackages).toEqual(["vite@5"]);
     expect(counts.heldPackages).toEqual(["typescript@6"]);
     expect(counts.majorOutdated).toBe(1);
+  });
+
+  it("carries only what is still behind and what the preset can cap", () => {
+    expect(
+      depsCountsFromResult(unread(["typescript@6"]), ["typescript@6", "typescript@5"]).heldPackages,
+    ).toEqual(["typescript@6"]);
+    // The site's own Node version decides @types/node, and it was read.
+    const node = depsCountsFromResult(unread(["@types/node@22"]), ["@types/node@22"]);
+    expect(node.behindPackages).toEqual(["@types/node@22"]);
+    expect(node.heldPackages).toEqual([]);
+  });
+
+  it("names every site whose preset was unread on one line, and prints none otherwise", () => {
+    const at = (site: string, r = unread(["typescript@6"])) => ({ ...r, site });
+    const line = formatPresetUnreadLine([at("beta"), at("acme")])!;
+    expect(line).toMatch(/^DEPS_PRESET_UNREAD 2 site\(s\): .*: acme, beta$/);
+    expect(line).not.toContain("\n");
+    expect(formatPresetUnreadLine([depsResult([entry("a", "minor")])])).toBeNull();
   });
 
   it("behaves as now with no stored list, or when the preset was read", () => {

@@ -1,6 +1,6 @@
 /**
- * #1953 (3): the packages the shared preset holds on purpose show on the site page, in the
- * dependency tile, as "Held by the shared preset: a, b". Nothing when none are held.
+ * #1953 (3): the packages held on purpose show on the site page, in the
+ * dependency tile, as "Held on purpose: a, b". Nothing when none are held.
  */
 import { describe, it, expect } from "vitest";
 import { buildSiteView } from "../../src/lib/site/view.js";
@@ -20,15 +20,15 @@ const depsTile = (over: Parameters<typeof makeWebsiteRow>[0]) => {
 };
 
 describe("the site page's held packages (#1953)", () => {
-  it("names the packages the shared preset holds, beside the behind count", () => {
+  it("names the held packages, beside the behind count", () => {
     expect(
       depsTile({ depsMajorBehind: 1, depsHeldPackages: ["typescript@6", "@types/node@24"] }).sub,
-    ).toBe("1 major behind; Held by the shared preset: typescript@6, @types/node@24");
+    ).toBe("1 major behind; Held on purpose: typescript@6, @types/node@24");
   });
 
   it("shows the held line alone when nothing is behind", () => {
     expect(depsTile({ depsHeldPackages: ["typescript@6"] }).sub).toBe(
-      "Held by the shared preset: typescript@6",
+      "Held on purpose: typescript@6",
     );
   });
 

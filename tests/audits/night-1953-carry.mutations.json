@@ -39,26 +39,13 @@
     "expect": "red"
   },
   {
-    "id": "n1953-2-no-stdout-line",
-    "why": "#1953: a carried night does not say the preset was unread and last night's list was used",
-    "edits": [
-      {
-        "file": "src/audits/write-audits.ts",
-        "find": "    if (carried.length > 0)\n      console.log(",
-        "replace": "    if (false)\n      console.log("
-      }
-    ],
-    "test": "tests/audits/write-audits.test.ts",
-    "expect": "red"
-  },
-  {
     "id": "n1953-2-holds-never-unread",
     "why": "#1953: the holds never say the preset was unread, so no night is carried",
     "edits": [
       {
         "file": "src/audits/deps-held.ts",
-        "find": "const presetUnread = (await orgPreset(reader)) === null;",
-        "replace": "const presetUnread = false;"
+        "find": "() => (presetUnread = true)",
+        "replace": "() => {}"
       }
     ],
     "test": "tests/audits/deps-held.test.ts",
@@ -114,6 +101,45 @@
       }
     ],
     "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-2-carries-whole-list",
+    "why": "a held package no longer behind is carried",
+    "edits": [
+      {
+        "file": "src/audits/deps-fields.ts",
+        "find": "  return (outdated.behind ?? [])\n",
+        "replace": "  return storedHeld\n"
+      }
+    ],
+    "test": "tests/audits/deps-fields.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-2-carries-node-types",
+    "why": "@types/node, which the site's own Node version decides, is carried",
+    "edits": [
+      {
+        "file": "src/audits/deps-fields.ts",
+        "find": " && HELD_CAP_PACKAGES.includes(k.replace(/@[^@]*$/, \"\"))",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/deps-fields.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "n1953-2-second-preset-unflagged",
+    "why": "only the main preset file raises the flag, so an unread second one is not carried",
+    "edits": [
+      {
+        "file": "src/audits/deps-held.ts",
+        "find": "      onUnread();\n",
+        "replace": "      if (loc.files[0] === ORG_PRESET.file) onUnread();\n"
+      }
+    ],
+    "test": "tests/audits/deps-held.test.ts",
     "expect": "red"
   }
 ]
