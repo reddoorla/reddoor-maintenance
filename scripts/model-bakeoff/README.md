@@ -616,8 +616,8 @@ The truth runs alone during `prepare`, so its verdicts are uncontended (the work
 agents concurrently; on 2026-10-19 they started in pairs about three minutes apart on 4 cores), and its offline install
 is the proof that the shared store held every tarball. `snapshot.json` records the pnpm version
 and store path. The truth's files (`<run>.truth.json` beside the run, its temp dir) are still
-readable by an agent that goes looking, as in every task; `collect` lists each agent's Bash
-commands, so check them for a read of either.
+readable by an agent that goes looking, as in every task. `score` reports a read that names
+either one; a glob over the temp dir is not reported, so look for one in the commands `collect` lists.
 
 `<run>.result.json` gives each arm a `byCollection` score (`correct/total` per collection) beside the
 total, because 104 of this task's 117 checks (packages and disk) follow from the one `pnpm update`.

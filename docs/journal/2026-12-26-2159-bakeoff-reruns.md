@@ -13,10 +13,9 @@ fixed tests. Results are in `scripts/model-bakeoff/results/2026-12-26-*.json`.
   sessions from the 64-subagent cap, which the reworded claim does not say. Every Opus run cited
   the same exemption and answered "untested". The referee upheld the label and called it close.
   By the registered rule Sonnet fails, but on one claim whose wording is arguable.
-- **`score` exits 1 on every run now.** `MODEL_IDS` in `bakeoff.mjs` (and the same table in
-  `lib/session-arms.mjs`) maps `opus` and `sonnet` to the 5.5 models, and the aliases now run 5.6.
-  The mismatch lines are the only problems reported. The runs were scored with the
-  old tables; there is now one table, in `lib/session-arms.mjs`, and it names 5.6.
+- **`score` exited 1 on all three runs.** `MODEL_IDS` in `bakeoff.mjs` (and the same table in
+  `lib/session-arms.mjs`) mapped `opus` and `sonnet` to the 5.5 models, and the aliases now run 5.6.
+  The mismatch lines were the only problems reported. The runs were scored with the old tables; there is now one table, in `lib/session-arms.mjs`, and it names 5.6.
 - **`pnpm` outside a pinned repo is 10.28.0 in this container**, so one box test in
   `t4-plan-task.test.ts` fails on its version check unless pnpm 11 or later is first on `PATH`.
   The pinned roalson-interests tree resolves to 11.11.0 by itself, so the runs were not affected.
