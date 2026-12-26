@@ -2239,6 +2239,27 @@ describe("actionsGateVerdict", () => {
       expect(v.gaps).toEqual([]);
     });
 
+    it("the template main-gate.yml only on staging, and one copy on both branches, add no line", async () => {
+      const files = [prt("")];
+      const v = await actionsGateVerdict(
+        "reddoorla/x",
+        fakeDeps({
+          files,
+          required: [],
+          otherFiles: {
+            staging: [
+              ...files,
+              {
+                ...base("main-gate.yml", "  pull_request_target:"),
+                sha: MAIN_GATE_TEMPLATE_BLOB,
+              },
+            ],
+          },
+        }),
+      );
+      expect(v.gaps).toEqual([expect.stringMatching(/^\.github\/workflows\/label\.yml runs on/)]);
+    });
+
     it("a file on staging that cannot be parsed is unverified", async () => {
       const bad = { path: ".github/workflows/x.yml", sha: "9", text: "on: [unclosed\n" };
       const v = await actionsGateVerdict("reddoorla/espada", espada({ staging: [bad] }));
