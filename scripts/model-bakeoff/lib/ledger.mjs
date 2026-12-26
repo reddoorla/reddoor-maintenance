@@ -1,10 +1,15 @@
 export const PRICE_SOURCE =
-  "platform.claude.com pricing page, read 2026-12-24; $ per million tokens";
+  "platform.claude.com pricing page, read 2026-12-26; $ per million tokens";
 
 export const PRICES = Object.freeze({
+  // The models before these, for transcripts from before October 2026 (reddoor-workspace#2).
+  "claude-opus-4-5-20251101": { in: 5, out: 25, cr: 0.5, cw5m: 6.25, cw1h: 10 },
+  "claude-opus-5": { in: 5, out: 25, cr: 0.5, cw5m: 6.25, cw1h: 10 },
+  "claude-sonnet-5": { in: 2, out: 10, cr: 0.2, cw5m: 2.5, cw1h: 4 },
+  "claude-haiku-4-5-20251001": { in: 1, out: 5, cr: 0.1, cw5m: 1.25, cw1h: 2 },
   "claude-opus-5-5": { in: 4, out: 20, cr: 0.2, cw5m: 5, cw1h: 8 },
   "claude-opus-5-6": { in: 4, out: 20, cr: 0.2, cw5m: 5, cw1h: 8 },
-  // Cache reads on the Opus and Sonnet models here are 0.05x input, not the usual 0.1x (P1-83e).
+  // Cache reads on Opus and Sonnet 5.5 and 5.6 are 0.05x input, not the usual 0.1x (P1-83e).
   "claude-sonnet-5-5": { in: 2, out: 10, cr: 0.1, cw5m: 2.5, cw1h: 4 },
   "claude-sonnet-5-6": { in: 2, out: 10, cr: 0.1, cw5m: 2.5, cw1h: 4 },
   "claude-haiku-5-5": {

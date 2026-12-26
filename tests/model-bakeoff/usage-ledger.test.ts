@@ -481,6 +481,35 @@ describe("harvestSessions", () => {
   });
 });
 
+describe("session tags", () => {
+  const listed = (updated_at: string, tags?: string[]) => ({
+    tool: "list_sessions",
+    input: {},
+    payload: { data: [{ id: "s1", updated_at, title: "T", ...(tags && { tags }) }] },
+    file: "f",
+    at: "",
+  });
+  const tagsOf = (st: Store) => st.sessions[0]!.tags;
+
+  it("reads them from the listing or get_session, whichever is newer", () => {
+    expect(tagsOf(harvest([listed(T(1), ["personal", "caldea"])]))).toBe("personal;caldea");
+    const got = getSession("s1", 3, T(5), { title: "T", tags: ["personal"] });
+    expect(tagsOf(harvest([listed(T(1), ["old"]), got]))).toBe("personal");
+    expect(tagsOf(harvest([listed(T(9), ["new"]), got]))).toBe("new");
+  });
+
+  it("fills them in on a session stored before the column, whose updated_at has not moved", () => {
+    const { tags: _, ...before } = harvest([listed(T(1))]).sessions[0]!;
+    const store = { ...harvest([listed(T(1))]), sessions: [before] };
+    expect(tagsOf(harvest([listed(T(1), ["personal"])], store as never))).toBe("personal");
+  });
+
+  it("keeps stored tags when a later reading has none, and survives the CSV", () => {
+    const first = harvest([listed(T(1), ["personal", "a, b"])]);
+    expect(tagsOf(harvest([listed(T(2))], first))).toBe("personal;a, b");
+  });
+});
+
 describe("finalize: the get_session residual", () => {
   const page = listEvents("s1", [rev(T(6), 4, { a: mu(4) })], { has_more: true });
 

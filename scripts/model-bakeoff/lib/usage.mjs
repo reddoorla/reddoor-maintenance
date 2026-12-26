@@ -39,6 +39,7 @@ export const SESSION_COLUMNS = Object.freeze([
   "created_at",
   "updated_at",
   "title",
+  "tags",
   "origin",
   "environment",
   "status",
@@ -857,6 +858,7 @@ export function harvestSessions(calls) {
       created_at: newerOf("created_at"),
       updated_at: newerOf("updated_at"),
       title: newerOf("title"),
+      tags: [newerOf("tags")].flat().join(";"),
       origin: newerOf("origin"),
       environment: newerOf("environment_kind"),
       status: newerOf("session_status"),
@@ -879,7 +881,7 @@ export function harvestSessions(calls) {
   return out;
 }
 
-const META = ["created_at", "updated_at", "title", "origin", "environment", "status"];
+const META = ["created_at", "updated_at", "title", "tags", "origin", "environment", "status"];
 const READ = [
   "get_session_cost_usd",
   "get_session_input_tokens",
@@ -1185,6 +1187,19 @@ export function weeklyReport({ rows, sessions }, opts = {}) {
     .sort((a, b) => b.cost_usd - a.cost_usd || (a.session_id < b.session_id ? -1 : 1))
     .slice(0, 5);
 
+  // A side project's session tags itself `personal` (its own home base says so).
+  const personalRows = cloudRows.filter((r) =>
+    String(info.get(r.session_id)?.tags ?? "")
+      .split(";")
+      .includes("personal"),
+  );
+  const personalCost = personalRows.reduce((n, r) => n + Number(r.cost_usd), 0);
+  const personal = {
+    cost_usd: personalCost,
+    share: total ? personalCost / total : 0,
+    sessions: new Set(personalRows.map((r) => r.session_id)).size,
+  };
+
   const split = inWindow.filter((r) => SPLIT_SOURCES.has(r.source));
   const isMain = (r) => r.agent_id === "main";
   const agentsByModel = [...groupBy(split, (r) => r.model)]
@@ -1269,7 +1284,7 @@ export function weeklyReport({ rows, sessions }, opts = {}) {
   return {
     since,
     until,
-    cloud: { total, byModel, opusShare: total ? opusCloud / total : 0 },
+    cloud: { total, byModel, opusShare: total ? opusCloud / total : 0, personal },
     top,
     agents: {
       byModel: agentsByModel,
@@ -1335,6 +1350,10 @@ export function formatReport(r) {
     "|---|---|---|",
     ...r.cloud.byModel.map((m) => `| ${m.model} | ${usd(m.cost_usd)} | ${pct(m.share)} |`),
     `| **total** | ${usd(r.cloud.total)} | |`,
+    "",
+    r.cloud.personal.sessions
+      ? `Personal side projects (${count(r.cloud.personal.sessions, "session")} tagged \`personal\`): ${usd(r.cloud.personal.cost_usd)} of that total, ${pct(r.cloud.personal.share)}. Reddoor: ${usd(r.cloud.total - r.cloud.personal.cost_usd)}.`
+      : "No session here is tagged `personal`.",
     "",
     "Top 5 sessions by spend (the sum of their runs in the window; hours from created_at to as_of):",
     "",
