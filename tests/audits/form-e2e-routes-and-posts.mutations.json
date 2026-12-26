@@ -473,8 +473,8 @@
     "edits": [
       {
         "file": "src/audits/form-e2e.ts",
-        "find": "            if (from && isMarkerPost(from)",
-        "replace": "            if (!from && isMarkerPost(from!)"
+        "find": "const wentTo = redirectedTo ??",
+        "replace": "const wentTo = undefined ??"
       }
     ],
     "test": "tests/audits/form-e2e-live-runner.test.ts",
