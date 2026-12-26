@@ -31,7 +31,7 @@ function views(site: WebsiteRow): {
 } {
   const model = buildCockpitModel([site], [], {}, BASE, now);
   const cell = buildSitesView(model, now).cards["zeta"]!.a11y;
-  const health = buildSiteView(site, [], [], null, now, null).health;
+  const health = buildSiteView(site, [], [], null, now, null, null).health;
   return { cell, health };
 }
 

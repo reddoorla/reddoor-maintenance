@@ -25,7 +25,7 @@ function html(withLeads: boolean): string {
       reportRow({ id: "rs", reportId: "rep_s", completedOn: "2026-04-01" }),
     ],
   });
-  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
   const leads = withLeads ? leadsView(leadPeriods(["2026-11-10T19:00:00Z"], NOW)) : null;
   return renderPage(Page, { data: { view, leads } });
 }

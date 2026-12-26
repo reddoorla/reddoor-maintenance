@@ -113,13 +113,7 @@ describe("approve-report adapter — env + method gating", () => {
       params: { id: "recREP1" },
     });
     expect(res.status).toBe(200);
-    expect(approveMock).toHaveBeenCalledWith(
-      expect.anything(),
-      "recREP1",
-      undefined,
-      null,
-      "",
-    );
+    expect(approveMock).toHaveBeenCalledWith(expect.anything(), "recREP1", undefined, null, "");
     expect(((await res.json()) as { status: string }).status).toBe("approved");
   });
 

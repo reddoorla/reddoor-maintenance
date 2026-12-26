@@ -15,7 +15,7 @@ const depsTile = (over: Parameters<typeof makeWebsiteRow>[0]) => {
     depsMajorBehind: 0,
     ...over,
   });
-  const view = buildSiteView(site, [], [], null, now, null);
+  const view = buildSiteView(site, [], [], null, now, null, null);
   return view.health!.find((t) => t.label === "Dependency updates")!;
 };
 

@@ -1133,7 +1133,7 @@ describe("a Broken item renders a red chip on the pages", () => {
 
   it("/s/:slug: an Attention chip is the attention class, a Watch item and a Watch reason stay plain", () => {
     const [, i] = SITE_CASES.find(([n]) => n.startsWith("alarm: attention items"))!;
-    const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+    const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
     const html = renderPage(SitePage, { data: { view } });
     expect(html).toMatch(/<span class="chip attention">(?:\s|<!--[^>]*-->)*Critical vuln/);
     expect(html).toMatch(/<span class="chip watch stuck">(?:\s|<!--[^>]*-->)*Stuck PR/);

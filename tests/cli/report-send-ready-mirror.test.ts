@@ -6,7 +6,10 @@
  * this suite pins only the WIRING — that the closure the CLI builds actually
  * surfaces the count.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import sharp from "sharp";
 import {
   mirrorHealthFields,
@@ -50,10 +53,13 @@ const { openDb: realOpenDb } =
   await vi.importActual<typeof import("../../src/db/client.js")>("../../src/db/client.js");
 import { runReportCommand } from "../../src/cli/commands/report.js";
 
+let tmp: string;
 beforeEach(() => {
   captured = null;
   results.length = 0;
+  tmp = mkdtempSync(join(tmpdir(), "send-ready-"));
 });
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 describe("report --send-ready: the sent-stamp mirror surfaces the row count", () => {
   it("resolves true for a row Turso holds and false for one it never did", async () => {
@@ -246,7 +252,9 @@ describe("report --send-ready: a clean due Maintenance report is approved over T
     ).approved_to_send;
 
   it("refreshes, approves and queues a clean one", async () => {
-    const db = await realOpenDb({ url: ":memory:" });
+    // A file, not ":memory:": the refresh stores in a transaction, and libsql gives an
+    // in-memory database a new, empty connection after one.
+    const db = await realOpenDb({ url: `file:${join(tmp, "fleet.db")}` });
     vi.spyOn(db, "destroy").mockResolvedValue(undefined);
     vi.mocked(openDb).mockResolvedValue(db);
     await seed(db, null);

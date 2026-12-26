@@ -42,7 +42,7 @@ const sitesPage = (sites: Parameters<typeof built>[0]) =>
 const sitePage = (site: typeof GIT_ONLY) => {
   const alarm = buildSiteAlarmContext(site, [], BASE, NOW);
   return renderPage(SitePage, {
-    data: { view: buildSiteView(site, [], [], null, NOW, alarm) },
+    data: { view: buildSiteView(site, [], [], null, NOW, alarm, null) },
   });
 };
 
