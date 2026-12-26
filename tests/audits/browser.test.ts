@@ -2036,7 +2036,11 @@ describe("probeRoutes — one retry budget of 3 per site, shared by desktop and 
     };
   }
   const loaded = { ok: true, status: 200 };
-  const threwDesktop = { ok: false, status: null };
+  const threwDesktop = {
+    ok: false,
+    status: null,
+    reason: expect.stringMatching(/^load failed: \S/),
+  };
 
   it("the first 3 throws are each retried once; the 4th is not, and fails as its first try did", async () => {
     const [r] = await probeRoutes([`${base}/alt/a`], site());
