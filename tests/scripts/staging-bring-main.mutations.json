@@ -517,8 +517,8 @@
       },
       {
         "file": "scripts/staging-bring-main.mjs",
-        "find": "                      parseVersion(v) &&\n",
-        "replace": ""
+        "find": "                  .filter(\n                    (v) =>\n                      parseVersion(v) &&\n",
+        "replace": "                  .filter(\n                    (v) =>\n"
       }
     ],
     "test": "tests/scripts/staging-bring-main.test.ts",
