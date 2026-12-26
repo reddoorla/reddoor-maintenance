@@ -53,7 +53,7 @@ describe("fleet token wiring: the minted App token reaches the CLI as GH_TOKEN",
 
   it("the protection audit's empty-token guard tests the variable the CLI actually reads", () => {
     const run = stepRunScript(workflow, PROTECTION_STEP);
-    expect(run).toContain('if [ -z "$GH_TOKEN" ]; then');
+    expect(run).toContain('if [ -z "${GH_TOKEN//[[:space:]]/}" ]; then');
     expect(run).not.toContain("RENOVATE_TOKEN");
   });
 

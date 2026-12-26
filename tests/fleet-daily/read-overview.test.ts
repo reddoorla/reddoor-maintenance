@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb, type Db } from "../../src/db/client.js";
-import { readOverviewNights } from "../../src/fleet-daily/read.js";
+import { OVERVIEW_NIGHTS, readOverviewNights } from "../../src/fleet-daily/read.js";
 import { readTraffic } from "../../src/fleet-daily/traffic.js";
 
 /**
@@ -38,6 +38,15 @@ describe("readOverviewNights guards every block it reads", () => {
     expect(n!.counts.run).toBeNull();
     for (const block of ["coverage", "screenouts", "events", "prsMerged", "deps"] as const)
       expect(n!.counts[block]).toEqual({ value: null, reason: "not in this row" });
+  });
+
+  it("a night that is not YYYY-MM-DD is left out, and takes no real night's place (#1868)", async () => {
+    for (const bad of ["2026-9-30", "9999-99-99", "2026-02-30", "zzz"]) await put(bad, {});
+    const real = Array.from({ length: OVERVIEW_NIGHTS }, (_, i) =>
+      new Date(Date.UTC(2026, 10, 16) - i * 86_400_000).toISOString().slice(0, 10),
+    );
+    for (const night of real) await put(night, {});
+    expect((await readOverviewNights(db)).map((n) => n.night)).toEqual(real);
   });
 
   it("the blocks the trends read are guarded too (P1-78h)", async () => {
@@ -498,6 +507,20 @@ describe("readOverviewNights normalises each half, and places each series on the
     expect(before!.counts.traffic.value!.visits.value!.daily).toHaveLength(1);
     expect(before!.counts.traffic.value!.search.value!.daily).toHaveLength(1);
     expect(before!.counts.traffic.value!.sites).toHaveLength(1);
+  });
+
+  it("a newest half whose daily is malformed takes no series from an older night (#2104)", async () => {
+    const newest = block(9);
+    (newest.visits.value as Record<string, unknown>).daily = "x";
+    (newest.search.value as Record<string, unknown>).daily = null;
+    await put("2026-11-16", { traffic: { value: newest } });
+    await put("2026-11-15", { traffic: { value: block(7) } });
+    const [a, b] = (await readOverviewNights(db)).map((n) => n.counts.traffic.value!);
+    expect(a!.visits.value!.current).toBe(9);
+    for (const t of [a!, b!]) {
+      expect(t.visits.value).not.toHaveProperty("daily");
+      expect(t.search.value).not.toHaveProperty("daily");
+    }
   });
 
   it("each half's series is on the newest night that read that half", async () => {

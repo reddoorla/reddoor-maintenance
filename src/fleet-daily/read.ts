@@ -26,11 +26,16 @@ export async function measure<T>(what: string, read: () => Promise<T>): Promise<
   }
 }
 
-/** The newest rows, newest first: enough for a previous row and a merge target. */
+/** The newest rows, newest first: enough for a previous row and a merge target. A `night`
+ *  that is not `YYYY-MM-DD` (hand-written: `2026-9-30` sorts above every real night as text)
+ *  is left out, so it neither throws on the page nor takes a real night's place (#1868). */
 export async function readRecentRows(db: Db, limit = 7): Promise<StoredRow[]> {
   const rows = await db
     .selectFrom("fleet_daily")
     .select(["night", "counts", "written_at"])
+    .where(
+      sql<boolean>`night glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' and date(night) = night`,
+    )
     .orderBy("night", "desc")
     .limit(limit)
     .execute();
@@ -168,26 +173,23 @@ function trafficValue(traffic: unknown): Record<string, unknown> | null {
   return m.value !== null && isPlain(m.value) ? m.value : null;
 }
 
-/** Which night holds each series: rows come newest first, so the first match is the newest. */
+/** Which night holds each series: rows come newest first, so the first match is the newest.
+ *  A half's series comes from the newest night that read that half, the one its totals come
+ *  from, even when that night's `daily` is malformed: then no night carries the series, rather
+ *  than an older one whose window the totals do not describe (#2104). */
 function seriesNights(rows: StoredRow[]): { visitsAt: number; searchAt: number; sitesAt: number } {
   const find = (ok: (row: StoredRow) => boolean): number => rows.findIndex(ok);
   const halves = (row: StoredRow) => {
     const v = trafficValue(row.counts.traffic);
     return {
-      visits: visitsHalf(v?.visits, true) as { value: Record<string, unknown> | null },
-      search: searchHalf(v?.search, true) as { value: Record<string, unknown> | null },
+      visits: visitsHalf(v?.visits, false) as { value: Record<string, unknown> | null },
+      search: searchHalf(v?.search, false) as { value: Record<string, unknown> | null },
       hasSites: v !== null && Array.isArray(v.sites),
     };
   };
   return {
-    visitsAt: find((row) => {
-      const h = halves(row).visits.value;
-      return h !== null && "daily" in h;
-    }),
-    searchAt: find((row) => {
-      const h = halves(row).search.value;
-      return h !== null && "daily" in h;
-    }),
+    visitsAt: find((row) => halves(row).visits.value !== null),
+    searchAt: find((row) => halves(row).search.value !== null),
     sitesAt: find((row) => {
       const h = halves(row);
       return h.hasSites && (h.visits.value !== null || h.search.value !== null);
