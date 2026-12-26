@@ -1,0 +1,80 @@
+[
+  {
+    "id": "1-health-pill-broken-border",
+    "why": ".pill.broken loses its border in forced colours, so it shrinks beside its bordered siblings",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/cockpit/health.css",
+        "find": ".pill.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n  border: 1px solid transparent;\n}",
+        "replace": ".pill.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n}"
+      }
+    ],
+    "test": "cockpit/tests/shell/forced-colours.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-health-pill-attention-border",
+    "why": ".pill.attention loses its border in forced colours, so it shrinks beside its bordered siblings",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/cockpit/health.css",
+        "find": ".pill.attention {\n  background: transparent;\n  border: 1px solid transparent;\n}",
+        "replace": ".pill.attention {\n  background: transparent;\n}"
+      }
+    ],
+    "test": "cockpit/tests/shell/forced-colours.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-health-chip-broken-border",
+    "why": ".chip.broken loses its border in forced colours, so it shrinks beside its bordered siblings",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/cockpit/health.css",
+        "find": ".chip.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n  font-weight: var(--weight-bold);\n  border: 1px solid transparent;\n}",
+        "replace": ".chip.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n  font-weight: var(--weight-bold);\n}"
+      }
+    ],
+    "test": "cockpit/tests/shell/forced-colours.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4-site-pill-broken-border",
+    "why": ".pill.broken loses its border in forced colours, so it shrinks beside its bordered siblings",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/s/[slug]/site.css",
+        "find": ".pill.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n  border: 1px solid transparent;\n}",
+        "replace": ".pill.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n}"
+      }
+    ],
+    "test": "cockpit/tests/shell/forced-colours.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-site-pill-attention-border",
+    "why": ".pill.attention loses its border in forced colours, so it shrinks beside its bordered siblings",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/s/[slug]/site.css",
+        "find": ".pill.attention {\n  background: transparent;\n  border: 1px solid transparent;\n}",
+        "replace": ".pill.attention {\n  background: transparent;\n}"
+      }
+    ],
+    "test": "cockpit/tests/shell/forced-colours.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-site-chip-broken-border",
+    "why": ".chip.broken loses its border in forced colours, so it shrinks beside its bordered siblings",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/s/[slug]/site.css",
+        "find": ".chip.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n  font-weight: var(--weight-bold);\n  border: 1px solid transparent;\n}",
+        "replace": ".chip.broken {\n  background: var(--broken-fill);\n  color: var(--on-broken);\n  font-weight: var(--weight-bold);\n}"
+      }
+    ],
+    "test": "cockpit/tests/shell/forced-colours.ssr.test.ts",
+    "expect": "red"
+  }
+]

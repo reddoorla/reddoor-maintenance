@@ -260,12 +260,14 @@ button.unapprove:disabled {
 }
 .pill.attention {
   background: transparent;
+  border: 1px solid transparent;
   color: inherit;
   box-shadow: inset 0 0 0 1.5px currentColor;
 }
 .pill.broken {
   background: var(--broken-fill);
   color: var(--on-broken);
+  border: 1px solid transparent;
 }
 .pill.blocks {
   background: transparent;
@@ -506,6 +508,7 @@ button.site-retest:disabled {
   background: var(--broken-fill);
   color: var(--on-broken);
   font-weight: var(--weight-bold);
+  border: 1px solid transparent;
 }
 .chip.stuck {
   border: 1px solid var(--rule);
