@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "src/audits/deps-held.ts",
-        "find": "  if (second === null) {\n    console.warn(",
-        "replace": "  if (second === null) {\n    void ("
+        "find": "  if (second === null) {",
+        "replace": "  if ((second as unknown) === 0) {"
       }
     ],
     "test": "tests/audits/deps-held.test.ts",
