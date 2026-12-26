@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse } from "node-html-parser";
+import { parse, type HTMLElement } from "node-html-parser";
 import Page from "../../src/routes/s/[slug]/+page.svelte";
 import { buildSiteView, leadsView } from "../../src/lib/site/view.js";
 import { leadPeriods } from "../../../src/reports/lead-periods.js";
@@ -30,19 +30,19 @@ function html(withLeads: boolean): string {
   return renderPage(Page, { data: { view, leads } });
 }
 
-/** The table's parent element, by the table's own class or first heading. */
-function wrapperOf(root: ReturnType<typeof parse>, table: string) {
-  const el = root.querySelector(table);
-  expect(el, `${table} is rendered`).not.toBeNull();
-  return el!.parentNode as ReturnType<typeof parse>;
+/** A table's parent element, which must exist: the wrapper the page put it in. */
+function wrapperOf(table: HTMLElement | null | undefined): HTMLElement {
+  expect(table, "the table is rendered").toBeTruthy();
+  return table!.parentNode as HTMLElement;
 }
 
 describe("/s/:slug reports table wrapper", () => {
   it("wraps the Reports history table in a named, keyboard-reachable region", () => {
     const root = parse(html(false));
-    const reportsHeading = root.querySelectorAll("h2").find((h) => h.text.trim() === "Reports");
-    const table = reportsHeading!.parentNode.querySelector("table")!;
-    const wrap = table.parentNode as ReturnType<typeof parse>;
+    const section = root
+      .querySelectorAll("div.section")
+      .find((d) => d.querySelector("h2")?.text.trim() === "Reports");
+    const wrap = wrapperOf(section?.querySelector("table") ?? null);
     expect(wrap.getAttribute("class")).toBe("reports-table-wrap");
     expect(wrap.getAttribute("role")).toBe("region");
     expect(wrap.getAttribute("tabindex")).toBe("0");
@@ -51,7 +51,7 @@ describe("/s/:slug reports table wrapper", () => {
 
   it("wraps the leads-by-month table in the same kind of region", () => {
     const root = parse(html(true));
-    const wrap = wrapperOf(root, "table.leads-months");
+    const wrap = wrapperOf(root.querySelector("table.leads-months"));
     expect(wrap.getAttribute("class")).toBe("reports-table-wrap");
     expect(wrap.getAttribute("role")).toBe("region");
     expect(wrap.getAttribute("tabindex")).toBe("0");

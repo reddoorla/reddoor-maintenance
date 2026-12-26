@@ -165,6 +165,7 @@
   {#if v.history.length === 0}
     <div class="empty">No reports yet.</div>
   {:else}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="reports-table-wrap" role="region" tabindex="0" aria-label="Reports">
       <table>
         <thead>
@@ -261,6 +262,7 @@
           · {l.change}{/if}
       </span>
     </div>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="reports-table-wrap" role="region" tabindex="0" aria-label="Leads by month">
       <table class="leads-months">
         <thead>
