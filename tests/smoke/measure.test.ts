@@ -572,7 +572,7 @@ const LEFTOVERS: Record<string, Fixture & { left?: true }> = {
   "a vertical text in a scroll box": {
     left: true,
     expected: "fine",
-    html: `<div style="writing-mode:vertical-rl;overflow-x:auto;margin-left:20px;width:350px;height:100px">${`${LONG} `.repeat(6)}</div>`,
+    html: `<div style="writing-mode:vertical-rl;overflow-x:auto;margin-left:4px;width:366px;height:100px">${`${LONG} `.repeat(40)}</div>`,
   },
   "a line that reads cut above where the page is scrolled to": {
     expected: "cut",
