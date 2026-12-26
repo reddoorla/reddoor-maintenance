@@ -389,7 +389,7 @@ describe("staging-sync prepare", () => {
   });
 
   it("a lockfile that went backwards is a person's, like a conflict", async () => {
-    const regressed = { name: "cookie", side: "staging", had: "2.0.2", merged: "2.0.1" };
+    const regressed = { name: "cookie", side: "staging" as const, had: "2.0.2", merged: "2.0.1" };
     const s = await prepare({
       dir: "/site",
       branch: "b",

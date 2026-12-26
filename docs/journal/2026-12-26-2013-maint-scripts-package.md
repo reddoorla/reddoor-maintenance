@@ -2,7 +2,7 @@
 
 Landed in reddoorla/reddoor-maintenance. It closes 48 issues. Each of the twelve branches has its own entry beside this one; this entry is about the last review rounds and the merge.
 
-**Why one PR.** `main` moved about every 20 minutes and one CI run took as long, so branches landing one at a time kept falling behind. The lead asked for one PR per package. The cost is that undoing one topic later is a revert by hand. The twelve branches shared four files and merged with no conflict; the one real clash was between two features, #2461's fake GitHub and `land-prs`' new compare reading, and no merge would have shown it, only the test run did.
+**Why one PR.** `main` moved about every 20 minutes and one CI run took as long, so branches landing one at a time kept falling behind. The lead asked for one PR per package. The cost is that undoing one topic later is a revert by hand. The twelve branches shared four files and merged with no conflict. The two real clashes were both with #2461 and invisible to git: its fake GitHub lacked the commit lists `land-prs` now reads (the tests showed it), and its lockfile fixture had a plain string where `staging-bring-main` now has a narrower type (only `tsc` showed it).
 
 **What the last rounds found.** Most findings were effects of the fix before:
 
