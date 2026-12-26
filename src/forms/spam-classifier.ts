@@ -237,11 +237,17 @@ function countUrls(text: string): number {
   return (text.match(URL_RE) ?? []).length;
 }
 
-/** How many of `keywords` appear in `text` (each counted once). Hyphens/dashes fold
- *  to spaces first so "link-building" / "custom-built AI" match their space-separated
- *  list entries — the hyphenated spelling was a live keyword dodge. */
+/** `text` as the phrase lists spell it: lowercase, with every dash and run of
+ *  whitespace folded to one space. "link-building" was a live keyword dodge, and a
+ *  pasted template wraps, so a line break or a double space inside a phrase hid it
+ *  (#1914). */
+function foldForPhrases(text: string): string {
+  return text.toLowerCase().replace(/[-–—\s]+/g, " ");
+}
+
+/** How many of `keywords` appear in `text` (each counted once), see foldForPhrases. */
 function countKeywordHits(text: string, keywords: readonly string[]): number {
-  const lower = text.toLowerCase().replace(/[-–—]/g, " ");
+  const lower = foldForPhrases(text);
   return keywords.filter((kw) => lower.includes(kw)).length;
 }
 
@@ -249,7 +255,7 @@ function countKeywordHits(text: string, keywords: readonly string[]): number {
  *  "ever considered selling" does not match inside "never considered selling". Used
  *  for CONTENT_FAMILIES only (phrases are plain words, no regex metacharacters). */
 function countPhraseHits(text: string, phrases: readonly string[]): number {
-  const lower = text.toLowerCase().replace(/[-–—]/g, " ");
+  const lower = foldForPhrases(text);
   return phrases.filter((p) => {
     const escaped = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`\\b${escaped}\\b`).test(lower);
@@ -468,7 +474,8 @@ function isRandomSingleTokenName(name: string): boolean {
 }
 
 /** Gmail and googlemail ignore dots in the local part, so a bot can mint endless
- *  "different" addresses for one inbox by sprinkling them. */
+ *  "different" addresses for one inbox by sprinkling them. Dots inside a `+tag` are not
+ *  that trick, so they do not count (#1916). */
 function gmailLocalDots(email: string): number {
   const at = email.lastIndexOf("@");
   if (at === -1) return 0;
@@ -477,7 +484,8 @@ function gmailLocalDots(email: string): number {
     .trim()
     .toLowerCase();
   if (domain !== "gmail.com" && domain !== "googlemail.com") return 0;
-  return (email.slice(0, at).match(/\./g) ?? []).length;
+  const [mailbox = ""] = email.slice(0, at).split("+");
+  return (mailbox.match(/\./g) ?? []).length;
 }
 
 /** The RSVP's `guests` field as a whole number, or 0 when it is missing or not one. */

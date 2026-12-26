@@ -493,6 +493,17 @@ describe("classifySpam — cold-outreach / gibberish / bare-domain tuning (2026-
     }
   });
 
+  it.each([
+    ["a line break", "The specifications are\navailable for your review.", "bid-lure"],
+    ["a CRLF", "The specifications are\r\navailable for your review.", "bid-lure"],
+    ["two spaces", "Please review the  attached RFQ before Friday.", "bid-lure"],
+    ["a no-break space", "Please review the attached\u00a0RFQ before Friday.", "bid-lure"],
+    ["a spaced dash", "I run a link - building package that fixes this", "keywords:1"],
+    ["a line break in a seller keyword", "I run a link\nbuilding package", "keywords:1"],
+  ])("matches a phrase across %s (#1914)", (_label, message, reason) => {
+    expect(clean({ message }).reasons).toContain(reason);
+  });
+
   it("folds hyphens before matching — 'link-building' / 'custom-built AI' were live keyword dodges", () => {
     expect(clean({ message: "I run a link-building package that fixes this" }).reasons).toContain(
       "keywords:1",
@@ -955,6 +966,7 @@ describe("bot-rsvp: all three of random name, dotted gmail and a party over 10",
     ["Owlinq", "o.wl.in.q@gmail.com", "87"], // no odd pair; ends on a q
     ["Taqrino", "t.a.q.r.i.n.o@googlemail.com", "51"], // q followed by r
     ["Bgfhte", "bg.f.h.te@GMAIL.com", 20], // a numeric guests field
+    ["Qzvbrta", "q.z.v.brta+news@gmail.com", "13"], // the dots before a plus tag still count
   ])("blocks %s", (name, email, guests) => {
     expect(blocked(rsvp(name, email, guests))).toBe(true);
   });
@@ -970,6 +982,7 @@ describe("bot-rsvp: all three of random name, dotted gmail and a party over 10",
     ["a real one-word name", "Brianna", "b.r.i.anna@gmail.com", "25", "rsvp"],
     ["a dotless gmail", "Qzvbrta", "qzvbrta@gmail.com", "40", "rsvp"],
     ["only 2 dots", "Qzvbrta", "q.zv.brta@gmail.com", "40", "rsvp"],
+    ["3 dots, one of them in a plus tag", "Qzvbrta", "q.z.brta+a.b@gmail.com", "40", "rsvp"],
     ["a dotted non-gmail address", "Qzvbrta", "q.z.v.brta@outlook.com", "40", "rsvp"],
     ["a party of 2", "Qzvbrta", "q.z.v.brta@gmail.com", "2", "rsvp"],
     ["a party of exactly 10", "Qzvbrta", "q.z.v.brta@gmail.com", "10", "rsvp"],
