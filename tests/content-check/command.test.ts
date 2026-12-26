@@ -388,7 +388,11 @@ describe("a broken settings or baseline file", () => {
   // #2232: a warn-mode site's CI never goes red over the literal scan.
   it.each([
     ["a mode it does not know", { mode: "Warn" }, undefined],
-    ["a stray comma in a file that says fail elsewhere", '{ "mode": "warn", "note": "fail", }'],
+    [
+      "a stray comma in a file that says fail elsewhere",
+      '{ "mode": "warn", "note": "fail", }',
+      undefined,
+    ],
     ["a file that is not JSON", "{", undefined],
     ["an unknown key", { mdoe: "warn" }, undefined],
     [
