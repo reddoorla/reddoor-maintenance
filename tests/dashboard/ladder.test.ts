@@ -285,6 +285,34 @@ describe("one signal per site: tier and Needs-you group", () => {
     expect(verdictOf(m)).toEqual({ tier: "attention", group: "attention" });
   });
 
+  it("a hidden row's preflight item never lands on a visible site of the same name (#2409)", () => {
+    const visible = site({ id: "recV", name: "Acme", url: "https://acme.example.com" });
+    const hidden = site({
+      id: "recH",
+      name: "Acme",
+      url: "https://old-acme.example.com",
+      status: "archived",
+    });
+    const hiddenDraft = { ...approvedDraft(), id: "repH", siteId: "recH" } as ReportRow;
+    const m = model([visible, hidden], { reports: [hiddenDraft] });
+    const card = m.cards.find((c) => c.site.id === "recV")!;
+    expect(card.tier).toBe("healthy");
+    expect(card.items).toEqual([]);
+    const lone = (m.cardless ?? []).filter((i) => i.kind === "preflight");
+    expect(lone.map((i) => i.siteName)).toEqual(["Acme"]);
+    // The ask names the hidden row and does not send him to the visible site's page.
+    expect(lone[0]!.url ?? "").not.toMatch(/\/s\/acme/);
+    expect(lone[0]!.ask ?? "").not.toMatch(/\/s\/acme/);
+  });
+  it("a visible site's own preflight item stays on its card, by its id (#2409)", () => {
+    const visible = site({ id: "recV", name: "Acme", url: "https://acme.example.com" });
+    const hidden = site({ id: "recH", name: "Acme", status: "archived" });
+    const ownDraft = { ...approvedDraft(), id: "repV", siteId: "recV" } as ReportRow;
+    const m = model([visible, hidden], { reports: [ownDraft] });
+    const card = m.cards.find((c) => c.site.id === "recV")!;
+    expect(card.items.map((i) => i.kind)).toEqual(["preflight"]);
+    expect((m.cardless ?? []).filter((i) => i.kind === "preflight")).toEqual([]);
+  });
   it("a Prismic verdict nobody has re-established is Watch", () => {
     const m = model([
       site({ prismicModels: "pass", prismicModelsCheckedAt: "2026-09-01T00:00:00Z" }),

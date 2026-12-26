@@ -902,9 +902,12 @@ export function buildSiteAlarmContext(
       it.key !== GITHUB_SIGNALS_STALE_KEY &&
       it.key !== REGISTRATION_UNKNOWN_KEY,
   );
-  const { next } = diffAttention(raw, priorSnapshot, now.toISOString().slice(0, 10));
+  // #2409: an item that names another site row is not this site's (the same rule as
+  // the cockpit's card grouping).
+  const own = raw.filter((it) => it.siteId === undefined || it.siteId === site.id);
+  const { next } = diffAttention(own, priorSnapshot, now.toISOString().slice(0, 10));
   const items = withLevels(
-    markWaiting(raw, next, now, Object.keys(priorSnapshot).length > 0),
+    markWaiting(own, next, now, Object.keys(priorSnapshot).length > 0),
     next,
     now,
   )
@@ -1028,16 +1031,21 @@ export function buildCockpitModel(
   // Group by siteName (the collectors set siteName from the row). This relies on the
   // fleet-wide name→slug uniqueness invariant the /s/<slug> lookup already assumes; if
   // two visible sites ever shared a name they'd share a card. Acceptable for slice 1.
+  // #2409: an item that names its site row (siteId) goes to the card with that id, never
+  // to a card that only shares its name; the rest group by name, as before.
   const bySite = new Map<string, AttentionItem[]>();
+  const byId = new Map<string, AttentionItem[]>();
   for (const it of tagged) {
     if (it.waiting === true) continue;
-    const bucket = bySite.get(it.siteName);
-    if (bucket) bucket.push(it);
-    else bySite.set(it.siteName, [it]);
+    const bucket = it.siteId !== undefined ? byId : bySite;
+    const key = it.siteId ?? it.siteName;
+    const list = bucket.get(key);
+    if (list) list.push(it);
+    else bucket.set(key, [it]);
   }
 
   const cards: SiteCard[] = visible.map((site) => {
-    const collected = (bySite.get(site.name) ?? []).sort(
+    const collected = [...(bySite.get(site.name) ?? []), ...(byId.get(site.id) ?? [])].sort(
       (a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity],
     );
     // A launch-period card carries only the piercing alarms: muted pre-launch noise
@@ -1112,7 +1120,10 @@ export function buildCockpitModel(
   // so this is exactly the set that the siteName grouping above dropped on the
   // floor — today, the `(unknown site: <slug>)` dead letters.
   const cardedNames = new Set(cards.map((c) => c.site.name));
-  const cardless = tagged.filter((it) => !cardedNames.has(it.siteName));
+  const cardedIds = new Set(cards.map((c) => c.site.id));
+  const cardless = tagged.filter((it) =>
+    it.siteId !== undefined ? !cardedIds.has(it.siteId) : !cardedNames.has(it.siteName),
+  );
 
   const summary: CockpitSummary = {
     broken: cards.filter((c) => c.tier === "broken").length,

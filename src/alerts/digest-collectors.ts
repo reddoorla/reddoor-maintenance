@@ -4,6 +4,7 @@ import { keepsClick, lastUnattendedDay } from "../reports/unattended.js";
 import type { AttentionItem } from "./attention.js";
 import {
   allActionableVulnsTransitive,
+  isDashboardVisible,
   siteSlug,
   ACTIVE_STATUSES,
   isPreLaunch,
@@ -233,6 +234,9 @@ export function collectPreflightBlocked(
   now: Date = new Date(),
 ): AttentionItem[] {
   const items: AttentionItem[] = [];
+  const visibleSlugs = new Set(
+    [...sitesById.values()].filter(isDashboardVisible).map((w) => siteSlug(w.name)),
+  );
   for (const r of reports) {
     if (!r.draftReady || r.sentAt !== null || r.withdrawnAt !== null) continue;
     // The approved state rides the KEY so a pending→approved escalation with
@@ -261,8 +265,11 @@ export function collectPreflightBlocked(
     if (fails.length === 0) continue;
     const first = fails[0]!;
     const more = fails.length > 1 ? ` (+${fails.length - 1} more)` : "";
+    // #2409: a hidden row whose name slugs like a visible site's has no page of its own
+    // to name: its /s/<slug> is the visible site's. Name it without that link.
     const slug = siteSlug(site.name);
-    const where = slug ? ` on /s/${slug}` : "";
+    const shadowed = !isDashboardVisible(site) && visibleSlugs.has(slug);
+    const where = slug && !shadowed ? ` on /s/${slug}` : "";
     // P1-117: an approved report due later is held to its due date's send (#2153).
     const then = !r.approvedToSend
       ? keepsClick(site, r, reports, now) === null
@@ -275,10 +282,11 @@ export function collectPreflightBlocked(
       key: `preflight:${r.id}:${state}`,
       kind: "preflight",
       siteName: site.name,
+      siteId: site.id,
       title: r.approvedToSend
         ? `Approved ${r.reportType} will fail at send — ${first.check}${more}`
         : `${r.reportType} draft can't be approved — ${first.check}${more}`,
-      url: dashboardUrl(baseUrl, site.name),
+      url: shadowed ? dashboardUrl(baseUrl, "") : dashboardUrl(baseUrl, site.name),
       severity: r.approvedToSend ? "critical" : "warning",
       metric: fails.length,
       ask: `${preflightAsks(fails).join("; ")}${where}, ${then}`,

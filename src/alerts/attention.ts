@@ -103,6 +103,10 @@ export type AttentionItem = {
     | "registration";
   /** Grouping key in the (component-3) render. */
   siteName: string;
+  /** #2409. The site row an item came from, when a collector resolved one. The cockpit
+   *  groups an item onto the card with this id, never onto a card that only shares its
+   *  name, so a hidden row's item cannot land on a visible namesake. */
+  siteId?: string;
   title: string;
   /** Optional URL rendered as a hyperlink on the title. */
   url?: string;
