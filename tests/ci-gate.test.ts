@@ -78,19 +78,35 @@ describe("the CI workflow and `pnpm verify` are one gate", () => {
 /** The browser engines the suite launches, and that a suite job must install first. */
 const ENGINES = ["chromium", "firefox", "webkit"];
 
+/** The flags a plain `playwright install` line may carry. Any other word is not guessed at. */
+const INSTALL_FLAGS = [
+  "--with-deps",
+  "--list",
+  "--help",
+  "--dry-run",
+  "--only-shell",
+  "--no-shell",
+  "--force",
+];
+
 /**
- * Whether one shell command runs the vitest suite: `vitest run` that names no test file
- * (a run naming one is a targeted run, as fleet-form-e2e.yml makes), or a `pnpm` script
- * that `suite` already holds. Flags, redirects, pipes and a shard do not name a file.
+ * The vitest commands the workflows run on a named test file, as `unwrap` reads them with
+ * whitespace collapsed. A named file is a targeted run, not the suite, so each is listed here
+ * exactly; any other vitest run is the suite. A test asserts each entry is still run.
+ */
+const NAMED_VITEST_RUNS: Record<string, string> = {
+  "pnpm exec vitest run tests/audits/form-e2e-live-runner.test.ts --reporter=default --reporter=json --outputFile.json=form-e2e-control.json":
+    "fleet-form-e2e.yml",
+};
+
+/**
+ * Whether one shell command runs the vitest suite: any `vitest` run (or bare `vitest`) that
+ * is not one of NAMED_VITEST_RUNS whole, or a `pnpm` script that `suite` already holds.
  */
 function isSuiteCommand(cmd: string, suite: Set<string>): boolean {
-  const c = unwrap(cmd);
-  const vitest = /^(?:(?:pnpm\s+(?:exec\s+)?|npx\s+)?vitest\s+run(?=\s|$))(.*)$/.exec(c);
-  if (vitest)
-    return !vitest[1]!
-      .trim()
-      .split(/\s+/)
-      .some((t) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(t));
+  const c = unwrap(cmd).replace(/\s+/g, " ");
+  if (/^(?:pnpm\s+(?:exec\s+)?|npx\s+)?vitest(?=\s|$)/.test(c))
+    return !Object.keys(NAMED_VITEST_RUNS).includes(c);
   const script = /^pnpm\s+(?:-\S+\s+)*(?:run\s+)?([\w:.-]+)(?=\s|$)/.exec(c);
   return script !== null && suite.has(script[1]!);
 }
@@ -138,8 +154,13 @@ function unwrap(cmd: string): string {
 /**
  * The commands one `run:` string gives a shell: backslash-continued lines joined; a `#`
  * comment dropped; split on newlines, `;`, `&&` and `||`, but not inside quotes or after a
- * backslash outside single quotes. Not read, as no workflow uses them today: `bash -c`
- * strings, command substitution, `npm`, a single `&`, heredocs, `timeout -k`.
+ * backslash outside single quotes.
+ *
+ * Not read, so not judged: a `case` arm; a pipe into a suite command (`yes | pnpm test`);
+ * an assignment with quotes (`X="a b" pnpm test`); `pnpm -C .`; `env -u X`; `time -p`; a
+ * redirect glued to a script (`pnpm test>o`); `bash -c` strings; command substitution;
+ * `npm`; a single `&`; heredocs; `timeout -k`. Some workflows use these: `timeout -k` in
+ * fleet-db-backup.yml, `npm` in release.yml, `$(...)` in many. None of those runs the suite.
  */
 function shellCommands(run: string): string[] {
   const text = run.replace(/\\\r?\n/g, " ");
@@ -174,14 +195,36 @@ function shellCommands(run: string): string[] {
 }
 
 /**
- * The engines a `playwright install` line installs: its named ones, or all when bare. Its
- * arguments end at a redirect or a pipe; `--list`, `--help` and `--dry-run` install nothing.
+ * The engines a `playwright install` line installs, read after a trailing redirect or pipe
+ * is cut (`2>&1`, `2>/dev/null`, `&> o`, `> o`, `| tee o`). A bare install is every engine;
+ * `--list`, `--help` and `--dry-run` install none. Any other word throws: it is not guessed at.
  */
-function enginesInstalled(args: string): string[] {
-  const tokens = args.split(/[|<>]/)[0]!.trim().split(/\s+/).filter(Boolean);
-  if (tokens.some((t) => ["--dry-run", "--list", "--help", "-h"].includes(t))) return [];
-  const named = tokens.filter((t) => !t.startsWith("-"));
+function installedEngines(args: string): string[] {
+  let body = args.trim();
+  for (let prev: string | undefined; prev !== body;) {
+    prev = body;
+    body = body.replace(/\s*(?:\d*>&?\s*\S+|&>\s*\S+|\|.*)$/, "").trim();
+  }
+  const words = body === "" ? [] : body.split(/\s+/);
+  if (words.some((w) => !INSTALL_FLAGS.includes(w) && !ENGINES.includes(w)))
+    throw new Error(`cannot read this install line; write it plainly: playwright install ${body}`);
+  if (words.some((w) => ["--dry-run", "--list", "--help"].includes(w))) return [];
+  const named = words.filter((w) => ENGINES.includes(w));
   return named.length === 0 ? ENGINES : named;
+}
+
+/** Every command of every job in one workflow (YAML text), unwrapped with whitespace collapsed. */
+function commandsOf(text: string): Set<string> {
+  const doc = yaml.load(text) as { jobs?: Record<string, { steps?: { run?: unknown }[] }> };
+  return new Set(
+    Object.values(doc.jobs ?? {}).flatMap((j) =>
+      (j.steps ?? []).flatMap((s) =>
+        typeof s.run === "string"
+          ? shellCommands(s.run).map((c) => unwrap(c).replace(/\s+/g, " "))
+          : [],
+      ),
+    ),
+  );
 }
 
 /**
@@ -203,7 +246,7 @@ function browserCheck(
           return [{ job, missing: ENGINES.filter((e) => !installed.has(e)) }];
         const install =
           /^(?:(?:pnpm\s+(?:exec\s+)?|npx\s+)?playwright\s+install)(?=\s|$)(.*)$/.exec(unwrap(cmd));
-        if (install) for (const e of enginesInstalled(install[1]!)) installed.add(e);
+        if (install) for (const e of installedEngines(install[1]!)) installed.add(e);
       }
     }
     return [];
@@ -237,7 +280,18 @@ describe("a workflow that runs the suite installs the browser it needs", () => {
         .filter(({ missing }) => missing.length > 0)
         .map(({ job, missing: engines }) => `${f}:${job}: ${engines.join(", ")}`),
     );
-    expect(missing).toEqual([]);
+    expect(
+      missing,
+      "install the engines the suite launches, or, for a targeted vitest run, add the exact command to NAMED_VITEST_RUNS",
+    ).toEqual([]);
+  });
+
+  it("lists only vitest runs a workflow still makes", () => {
+    const ran = new Set(workflows().flatMap(({ text }) => [...commandsOf(text)]));
+    expect(
+      Object.keys(NAMED_VITEST_RUNS).filter((c) => !ran.has(c)),
+      "a NAMED_VITEST_RUNS entry no workflow runs any more: remove it",
+    ).toEqual([]);
   });
 
   it("finds the jobs it is meant to police", () => {
@@ -364,10 +418,10 @@ describe("a workflow that runs the suite installs the browser it needs", () => {
       ).toEqual([]);
     });
 
-    it("does not take a vitest run that names a test file for the suite", () => {
+    it("reads a targeted vitest run that is not listed as the suite", () => {
       expect(
         browserCheck(fixture({ targeted: ["pnpm exec vitest run tests/prospect/x.test.ts"] })),
-      ).toEqual([]);
+      ).toEqual([{ job: "targeted", missing: ALL }]);
     });
 
     it("takes a bare playwright install as every engine", () => {
@@ -497,6 +551,45 @@ describe("a workflow that runs the suite installs the browser it needs", () => {
           fixture({ test: ["pnpm exec playwright install chromium | tee out.log\npnpm test"] }),
         ),
       ).toEqual([{ job: "test", missing: ["firefox", "webkit"] }]);
+    });
+
+    it("reads any vitest run not listed whole as the suite", () => {
+      for (const cmd of [
+        "pnpm exec vitest run --exclude=tests/a.test.ts",
+        "pnpm exec vitest run --exclude tests/a.test.ts",
+        "pnpm exec vitest run tests/**/*.test.ts",
+        "pnpm exec vitest run | tee o.spec.ts",
+        "pnpm vitest run --reporter json",
+        "pnpm exec vitest",
+      ])
+        expect(browserCheck(fixture({ test: [cmd] })), cmd).toEqual([
+          { job: "test", missing: ALL },
+        ]);
+    });
+
+    it("does not read a listed targeted vitest run as the suite, but a listed run plus a word is", () => {
+      const listed = Object.keys(NAMED_VITEST_RUNS)[0]!;
+      expect(browserCheck(fixture({ e2e: [listed] }))).toEqual([]);
+      expect(browserCheck(fixture({ e2e: [`${listed} --bail`] }))).toEqual([
+        { job: "e2e", missing: ALL },
+      ]);
+    });
+
+    it("reads a playwright install with a trailing redirect or pipe as the bare install", () => {
+      for (const line of [
+        "pnpm exec playwright install 2>&1 | tee o",
+        "pnpm exec playwright install 2>/dev/null",
+        "pnpm exec playwright install &> o",
+      ])
+        expect(browserCheck(fixture({ test: [`${line}\npnpm test`] })), line).toEqual([
+          { job: "test", missing: [] },
+        ]);
+    });
+
+    it("refuses a playwright install with a word it cannot read, saying to write it plainly", () => {
+      expect(() =>
+        browserCheck(fixture({ test: ["pnpm exec playwright install chromium foo\npnpm test"] })),
+      ).toThrow("cannot read this install line; write it plainly");
     });
 
     it("does not read a quoted echo as a suite run", () => {
