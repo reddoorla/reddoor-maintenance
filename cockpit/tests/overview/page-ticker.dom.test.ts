@@ -28,11 +28,11 @@ describe("the ticker's still layout, event by event", () => {
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     hovered = false;
     // Happy-dom has no focus ring and no hover: a focused element here is always a ringed one.
-    Element.prototype.matches = function (sel: string) {
+    Element.prototype.matches = function (this: Element, sel: string) {
       if (sel === ":focus-visible") return this === document.activeElement;
       if (sel === ":hover") return hovered;
       return matches.call(this, sel);
-    };
+    } as typeof matches;
     Object.defineProperty(document, "elementFromPoint", {
       value: () => under,
       configurable: true,

@@ -66,7 +66,7 @@ export function ensureBuilt(root: string, build: () => void, waitMs = 240_000): 
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
     }
-    let holder = NaN;
+    let holder: number;
     try {
       holder = Number(readFileSync(lock, "utf8") || NaN);
     } catch {
