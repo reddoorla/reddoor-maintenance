@@ -46,8 +46,14 @@ import { handlerError } from "../../src/dashboard/handler-helpers.js";
 // which is the one path where added latency and added failure modes cost actual
 // leads. Not worth it for a bound nothing has approached.
 //
-// REVISIT when a single minute clears ~40 (a third of the limit), or if the
-// endpoint ever takes browser-direct traffic, at which point per-IP starts
+// Those counts are of ACCEPTED submissions. Netlify refuses a limited request at the
+// edge, before this function runs, so a throttled lead leaves no row, no dead letter
+// and no log here. The trace is on the sending site: its function log says
+// "→ 429 … the lead was not stored" and its visitor is asked to wait a minute and
+// try again (#906, src/forms/client.ts RATE_LIMITED_MESSAGE).
+//
+// REVISIT when a single minute clears ~40 (a third of the limit), when a visitor
+// reports that wording, or if the endpoint ever takes browser-direct traffic, at which point per-IP starts
 // meaning something and per-slug becomes worth its cost.
 export const config: Config = {
   path: ["/api/forms/:slug", "/.netlify/functions/form-ingest"],
@@ -273,10 +279,10 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
     if (result.status === "unknown-site") return json({ ok: false, error: "unknown-site" }, 404);
     if (result.status === "rejected")
       return json({ ok: false, error: "invalid-payload", details: result.errors }, 400);
-    // notifyStatus deliberately NOT echoed here: it deterministically reads
-    // "skipped" for auto-spam, which is a weak spam oracle a bot could poll to
-    // learn whether it was flagged. Keep the response minimal.
-    return json({ ok: true, id: result.submissionId }, 200);
+    // The verdict is for the site's SERVER, the only caller that holds the token
+    // (#2027). No score and no reasons: a site that echoed them to the browser would
+    // hand a bot what to tune. createIngestAction/-Endpoint echo none of this.
+    return json({ ok: true, id: result.submissionId, ...result.verdict }, 200);
   } catch (err) {
     return handlerError("form-ingest", err);
   }

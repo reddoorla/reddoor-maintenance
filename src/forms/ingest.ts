@@ -107,8 +107,22 @@ export type IngestDeps = {
   defer?: (work: Promise<unknown>) => void;
 };
 
+/** The sites whose own server composes `message` and says so with
+ *  `extra.composedMessage`. A list, not "any gated site": one whose `buildPayload`
+ *  copies browser JSON into `extra` would let a bot set the flag and skip the
+ *  duplicate scan (#1930). Slugs, as in `/api/forms/:slug`. */
+export const COMPOSED_MESSAGE_SITES: ReadonlySet<string> = new Set(["reddoor"]);
+
 export type IngestResult =
-  | { status: "accepted"; submissionId: string; notifyStatus: NotifyStatus | "deferred" }
+  | {
+      status: "accepted";
+      submissionId: string;
+      notifyStatus: NotifyStatus | "deferred";
+      /** What ingest decided about a stored submission (#2027). Absent when it decided
+       *  nothing: a testMode probe, or a lead dead-lettered before its site was known.
+       *  `turnstile` is true only for a token that passed on the site's own host. */
+      verdict?: { spam: boolean; turnstile: boolean };
+    }
   | { status: "rejected"; reason: "invalid-payload"; errors: string[] }
   /** #645. `deadLetterId` is present whenever the lead was captured on its way
    *  out — i.e. `deadLetter` was wired and the payload was not a testMode probe.
@@ -285,7 +299,7 @@ export async function ingestSubmission(
   // silently (2026-11-03, sub_4bc17c8e…, whose Turnstile token had PASSED). The
   // site says so with `extra.composedMessage: true`, and puts whatever the
   // visitor DID type (free-text answers, anything not on its own question list)
-  // in `extra.visitorText`.
+  // in `extra.visitorText`. Only a site on COMPOSED_MESSAGE_SITES is believed.
   //
   // Two halves. The STORED half is in findRecentDuplicateSubmissions: a composed
   // row is only ever matched by its visitorText, on every scan path, so no later
@@ -319,7 +333,7 @@ export async function ingestSubmission(
   // when this copy got the visitorText scan; otherwise the flag is dropped and the
   // row is matched by its message like any other.
   const composedFlag = isComposedMessage(rawPayload);
-  const gatedComposed = composedFlag && site.requireTurnstile;
+  const gatedComposed = composedFlag && site.requireTurnstile && COMPOSED_MESSAGE_SITES.has(slug);
   const passedOnSiteHost =
     turnstile === "pass" &&
     (verification.hostname === null ||
@@ -491,6 +505,11 @@ export async function ingestSubmission(
   // these statuses (defense in depth), but short-circuiting here means the
   // injected notify dep is never even invoked for a spam row.
   const isSpam = row.status === "spam_auto" || row.status === "spam";
+  const accepted = {
+    status: "accepted" as const,
+    submissionId: row.id,
+    verdict: { spam: isSpam, turnstile: passedOnSiteHost },
+  };
 
   // ── best-effort tail ───────────────────────────────────────────────────────
   // notify → stamp → newsletter fan-out. NOTHING below can cost the lead: the
@@ -620,9 +639,9 @@ export async function ingestSubmission(
     // outcome lands on the ROW via stampNotified moments later — this field is
     // only ever read by callers wanting the in-request outcome, which by
     // definition does not exist once the tail is deferred.
-    return { status: "accepted", submissionId: row.id, notifyStatus: "deferred" };
+    return { ...accepted, notifyStatus: "deferred" };
   }
-  return { status: "accepted", submissionId: row.id, notifyStatus: await runTail() };
+  return { ...accepted, notifyStatus: await runTail() };
 }
 
 /** Whether a site's form webhook takes `formType`: an empty type list means

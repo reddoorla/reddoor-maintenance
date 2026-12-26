@@ -27,7 +27,33 @@ export type SubmissionPayload = {
 };
 
 export type IngestClientResult =
-  { ok: true; id: string } | { ok: false; status: number; error: string };
+  | {
+      ok: true;
+      id: string;
+      /** Ingest filed the submission as spam: it is stored and nobody is emailed.
+       *  `ok` alone does not say so. Absent = ingest gave no verdict (an older
+       *  ingest, a test-mode probe, or a lead saved during a store outage), so act on
+       *  a genuine lead only when this is `false`. Keep it on the server: shown to the
+       *  browser, it tells a bot which posts were caught. */
+      spam?: boolean;
+      /** A Turnstile token passed, solved on the site's own host. Absent as above. */
+      turnstile?: boolean;
+    }
+  | { ok: false; status: number; error: string };
+
+/** What a visitor is told when ingest's rate limit refused the submission. That
+ *  request never reached our code, so nothing stored it and nothing counted it
+ *  (#906): distinct words make a report of it recognisable, and trying again works. */
+export const RATE_LIMITED_MESSAGE =
+  "We're receiving a lot of messages right now, so yours wasn't sent. Please wait a minute and try again.";
+
+/** The log line for a submission ingest did not take. */
+export function ingestFailureLog(formType: string, r: { status: number; error: string }): string {
+  return (
+    `[forms-ingest] ${formType} → ${r.status}: ${r.error}` +
+    (r.status === 429 ? " (rate limited at the edge; the lead was not stored)" : "")
+  );
+}
 
 export type SubmitToIngestOptions = {
   /** Full ingest endpoint incl. the site slug, e.g. https://…/api/forms/reddoor */
@@ -94,7 +120,12 @@ export async function submitToIngest(opts: SubmitToIngestOptions): Promise<Inges
   }
   const obj = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
   if (res.ok && obj && obj.ok === true) {
-    return { ok: true, id: String(obj.id ?? "") };
+    return {
+      ok: true,
+      id: String(obj.id ?? ""),
+      ...(typeof obj.spam === "boolean" ? { spam: obj.spam } : {}),
+      ...(typeof obj.turnstile === "boolean" ? { turnstile: obj.turnstile } : {}),
+    };
   }
   const error = obj && typeof obj.error === "string" ? obj.error : `ingest failed (${res.status})`;
   return { ok: false, status: res.status, error };
