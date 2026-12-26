@@ -991,11 +991,16 @@ describe("the store-dir plumbing (#1784)", () => {
     withTmp("t4-store-", (dir) => {
       const proj = join(dir, "proj");
       const store = join(dir, "store");
-      mkdirSync(proj);
-      writeFileSync(join(proj, "package.json"), '{"name":"p","version":"1.0.0"}\n');
-      execFileSync("pnpm", ["install", "--offline", `--config.store-dir=${join(dir, "lock")}`], {
-        cwd: proj,
-      });
+      // A dependency to install and no node_modules yet, as in a fresh clone: with nothing to do,
+      // pnpm under CI=true stops at "Already up to date" and makes no store.
+      mkdirSync(join(proj, "d"), { recursive: true });
+      writeFileSync(
+        join(proj, "package.json"),
+        '{"name":"p","version":"1.0.0","dependencies":{"d":"file:./d"}}\n',
+      );
+      writeFileSync(join(proj, "d", "package.json"), '{"name":"d","version":"1.0.0"}\n');
+      execFileSync("pnpm", ["install", "--offline", "--lockfile-only"], { cwd: proj });
+      expect(existsSync(store)).toBe(false);
       expect(task.install(proj, store).status).toBe(0);
       expect(existsSync(store)).toBe(true);
     }));
