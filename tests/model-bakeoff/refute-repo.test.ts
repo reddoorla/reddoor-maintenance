@@ -838,8 +838,9 @@ describe("collecting and combining an item run", () => {
       expect(flagged(bash(CWD, "grep -r x /w>/tmp/o"))).toHaveLength(1);
     });
 
-    it("does not read a piped rg with no path as a search of the cwd (#1791)", () => {
-      expect(flagged(bash("/w", "echo x | rg x"))).toEqual([]);
+    it("reads a search with no path as one of the cwd whatever it is piped to (#1791)", () => {
+      for (const c of ["grep -rn x | head", 'grep -rnE "a|b"', "grep -r x || true", "ls | head"])
+        expect(flagged(bash("/w", c)), c).toHaveLength(1);
     });
 
     it("reads a ** with no slash after it as a single *, which does not cross a folder (#1791)", () => {

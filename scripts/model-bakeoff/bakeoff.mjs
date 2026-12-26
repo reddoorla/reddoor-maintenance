@@ -748,8 +748,6 @@ function searchTargets(a) {
   });
   a.bash?.forEach((command, i) => {
     let dir = a.bashCwd?.[i] ?? null;
-    // A piped command's later segments read stdin: without the operator list, none gets the cwd.
-    const piped = /\|(?!\|)/.test(command);
     for (const words of segments(command)) {
       const { name, args } = commandWords(words);
       if (!name) continue;
@@ -771,7 +769,7 @@ function searchTargets(a) {
         ["rg", "ag", "find", "fd", "tree", "ls", "du"].includes(name) ||
         (["grep", "egrep", "fgrep"].includes(name) &&
           args.some((w) => /^-[a-zA-Z]*[rR]|^--recursive$/.test(w)));
-      if (operands.length === 0 && dir && recursive && !piped) {
+      if (operands.length === 0 && dir && recursive) {
         out.push({ token: dir, path: dir, searches: true });
         continue;
       }
