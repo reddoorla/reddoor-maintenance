@@ -1,3 +1,5 @@
+import type { Client } from "@libsql/client";
+
 /** Attempts `retryOnBusy` makes before letting SQLITE_BUSY through. */
 export const BUSY_ATTEMPTS = 8;
 
@@ -7,6 +9,14 @@ export function isBusy(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
   if (typeof code === "string" && code.startsWith("SQLITE_BUSY")) return true;
   return err instanceof Error && /SQLITE_BUSY|database is locked/i.test(err.message);
+}
+
+/** Make a local-file client wait up to a second for a lock instead of being
+ *  refused at once. The wait holds up the event loop. A client that is not a
+ *  local file is sent nothing. `execute`, because the pragma returns a row,
+ *  which `executeMultiple` throws on. */
+export async function waitForLocks(client: Client): Promise<void> {
+  if (client.protocol === "file") await client.execute("PRAGMA busy_timeout = 1000");
 }
 
 /**
@@ -19,13 +29,14 @@ export function isBusy(err: unknown): boolean {
  * `attempts` tries. Only for statements that are safe to run again: a retry
  * re-runs all of `run`.
  *
- * On the local-file driver (`@libsql/client` 0.8), a WRITE sent with `execute`
- * is not safe to retry on the same client: a prepared statement that met BUSY is
- * not reset until it is garbage-collected, and SQLite defers autocommit while it
- * is active. The retry then returns its `RETURNING` row, and the same client
- * reads the row back, but it never commits (#1822). Send the write with
- * `executeMultiple`, which finalizes its statements. HTTP clients are unaffected.
- * `healCockpitVersion` and `prospect-audits.ts` still retry such writes.
+ * On the local-file driver (`@libsql/client` 0.8), a statement sent with
+ * `execute` that meets BUSY is not reset until it is garbage-collected (#1822).
+ * A refused write stops the connection committing: the retry returns its
+ * `RETURNING` row, and the same client reads the row back, but no one else ever
+ * can. A refused read keeps its lock, which shuts other writers out. So wait
+ * for the lock first (`waitForLocks`), and send a write that must not be lost
+ * with `executeMultiple`, which finalizes its statements. Give that one no
+ * `RETURNING`: it commits, then throws "Execute returned rows".
  */
 export async function retryOnBusy<T>(
   run: () => Promise<T>,

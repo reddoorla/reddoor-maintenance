@@ -41,6 +41,22 @@ process.stdin.once("data", async () => {
 });
 `;
 
+/** Takes the whole database on `hold`, and lets go 300 ms later. */
+const HOLDER = `
+import { createClient } from "@libsql/client";
+const client = createClient({ url: process.env.MIGRATE_URL });
+process.stdout.write("ready\\n");
+process.stdin.once("data", async () => {
+  await client.execute("BEGIN EXCLUSIVE");
+  process.stdout.write("held\\n");
+  setTimeout(async () => {
+    await client.execute("ROLLBACK");
+    client.close();
+    process.stdin.destroy();
+  }, 300);
+});
+`;
+
 type Outcome = { ran: string[] } | { error: string };
 
 const dirs: string[] = [];
@@ -310,6 +326,52 @@ describe("runMigrations from several OS processes at once (#1674)", () => {
       const second = around(real, /$^/, async () => {});
       expect(await runMigrations(second.client)).toEqual([]);
       expect(reads(second.executed)).toBe(1);
+    } finally {
+      real.close();
+    }
+  });
+
+  // A refused READ leaks too: the statement keeps its lock after the retry
+  // succeeds, and every other writer is locked out (#1822). The holder is its
+  // own process because a file client waits for a lock without yielding.
+  it("a read that meets a brief lock waits, and leaves the database writable", async () => {
+    const url = scratchUrl();
+    const pending = await dbWithLastAddColumnPending(url);
+    const holder = spawn(process.execPath, ["--input-type=module", "-e", HOLDER], {
+      env: { ...process.env, MIGRATE_URL: url },
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    live.push(holder);
+    const lines = createInterface({ input: holder.stdout })[Symbol.asyncIterator]();
+    expect((await lines.next()).value).toBe("ready");
+    const real = createClient({ url });
+    const other = createClient({ url });
+    const db = around(real, /^SELECT id FROM _migrations/, async () => {
+      holder.stdin.write("hold\n");
+      expect((await lines.next()).value).toBe("held");
+    });
+    try {
+      expect(await runMigrations(db.client)).toEqual([pending.id]);
+      await other.executeMultiple("CREATE TABLE written_by_another (id TEXT)");
+      expect(db.met()).toBe(1);
+    } finally {
+      real.close();
+      other.close();
+    }
+  });
+
+  it.each([
+    ["file", 1],
+    ["http", 0],
+  ])("a %s client is sent the lock-wait pragma %i time(s)", async (protocol, times) => {
+    const real = createClient({ url: scratchUrl() });
+    const { client, executed } = around(real, /$^/, async () => {});
+    const typed = new Proxy(client, {
+      get: (target, prop) => (prop === "protocol" ? protocol : Reflect.get(target, prop)),
+    });
+    try {
+      await runMigrations(typed);
+      expect(executed.filter((q) => /PRAGMA/i.test(q))).toHaveLength(times);
     } finally {
       real.close();
     }

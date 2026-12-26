@@ -63,5 +63,44 @@
     ],
     "test": "tests/db/migrate-processes.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "1822-no-wait",
+    "why": "a refused read keeps its lock and shuts other writers out",
+    "edits": [
+      {
+        "file": "src/db/migrate.ts",
+        "find": "  await waitForLocks(client);\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/migrate-processes.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1822-wait-everywhere",
+    "why": "an HTTP client is sent a pragma",
+    "edits": [
+      {
+        "file": "src/db/busy.ts",
+        "find": "if (client.protocol === \"file\") await",
+        "replace": "await"
+      }
+    ],
+    "test": "tests/db/migrate-processes.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1822-open-no-wait",
+    "why": "a connection with a cached url does not wait",
+    "edits": [
+      {
+        "file": "src/db/client.ts",
+        "find": "  await waitForLocks(client);",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/client.test.ts",
+    "expect": "red"
   }
 ]

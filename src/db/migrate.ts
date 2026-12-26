@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import type { Client } from "@libsql/client";
-import { retryOnBusy } from "./busy.js";
+import { retryOnBusy, waitForLocks } from "./busy.js";
 import { MIGRATIONS } from "./migrations.js";
 
 /** True when an error means "this DDL was already applied" and re-applying is a
@@ -21,8 +21,12 @@ function isAlreadyAppliedError(err: unknown): boolean {
  *  recorded, and a marker another client recorded first is not an error.
  *  Returns the ids this client recorded. Runs on every openDb() — cheap
  *  (one indexed SELECT, and one more only when something was pending) and the
- *  gate every fresh Turso database needs before its first write. */
+ *  gate every fresh Turso database needs before its first write.
+ *
+ *  If that last read fails, this throws although every migration is applied and
+ *  recorded. The next run then returns [], so no run reports those ids. */
 export async function runMigrations(client: Client): Promise<string[]> {
+  await waitForLocks(client);
   // Every statement here retries on SQLITE_BUSY: separate OS processes on one
   // local file refuse each other's writes with it while a migration is pending
   // (#1674; five of six threw before this). Each retried statement is safe to
