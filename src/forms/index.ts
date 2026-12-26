@@ -8,6 +8,8 @@ export {
   submitToIngest,
   screenSubmission,
   MIN_FILL_MS,
+  RATE_LIMITED_MESSAGE,
+  ingestFailureLog,
   type SubmissionPayload,
   type IngestClientResult,
   type SubmitToIngestOptions,

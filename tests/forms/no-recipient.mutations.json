@@ -1,0 +1,80 @@
+[
+  {
+    "id": "1626-skipped",
+    "why": "a lead nobody can be emailed about reads skipped",
+    "edits": [
+      {
+        "file": "src/forms/notify.ts",
+        "find": "status: spam ? \"skipped\" : \"failed\"",
+        "replace": "status: \"skipped\""
+      }
+    ],
+    "test": "tests/forms/notify.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1626-spam-fails",
+    "why": "a spam row reads failed",
+    "edits": [
+      {
+        "file": "src/forms/notify.ts",
+        "find": "status: spam ? \"skipped\" : \"failed\"",
+        "replace": "status: \"failed\""
+      }
+    ],
+    "test": "tests/forms/notify.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1626-no-cause",
+    "why": "the alarm never names the missing contact",
+    "edits": [
+      {
+        "file": "src/alerts/digest-collectors.ts",
+        "find": "hasUnroutedLeads(s)",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/db/notify-failed.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1626-always-cause",
+    "why": "the alarm always blames the contact",
+    "edits": [
+      {
+        "file": "src/alerts/digest-collectors.ts",
+        "find": "hasUnroutedLeads(s)",
+        "replace": "true"
+      }
+    ],
+    "test": "tests/db/notify-failed.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2378-column-dropped",
+    "why": "forms_from is not selected",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "  \"sites.forms_from\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/forms/notify.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1626-any-audience",
+    "why": "a partly routed site reads as having someone to email",
+    "edits": [
+      {
+        "file": "src/forms/notify.ts",
+        "find": "resolveRecipients(site, probeSubmission(null))?.to.length ?? 0",
+        "replace": "describeNotifyTarget(site).to.length"
+      }
+    ],
+    "test": "tests/db/notify-failed.test.ts",
+    "expect": "red"
+  }
+]

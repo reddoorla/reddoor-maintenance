@@ -112,10 +112,12 @@ export const SPAM_KEYWORDS: readonly string[] = [
 /**
  * BUYER-COMPATIBLE outreach phrases: common in cold pitches but also plausible in a
  * genuine prospect's own words ("do you offer a free consultation?", "we need it
- * within 24 hours"). Alone they score a weak +10 (capped at 2 hits / +20) so they
- * can never carry a message toward the threshold — but when at least one
- * seller-voice phrase is present the message is demonstrably a pitch, and these
- * PROMOTE to full keyword weight as corroboration.
+ * within 24 hours"). Alone they score a weak +10 (capped at 2 hits / +20), never enough
+ * to bucket. They can still top another signal up to the threshold: one with a
+ * disposable sender (55) or link markup (50), both with a content family (50); each
+ * is pinned by a test (#1915). When at least one seller-voice phrase is present the
+ * message is demonstrably a pitch, and these PROMOTE to full keyword weight as
+ * corroboration.
  */
 export const BUYER_KEYWORDS: readonly string[] = ["within 24 hours", "free consultation"];
 
@@ -237,11 +239,34 @@ function countUrls(text: string): number {
   return (text.match(URL_RE) ?? []).length;
 }
 
-/** How many of `keywords` appear in `text` (each counted once). Hyphens/dashes fold
- *  to spaces first so "link-building" / "custom-built AI" match their space-separated
- *  list entries — the hyphenated spelling was a live keyword dodge. */
+/** A line break that starts something new: a blank line, or a next line that does
+ *  not begin with a lowercase letter (a list marker, a number, a capital). A wrapped
+ *  sentence goes on in lowercase. Kept as a break so no phrase matches across it:
+ *  "- a landing page\n- one contact form" is two list items and not "page one"
+ *  (#2466 review, where a genuine enquiry with a link scored 55). The cost is a
+ *  template that wraps just before a capital, which goes unmatched as it always did. */
+const NEW_LINE_RE = /\r?\n(?=[^\S\n]*(?:\n|[^\s\p{Ll}]))/gu;
+
+/** A run of dashes and the space around it, read once spaces are folded. Only a lone dash inside a word is part of
+ *  the word ("link-building"). Any other is punctuation: "our landing page - one that
+ *  converts", "page- one" and "page--one" are not "page one" (#2466 review). */
+const DASH_RUN_RE = / ?[-–—][-–— ]*/g;
+
+/** `text` as the phrase lists spell it: lowercase, with every dash inside a word and
+ *  every run of whitespace folded to one space. "link-building" was a live keyword dodge, and a
+ *  pasted template wraps, so a line break or a double space inside a phrase hid it
+ *  (#1914). `|` marks a break no phrase crosses; no listed phrase holds one. */
+function foldForPhrases(text: string): string {
+  return text
+    .replace(NEW_LINE_RE, "|")
+    .replace(/\s+/g, " ")
+    .replace(DASH_RUN_RE, (run) => (run.length === 1 ? " " : "|"))
+    .toLowerCase();
+}
+
+/** How many of `keywords` appear in `text` (each counted once), see foldForPhrases. */
 function countKeywordHits(text: string, keywords: readonly string[]): number {
-  const lower = text.toLowerCase().replace(/[-–—]/g, " ");
+  const lower = foldForPhrases(text);
   return keywords.filter((kw) => lower.includes(kw)).length;
 }
 
@@ -249,7 +274,7 @@ function countKeywordHits(text: string, keywords: readonly string[]): number {
  *  "ever considered selling" does not match inside "never considered selling". Used
  *  for CONTENT_FAMILIES only (phrases are plain words, no regex metacharacters). */
 function countPhraseHits(text: string, phrases: readonly string[]): number {
-  const lower = text.toLowerCase().replace(/[-–—]/g, " ");
+  const lower = foldForPhrases(text);
   return phrases.filter((p) => {
     const escaped = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`\\b${escaped}\\b`).test(lower);
@@ -468,7 +493,8 @@ function isRandomSingleTokenName(name: string): boolean {
 }
 
 /** Gmail and googlemail ignore dots in the local part, so a bot can mint endless
- *  "different" addresses for one inbox by sprinkling them. */
+ *  "different" addresses for one inbox by sprinkling them. Dots inside a `+tag` are not
+ *  that trick, so they do not count (#1916). */
 function gmailLocalDots(email: string): number {
   const at = email.lastIndexOf("@");
   if (at === -1) return 0;
@@ -477,7 +503,8 @@ function gmailLocalDots(email: string): number {
     .trim()
     .toLowerCase();
   if (domain !== "gmail.com" && domain !== "googlemail.com") return 0;
-  return (email.slice(0, at).match(/\./g) ?? []).length;
+  const [mailbox = ""] = email.slice(0, at).split("+");
+  return (mailbox.match(/\./g) ?? []).length;
 }
 
 /** The RSVP's `guests` field as a whole number, or 0 when it is missing or not one. */
