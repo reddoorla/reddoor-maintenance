@@ -22,6 +22,7 @@ import { parseSubmissionsQuery, buildSubmissionsPageModel, PAGE_SIZE } from "./s
 import { buildSiteAlarm, type SiteAlarmInputs } from "./site-alarm-verdict.js";
 import type { LatestDeps } from "../alerts/production-signals.js";
 import type { OverviewNight } from "../fleet-daily/read.js";
+import type { NightlyStart } from "../fleet-daily/start.js";
 import type { SiteDashboardData, SubmissionsPageLoad } from "./page-data.js";
 import { isCountedLead, leadPeriods } from "../reports/lead-periods.js";
 import { isUnsentLead } from "./submission-rules.js";
@@ -132,6 +133,8 @@ export type CockpitSnapshot = {
   /** P1-78g. The overview's `fleet_daily` nights, newest first, without their package
    *  lists; null when the read failed. Empty before the first night is written. */
   nights: OverviewNight[] | null;
+  /** #2087. The newest night's run start as its record gives it; null when none is recorded or the read failed. */
+  nightlyStart: NightlyStart | null;
 };
 
 /** A read the page cannot do without failed when the snapshot was taken. The page

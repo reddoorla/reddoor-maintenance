@@ -36,6 +36,7 @@ function snapshot(over: Partial<CockpitSnapshot> = {}): CockpitSnapshot {
     audits: [],
     deps: null,
     nights: null,
+    nightlyStart: null,
     ...over,
   };
 }
