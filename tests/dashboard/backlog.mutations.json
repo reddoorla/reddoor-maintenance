@@ -34,8 +34,8 @@
     "edits": [
       {
         "file": "src/dashboard/backlog.ts",
-        "find": "  if (STATUS_TITLE.test(title.replace(/^[^\\p{L}\\p{N}]+/u, \"\"))) {",
-        "replace": "  if (false && STATUS_TITLE.test(title.replace(/^[^\\p{L}\\p{N}]+/u, \"\"))) {"
+        "find": "  if (STATUS_TITLE.test(asSeen(title).replace(/^[^\\p{L}\\p{N}]+/u, \"\"))) {",
+        "replace": "  if (false && STATUS_TITLE.test(asSeen(title).replace(/^[^\\p{L}\\p{N}]+/u, \"\"))) {"
       }
     ],
     "test": "tests/dashboard/backlog.test.ts",
@@ -260,8 +260,8 @@
     "edits": [
       {
         "file": "src/dashboard/backlog.ts",
-        "find": "    if (flat.kinds[i] === \"code\") continue;\n",
-        "replace": ""
+        "find": "  let depth = scan.depth;\n  for (let i = from; i < to; i++) {\n    if (flat.kinds[i] === \"code\") continue;\n",
+        "replace": "  let depth = scan.depth;\n  for (let i = from; i < to; i++) {\n"
       }
     ],
     "test": "tests/dashboard/backlog.test.ts",
@@ -286,8 +286,8 @@
     "edits": [
       {
         "file": "src/dashboard/backlog.ts",
-        "find": "      if (!labelOnly || pending.text.trim() === \"\" || findSentenceEnd(pending) !== -1) {",
-        "replace": "      if (true || pending.text.trim() === \"\" || findSentenceEnd(pending) !== -1) {"
+        "find": "      if (!labelOnly || blankSoFar || findSentenceEnd(since, scan) !== -1) {",
+        "replace": "      if (true || blankSoFar || findSentenceEnd(since, scan) !== -1) {"
       }
     ],
     "test": "tests/dashboard/backlog.test.ts",
@@ -312,8 +312,8 @@
     "edits": [
       {
         "file": "src/dashboard/backlog.ts",
-        "find": "      if (!labelOnly || pending.text.trim() === \"\" || findSentenceEnd(pending) !== -1) {",
-        "replace": "      if (!labelOnly || pending.text.trim() === \"\" || /\\S[.!?][\"'’”)]*$/.test(pending.text.trim())) {"
+        "find": "      if (!labelOnly || blankSoFar || findSentenceEnd(since, scan) !== -1) {",
+        "replace": "      if (!labelOnly || blankSoFar || /\\S[.!?][\"'’”)]*$/.test(since.text.trim())) {"
       }
     ],
     "test": "tests/dashboard/backlog.test.ts",
