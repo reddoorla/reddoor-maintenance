@@ -1,10 +1,12 @@
 // P1-120 phase 2: the CLI face. Warn mode never fails a site's CI; fail mode
 // is the per-site switch; `--init` writes what a site needs.
+import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  symlinkSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -12,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { load as parseYaml } from "js-yaml";
 import { annotation, runContentCheckCommand } from "../../src/cli/commands/content-check.js";
 import { FIRST_VERSION, contentCheckWorkflow } from "../../src/content-check/workflow.js";
 
@@ -193,7 +196,10 @@ describe("the workflow", () => {
   });
 
   it("runs on pull requests and on pushes to main and staging, read-only", () => {
-    expect(wf).toContain("  pull_request:\n  push:\n    branches: [main, staging]\n");
+    // `edited` carries a changed base: a pull request retargeted to main is checked again (#2368).
+    expect(wf).toContain(
+      "  pull_request:\n    types: [opened, synchronize, reopened, edited]\n  push:\n    branches: [main, staging]\n",
+    );
     expect(wf).toContain("permissions:\n  contents: read\n");
   });
 
@@ -204,7 +210,258 @@ describe("the workflow", () => {
   });
 });
 
+// #2232: the step that fetches the package, run by bash as Actions runs it, with an npx that
+// fails the first `down` times it is called and a sleep that returns at once.
+describe("the workflow when npm is down", () => {
+  const steps = (
+    parseYaml(contentCheckWorkflow("0.118.0")) as {
+      jobs: Record<
+        string,
+        { steps: Array<{ id?: string; if?: string; run?: string; env?: unknown }> }
+      >;
+    }
+  ).jobs["content-check"]!.steps;
+  const script = steps.find((s) => s.id === "fetch")!.run!;
+
+  it("the check runs only after a fetch that worked, and does not ask npm again", () => {
+    const check = steps.at(-1)!;
+    expect(check.if).toBe("steps.fetch.outputs.skipped != 'true'");
+    expect(check.run).toMatch(/ reddoor-maint content-check$/);
+    // npx asks the registry again even for a package it holds, and would hang there too.
+    expect(check.env).toEqual({ npm_config_offline: "true" });
+  });
+
+  function fetchStep(o: {
+    down: number;
+    env?: Record<string, string>;
+    config?: string;
+    /** The files the privacy gate reads, unless a case leaves some out. */
+    files?: string[];
+    /** Symlinks to make, each to its target. */
+    links?: Record<string, string>;
+  }) {
+    const dir = mkdtempSync(join(tmpdir(), "content-check-fetch-"));
+    temps.push(dir);
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    const calls = join(dir, "calls");
+    writeFileSync(calls, "");
+    writeFileSync(
+      join(bin, "npx"),
+      `#!/bin/bash\necho "$*" >> "${calls}"\n[ "$(wc -l < "${calls}")" -gt ${o.down} ]\n`,
+      { mode: 0o755 },
+    );
+    const waits = join(dir, "waits");
+    writeFileSync(join(bin, "sleep"), `#!/bin/bash\necho "$1" >> "${waits}"\n`, { mode: 0o755 });
+    // Records the limit it was given, and runs the command without it.
+    const limits = join(dir, "limits");
+    writeFileSync(
+      join(bin, "timeout"),
+      `#!/bin/bash\necho "$1 $2 $3" >> "${limits}"\nshift 3\nexec "$@"\n`,
+      { mode: 0o755 },
+    );
+    for (const f of o.files ?? GATE_FILES) {
+      mkdirSync(join(dir, f, ".."), { recursive: true });
+      writeFileSync(join(dir, f), "");
+    }
+    for (const [link, target] of Object.entries(o.links ?? {})) {
+      mkdirSync(join(dir, link, ".."), { recursive: true });
+      symlinkSync(target, join(dir, link));
+    }
+    if (o.config !== undefined) writeFileSync(join(dir, "content-check.json"), o.config);
+    const out = join(dir, "output");
+    writeFileSync(out, "");
+    const r = spawnSync("bash", ["-e", "-c", script], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        GITHUB_OUTPUT: out,
+        GITHUB_BASE_REF: "",
+        GITHUB_HEAD_REF: "",
+        ...o.env,
+      },
+    });
+    return {
+      code: r.status,
+      stdout: r.stdout,
+      tries: readFileSync(calls, "utf8").trim().split("\n").length,
+      asked: readFileSync(calls, "utf8").split("\n")[0],
+      limits: readFileSync(limits, "utf8").trim().split("\n"),
+      waits: existsSync(waits) ? readFileSync(waits, "utf8").trim().split("\n") : [],
+      skipped: readFileSync(out, "utf8").includes("skipped=true"),
+    };
+  }
+  const GATE_FILES = [
+    "src/lib/site-config.json",
+    "src/routes/[[preview=preview]]/privacy/+page.svelte",
+  ];
+  const INTO_MAIN = { GITHUB_BASE_REF: "main", GITHUB_HEAD_REF: "staging" };
+  const WARN = JSON.stringify({ mode: "warn" });
+  const FAIL = JSON.stringify({ mode: "fail" }, null, 2);
+
+  it("npm up: one try, and the check runs", () => {
+    expect(fetchStep({ down: 0, config: WARN })).toMatchObject({
+      code: 0,
+      tries: 1,
+      skipped: false,
+      // The version that is pinned, not the latest.
+      asked: "--yes --package=@reddoorla/maintenance@0.118.0 -- reddoor-maint --version",
+    });
+  });
+
+  // A registry that accepts and never answers holds npm for 15 minutes a try, past the
+  // job's 10: the job would be cancelled, which is not green.
+  it("gives each try two minutes, and waits between them", () => {
+    const r = fetchStep({ down: 99, config: WARN });
+    expect(r.limits).toEqual(Array(3).fill("-k 5 120"));
+    expect(r.waits.slice(0, 2)).toEqual(["10", "30"]);
+  });
+
+  it("two failures, then an answer: the check runs", () => {
+    expect(fetchStep({ down: 2, config: WARN })).toMatchObject({
+      code: 0,
+      tries: 3,
+      skipped: false,
+    });
+  });
+
+  it.each([
+    ["a push", {}, WARN],
+    ["no settings file", {}, undefined],
+    ["a pull request into staging", { GITHUB_BASE_REF: "staging", GITHUB_HEAD_REF: "fix/x" }, WARN],
+    ["Renovate into main", { GITHUB_BASE_REF: "main", GITHUB_HEAD_REF: "renovate/vite-8.x" }, WARN],
+    ["a word that only holds fail", {}, JSON.stringify({ mode: "failsafe", ignore: ["fail"] })],
+  ])("npm down in warn mode, %s: green, with a warning, and no check", (_l, env, config) => {
+    const r = fetchStep({ down: 99, env, ...(config === undefined ? {} : { config }) });
+    expect(r).toMatchObject({ code: 0, tries: 3, skipped: true });
+    expect(r.stdout).toContain("::warning title=content-check did not run::");
+  });
+
+  it.each(GATE_FILES)(
+    "npm down into main on a site without %s, which has no gate: green",
+    (gone) => {
+      const files = GATE_FILES.filter((f) => f !== gone);
+      expect(fetchStep({ down: 99, env: INTO_MAIN, config: WARN, files })).toMatchObject({
+        code: 0,
+        skipped: true,
+      });
+    },
+  );
+
+  it("npm down into main: a page that resets its layout, behind a linked folder, is gated", () => {
+    const files = ["src/lib/site-config.json", "app/legal/+page@.svelte"];
+    const links = { "src/routes/privacy": "../../app/legal" };
+    const r = fetchStep({ down: 99, env: INTO_MAIN, config: WARN, files, links });
+    expect(r).toMatchObject({ code: 1, skipped: false });
+  });
+
+  it.each([
+    ["fail mode", {}, FAIL],
+    ["fail mode in another case and padded", {}, '{ "mode" : " Fail " }'],
+    ["fail mode across two lines, with a stray comma", {}, '{\n"mode":\n"fail",\n}'],
+    ["fail mode with its quotes missing", {}, "{mode: fail}"],
+    ["fail mode in single quotes", {}, "{'mode': 'fail'}"],
+    ["a branch only named like Renovate's", { ...INTO_MAIN, GITHUB_HEAD_REF: "renovated" }, WARN],
+    ["a pull request into main, which the privacy gate reads", INTO_MAIN, WARN],
+  ])("npm down where the check can block (%s): red", (_l, env, config) => {
+    const r = fetchStep({ down: 99, env, config });
+    expect(r).toMatchObject({ code: 1, tries: 3, skipped: false });
+    expect(r.stdout).toContain("::error title=content-check did not run::");
+  });
+});
+
 describe("a broken settings or baseline file", () => {
+  const ACTIONS = { env: { GITHUB_ACTIONS: "true" } };
+  const broken = (config: unknown, baseline?: string): string => {
+    const dir = copyOf("clean");
+    if (config !== undefined) {
+      writeFileSync(
+        join(dir, "content-check.json"),
+        typeof config === "string" ? config : JSON.stringify(config),
+      );
+    }
+    if (baseline !== undefined) writeFileSync(join(dir, "content-check.baseline.json"), baseline);
+    return dir;
+  };
+
+  // #2232: a warn-mode site's CI never goes red over the literal scan.
+  it.each([
+    ["a mode it does not know", { mode: "Warn" }, undefined],
+    [
+      "a stray comma in a file that says fail elsewhere",
+      '{ "mode": "warn", "note": "fail", }',
+      undefined,
+    ],
+    ["a file that is not JSON", "{", undefined],
+    ["an unknown key", { mdoe: "warn" }, undefined],
+    [
+      "a baseline count of 0",
+      { mode: "warn" },
+      JSON.stringify({ version: 1, counts: { "src/a.svelte": { "copy\tHi": 0 } } }),
+    ],
+  ])("in Actions, %s is an error annotation and exit 0", async (_l, config, baseline) => {
+    const r = await run(broken(config, baseline), ACTIONS);
+    expect(r.code).toBe(0);
+    expect(r.output).toMatch(/^::error title=content-check did not run::content-check\./);
+  });
+
+  it.each([
+    ["an unknown key beside fail", { mode: "fail", mdoe: 1 }, undefined],
+    ["fail in another case", { mode: " Fail " }, undefined],
+    ["a broken baseline", { mode: "fail" }, "{"],
+    ["a stray comma", '{ "mode": "fail", }', undefined],
+    ["missing quotes", '{ "mode": fail, "x": {mode: 1} }', undefined],
+    ["single quotes", "{ 'mode': 'fail' }", undefined],
+    ["a comment", '{ // strict\n "mode": "fail" }', undefined],
+    ["a byte-order mark and an unknown key", '\uFEFF{"mode":"fail","mdoe":1}', undefined],
+  ])("a site that asked for fail mode still gets exit 2: %s", async (_l, config, baseline) => {
+    await expect(run(broken(config, baseline), ACTIONS)).rejects.toMatchObject({ exitCode: 2 });
+  });
+
+  it("in Actions, anything else that goes wrong is still an error", async () => {
+    const dir = broken({ mode: "warn" });
+    let reads = 0;
+    const env = {
+      ...ACTIONS.env,
+      get GITHUB_BASE_REF(): string {
+        if (reads++ === 0) throw new Error("a bug, not a settings file");
+        return "";
+      },
+    };
+    mkdirSync(join(dir, "src/lib"), { recursive: true });
+    writeFileSync(join(dir, "src/lib/site-config.json"), "{}");
+    await expect(runContentCheckCommand({ cwd: dir, env })).rejects.toThrow(
+      "a bug, not a settings file",
+    );
+  });
+
+  it("escapes a line break in what it could not read", async () => {
+    const r = await run(broken({ "a\nb": 1 }), ACTIONS);
+    expect(r.output.split("\n")[0]).toContain('unknown key "a%0Ab"');
+  });
+
+  it.each(["init", "writeBaseline", "all"])("--%s still gets exit 2 in Actions", async (flag) => {
+    await expect(run(broken("{"), { ...ACTIONS, [flag]: true })).rejects.toMatchObject({
+      exitCode: 2,
+    });
+  });
+
+  it("the privacy gate still fails a pull request into main", async () => {
+    const dir = broken({ mode: "Warn" });
+    mkdirSync(join(dir, "src/routes/privacy"), { recursive: true });
+    writeFileSync(join(dir, "src/routes/privacy/+page.svelte"), "<h1>{title}</h1>");
+    mkdirSync(join(dir, "src/lib"), { recursive: true });
+    writeFileSync(join(dir, "src/lib/site-config.json"), "{}");
+    const env = { GITHUB_ACTIONS: "true", GITHUB_BASE_REF: "main", GITHUB_HEAD_REF: "staging" };
+    const r = await run(dir, { env });
+    expect(r.code).toBe(1);
+    expect(r.output).toContain("title=Privacy policy placeholders");
+    expect(r.output).not.toContain("still passes");
+    writeFileSync(join(dir, "src/lib/site-config.json"), "{");
+    await expect(run(dir, { env })).rejects.toMatchObject({ exitCode: 2 });
+  });
+
   it("fails with exit code 2 instead of guessing", async () => {
     const dir = copyOf("clean");
     writeFileSync(join(dir, "content-check.baseline.json"), "{");

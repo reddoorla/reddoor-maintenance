@@ -6,6 +6,7 @@ import { scanOutdated } from "../../src/audits/deps-outdated.js";
 import {
   capsFromPreset,
   loadHoldRules,
+  newestAllowed,
   capsFromRules,
   fetchOrgPreset,
   orgPreset,
@@ -680,6 +681,104 @@ describe("fetchOrgPreset: the network reader (P1-98 review)", () => {
   });
 });
 
+describe("fetchOrgPreset: the timeout and the backoff, pinned (#1957)", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("gives each attempt a 15 s limit, so a stalled read ends", async () => {
+    // AbortSignal.timeout runs on a native timer fake timers do not reach, so the test
+    // supplies one they do. The fetch settles only when its signal aborts.
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new Error("timeout")), ms);
+      return c.signal;
+    });
+    const stalled = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_ok, no) => {
+          init?.signal?.addEventListener("abort", () => no(init.signal!.reason));
+        }),
+    );
+    vi.stubGlobal("fetch", stalled);
+    let done: string | null | undefined;
+    void fetchOrgPreset("renovate-config.json").then((r) => (done = r));
+    await vi.advanceTimersByTimeAsync(15_000 * 3 + 6_000 - 1);
+    expect(done).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toBeNull();
+    expect(stalled).toHaveBeenCalledTimes(3);
+  });
+
+  it("waits 2 s before the second attempt and 4 s before the third", async () => {
+    const start = Date.now();
+    const at: number[] = [];
+    vi.stubGlobal("fetch", async () => {
+      at.push(Date.now() - start);
+      throw new Error("ECONNRESET");
+    });
+    const p = fetchOrgPreset("renovate-config.json");
+    await vi.advanceTimersByTimeAsync(6_000);
+    await p;
+    expect(at).toEqual([0, 2_000, 6_000]);
+  });
+});
+
+describe("a cap check the registry did not answer (#1956)", () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+  const ok = { code: 0, stdout: '["6.0.2","6.0.3"]', stderr: "" };
+  const down = { code: 1, stdout: "", stderr: "ECONNRESET" };
+  const ask = async (range: string, ...answers: Array<typeof ok | Error>) => {
+    const views: number[] = [];
+    const start = Date.now();
+    const spawn: SpawnFn = async () => {
+      views.push(Date.now() - start);
+      const next = answers.shift()!;
+      if (next instanceof Error) throw next;
+      return next;
+    };
+    const p = newestAllowed("typescript", range, "/tmp/clones/caltex", spawn);
+    await vi.runAllTimersAsync();
+    return { result: await p, views };
+  };
+
+  it("asks once more, 2 s later, and a retry that answers prints nothing", async () => {
+    expect(await ask("<7.0.0", down, ok)).toEqual({ result: "6.0.3", views: [0, 2_000] });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("a first answer is not asked for again", async () => {
+    expect(await ask("<7.0.0", ok)).toEqual({ result: "6.0.3", views: [0] });
+  });
+
+  it.each([
+    ["an exit code", down],
+    ["a timeout", new Error("spawn timeout")],
+  ])("after two failures (%s) it is unknown, and says the site and package", async (_l, fail) => {
+    const { result, views } = await ask("<7.0.0", fail, fail);
+    expect(result).toBeNull();
+    expect(views).toHaveLength(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toMatch(/^DEPS_CAP_UNREAD caltex typescript: /);
+  });
+
+  it("a regex cap is not a failed read: nothing is asked or printed", async () => {
+    expect(await ask("/^6/")).toEqual({ result: null, views: [] });
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
 describe("org preset references: foreign, cycles, case and other files (P1-98 review)", () => {
   const STAGING = "github>reddoorla/.github:renovate-staging-flow";
 
@@ -737,6 +836,28 @@ describe("org preset references: foreign, cycles, case and other files (P1-98 re
     }
   }, 5_000);
 
+  // #1957: every chain above is unreadable or endless, so a depth limit of 1 passed them all.
+  it("holds through a readable chain of org presets, four below the org preset", async () => {
+    const next = (file: string) => ({ extends: [`github>reddoorla/.github:${file}`] });
+    const preset = JSON.stringify({ ...JSON.parse(PRESET), ...next("c1") });
+    const chain = (last: object) =>
+      reader(preset, {
+        "c1.json": JSON.stringify(next("c2")),
+        "c2.json": JSON.stringify(next("c3")),
+        "c3.json": JSON.stringify(next("c4")),
+        "c4.json": JSON.stringify(last),
+      });
+    expect((await scanWith({ outdated: TS6 }, chain({ packageRules: [] }))).result).toMatchObject({
+      behind: [],
+      held: ["typescript@6"],
+    });
+    // The deepest file is really read: one it extends that cannot be read drops the hold.
+    expect((await scanWith({ outdated: TS6 }, chain(next("absent")))).result).toMatchObject({
+      behind: ["typescript@6"],
+      held: [],
+    });
+  });
+
   it("holds when the site extends the org preset under a mixed-case owner name", async () => {
     const { result } = await scan({
       outdated: TS6,
@@ -749,7 +870,13 @@ describe("org preset references: foreign, cycles, case and other files (P1-98 re
 describe("Renovate shapes the audit does not model leave the cap unknown (round 4)", () => {
   const LIFT = "github>reddoorla/.github:lift";
   it("an extglob name may reach typescript (minimatch extglob)", () => {
-    for (const name of ["@(typescript|eslint)", "+(typescript)"]) {
+    // Mid-name and in the scope too (#1958): minimatch matches both against `typescript`.
+    for (const name of [
+      "@(typescript|eslint)",
+      "+(typescript)",
+      "typ+(e)script",
+      "@(type)script",
+    ]) {
       const caps = capsFromRules([
         { matchPackageNames: ["typescript"], allowedVersions: "<7.0.0" },
         { matchPackageNames: [name], allowedVersions: "<8.0.0" },
@@ -768,6 +895,10 @@ describe("Renovate shapes the audit does not model leave the cap unknown (round 
 
   it.each([
     ["devDependencies", { devDependencies: { allowedVersions: "<8.0.0" } }],
+    ["dependencies", { dependencies: { allowedVersions: "<8.0.0" } }],
+    ["packageName", { packageName: "typescript", allowedVersions: "<8.0.0" }],
+    ["packagePattern", { packagePattern: "^typescript$", allowedVersions: "<8.0.0" }],
+    ["packageFiles", { packageFiles: [{ packageFile: "package.json" }] }],
     ["packages", { packages: [{ matchPackageNames: ["typescript"], allowedVersions: "<8.0.0" }] }],
     ["pathRules", { pathRules: [{ paths: ["package.json"], allowedVersions: "<8.0.0" }] }],
     ["depTypes", { depTypes: [{ depType: "devDependencies", allowedVersions: "<8.0.0" }] }],
@@ -807,6 +938,23 @@ describe("Renovate shapes the audit does not model leave the cap unknown (round 
       { outdated: TS6, renovate: JSON.stringify({ extends: [ORG], npm: { extends: [LIFT] } }) },
       r,
     );
+    expect(result).toMatchObject({ behind: ["typescript@6"], held: [] });
+  });
+
+  // #1958: each carrier the scan looks for, below the first level and inside a plain array.
+  it.each([
+    ["ignorePresets under a manager", { npm: { ignorePresets: [ORG] } }],
+    ["an extends two levels down", { npm: { lockFileMaintenance: { extends: [LIFT] } } }],
+    ["an extends four levels down", { npm: { major: { minor: { patch: { extends: [LIFT] } } } } }],
+    [
+      "an extends inside an array that is not packageRules",
+      { customManagers: [{ extends: [LIFT] }] },
+    ],
+  ])("%s counts it", async (_label, extra) => {
+    const { result } = await scan({
+      outdated: TS6,
+      renovate: JSON.stringify({ extends: [ORG], ...extra }),
+    });
     expect(result).toMatchObject({ behind: ["typescript@6"], held: [] });
   });
 
