@@ -25,6 +25,7 @@ import {
   scoreRun,
 } from "./lib/score.mjs";
 import { LOWER_BOUND_NOTE, formatCost } from "./lib/ledger.mjs";
+import { MODEL_IDS } from "./lib/session-arms.mjs";
 import { readAgentTranscript, segments, textStructured } from "./lib/transcripts.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -340,12 +341,6 @@ export function withTextOutputs(task, agents) {
 
 /** The agent type a task's agents run as. */
 export const typeOf = (task) => task.agentType ?? AGENT_TYPE;
-
-const MODEL_IDS = {
-  haiku: "claude-haiku-5-5",
-  sonnet: "claude-sonnet-5-5",
-  opus: "claude-opus-5-5",
-};
 
 // `agentType` is the type the task's agents run as: bakeoff-readonly unless the task names one
 // (explore-questions runs as the built-in Explore).

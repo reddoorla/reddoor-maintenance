@@ -7,9 +7,11 @@ import { isAbsolute, resolve } from "node:path";
 import { commandOf, forbiddenCommand, textStructured, withoutHeredocs } from "./transcripts.mjs";
 import { cmpTime, historyComplete, sessionUsage } from "./usage.mjs";
 
+// What each alias runs today. A new release makes every scored run report a mismatch until
+// this names it.
 export const MODEL_IDS = Object.freeze({
-  sonnet: "claude-sonnet-5-5",
-  opus: "claude-opus-5-5",
+  sonnet: "claude-sonnet-5-6",
+  opus: "claude-opus-5-6",
   haiku: "claude-haiku-5-5",
 });
 

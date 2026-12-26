@@ -265,8 +265,8 @@ reports a missing item, and then scores the arm on `assemble` of the outputs it 
 and requests summed over its items. `task.prompt(dir)` is then what the referee is shown as
 the task.
 
-`args.only` (a list of arm ids, `gold` included) runs a subset of the arms. A workflow runs at
-most `min(16, CPUs - 2)` agents at once, two in a 4-CPU cloud container, so a large item run is
+`args.only` (a list of arm ids, `gold` included) runs a subset of the arms. How many agents a
+workflow runs at once is not fixed: a 4-CPU cloud container ran all 8 on 2026-12-26. So a large item run is
 launched as one workflow per arm with `only`, and `collect` is run once per transcript
 directory: it merges into the run's `<run>.runs.json`.
 

@@ -1216,8 +1216,8 @@ describe("score's reference disputes (#1787)", () => {
       seeded[id] = { key: task.evaluationKey(structured, agent), value };
       runs[id] = agent;
     };
-    one("gold", "claude-opus-5-5", "high", false);
-    for (const a of arms) one(a.id, "claude-opus-5-5", a.effort, failing.includes(a.id));
+    one("gold", "claude-opus-5-6", "high", false);
+    for (const a of arms) one(a.id, "claude-opus-5-6", a.effort, failing.includes(a.id));
     mkdirSync(join(run, "work"));
     writeFileSync(join(run, "evaluated.json"), JSON.stringify(seeded));
     writeFileSync(join(run, "manifest.json"), JSON.stringify(manifest(input)));
