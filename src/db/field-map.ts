@@ -182,6 +182,7 @@ export const HEALTH_FIELDS: Record<string, keyof SiteHealthTable> = {
   "Broken links": "broken_links",
   "Browser checked at": "browser_checked_at",
   "Uptime Reachable": "uptime_reachable",
+  "Uptime Unreachable": "uptime_unreachable",
   "Titles & Meta OK": "titles_meta_ok",
   "Smoke OK": "smoke_ok",
   "Last Smoke At": "last_smoke_at",

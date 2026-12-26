@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
 import { BetaAnalyticsDataClient } from "@google-analytics/data";
+import { readServiceAccountKey } from "./key.js";
 import { fetchPropertyTimeZone } from "./admin.js";
 import { withSubjectFailover } from "./failover.js";
 import { hostnameOf, isHttpUrl } from "../../util/url.js";
@@ -120,10 +120,6 @@ function firstMetric(resp: {
   return Number.isFinite(n) ? n : 0;
 }
 
-function readKey(keyPath: string): { client_email: string; private_key: string } {
-  return JSON.parse(readFileSync(keyPath, "utf8")) as { client_email: string; private_key: string };
-}
-
 /**
  * A report's analytics line (P1-73): GA4 `engagedSessions` on the site's own
  * hosts over {@link reportWindows} — the 30 days that ended the day before yesterday in
@@ -146,7 +142,7 @@ export async function fetchReportVisits(
   query: GaQuery,
   now: Date,
 ): Promise<{ current: number; previous: number }> {
-  const key = readKey(query.keyPath);
+  const key = readServiceAccountKey(query.keyPath);
   const propertyId = query.propertyId.trim();
   const property = `properties/${propertyId}`;
 
@@ -195,7 +191,7 @@ export async function fetchPeriodUsers(
   periodStart: Date,
   periodEnd: Date,
 ): Promise<{ current: number; previous: number }> {
-  const key = readKey(query.keyPath);
+  const key = readServiceAccountKey(query.keyPath);
 
   const lengthDays = Math.round((periodEnd.getTime() - periodStart.getTime()) / MS_PER_DAY);
   const prevEnd = new Date(periodStart.getTime() - MS_PER_DAY);
@@ -246,7 +242,7 @@ export async function fetchDailyEngaged(
   range: GaDateRange,
   signal?: AbortSignal,
 ): Promise<Map<string, number>> {
-  const key = readKey(query.keyPath);
+  const key = readServiceAccountKey(query.keyPath);
   const property = `properties/${query.propertyId.trim()}`;
 
   const read = async (subject: string): Promise<Map<string, number>> => {

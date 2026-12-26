@@ -92,6 +92,10 @@ export type DumpOptions = {
  *  apart into measuring two different things. */
 const BLOB_TABLE = "sites";
 const BLOB_COLUMN = "header_image";
+/** What `previewBytes` measures, the same way (#2405). A field of its own, because
+ *  `blobBytes` in every dump taken before it holds header images alone. */
+const PREVIEW_TABLE = "reports";
+const PREVIEW_COLUMN = "preview_header";
 
 /**
  * Dump schema + data as executable SQL. Skips SQLite's internal tables
@@ -197,6 +201,7 @@ async function dumpOnce(
   const manifest: DumpManifest = {
     tables: await tableCounts(db),
     blobBytes: await headerImageBytes(db),
+    previewBytes: await previewHeaderBytes(db),
     hashes,
     generatedAt,
   };
@@ -237,6 +242,7 @@ async function dumpOnce(
   // vanished between the manifest read and here reads as 0, not as absent.
   const dumped: Record<string, number> = {};
   let dumpedBlobBytes = 0;
+  let dumpedPreviewBytes = 0;
 
   for (const table of tables) {
     const data = await db.execute(`SELECT * FROM ${quoteIdent(table)} ORDER BY rowid`);
@@ -244,6 +250,9 @@ async function dumpOnce(
     hashes[table] = hashRows(data.columns, data.rows);
     if (table === BLOB_TABLE) {
       for (const row of data.rows) dumpedBlobBytes += storedLength(row[BLOB_COLUMN]);
+    }
+    if (table === PREVIEW_TABLE) {
+      for (const row of data.rows) dumpedPreviewBytes += storedLength(row[PREVIEW_COLUMN]);
     }
     if (data.rows.length === 0) continue;
     const cols = data.columns.map(quoteIdent).join(", ");
@@ -272,6 +281,11 @@ async function dumpOnce(
   }
   if (dumpedBlobBytes !== manifest.blobBytes) {
     moved.push(`header_image bytes: manifest ${manifest.blobBytes}, dumped ${dumpedBlobBytes}`);
+  }
+  if (dumpedPreviewBytes !== manifest.previewBytes) {
+    moved.push(
+      `preview_header bytes: manifest ${manifest.previewBytes}, dumped ${dumpedPreviewBytes}`,
+    );
   }
   if (moved.length > 0) return { sql: null, moved };
 
@@ -316,6 +330,9 @@ export const MANIFEST_PREFIX = "-- REDDOOR_DUMP_MANIFEST ";
 export type DumpManifest = {
   tables: Record<string, number>;
   blobBytes: number;
+  /** The same total for `reports.preview_header`. Absent on dumps taken before
+   *  2026-12-26. */
+  previewBytes?: number;
   /** sha256 per table over every cell of its rows in rowid order, as read from
    *  the origin. Absent on dumps taken before 2026-10-05. */
   hashes?: Record<string, string>;
@@ -371,10 +388,15 @@ export async function tableHashes(db: SqlExecutor): Promise<Record<string, strin
 
 /** Total stored header-image bytes, the one content signal cheap enough to
  *  check on every nightly run. */
-export async function headerImageBytes(db: SqlExecutor): Promise<number> {
+export const headerImageBytes = (db: SqlExecutor) => storedBytes(db, BLOB_TABLE, BLOB_COLUMN);
+
+/** Total stored preview-header bytes, on the reports whose email was rendered. */
+export const previewHeaderBytes = (db: SqlExecutor) =>
+  storedBytes(db, PREVIEW_TABLE, PREVIEW_COLUMN);
+
+async function storedBytes(db: SqlExecutor, table: string, column: string): Promise<number> {
   const r = await db.execute(
-    `SELECT COALESCE(SUM(LENGTH(${BLOB_COLUMN})), 0) AS n ` +
-      `FROM ${BLOB_TABLE} WHERE ${BLOB_COLUMN} IS NOT NULL`,
+    `SELECT COALESCE(SUM(LENGTH(${column})), 0) AS n FROM ${table} WHERE ${column} IS NOT NULL`,
   );
   return Number(r.rows[0]?.n ?? 0);
 }
