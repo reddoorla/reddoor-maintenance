@@ -30,6 +30,8 @@ export function nightStart(ms) {
 
 const DAY = 24 * 3600_000;
 const API = "https://api.github.com";
+const LOOK_BACK_NIGHTS = 3;
+const NIGHT_CHECK = /NIGHTLY_CONDUCTOR night-check night=(\S+) result=(clean|missed|unknown)/g;
 
 const isoZ = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
@@ -73,6 +75,7 @@ function client({ fetch, token, repo }) {
     });
     const text = await res.text();
     if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 300)}`);
+    if (method === "GET" && /\/logs$/.test(path)) return text;
     return text ? JSON.parse(text) : {};
   };
 }
@@ -107,20 +110,76 @@ async function conductedIn(api, file, night) {
   );
 }
 
-// GitHub starts the fallback cron anywhere from under 1 h to over 22 h late, so the cron
-// meant for one night can start after the next night's clock has already run (#2326).
-// Each fallback therefore also looks back at the night before its own: if that night had
-// no clock run and the conductor dispatched none of its nightlies, no fallback reported
-// it, and this one does.
-async function previousNightUnrun(api, night) {
-  const prev = night - DAY;
-  if (await clockRanSince(api, prev)) return [];
-  const unrun = [];
-  for (const n of NIGHTLIES) if (!(await conductedIn(api, n.file, prev))) unrun.push(n.file);
-  return unrun.length === NIGHTLIES.length ? unrun : [];
+// The conductor's own schedule runs since `since`: the fallbacks, whose conduct logs carry
+// the night-check lines they settled (#2347, #2348, #2352).
+async function schedulesSince(api, since) {
+  const body = await api(
+    "GET",
+    `actions/workflows/${CONDUCTOR}/runs?event=schedule&branch=main&created=${encodeURIComponent(`>=${isoZ(since)}`)}&per_page=100`,
+  );
+  if (!Array.isArray(body.workflow_runs))
+    throw new Error(`${CONDUCTOR} schedule runs listing had no workflow_runs`);
+  return body.workflow_runs;
 }
 
-export async function conduct({ fetch, token, repo, only, ref, force, event, now, sleep, log }) {
+// Reads each fallback's conduct log, oldest first, so the newest result for a night wins.
+// A log that cannot be read settles nothing and is said so.
+async function readSettled(api, runs, say) {
+  const settled = new Map();
+  const readable = [];
+  for (const r of [...runs].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
+    let text;
+    try {
+      const jobs = await api("GET", `actions/runs/${r.id}/jobs`);
+      const job = jobs.jobs?.find((j) => j.name === "conduct");
+      if (!job) throw new Error("no conduct job");
+      text = await api("GET", `actions/jobs/${job.id}/logs`);
+    } catch (e) {
+      say(`NIGHTLY_CONDUCTOR settled-log unreadable run=${r.id} error=${e.message}`);
+      continue;
+    }
+    readable.push(Date.parse(r.created_at));
+    for (const m of text.matchAll(NIGHT_CHECK)) settled.set(Date.parse(m[1]), m[2]);
+  }
+  return { settled, readable };
+}
+
+// Whether a finished night is missed: any of its eight nightlies the conductor did not
+// dispatch on main in it. A night that was unknown before is also missed when it had no
+// clock run, even if its nightlies ran (#2352).
+async function judgeNight(api, night, status) {
+  const unrun = [];
+  for (const n of NIGHTLIES) if (!(await conductedIn(api, n.file, night))) unrun.push(n.file);
+  const clockRan =
+    unrun.length > 0 || status === "unknown" ? await clockRanSince(api, night) : true;
+  return { unrun, clockRan, missed: unrun.length > 0 || (status === "unknown" && !clockRan) };
+}
+
+function missedWording({ night, unrun, clockRan }, startedAt) {
+  const when = `this fallback started ${isoZ(startedAt)}, after that night ended`;
+  const n = NIGHTLIES.length;
+  if (unrun.length === n && !clockRan)
+    return `the night from ${isoZ(night)} had no clock run, and the conductor dispatched none of its ${n} nightlies (${unrun.join(", ")}); ${when}`;
+  if (unrun.length === n)
+    return `the night from ${isoZ(night)} had a conductor run on main, but the conductor dispatched none of its ${n} nightlies (${unrun.join(", ")}); ${when}`;
+  if (unrun.length > 0)
+    return `the night from ${isoZ(night)} got only ${n - unrun.length} of its ${n} nightlies; the conductor never dispatched ${unrun.join(", ")}${clockRan ? "" : ", and that night had no clock run"}; ${when}`;
+  return `the night from ${isoZ(night)} had no clock run, and its nightlies ran only from a fallback; ${when}`;
+}
+
+export async function conduct({
+  fetch,
+  token,
+  repo,
+  only,
+  ref,
+  force,
+  event,
+  runId,
+  now,
+  sleep,
+  log,
+}) {
   const api = client({ fetch, token, repo });
   const clock = now ?? (() => Date.now());
   const say = log ?? ((l) => process.stdout.write(`${l}\n`));
@@ -129,6 +188,7 @@ export async function conduct({ fetch, token, repo, only, ref, force, event, now
   const night = nightStart(startedAt);
   const plan = only.length ? NIGHTLIES.filter((n) => only.includes(n.file)) : NIGHTLIES;
   const results = [];
+  say(`NIGHTLY_CONDUCTOR_PLAN total=${plan.length}`);
   for (const n of plan) {
     if (!force && ref === "main") {
       let prior;
@@ -207,24 +267,61 @@ export async function conduct({ fetch, token, repo, only, ref, force, event, now
     );
     return null;
   };
+  const nightLine = (X, result) =>
+    say(`NIGHTLY_CONDUCTOR night-check night=${isoZ(X)} result=${result}`);
+  let settled = new Map();
+  let readable = [];
+  if (event === "schedule") {
+    try {
+      const runs = await schedulesSince(api, night - LOOK_BACK_NIGHTS * DAY);
+      ({ settled, readable } = await readSettled(
+        api,
+        runs.filter((r) => r.id !== runId && Date.parse(r.created_at) < startedAt),
+        say,
+      ));
+    } catch (e) {
+      say(`NIGHTLY_CONDUCTOR settled-runs unreadable error=${e.message}`);
+    }
+  }
   // No grace for the clock: clockRanSince runs after the whole pass, so it already sees
-  // a clock run created minutes late (#2327).
-  if (event === "schedule" && dispatched === plan.length) {
+  // a clock run created minutes late (#2327). A night an earlier fallback settled missed
+  // is not reported twice (#2347).
+  if (event === "schedule" && dispatched > 0 && settled.get(night) !== "missed") {
     const ran = await check("clock", night, () => clockRanSince(api, night));
-    if (ran === false) {
+    if (ran === null) nightLine(night, "unknown");
+    else if (!ran) {
       clockMissed = true;
+      nightLine(night, "missed");
       say(
         `::error::NIGHTLY_CONDUCTOR clock-missed: the fallback cron dispatched ${dispatched} nightlies for the night from ${isoZ(night)}, which had no clock run, so the Netlify clock had not run them`,
       );
     }
   }
   if (event === "schedule") {
-    const unrun = await check("previous-night", night - DAY, () => previousNightUnrun(api, night));
-    if (unrun?.length) {
-      clockMissed = true;
-      say(
-        `::error::NIGHTLY_CONDUCTOR clock-missed: the night from ${isoZ(night - DAY)} had no clock run, and the conductor dispatched none of its ${unrun.length} nightlies (${unrun.join(", ")}); this fallback started ${isoZ(startedAt)}, after that night ended`,
-      );
+    // The night before is always judged unless settled. Two or three back, a night with no
+    // line is judged only when no readable fallback ran in the 24 h after it ended: such a
+    // fallback already looked back over it, so logs from before these lines raise nothing.
+    for (let k = 1; k <= LOOK_BACK_NIGHTS; k++) {
+      const X = night - k * DAY;
+      const s = settled.get(X);
+      if (s === "clean" || s === "missed") continue;
+      if (k > 1 && s !== "unknown" && readable.some((t) => t >= X + DAY && t < X + 2 * DAY))
+        continue;
+      const v = await check("previous-night", X, () => judgeNight(api, X, s));
+      if (v === null) {
+        nightLine(X, "unknown");
+        continue;
+      }
+      nightLine(X, v.missed ? "missed" : "clean");
+      if (v.missed) {
+        clockMissed = true;
+        say(
+          `::error::NIGHTLY_CONDUCTOR clock-missed: ${missedWording(
+            { night: X, ...v },
+            startedAt,
+          )}`,
+        );
+      }
     }
   }
   return {
@@ -249,6 +346,7 @@ async function main() {
     token,
     repo,
     event: process.env.GITHUB_EVENT_NAME ?? "",
+    runId: process.env.GITHUB_RUN_ID,
     ...o,
   });
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, outputLines(r));

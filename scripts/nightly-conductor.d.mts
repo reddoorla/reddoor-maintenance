@@ -47,6 +47,7 @@ export function conduct(o: {
   ref: string;
   force: boolean;
   event: string;
+  runId?: string;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   log?: (line: string) => void;
