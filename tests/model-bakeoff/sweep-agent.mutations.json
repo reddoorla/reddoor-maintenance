@@ -11,5 +11,18 @@
     "test": "tests/model-bakeoff/sweep-agent.test.ts",
     "expect": "red",
     "why": "The body cites only the issue again, not the comment the 228/228 comes from."
+  },
+  {
+    "id": "1431-version-claimed-again",
+    "edits": [
+      {
+        "file": ".claude/agents/sweep.md",
+        "find": "(Haiku at `medium`",
+        "replace": "(Haiku 5.5 at `medium`"
+      }
+    ],
+    "test": "tests/model-bakeoff/sweep-agent.test.ts",
+    "expect": "red",
+    "why": "The prose names a version the `haiku` alias can move past."
   }
 ]
