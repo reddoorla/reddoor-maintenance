@@ -88,7 +88,7 @@ describe("autoTickChecklist — Google Indexed", () => {
 
   it("a refused property that would not cover the site says both (#2456)", () => {
     expect(errored({ denied: true }, "https://www.acme.com/")).toBe(
-      "The reports account has no access to this site's Search Console property, and https://www.acme.com/ does not cover https://acme.com: set the site's Search Console property to one that does, and add the account to it as a user",
+      "The reports account has no access to this site's Search Console property, and https://www.acme.com/ does not cover https://acme.com: set the site's Search Console property to one that does, and add the account to it as a user, then press “refresh preview” to ask Google again",
     );
     expect(errored({ denied: true }, "sc-domain:acme.com")).not.toContain("does not cover");
   });
