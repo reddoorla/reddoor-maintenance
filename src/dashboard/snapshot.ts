@@ -261,6 +261,13 @@ function charCost(code: number): number {
   return code > 0x7f ? 4 : 1;
 }
 
+/** What a string costs once serialised, as `charCost` counts it. */
+function costOf(value: string): number {
+  let cost = 0;
+  for (let i = 0; i < value.length; i++) cost += charCost(value.charCodeAt(i));
+  return cost;
+}
+
 /** `value` cut to at most `max` characters, never between the halves of a
  *  surrogate pair, and what the kept part costs serialised. */
 function cutTo(value: string, max: number): { text: string; cost: number; cut: boolean } {
@@ -288,6 +295,11 @@ const PREFIX_PAST_BUDGET = 80;
  *  accepts it in a host. */
 const PLAIN_HOST = /^[a-z0-9._-]{1,253}$/i;
 
+/** The note a cut field carries: the kept text, then how many characters were left out. */
+function withCutNote(text: string, cutCount: number): string {
+  return `${text} … [${cutCount} more characters cut by the cockpit; the whole lead is in Turso]`;
+}
+
 /** A `sourceUrl` past the budget: `https://<host>` for an http(s) page on a plain
  *  host, else the marker. `isProductionSource` reads only that (an http(s) page
  *  and its host, compared with the site's own plain hosts), so the snapshot counts
@@ -303,23 +315,50 @@ function originPastBudget(value: string): string {
   return PLAIN_HOST.test(url.hostname) ? `https://${url.hostname}` : TEXT_PAST_BUDGET;
 }
 
-/** An `email` past the budget: its local part's first `PREFIX_PAST_BUDGET`
- *  characters, as the other sender fields keep, then what `isTestSender` reads.
- *  That is its domain when the domain is a plain host. Otherwise it is a stand-in
- *  with the same verdict: `invalid` (a reserved TLD) for a test sender, or an
- *  empty domain (a trailing `@`) for a real one. The `@` is kept even then, so a
- *  local part that itself holds an `@` is never read as the address. So the
- *  snapshot counts exactly the leads Turso does (#2296), and the kept text stays
- *  bounded. */
-function emailPastBudget(value: string): string {
+/** A `sourceUrl` over the cap but inside the budget: the page cut to `text` with its
+ *  note, when that still parses to the same protocol and host as the page. A cut
+ *  that lands in the authority (a crafted userinfo) breaks the parse, so it keeps
+ *  the origin, which is what the lead rule reads. */
+function pageWithCutNote(value: string, text: string): string {
+  const origin = originPastBudget(value);
+  if (origin === TEXT_PAST_BUDGET) return origin;
+  const candidate = withCutNote(text, value.length - text.length);
+  try {
+    const kept = new URL(candidate);
+    const whole = new URL(value);
+    if (kept.protocol === whole.protocol && kept.hostname === whole.hostname) return candidate;
+  } catch {
+    /* the cut broke the URL: keep the origin below */
+  }
+  return origin;
+}
+
+/** An `email`, bounded: its local part's first `max` characters, then what
+ *  `isTestSender` reads. That is its domain when the domain is a plain host.
+ *  Otherwise it is a stand-in with the same verdict: `invalid` (a reserved TLD)
+ *  for a test sender, or an empty domain (a trailing `@`) for a real one. The `@`
+ *  is kept even then, so a local part that itself holds an `@` is never read as
+ *  the address. So the snapshot counts exactly the leads Turso does (#2296), and
+ *  the kept text stays bounded. Past the budget `max` is `PREFIX_PAST_BUDGET` and
+ *  the local part's cut has the `…` mark; inside it, `max` is the field cap and the
+ *  cut carries the note, which counts the characters cut from the local part. */
+function emailKept(value: string, max: number, withNote: boolean): string {
   const at = value.lastIndexOf("@");
   const local = at < 0 ? value : value.slice(0, at);
-  const { text, cut } = cutTo(local, PREFIX_PAST_BUDGET);
-  const keptLocal = cut ? `${text}…` : text;
+  const { text, cut } = cutTo(local, max);
+  const keptLocal = !cut
+    ? text
+    : withNote
+      ? withCutNote(text, local.length - text.length)
+      : `${text}…`;
   if (at < 0) return keptLocal;
   const domain = value.slice(at + 1);
   const keptDomain = PLAIN_HOST.test(domain) ? domain : isTestSender(value) ? "invalid" : "";
   return `${keptLocal}@${keptDomain}`;
+}
+
+function emailPastBudget(value: string): string {
+  return emailKept(value, PREFIX_PAST_BUDGET, false);
 }
 
 /** Apply both bounds to the rows, newest first (the order they are read in). */
@@ -353,16 +392,18 @@ function boundLeadText(rows: SubmissionRow[]): SubmissionRow[] {
         continue;
       }
       const { text, cost, cut } = cutTo(value, SNAPSHOT_FIELD_MAX);
-      if (budgeted) spent += cost;
       if (cut && (field === "sourceUrl" || field === "email")) {
-        // A cut here would lose the host or the `@`, and the lead rule reads both
-        // (#2296): keep what the verdict reads, as past the budget.
-        set(field, field === "sourceUrl" ? originPastBudget(value) : emailPastBudget(value));
-      } else if (cut) {
-        set(
-          field,
-          `${text} … [${value.length - text.length} more characters cut by the cockpit; the whole lead is in Turso]`,
-        );
+        // A plain cut here would lose the host or the `@`, and the lead rule reads
+        // both (#2296): keep the page or address with its note, and charge what is kept.
+        const kept =
+          field === "sourceUrl"
+            ? pageWithCutNote(value, text)
+            : emailKept(value, SNAPSHOT_FIELD_MAX, true);
+        set(field, kept);
+        if (budgeted) spent += costOf(kept);
+      } else {
+        if (budgeted) spent += cost;
+        if (cut) set(field, withCutNote(text, value.length - text.length));
       }
     }
     return out;

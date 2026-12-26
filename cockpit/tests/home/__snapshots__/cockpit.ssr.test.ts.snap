@@ -95,30 +95,6 @@ exports[`/ parity with renderCockpitHtml > approvals only 1`] = `
 ]
 `;
 
-exports[`/ parity with renderCockpitHtml > auto-filtered only 1`] = `
-[
-  "<h1>",
-  "  "Reddoor fleet cockpit"",
-  "<div class="meta">",
-  "  "0 sites on the Reddoor stack. "",
-  "  <a href="/fleet">",
-  "    "Sites →"",
-  "<div class="verdict ok">",
-  "  <div class="verdict-line">",
-  "    "All clear"",
-  "  <div class="verdict-meta">",
-  "  <div class="fleet-actions">",
-  "    <button class="refresh-fleet" data-refresh-url="/api/fleet/refresh" type="button">",
-  "      "Audit fleet"",
-  "    <div aria-live="polite" class="rf-status" id="rf-status">",
-  "--- text flow ---",
-  "| Reddoor fleet cockpit",
-  "| 0 sites on the Reddoor stack. Sites →",
-  "| All clear",
-  "| Audit fleet",
-]
-`;
-
 exports[`/ parity with renderCockpitHtml > broken: an attention site beside a healthy one 1`] = `
 [
   "<h1>",
@@ -208,6 +184,54 @@ exports[`/ parity with renderCockpitHtml > cardless dead letters 1`] = `
 ]
 `;
 
+exports[`/ parity with renderCockpitHtml > empty model, first 1`] = `
+[
+  "<h1>",
+  "  "Reddoor fleet cockpit"",
+  "<div class="meta">",
+  "  "0 sites on the Reddoor stack. "",
+  "  <a href="/fleet">",
+  "    "Sites →"",
+  "<div class="verdict ok">",
+  "  <div class="verdict-line">",
+  "    "All clear"",
+  "  <div class="verdict-meta">",
+  "  <div class="fleet-actions">",
+  "    <button class="refresh-fleet" data-refresh-url="/api/fleet/refresh" type="button">",
+  "      "Audit fleet"",
+  "    <div aria-live="polite" class="rf-status" id="rf-status">",
+  "--- text flow ---",
+  "| Reddoor fleet cockpit",
+  "| 0 sites on the Reddoor stack. Sites →",
+  "| All clear",
+  "| Audit fleet",
+]
+`;
+
+exports[`/ parity with renderCockpitHtml > empty model, second 1`] = `
+[
+  "<h1>",
+  "  "Reddoor fleet cockpit"",
+  "<div class="meta">",
+  "  "0 sites on the Reddoor stack. "",
+  "  <a href="/fleet">",
+  "    "Sites →"",
+  "<div class="verdict ok">",
+  "  <div class="verdict-line">",
+  "    "All clear"",
+  "  <div class="verdict-meta">",
+  "  <div class="fleet-actions">",
+  "    <button class="refresh-fleet" data-refresh-url="/api/fleet/refresh" type="button">",
+  "      "Audit fleet"",
+  "    <div aria-live="polite" class="rf-status" id="rf-status">",
+  "--- text flow ---",
+  "| Reddoor fleet cockpit",
+  "| 0 sites on the Reddoor stack. Sites →",
+  "| All clear",
+  "| Audit fleet",
+]
+`;
+
 exports[`/ parity with renderCockpitHtml > hand-built cards: badges, stuck, accept keys, deploys, submissions, hostile strings 1`] = `
 [
   "<h1>",
@@ -282,32 +306,6 @@ exports[`/ parity with renderCockpitHtml > hand-built cards: badges, stuck, acce
 ]
 `;
 
-exports[`/ parity with renderCockpitHtml > inbox with overflow, spam and auto-filtered, and the Recently lane 1`] = `
-[
-  "<h1>",
-  "  "Reddoor fleet cockpit"",
-  "<div class="meta">",
-  "  "1 site on the Reddoor stack. "",
-  "  <a href="/fleet">",
-  "    "Sites →"",
-  "<div class="verdict ok">",
-  "  <div class="verdict-line">",
-  "    "All clear"",
-  "  <div class="verdict-meta">",
-  "    "1 site healthy · fleet last audited 2w ago"",
-  "  <div class="fleet-actions">",
-  "    <button class="refresh-fleet" data-refresh-url="/api/fleet/refresh" type="button">",
-  "      "Audit fleet"",
-  "    <div aria-live="polite" class="rf-status" id="rf-status">",
-  "--- text flow ---",
-  "| Reddoor fleet cockpit",
-  "| 1 site on the Reddoor stack. Sites →",
-  "| All clear",
-  "| 1 site healthy · fleet last audited 2w ago",
-  "| Audit fleet",
-]
-`;
-
 exports[`/ parity with renderCockpitHtml > pre-launch and archived 1`] = `
 [
   "<h1>",
@@ -379,26 +377,28 @@ exports[`/ parity with renderCockpitHtml > setup: roster gaps only, so all clear
 ]
 `;
 
-exports[`/ parity with renderCockpitHtml > spam only, no submissions 1`] = `
+exports[`/ parity with renderCockpitHtml > submissions past the cap, and the Recently lane 1`] = `
 [
   "<h1>",
   "  "Reddoor fleet cockpit"",
   "<div class="meta">",
-  "  "0 sites on the Reddoor stack. "",
+  "  "1 site on the Reddoor stack. "",
   "  <a href="/fleet">",
   "    "Sites →"",
   "<div class="verdict ok">",
   "  <div class="verdict-line">",
   "    "All clear"",
   "  <div class="verdict-meta">",
+  "    "1 site healthy · fleet last audited 2w ago"",
   "  <div class="fleet-actions">",
   "    <button class="refresh-fleet" data-refresh-url="/api/fleet/refresh" type="button">",
   "      "Audit fleet"",
   "    <div aria-live="polite" class="rf-status" id="rf-status">",
   "--- text flow ---",
   "| Reddoor fleet cockpit",
-  "| 0 sites on the Reddoor stack. Sites →",
+  "| 1 site on the Reddoor stack. Sites →",
   "| All clear",
+  "| 1 site healthy · fleet last audited 2w ago",
   "| Audit fleet",
 ]
 `;

@@ -34,7 +34,7 @@ function json(body: unknown, status = 200): Response {
 /** Mount the page with its load data as the client receives it: serialized and
  *  parsed. JSON is stricter than SvelteKit's devalue, so this proves both. */
 function render(i: SiteInput): HTMLElement {
-  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
   const wire = JSON.parse(JSON.stringify(view)) as SiteView;
   expect(wire).toEqual(view);
   app = mount(Page, { target, props: { data: { view: wire } } });
@@ -462,6 +462,25 @@ describe("site details editor", () => {
     });
     expect(body()).toEqual({ field: "maintenanceFreq", value: "Yearly" });
     expect(saved("maintenanceFreq")).toBe(" saved");
+  });
+
+  it("an optional select offers a not-set option, and choosing it posts an empty value", async () => {
+    render(input({ site: siteRow({ planPeriod: "Quarterly" }) }));
+    const s = $<HTMLSelectElement>("#detail-planPeriod");
+    expect($<HTMLOptionElement>('#detail-planPeriod option[value=""]').textContent?.trim()).toBe(
+      "— not set —",
+    );
+    s.value = "";
+    fire(s, "change");
+    await settle();
+    expect(body()).toEqual({ field: "planPeriod", value: "" });
+    expect(saved("planPeriod")).toBe(" saved");
+  });
+
+  it("the not-set option is the selected one while the optional value is unset", () => {
+    render(input());
+    const s = $<HTMLSelectElement>("#detail-billingState");
+    expect(s.selectedOptions[0]?.textContent?.trim()).toBe("— not set —");
   });
 
   it("a checkbox posts its checked state, never its 'on' value", async () => {

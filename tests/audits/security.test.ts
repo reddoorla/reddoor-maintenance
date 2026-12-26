@@ -673,7 +673,7 @@ describe("audits/security — alerts on a manifest GitHub no longer tracks (#702
   });
 });
 
-describe("audits/security — a lockfile GitHub's dependency graph cannot read (P1-54)", () => {
+describe("audits/security — a lockfile GitHub's dependency graph may not read whole (P1-54)", () => {
   const pnpm12Lockfile = [
     "---",
     "lockfileVersion: '9.0'",

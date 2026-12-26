@@ -9,6 +9,7 @@ import type { SubmissionRow } from "../../../../src/reports/submission-row.js";
 import type { ScreenOutTotals } from "../../../../src/db/screenouts.js";
 import { relativeTimeFromNow } from "../../../../src/dashboard/relative-time.js";
 import { safeUrl } from "../../../../src/util/html.js";
+import { percentChange, type PercentChange } from "../../../../src/reports/percent-change.js";
 import { onboardingStatus, missingOnboarding } from "../../../../src/dashboard/onboarding.js";
 import { checklistFor, isHealthGateClear } from "../../../../src/reports/checklist.js";
 import { rendersCommentary } from "../../../../src/reports/template-for.js";
@@ -19,6 +20,7 @@ import { reportRecipients } from "../../../../src/reports/send/addresses.js";
 import { isUnsentLead, isVisibleInStrip } from "../../../../src/dashboard/submission-rules.js";
 import { SUBMISSION_FORM_TYPES } from "../../../../src/forms/types.js";
 import {
+  EDITABLE_SITE_FIELDS,
   SITE_STATUS_OPTIONS,
   FREQ_OPTIONS,
   BILLING_STATE_OPTIONS,
@@ -128,7 +130,15 @@ export type AdvisoryView = {
 export type Chip = { cls: string; title: string | null; text: string };
 
 export type DetailRowView =
-  | { kind: "select"; label: string; field: string; options: string[]; current: string | null }
+  | {
+      kind: "select";
+      label: string;
+      field: string;
+      options: string[];
+      current: string | null;
+      /** An optional select offers a first "not set" choice, which saves an empty value. */
+      optional?: true;
+    }
   | { kind: "input"; label: string; field: string; value: string }
   | { kind: "date"; label: string; field: string; value: string }
   | { kind: "textarea"; label: string; field: string; value: string }
@@ -457,7 +467,14 @@ function detailRows(site: WebsiteRow, now: Date): DetailRowView[] {
     field: string,
     options: readonly string[],
     current: string | null,
-  ): DetailRowView => ({ kind: "select", label, field, options: [...options], current });
+  ): DetailRowView => ({
+    kind: "select",
+    label,
+    field,
+    options: [...options],
+    current,
+    ...(EDITABLE_SITE_FIELDS[field]?.optional ? { optional: true as const } : {}),
+  });
   const input = (label: string, field: string, value: string | null): DetailRowView => ({
     kind: "input",
     label,
@@ -610,8 +627,9 @@ export function buildSiteView(
   siteAlarm: SiteAlarmContext | null,
   /** The stored `sites.slug` the page was addressed by. The action endpoints look the
    *  site up by it (`getSiteBySlug`), and a rename leaves it while the Name-derived slug
-   *  moves, so the URLs must use it (#1887). Absent only where no stored slug was read. */
-  storedSlug?: string,
+   *  moves, so the URLs must use it (#1887). Null only where no stored slug was read;
+   *  the URLs then fall back to the slug of the name. */
+  storedSlug: string | null,
 ): SiteView {
   const allScoresNull =
     site.pScore === null && site.rScore === null && site.bpScore === null && site.seoScore === null;
@@ -727,18 +745,23 @@ export type LeadsView = {
   allTime: number;
 };
 
+function leadsChangeWords(c: PercentChange): string {
+  switch (c.kind) {
+    case "up":
+      return `up ${c.pct}%`;
+    case "down":
+      return `down ${c.pct}%`;
+    case "flat":
+      return "no change";
+    case "new":
+      return "new";
+    case "none":
+      return "";
+  }
+}
+
 export function leadsView(p: LeadPeriods): LeadsView {
-  const pct = p.prior30 === 0 ? 0 : Math.round(((p.last30 - p.prior30) / p.prior30) * 100);
-  const change =
-    p.prior30 === 0
-      ? p.last30 > 0
-        ? "new"
-        : ""
-      : pct > 0
-        ? `up ${pct}%`
-        : pct < 0
-          ? `down ${Math.abs(pct)}%`
-          : "no change";
+  const change = leadsChangeWords(percentChange(p.last30, p.prior30));
   return {
     last30: p.last30,
     prior30: p.prior30,

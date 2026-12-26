@@ -1,0 +1,26 @@
+[
+  {
+    "id": "weeks-under-4",
+    "edits": [
+      { "file": "src/dashboard/relative-time.ts", "find": "if (days < 30) return `${weeks}w ago`;", "replace": "if (weeks < 4) return `${weeks}w ago`;" }
+    ],
+    "test": "tests/dashboard/relative-time.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "days-under-29",
+    "edits": [
+      { "file": "src/dashboard/relative-time.ts", "find": "if (days < 30) return `${weeks}w ago`;", "replace": "if (days < 29) return `${weeks}w ago`;" }
+    ],
+    "test": "tests/dashboard/relative-time.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "days-at-most-30",
+    "edits": [
+      { "file": "src/dashboard/relative-time.ts", "find": "if (days < 30) return `${weeks}w ago`;", "replace": "if (days <= 30) return `${weeks}w ago`;" }
+    ],
+    "test": "tests/dashboard/relative-time.test.ts",
+    "expect": "red"
+  }
+]

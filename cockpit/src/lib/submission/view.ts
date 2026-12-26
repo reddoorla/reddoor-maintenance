@@ -2,6 +2,7 @@ import type { SubmissionRow } from "../../../../src/reports/submission-row.js";
 import { relativeTimeFromNow } from "../../../../src/dashboard/relative-time.js";
 import { fanoutFailures } from "../../../../src/dashboard/submission-rules.js";
 import { safeUrl } from "../../../../src/util/html.js";
+import { isSiteComposed, SITE_COMPOSED_KEYS } from "../../../../src/forms/composed-message.js";
 
 /**
  * One submission row, every derived string computed on the server (#582), so
@@ -61,11 +62,23 @@ function extraFields(raw: string | null): SubmissionDetail[] {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return [{ kind: "raw-extra", raw }];
   }
-  return Object.entries(parsed as Record<string, unknown>).map(([k, v]) => ({
-    kind: "kv" as const,
-    label: k,
-    value: String(v),
-  }));
+  const extra = parsed as Record<string, unknown>;
+  // A site-composed lead's composedMessage and visitorText become one row, in the
+  // first of the two keys' places, so the duplicate scan is still visible.
+  const composed = isSiteComposed(extra);
+  const rows: SubmissionDetail[] = [];
+  let placedScan = false;
+  for (const [k, v] of Object.entries(extra)) {
+    if (composed && SITE_COMPOSED_KEYS.has(k)) {
+      if (!placedScan) {
+        rows.push({ kind: "kv", label: "Duplicate scan", value: "visitor text only" });
+        placedScan = true;
+      }
+      continue;
+    }
+    rows.push({ kind: "kv", label: k, value: String(v) });
+  }
+  return rows;
 }
 
 export function buildSubmissionRowView(

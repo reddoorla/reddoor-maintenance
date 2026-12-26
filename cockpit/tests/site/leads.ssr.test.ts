@@ -47,7 +47,7 @@ describe("leadsView", () => {
 
 describe("/s/:slug leads panel", () => {
   const i = input({ now: NOW });
-  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
 
   it("renders the panel when leads were read", () => {
     const leads = leadsView(leadPeriods(["2026-11-10T19:00:00Z"], NOW));

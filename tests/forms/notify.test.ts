@@ -67,6 +67,41 @@ describe("buildPocNotification", () => {
     expect(input.html).not.toContain("You&#39;re on the list");
   });
 
+  it("leaves composedMessage and visitorText out of a site-composed row's table", () => {
+    const site = makeWebsiteRow({ pointOfContact: "owner@acme.com" });
+    const sub = makeSubmissionRow({
+      formType: "inquiry",
+      email: "lead@x.com",
+      message: "Site template text",
+      extraFields: JSON.stringify({
+        piece: "Untitled (2025)",
+        composedMessage: true,
+        visitorText: "a pitch the visitor typed",
+      }),
+    });
+    const input = buildPocNotification(site, sub)!;
+    expect(input.html).toContain("Untitled (2025)");
+    expect(input.html).not.toContain("ComposedMessage");
+    expect(input.html).not.toContain("VisitorText");
+    expect(input.html).not.toContain("a pitch the visitor typed");
+  });
+
+  it("renders composedMessage and visitorText as ordinary fields unless the flag is exactly true", () => {
+    const site = makeWebsiteRow({ pointOfContact: "owner@acme.com" });
+    const sub = makeSubmissionRow({
+      formType: "inquiry",
+      email: "lead@x.com",
+      extraFields: JSON.stringify({
+        composedMessage: "true",
+        visitorText: "a pitch the visitor typed",
+      }),
+    });
+    const input = buildPocNotification(site, sub)!;
+    expect(input.html).toContain("ComposedMessage");
+    expect(input.html).toContain("VisitorText");
+    expect(input.html).toContain("a pitch the visitor typed");
+  });
+
   it("escapes HTML in extraFields and tolerates malformed JSON without throwing", () => {
     const site = makeWebsiteRow({ pointOfContact: "owner@acme.com" });
     const evil = buildPocNotification(

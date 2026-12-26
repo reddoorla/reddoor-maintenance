@@ -73,7 +73,7 @@ describe("loadSiteAlarmContext — a held dead letter (OD 87)", () => {
     const alarm = (await loadClean())!;
     expect(alarm.tier).toBe("healthy");
     expect(alarm.items.map((i) => [i.key, i.waiting])).toEqual([["deadletter:acme", true]]);
-    const view = buildSiteView(clean, [], [], null, NOW, alarm).alarm!;
+    const view = buildSiteView(clean, [], [], null, NOW, alarm, null).alarm!;
     expect(view.chips.map((c) => [c.cls, c.text])).toEqual([
       ["chip waiting", expect.stringMatching(/^waiting: 1 lead dead-lettered 3 h ago/)],
     ]);

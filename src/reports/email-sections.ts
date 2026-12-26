@@ -2,6 +2,7 @@ import { escapeHtml } from "../util/html.js";
 import { CHECK_CID } from "./maintenance-email/assets/index.js";
 import type { ReportData } from "./types.js";
 import { gaCountVisible } from "./analytics-visible.js";
+import { percentChange } from "./percent-change.js";
 
 /**
  * Shared MJML section builders for the report family of emails (maintenance/testing report,
@@ -135,10 +136,14 @@ export function analyticsTrendLine(
       ? trendLine(TREND_UP, "▲ New this period (0 last period)")
       : trendLine(TREND_NEUTRAL, "Last Period: 0");
   }
-  const pct = Math.round(((cur - prev) / prev) * 100);
+  const change = percentChange(cur, prev);
   const range = `(${fmtUsers(prev)} → ${fmtUsers(cur)})`;
-  if (pct > 0) return trendLine(TREND_UP, `▲ ${pct}% vs ${priorLabel} ${range}`);
-  if (pct < 0) return trendLine(TREND_NEUTRAL, `▼ ${Math.abs(pct)}% vs ${priorLabel} ${range}`);
+  if (change.kind === "up") {
+    return trendLine(TREND_UP, `▲ ${change.pct}% vs ${priorLabel} ${range}`);
+  }
+  if (change.kind === "down") {
+    return trendLine(TREND_NEUTRAL, `▼ ${change.pct}% vs ${priorLabel} ${range}`);
+  }
   return trendLine(TREND_NEUTRAL, `No change vs ${priorLabel} (${fmtUsers(prev)})`);
 }
 

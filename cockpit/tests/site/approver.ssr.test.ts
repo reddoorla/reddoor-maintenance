@@ -11,7 +11,7 @@ import { input, reportRow, pending, type SiteInput } from "./fixtures.js";
 
 const html = (i: SiteInput) =>
   renderPage(Page, {
-    data: { view: buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm) },
+    data: { view: buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null) },
   });
 
 const approver = (out: string): string[] =>
