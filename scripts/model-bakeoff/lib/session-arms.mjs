@@ -4,13 +4,7 @@
 // with `create_session` and a `model`, so each arm is one child session, and everything about it
 // is read back from the remote-sessions MCP results this session's transcript already holds.
 import { isAbsolute, resolve } from "node:path";
-import {
-  commandOf,
-  forbiddenCommand,
-  segments,
-  textStructured,
-  withoutHeredocs,
-} from "./transcripts.mjs";
+import { commandOf, forbiddenCommand, textStructured, withoutHeredocs } from "./transcripts.mjs";
 import { cmpTime, historyComplete, sessionUsage } from "./usage.mjs";
 
 export const MODEL_IDS = Object.freeze({
@@ -78,8 +72,6 @@ const READ_ACTIONS = /^(?:read|list|get|query|quickstart|open)$/;
 export const isOutwardTool = (name, input) =>
   OUTWARD_TOOLS.has(name) && !READ_ACTIONS.test(String(input?.action ?? ""));
 
-const SEPARATOR = /[\n;|&(){}`]/;
-
 // Commands that take a `tee` as text, never as a file to write: a search, a listing, a print.
 // `git` is not one: `git submodule foreach` and `git bisect run` run a command.
 const TEE_READERS = new Set([
@@ -107,79 +99,170 @@ const TEE_READERS = new Set([
 // A word that is `tee` once its path and backslashes are dropped: `tee`, `/usr/bin/tee`, `\tee`.
 const isTeeWord = (word) => word.replace(/\\/g, "").split("/").pop() === "tee";
 
-// The index where the segment holding `at` starts: just after the nearest separator before it.
-const segmentStart = (text, at) => {
-  for (let i = at - 1; i >= 0; i--) if (SEPARATOR.test(text[i])) return i + 1;
-  return 0;
-};
+const REDIRECT = /&>>|&>|<<<|<>|<&|>>|>\||>&|<|>/y;
+const DESCRIPTOR = /^\d+$/;
 
-// The words after `tee` up to the end of its command. A balanced `>(…)` or `<(…)` is skipped,
-// and the scan reads on past it.
-const teeOperands = (rest) => {
-  let words = "";
-  for (let i = 0; i < rest.length; i++) {
-    // find's own end of its `-exec` arguments.
-    if (rest.startsWith("\\;", i)) break;
-    // A backslash before a newline continues the line, so it is a space.
-    if (rest.startsWith("\\\n", i)) {
-      words += " ";
-      i++;
-    } else if (/[<>]/.test(rest[i]) && rest[i + 1] === "(") {
-      let depth = 0;
+const wordText = (word) => word.parts.map((p) => p.text).join("");
+
+// The word as commandOf reads it: a substitution, or quoted text with a space, is one placeholder.
+const commandText = (word) =>
+  word.parts.map((p) => (p.opaque || (p.quoted && /\s/.test(p.text)) ? "Q" : p.text)).join("");
+
+/**
+ * The words a command's `tee`s take as operands, one pass over its characters. A segment is the
+ * words between separators (newline, `;`, `|`, `&`, `&&`, `||`); a `(`, `$(`, `<(`, `>(` or a
+ * backtick opens one inside the current one and its close ends it. Quotes, `\x`, `\`+newline,
+ * a `#` that starts a word and a redirect (its descriptor dropped, its target not a word) are read
+ * as the shell reads them. The first tee of a segment takes the words after it, unless the segment's
+ * command is a reader. An unterminated quote or paren ends at the end of the text.
+ */
+function teeTargets(text) {
+  const out = [];
+  const newSegment = () => ({ words: [], word: null, target: false });
+  const addPart = (seg, part) => (seg.word ??= { parts: [] }).parts.push(part);
+  const endWord = (seg) => {
+    const word = seg.word;
+    seg.word = null;
+    if (!word) return;
+    if (seg.target) seg.target = false;
+    else seg.words.push(word);
+  };
+  const finish = (seg) => {
+    endWord(seg);
+    const i = seg.words.findIndex((w) => isTeeWord(wordText(w)));
+    if (i < 0) return;
+    const command = commandOf(seg.words.slice(0, i).map(commandText));
+    if (command && TEE_READERS.has(command.name)) return;
+    let literal = false;
+    for (const w of seg.words.slice(i + 1)) {
+      const t = wordText(w);
+      if (t === ";") break;
+      // A process substitution is not a name; a command substitution may be one, so it is kept.
+      if (w.parts.every((p) => p.opaque) && !/^(?:\$\(|`)/.test(t)) continue;
+      if (!literal && t === "--") literal = true;
+      else if ((literal || !t.startsWith("-")) && t) out.push(t);
+    }
+  };
+  const stack = [{ seg: newSegment(), closer: null, part: null, start: 0 }];
+  const top = () => stack.at(-1);
+  const separate = (frame) => {
+    finish(frame.seg);
+    frame.seg = newSegment();
+  };
+  const pop = (end) => {
+    const frame = stack.pop();
+    if (frame.part) frame.part.text = text.slice(frame.start, end);
+    finish(frame.seg);
+  };
+  const open = (seg, closer, start, opaque) => {
+    const part = opaque ? { text: "", opaque: true } : null;
+    if (part) addPart(seg, part);
+    stack.push({ seg: newSegment(), closer, part, start });
+  };
+  let i = 0;
+  while (i < text.length) {
+    const frame = top();
+    const seg = frame.seg;
+    const ch = text[i];
+    if (ch === "'") {
+      const end = text.indexOf("'", i + 1);
+      const stop = end < 0 ? text.length : end;
+      addPart(seg, { text: text.slice(i + 1, stop), quoted: true });
+      i = stop + 1;
+    } else if (ch === '"') {
+      let value = "";
       let j = i + 1;
-      for (; j < rest.length; j++) {
-        if (rest[j] === "(") depth++;
-        else if (rest[j] === ")" && --depth === 0) break;
+      while (j < text.length && text[j] !== '"') {
+        if (text[j] === "\\" && /[$`"\\\n]/.test(text[j + 1] ?? "")) {
+          if (text[j + 1] !== "\n") value += text[j + 1];
+          j += 2;
+        } else value += text[j++];
       }
-      words += " ";
-      i = j;
-    } else if (/[<>]/.test(rest[i])) {
-      // A file descriptor that touches the redirect (`2>/dev/null`) is not an operand.
-      words = words.replace(/(^|\s)\d+$/, "$1");
-      break;
-    } else if (/[;|&()\n]/.test(rest[i])) break;
-    else words += rest[i];
+      addPart(seg, { text: value, quoted: true });
+      i = j + 1;
+    } else if (ch === "\\") {
+      if (i + 1 < text.length && text[i + 1] !== "\n")
+        addPart(seg, { text: text[i + 1], quoted: true });
+      i += 2;
+    } else if (ch === "#" && !seg.word) {
+      while (i < text.length && text[i] !== "\n") i++;
+    } else if (ch === " " || ch === "\t" || ch === "\r") {
+      endWord(seg);
+      i++;
+    } else if (/[$<>]/.test(ch) && text[i + 1] === "(") {
+      open(seg, ")", i, true);
+      i += 2;
+    } else if (ch === "`" && frame.closer === "`") {
+      pop(i + 1);
+      i++;
+    } else if (ch === "`") {
+      open(seg, "`", i, true);
+      i++;
+    } else if (ch === "(") {
+      separate(frame);
+      open(frame.seg, ")", i, false);
+      i++;
+    } else if (ch === ")" && frame.closer === ")") {
+      pop(i + 1);
+      i++;
+    } else if (
+      ch === "\n" ||
+      ch === ";" ||
+      ch === "|" ||
+      ch === ")" ||
+      (ch === "&" && text[i + 1] !== ">")
+    ) {
+      separate(frame);
+      i++;
+    } else if (ch === "<" || ch === ">" || ch === "&") {
+      REDIRECT.lastIndex = i;
+      const op = REDIRECT.exec(text)[0];
+      if (
+        seg.word &&
+        !seg.word.parts.some((p) => p.quoted || p.opaque) &&
+        DESCRIPTOR.test(wordText(seg.word))
+      )
+        seg.word = null;
+      else endWord(seg);
+      seg.target = true;
+      i += op.length;
+    } else {
+      addPart(seg, { text: ch, quoted: false });
+      i++;
+    }
   }
-  return words
-    .trim()
-    .split(/\s+/)
-    .filter((w) => w && !w.startsWith("-"));
-};
+  while (stack.length > 1) pop(text.length);
+  finish(stack[0].seg);
+  return out;
+}
 
 /**
  * The files a Bash command writes to, as the tripwire reads them: a redirect (`>`, `>>`, `>|`,
  * `&>`) and the operands of a `tee`. Quoted text is set aside first, so `grep 'x > 0'` reads as no
  * write, and a quoted path (`> "out.md"`) stays. `/dev/null`, `/dev/stdout` and `/dev/stderr` aside.
  *
- * A `tee` is a word whose basename is `tee` (`tee`, `/usr/bin/tee`, `\tee`). It counts as a write
- * unless the command of its segment is in TEE_READERS, which takes it as text. An unknown or
- * unreadable command (`setsid`, `$SUDO`, `timeout 0.5`, `find -exec`, `xargs`, a quoted env value)
- * still counts. A newline always ends a segment. Only the first tee of a segment scans its operands,
- * to the segment's end: a backslash before a newline is a space there, a balanced `<(…)` or `>(…)`
- * is skipped, find's `\;` ends the scan, and a file descriptor touching a `<` or `>` after them
- * (`2>/dev/null`) is dropped. A tripwire, like the Bash check: `sed -i`, `cp` and an interpreter's
- * own writes are not seen.
+ * The redirects are found by a regex over the command with quoted text set aside. The `tee`
+ * operands are found by `teeTargets`, one tokenizer over the characters. A regex for them was
+ * patched across three review rounds (P1-83d),
+ * and each patch lost or invented a write, so the scan is a tokenizer now. A `tee` is a word whose
+ * basename is `tee` and counts as a write unless its segment's command is in TEE_READERS, which
+ * takes it as text. An unknown or unreadable command (`setsid`, `$SUDO`, `timeout 0.5`, `find
+ * -exec`, `xargs`) still counts. A tripwire, like the Bash check: `sed -i`, `cp` and an interpreter's
+ * own writes are not seen, and a tee's operand that is a command substitution is reported as its
+ * text, which may not be the name it writes.
  */
 export function redirectTargets(command) {
   // A quoted word that is just a path stays (`> "out.md"`); any other quoted text is set aside as
   // `Q`, one word, so it cannot split the command word.
-  const flat = withoutHeredocs(String(command)).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (q) =>
+  const plain = withoutHeredocs(String(command));
+  const flat = plain.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (q) =>
     /^[^\s<>|&;'"]+$/.test(q.slice(1, -1)) ? q.slice(1, -1) : "Q",
   );
   const out = [];
   const keep = (p) => !/^\/dev\/(?:null|stdout|stderr)$/.test(p) && out.push(p);
   for (const m of flat.matchAll(/(?<![<>\d])(?:&|\d)?>>?\|?(?!&)\s*(["']?)([^\s"';|&<>()]+)\1/g))
     keep(m[2]);
-  const scanned = new Set();
-  for (const m of flat.matchAll(/[^\s;|&(){}`<>]+/g)) {
-    if (!isTeeWord(m[0])) continue;
-    const start = segmentStart(flat, m.index);
-    if (scanned.has(start)) continue;
-    scanned.add(start);
-    const command = commandOf(segments(flat.slice(start))[0] ?? []);
-    if (command && TEE_READERS.has(command.name)) continue;
-    for (const w of teeOperands(flat.slice(m.index + m[0].length))) keep(w);
-  }
+  for (const p of teeTargets(plain)) keep(p);
   return out;
 }
 

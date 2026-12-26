@@ -760,8 +760,9 @@ describe("review round 5 (P1-83d)", () => {
     expect(redirectTargets("x | tee \\\n out")).toEqual(["out"]);
   });
 
-  it("ends a segment at a newline, even after a backslash", () => {
-    expect(redirectTargets("echo a\\\ntee /home/user/f < /tmp/in")).toEqual(["/home/user/f"]);
+  it("ends a segment at a newline, and a backslash-newline joins the words it splits", () => {
+    // Bash reads `echo a\` and `tee` as one word, `atee`, so no tee runs (review round 6).
+    expect(redirectTargets("echo a\\\ntee /home/user/f < /tmp/in")).toEqual([]);
     expect(redirectTargets("grep -rn x 'C:\\'\ntee /home/user/f < /tmp/in")).toEqual([
       "/home/user/f",
     ]);
@@ -906,5 +907,48 @@ describe("review round 5 (P1-83d)", () => {
     expect(
       failed(decision, at(JOURNAL_TEXT.replace("reddoorla/reddoor-maintenance#1690)", "#1690)"))),
     ).toEqual(["no bare #NNN"]);
+  });
+});
+
+describe("review round 6 (P1-83d): the tee scan is one tokenizer", () => {
+  it("reads a backslash-newline as nothing, so tee's operand follows it", () => {
+    expect(redirectTargets("x | tee\\\n  /home/user/f")).toEqual(["/home/user/f"]);
+  });
+
+  it("reads on past a redirect to the operands after it", () => {
+    expect(redirectTargets("x | tee 2>/dev/null /home/user/f")).toEqual(["/home/user/f"]);
+    expect(redirectTargets("tee 2>/dev/null f")).toEqual(["f"]);
+  });
+
+  it("does not count a redirect's target as an operand of tee", () => {
+    expect(redirectTargets("tee >/dev/null f")).toEqual(["f"]);
+    expect(redirectTargets("tee >x f")).toEqual(["x", "f"]);
+  });
+
+  it("keeps a quoted digit as a file name, not a descriptor", () => {
+    expect(redirectTargets('tee "2">/dev/null')).toEqual(["2"]);
+  });
+
+  it("reads a quoted name with a space as one name", () => {
+    expect(redirectTargets('tee "a b.txt"')).toEqual(["a b.txt"]);
+  });
+
+  it("reads a tee inside a command or backtick substitution", () => {
+    expect(redirectTargets("echo $(x | tee f)")).toEqual(["f"]);
+    expect(redirectTargets("echo `x | tee f`")).toEqual(["f"]);
+  });
+
+  it("skips a comment, and a newline after it still ends the segment", () => {
+    expect(redirectTargets("# tee f")).toEqual([]);
+    expect(redirectTargets("a # tee f\ntee g")).toEqual(["g"]);
+  });
+
+  it("reads the operands of a tee after a -- and stops at find's escaped semicolon", () => {
+    expect(redirectTargets("echo x | tee -- -f")).toEqual(["-f"]);
+    expect(redirectTargets("find . -exec tee f \\; -print")).toEqual(["f"]);
+  });
+
+  it("reports a command substitution operand as the name it may write", () => {
+    expect(redirectTargets("x | tee $(echo f)")).toEqual(["$(echo f)"]);
   });
 });
