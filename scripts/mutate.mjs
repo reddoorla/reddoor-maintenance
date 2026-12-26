@@ -423,6 +423,7 @@ export async function mutate(o, deps = {}) {
     mode: "worktree",
     sha: undefined,
     planned: undefined,
+    unparsed: undefined,
   };
   const results = [];
   let rep;
@@ -460,7 +461,7 @@ export async function mutate(o, deps = {}) {
     const early = rep ?? {
       sha: st.sha,
       planned: st.planned,
-      ...(o.check ? { ok: false, unparsed: [] } : {}),
+      ...(o.check ? { ok: false, unparsed: st.unparsed ?? [] } : {}),
     };
     if (o.json)
       (deps.writeOut ?? ((t) => writeSync(1, t)))(
@@ -593,8 +594,10 @@ export async function mutate(o, deps = {}) {
     for (const f of files)
       if (!(await syntaxError({ file: f, text: pristine.get(f), root, run }))) checkable.add(f);
     if (o.check) {
-      // What the run would call stillborn before any test, said now.
+      // What the run would call stillborn before any test, said now. It is kept on st as it
+      // is found, so a stop partway through still reports what failed to parse so far.
       const unparsed = [];
+      st.unparsed = unparsed;
       for (const m of mutants)
         if (m.syntax)
           for (const [f, text] of applyEdits(pristine, m))

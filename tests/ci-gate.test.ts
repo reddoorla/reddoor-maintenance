@@ -78,26 +78,102 @@ describe("the CI workflow and `pnpm verify` are one gate", () => {
 /** The browser engines the suite launches, and that a suite job must install first. */
 const ENGINES = ["chromium", "firefox", "webkit"];
 
-/** A `pnpm` form that runs the vitest suite. `test:dist` and `test:smoke` do not. */
-const SUITE_CMD =
-  /^(?:\w+=\S*\s+)*(?:timeout\s+\S+\s+)?pnpm\s+(?:run\s+)?(?:test|test:coverage|test:time-travel|verify)(?=\s|$)|^(?:\w+=\S*\s+)*(?:timeout\s+\S+\s+)?pnpm\s+vitest\s+run(?=\s|$)/;
-
-/** A `playwright install`, bare or with engines; `install-deps` is not one. The rest of the line is its arguments. */
-const INSTALL_CMD =
-  /^(?:\w+=\S*\s+)*(?:timeout\s+\S+\s+)?(?:pnpm\s+(?:exec\s+)?|npx\s+)?playwright\s+install(?=\s|$)(.*)$/;
+/**
+ * Whether one shell command runs the vitest suite: `vitest run` with no test file named
+ * (a named file is a targeted run, as fleet-form-e2e.yml makes), or a `pnpm` script that
+ * `suite` already holds.
+ */
+function isSuiteCommand(cmd: string, suite: Set<string>): boolean {
+  const c = unwrap(cmd);
+  const vitest = /^(?:(?:pnpm\s+(?:exec\s+)?|npx\s+)?vitest\s+run(?=\s|$))(.*)$/.exec(c);
+  if (vitest)
+    return !vitest[1]!
+      .trim()
+      .split(/\s+/)
+      .some((t) => t !== "" && !t.startsWith("-"));
+  const script = /^pnpm\s+(?:-\S+\s+)*(?:run\s+)?([\w:.-]+)(?=\s|$)/.exec(c);
+  return script !== null && suite.has(script[1]!);
+}
 
 /**
- * The commands one `run:` string gives a shell: backslash-continued lines joined, `#`
- * comments and `echo` lines dropped, split on newlines, `;`, `&&` and `||`.
+ * The package.json scripts that run the suite, found by following `pnpm <script>`: `test`
+ * runs `vitest run`, `prepublishOnly` runs `pnpm run test`, `release` runs
+ * `pnpm run prepublishOnly`. Derived rather than listed, so a new script that runs the
+ * suite is policed without an edit here.
+ */
+function suiteScripts(scripts: Record<string, string>): Set<string> {
+  const suite = new Set<string>();
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const [name, body] of Object.entries(scripts))
+      if (!suite.has(name) && body.split(/&&|\|\||;/).some((c) => isSuiteCommand(c, suite))) {
+        suite.add(name);
+        changed = true;
+      }
+  }
+  return suite;
+}
+const SUITE_SCRIPTS = suiteScripts(pkg.scripts);
+
+/**
+ * A command with its shell wrappers off: `if ! pnpm test; then` is `pnpm test`, and so are
+ * `(pnpm test)`, `time pnpm test`, `timeout 300 pnpm test` and `CI=1 pnpm test`.
+ */
+function unwrap(cmd: string): string {
+  let c = cmd.trim();
+  for (let prev = ""; prev !== c;) {
+    prev = c;
+    c = c
+      .replace(
+        /^(?:\w+=\S*\s+|timeout\s+\S+\s+|time\s+|exec\s+|if\s+|then\s+|do\s+|!\s*|[({]\s*)/,
+        "",
+      )
+      .replace(/\s*[)}]$/, "")
+      .trim();
+  }
+  return c;
+}
+
+/**
+ * The commands one `run:` string gives a shell: backslash-continued lines joined; a `#`
+ * comment dropped; split on newlines, `;`, `&&` and `||`, but not inside quotes; and
+ * `echo` commands dropped, so a quoted `echo "x && pnpm verify"` is one echo and runs nothing.
  */
 function shellCommands(run: string): string[] {
-  return run
-    .replace(/\\\r?\n/g, " ")
-    .split(/\r?\n/)
-    .map((line) => line.replace(/(^|\s)#.*$/, "$1"))
-    .flatMap((line) => line.split(/;|&&|\|\|/))
-    .map((cmd) => cmd.trim())
-    .filter((cmd) => cmd !== "" && !/^echo\b/.test(cmd));
+  const text = run.replace(/\\\r?\n/g, " ");
+  const parts: string[] = [];
+  let cur = "";
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (quote) {
+      if (c === quote) quote = "";
+      cur += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      cur += c;
+    } else if (c === "#" && /(^|\s)$/.test(cur)) {
+      const nl = text.indexOf("\n", i);
+      i = (nl === -1 ? text.length : nl) - 1;
+    } else if (c === "\n" || c === ";") {
+      parts.push(cur);
+      cur = "";
+    } else if ((c === "&" || c === "|") && text[i + 1] === c) {
+      parts.push(cur);
+      cur = "";
+      i++;
+    } else cur += c;
+  }
+  parts.push(cur);
+  return parts.map((p) => p.trim()).filter((p) => p !== "" && !/^echo\b/.test(p));
+}
+
+/** The engines a `playwright install` line installs: its named ones, or all when bare. */
+function enginesInstalled(args: string): string[] {
+  const tokens = args.trim().split(/\s+/).filter(Boolean);
+  if (tokens.includes("--dry-run")) return [];
+  const named = tokens.filter((t) => !t.startsWith("-"));
+  return named.length === 0 ? ENGINES : named;
 }
 
 /**
@@ -105,19 +181,21 @@ function shellCommands(run: string): string[] {
  * it does not install before its first suite command. Only that job's own steps count: an
  * install in another job, a comment, or an `echo` does not install anything.
  */
-function browserCheck(text: string): { job: string; missing: string[] }[] {
+function browserCheck(
+  text: string,
+  suite: Set<string> = SUITE_SCRIPTS,
+): { job: string; missing: string[] }[] {
   const doc = yaml.load(text) as { jobs?: Record<string, { steps?: { run?: unknown }[] }> };
   return Object.entries(doc.jobs ?? {}).flatMap(([job, j]) => {
     const installed = new Set<string>();
     for (const step of j.steps ?? []) {
       if (typeof step.run !== "string") continue;
       for (const cmd of shellCommands(step.run)) {
-        if (SUITE_CMD.test(cmd))
+        if (isSuiteCommand(cmd, suite))
           return [{ job, missing: ENGINES.filter((e) => !installed.has(e)) }];
-        const install = INSTALL_CMD.exec(cmd);
-        if (!install) continue;
-        const named = install[1]!.split(/\s+/).filter((t) => t && !t.startsWith("-"));
-        for (const e of named.length === 0 ? ENGINES : named) installed.add(e);
+        const install =
+          /^(?:(?:pnpm\s+(?:exec\s+)?|npx\s+)?playwright\s+install)(?=\s|$)(.*)$/.exec(unwrap(cmd));
+        if (install) for (const e of enginesInstalled(install[1]!)) installed.add(e);
       }
     }
     return [];
@@ -132,10 +210,6 @@ describe("a workflow that runs the suite installs the browser it needs", () => {
       .map((f) => ({ f, text: readFileSync(resolve(dir, f), "utf-8") }));
   };
 
-  // P1-108: tests/audits/browser.test.ts launches real Firefox and WebKit too, and the review
-  // found time-travel.yml still installing Chromium alone: the check above only asked for an
-  // install, so it stayed green while the weekly run would have failed on "Executable doesn't
-  // exist". Every engine the suite launches must be on a suite-running workflow's install line.
   it("holds for every workflow, not just the two we know about", () => {
     const offenders = workflows().flatMap(({ f, text }) =>
       browserCheck(text)
@@ -145,6 +219,10 @@ describe("a workflow that runs the suite installs the browser it needs", () => {
     expect(offenders).toEqual([]);
   });
 
+  // P1-108: tests/audits/browser.test.ts launches real Firefox and WebKit too, and the review
+  // found time-travel.yml still installing Chromium alone: the check above only asked for an
+  // install, so it stayed green while the weekly run would have failed on "Executable doesn't
+  // exist". Every engine the suite launches must be on a suite-running workflow's install line.
   it("installs chromium, firefox and webkit wherever the suite runs", () => {
     const missing = workflows().flatMap(({ f, text }) =>
       browserCheck(text)
@@ -165,6 +243,11 @@ describe("a workflow that runs the suite installs the browser it needs", () => {
         "time-travel.yml:time-travel",
       ]),
     );
+    expect([...SUITE_SCRIPTS]).toEqual(
+      expect.arrayContaining(["test", "test:coverage", "verify", "prepublishOnly", "release"]),
+    );
+    expect(SUITE_SCRIPTS.has("test:dist")).toBe(false);
+    expect(SUITE_SCRIPTS.has("test:smoke")).toBe(false);
   });
 
   describe("the parse, on fixture workflows", () => {
@@ -228,6 +311,23 @@ describe("a workflow that runs the suite installs the browser it needs", () => {
       ]);
     });
 
+    it("sees a suite command after || or in a shell wrapper", () => {
+      for (const cmd of [
+        "pnpm lint || pnpm test",
+        "if ! pnpm test; then echo failed; fi",
+        "time pnpm test",
+        "(pnpm test)",
+        "pnpm -s test",
+        "pnpm exec vitest run",
+        "npx vitest run",
+        "pnpm release",
+        "pnpm prepublishOnly",
+      ])
+        expect(browserCheck(fixture({ test: [cmd] })), cmd).toEqual([
+          { job: "test", missing: ALL },
+        ]);
+    });
+
     it("sees every suite form, bare or under run", () => {
       for (const cmd of [
         "pnpm test",
@@ -253,6 +353,12 @@ describe("a workflow that runs the suite installs the browser it needs", () => {
             tidy: ["pnpm lint # && pnpm test:coverage"],
           }),
         ),
+      ).toEqual([]);
+    });
+
+    it("does not take a vitest run that names a test file for the suite", () => {
+      expect(
+        browserCheck(fixture({ targeted: ["pnpm exec vitest run tests/prospect/x.test.ts"] })),
       ).toEqual([]);
     });
 
@@ -302,6 +408,40 @@ describe("a workflow that runs the suite installs the browser it needs", () => {
       expect(
         browserCheck(fixture({ test: ["pnpm exec playwright install-deps\npnpm test"] })),
       ).toEqual([{ job: "test", missing: ALL }]);
+    });
+
+    it("takes a dry run as installing nothing", () => {
+      expect(
+        browserCheck(fixture({ test: ["pnpm exec playwright install --dry-run\npnpm test"] })),
+      ).toEqual([{ job: "test", missing: ALL }]);
+    });
+
+    it("does not read an install out of an echo, quoted or with a semicolon", () => {
+      expect(
+        browserCheck(
+          fixture({
+            test: ['echo "run: ; pnpm exec playwright install chromium firefox webkit"\npnpm test'],
+          }),
+        ),
+      ).toEqual([{ job: "test", missing: ALL }]);
+      expect(
+        browserCheck(
+          fixture({
+            test: [
+              'echo "x && pnpm verify now"\npnpm exec playwright install chromium firefox webkit\npnpm test',
+            ],
+          }),
+        ),
+      ).toEqual([{ job: "test", missing: [] }]);
+      expect(
+        browserCheck(
+          fixture({ test: ["echo hi && pnpm exec playwright install chromium\npnpm test"] }),
+        ),
+      ).toEqual([{ job: "test", missing: ["firefox", "webkit"] }]);
+    });
+
+    it("does not read a quoted echo as a suite run", () => {
+      expect(browserCheck(fixture({ say: ['echo "x && pnpm verify now"'] }))).toEqual([]);
     });
   });
 });

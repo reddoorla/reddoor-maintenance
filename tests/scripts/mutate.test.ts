@@ -1447,6 +1447,57 @@ describe("mutate, against a real repo", () => {
       expect(out).not.toHaveProperty("ok");
     });
 
+    it("--check --json stopped after a mutant failed to parse names it in unparsed", async () => {
+      const f = fixture();
+      const p = sidecar(f.side, [
+        {
+          ...toValue("broken", "x"),
+          edits: [
+            { file: "src/cli.mjs", find: "console.log(1 + 1);", replace: "console.log(1 +;" },
+          ],
+          syntax: true,
+        },
+        {
+          ...toValue("fine", "x"),
+          edits: [{ file: "src/cli.mjs", find: "console.log(1 + 1);", replace: "console.log(2);" }],
+          syntax: true,
+        },
+      ]);
+      const handlers: Record<string, () => void> = {};
+      const fakeProc = {
+        on: (sig: string, h: () => void) => (handlers[sig] = h),
+        off: () => {},
+        exit: (code: number) => {
+          throw new Error(`exit ${code}`);
+        },
+      };
+      const real = makeRunner();
+      // The first parse check is the file at HEAD, the second is the broken mutant, which
+      // is then recorded; the third, for the next mutant, is where the signal lands.
+      let parses = 0;
+      const run = Object.assign(
+        async (cmd: string, args: string[], o?: Parameters<typeof real>[2]) => {
+          if (cmd === process.execPath && args[0] === "--check" && ++parses === 3)
+            handlers.SIGINT?.();
+          return real(cmd, args, o);
+        },
+        { active: real.active },
+      );
+      const written: string[] = [];
+      await expect(
+        mutate(opts(p, { check: true, json: true }), {
+          cwd: f.dir,
+          run,
+          process: fakeProc as never,
+          writeOut: (t: string) => written.push(t),
+          ...quiet,
+        }),
+      ).rejects.toThrow(/exit 130/);
+      const out = JSON.parse(written.join(""));
+      expect(out).toMatchObject({ ok: false, stopped: "SIGINT" });
+      expect(out.unparsed).toEqual([expect.stringContaining("broken: src/cli.mjs (SyntaxError")]);
+    });
+
     it("--check --json stopped before the report is built also carries ok false and unparsed", async () => {
       const out = await stopBeforeReport({ check: true });
       expect(out).toMatchObject({ ok: false, planned: 1, unparsed: [], stopped: "SIGINT" });
