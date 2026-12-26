@@ -332,5 +332,17 @@ describe.skipIf(!hasTimeout)(
       expect(r.code).toBe(0);
       expect(r.out).toContain("timed out after 4 minutes (exit 137)");
     });
+
+    it("a grandchild outside timeout's group that holds stdout does not hold the step (#2204)", async () => {
+      const real = stepRunScript(workflowText, RECORD_STEP);
+      const short = real.replace("timeout -k 30 240 ", "timeout -k 1 1 ");
+      expect(short).not.toBe(real);
+      const started = Date.now();
+      // Only its stdout is inherited: a held stderr would hold this test, not the step's shell.
+      const r = await runRecord("setsid sleep 15 2>/dev/null &\nexec sleep 30", short);
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("timed out after 4 minutes (exit 124)");
+    });
   },
 );

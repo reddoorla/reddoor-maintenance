@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
+import { readServiceAccountKey } from "./key.js";
 import { withSubjectFailover } from "./failover.js";
 
 const ANALYTICS_READONLY = "https://www.googleapis.com/auth/analytics.readonly";
@@ -32,10 +32,7 @@ export async function fetchWebStreamIds(
   subjects: string[],
   keyPath: string,
 ): Promise<string[]> {
-  const key = JSON.parse(readFileSync(keyPath, "utf8")) as {
-    client_email: string;
-    private_key: string;
-  };
+  const key = readServiceAccountKey(keyPath);
   return withSubjectFailover(subjects, "GA Admin", async (subject) => {
     const jwt = new JWT({
       email: key.client_email,

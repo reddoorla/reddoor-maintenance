@@ -94,7 +94,6 @@ async function sweep(repos: Repo[]): Promise<{ output: string; code: number }> {
     openSecretAlerts: async () => 0,
     renovateMergeWindow: async (repo) => byName.get(repo) ?? NEVER,
     repoTextFile: async () => null,
-    listWorkflowPaths: async () => [],
     branchTip: async () => null,
     defaultBranch: async () => "main",
     branchRequiredChecks: async () => null,
@@ -102,6 +101,9 @@ async function sweep(repos: Repo[]): Promise<{ output: string; code: number }> {
     requiredStatusChecks: async () => [],
     listWorkflowFiles: async () => [],
     workflowRuns: async () => [],
+    workflowState: async () => ({ present: true, state: "active" }),
+    openPullsInto: async () => [],
+    checkRunNames: async () => [],
   };
   return runProtectionAuditCommand({ org: "reddoorla" }, deps);
 }

@@ -454,12 +454,12 @@ describe("fleet-form-e2e — an unreadable /health is named as unreadable, not u
 describe("fleet-form-e2e — a positive control runs before any client row is written (#779)", () => {
   const step = (label: string) => workflowSteps(workflow).findIndex((s) => s.label === label);
 
-  it("runs the live-runner fixture test before the fleet sweep", () => {
+  it("runs the live-runner fixture tests before the fleet sweep", () => {
     const control = step(POSITIVE_CONTROL_STEP);
     expect(control).toBeGreaterThan(-1);
     expect(control).toBeLessThan(step(FORM_E2E_STEP));
     expect(stepRunScript(workflow, POSITIVE_CONTROL_STEP)).toContain(
-      "tests/audits/form-e2e-live-runner.test.ts",
+      "vitest run tests/audits/form-e2e-live-runner/ ",
     );
   });
 
@@ -485,7 +485,7 @@ describe("fleet-form-e2e — a positive control runs before any client row is wr
     for (const s of between) expect(s.if).toBeUndefined();
   });
 
-  it("runs the whole fixture file and cannot swallow its failure", () => {
+  it("runs every fixture file and cannot swallow its failure", () => {
     const script = stepRunScript(workflow, POSITIVE_CONTROL_STEP);
     expect(script).not.toMatch(/\|\||--passWithNoTests|\s-t\s|--testNamePattern|--bail/);
   });
