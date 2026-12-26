@@ -161,8 +161,8 @@
     "edits": [
       {
         "file": "src/audits/util/contrast-equal.ts",
-        "find": "(root instanceof ShadowRoot ? root.host : null)",
-        "replace": "null"
+        "find": "    at = at.assignedSlot ?? at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);",
+        "replace": "    at = at.assignedSlot ?? at.parentElement;"
       }
     ],
     "test": "tests/audits/contrast-regions.test.ts",
@@ -369,8 +369,8 @@
     "edits": [
       {
         "file": "src/audits/util/contrast-equal.ts",
-        "find": "if (window.getComputedStyle(e).mixBlendMode === \"normal\") continue;",
-        "replace": "continue;"
+        "find": "    if (computed.mixBlendMode !== \"normal\") {",
+        "replace": "    if (false as boolean) {"
       }
     ],
     "test": "tests/audits/contrast-regions.test.ts",
@@ -382,8 +382,8 @@
     "edits": [
       {
         "file": "src/audits/util/contrast-equal.ts",
-        "find": "for (let e: Element | null = el; e; e = e.parentElement) {\n    if (window",
-        "replace": "for (let e: Element | null = el; e; e = null) {\n    if (window"
+        "find": "    e = e.assignedSlot ?? e.parentElement ?? (root instanceof ShadowRoot ? root.host : null);",
+        "replace": "    e = root === null ? e : null;"
       }
     ],
     "test": "tests/audits/contrast-regions.test.ts",
@@ -395,8 +395,8 @@
     "edits": [
       {
         "file": "src/audits/util/contrast-equal.ts",
-        "find": "props.length > 0 || computed.mixBlendMode !== \"normal\"",
-        "replace": "props.length > 0"
+        "find": "computed.mixBlendMode !== \"normal\" || computed.filter !== \"none\";",
+        "replace": "computed.filter !== \"none\";"
       }
     ],
     "test": "tests/audits/contrast-regions.test.ts",
@@ -475,6 +475,175 @@
         "file": "src/audits/util/contrast-equal.ts",
         "find": "if (at === el) from = before;",
         "replace": "if (at === el) at.scrollTo(...before);"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-blend-unstacked",
+    "why": "Text drops behind a positioned background when the blend goes",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "      own.setProperty(\"isolation\", \"isolate\", \"important\");\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-blend-no-host",
+    "why": "A blend on the shadow host stays on",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "    e = e.assignedSlot ?? e.parentElement ?? (root instanceof ShadowRoot ? root.host : null);",
+        "replace": "    e = e.assignedSlot ?? e.parentElement;"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-blend-no-slot",
+    "why": "A blend round the slot stays on",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "    e = e.assignedSlot ?? e.parentElement ?? (root instanceof ShadowRoot ? root.host : null);",
+        "replace": "    e = e.parentElement ?? (root instanceof ShadowRoot ? root.host : null);"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-hide-no-host",
+    "why": "A blended shadow host is not put back",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "    a = a.assignedSlot ?? a.parentElement ?? (root instanceof ShadowRoot ? root.host : null);",
+        "replace": "    a = a.assignedSlot ?? a.parentElement;"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-filter-kept",
+    "why": "A filter that whitens hides both forced colours",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "    if (computed.filter !== \"none\") own.setProperty(\"filter\", \"opacity(1)\", \"important\");\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-filter-none",
+    "why": "Dropping the filter moves a fixed child",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "\"filter\", \"opacity(1)\"",
+        "replace": "\"filter\", \"none\""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2331-filter-not-restored",
+    "why": "A filter turned off stays off",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "computed.mixBlendMode !== \"normal\" || computed.filter !== \"none\";",
+        "replace": "computed.mixBlendMode !== \"normal\";"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-cut-left",
+    "why": "Text off the left of a scrolled page is judged",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "(r.left < -1 && window.scrollX > 0) ||\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-cut-top",
+    "why": "Text off the top of a scrolled page is judged",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "(r.top < -1 && window.scrollY > 0)",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-page-y-ignored",
+    "why": "A page that cannot scroll down is taken to",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "fixed.test(pageY) ? height : ",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-view-unscaled",
+    "why": "On a 2x screen the pixels of another line are compared",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "        (left - x) * scale,\n        (top - y) * scale,",
+        "replace": "        left - x,\n        top - y,"
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-not-scrolled-to",
+    "why": "Spilled text below the fold is never judged",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "    await el.scrollIntoViewIfNeeded({ timeout: deps.timeout });\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/contrast-regions.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2332-scroll-no-slot",
+    "why": "A scroll box round the slot is not scrolled",
+    "edits": [
+      {
+        "file": "src/audits/util/contrast-equal.ts",
+        "find": "    at = at.assignedSlot ?? at.parentElement",
+        "replace": "    at = at.parentElement"
       }
     ],
     "test": "tests/audits/contrast-regions.test.ts",

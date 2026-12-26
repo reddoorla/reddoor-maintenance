@@ -225,6 +225,71 @@ describe("screenEqualNode, in Chromium", () => {
     },
   );
 
+  it.each([
+    [
+      "blended, over a positioned background",
+      `<section style="position: relative; padding: 40px"><div style="position: absolute; inset: 0; background: #fff"></div><p id="t" style="margin: 0; color: #fff; mix-blend-mode: multiply">Title</p></section>`,
+    ],
+    [
+      "behind its blended parent's content",
+      `<div style="mix-blend-mode: screen; background: #fff"><p id="t" style="margin: 0; color: #fff; position: relative; z-index: -1">Title</p></div>`,
+    ],
+    [
+      "in a shadow tree, its host blended",
+      `<div style="mix-blend-mode: screen"><template><p id="t" style="color: #fff">Title</p></template></div>`,
+    ],
+    [
+      "slotted into a blended box",
+      `<div><template><div style="mix-blend-mode: screen"><slot></slot></div></template><p id="t" style="color: #fff">Title</p></div>`,
+    ],
+    [
+      "under a filter that makes everything white",
+      `<div style="filter: brightness(0) invert(1)"><p id="t" style="color: #fff">Title</p></div>`,
+    ],
+    [
+      "fixed inside a filtered box",
+      `<div style="filter: saturate(2); margin: 90px; height: 50px"><p id="t" style="position: fixed; top: 0; left: 0; margin: 0; color: #fff">Title</p></div>`,
+    ],
+    ["spilling, below the fold", `<div style="height: 2000px"></div>${text()}`],
+    [
+      "past the bottom of a page that cannot scroll",
+      `<style>html { overflow-y: hidden }</style>${text("position: absolute; top: 690px; height: 2px; white-space: normal")}<div style="height: 710px"></div>`,
+    ],
+    [
+      "low in the scroll box it is slotted into",
+      `<div><template><div style="overflow: auto; height: 100px"><slot></slot></div></template><p id="t" style="margin: 0; padding-top: 600px; color: #fff">Low text</p></div>`,
+    ],
+  ])("fails white text on white %s", async (_what, html) => {
+    expect(await verdict(html)).toBe("invisible");
+    expect(
+      await page.evaluate(
+        () => document.querySelectorAll('[style*="isola"], [style*="opacity"]').length,
+      ),
+    ).toBe(0);
+  });
+
+  it("names, unjudged, text that runs off the left or the top of a page scrolled to it", async () => {
+    const rtl = `<div style="width: 6000px; height: 40px">${text("margin-left: 4000px; width: 50px; direction: rtl").replace(LONG, `${LONG} `.repeat(8))}</div>`;
+    expect(await verdict(rtl)).toBe("overflow");
+    const up = `<div style="height: 3000px"></div>${text("display: flex; align-items: flex-end; height: 20px; white-space: normal; line-height: 200px")}<div style="height: 1500px"></div>`;
+    expect(await verdict(up)).toBe("overflow");
+  });
+
+  it("looks where the text is on a screen with a device scale", async () => {
+    const plain = page;
+    page = await browser.newPage({ deviceScaleFactor: 2 });
+    try {
+      const lines = `<p id="t" style="margin: 0; width: 100px; height: 2px; white-space: nowrap; line-height: 100px; color: #fff">First line<br>Second line</p>`;
+      const ground = "linear-gradient(#fff 120px, #000 120px)";
+      const at = (g: string) => `<div style="background: ${g}; height: 300px">${lines}</div>`;
+      expect(await verdict(at(ground))).toBe("drawn");
+      expect(await verdict(at("#fff"))).toBe("invisible");
+    } finally {
+      await page.close();
+      page = plain;
+    }
+  });
+
   it("never fails legible text because a popup over it closed during the check", async () => {
     // The popup goes on the nth time the check styles the text, not on a clock.
     const legible = `<p id="t" style="color: #fff; background: linear-gradient(#123, #123)">Legible on a dark image</p><div id="popup" style="position: fixed; inset: 0; background: #fff"></div>`;

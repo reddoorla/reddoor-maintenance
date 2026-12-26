@@ -121,7 +121,11 @@ export function hideTextPaint(el: Element): SavedPaint {
     ]);
   }
   const ancestors: Element[] = [];
-  for (let a = el.parentElement; a; a = a.parentElement) ancestors.push(a);
+  for (let a: Element | null = el; a;) {
+    const root: Node = a.getRootNode();
+    a = a.assignedSlot ?? a.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    if (a) ancestors.push(a);
+  }
   for (const e of [el, ...ancestors]) {
     const computed = window.getComputedStyle(e);
     const props: Array<[string, string]> = e === el ? [...hide] : [];
@@ -131,9 +135,10 @@ export function hideTextPaint(el: Element): SavedPaint {
     ) {
       props.push(...unclip);
     }
-    // A blended box is saved even when nothing of it is hidden: forceTextPaint
-    // turns the blend off.
-    if (props.length > 0 || computed.mixBlendMode !== "normal") plan.push([e, props]);
+    // A blended or filtered box is saved even when nothing of it is hidden:
+    // forceTextPaint turns both off.
+    const recoloured = computed.mixBlendMode !== "normal" || computed.filter !== "none";
+    if (props.length > 0 || recoloured) plan.push([e, props]);
   }
   for (const [e, props] of plan) {
     const styled = e as ElementCSSInlineStyle & Element;
@@ -493,19 +498,25 @@ export function describeEqualUnchecked(records: Array<{ route: string; reason: s
 /**
  * Paint an element's own text in a colour given, in the page, over what
  * hideTextPaint set (and restoreTextPaint puts back, whole). With every blend
- * mode round it off: `overlay` or `screen` on white turns black text white.
+ * mode and filter round it off: `overlay` or `screen` on white turns black text
+ * white, and so does `brightness(0) invert(1)`. Each keeps what else it does: a
+ * blended box stays a stacking context (without one, text drops behind a
+ * positioned background), and a filtered one a containing block.
  */
 export function forceTextPaint(el: Element, colour: string): void {
   const { style } = el as ElementCSSInlineStyle & Element;
   style.setProperty("color", colour, "important");
   style.setProperty("-webkit-text-fill-color", colour, "important");
-  for (let e: Element | null = el; e; e = e.parentElement) {
-    if (window.getComputedStyle(e).mixBlendMode === "normal") continue;
-    (e as ElementCSSInlineStyle & Element).style.setProperty(
-      "mix-blend-mode",
-      "normal",
-      "important",
-    );
+  for (let e: Element | null = el; e;) {
+    const computed = window.getComputedStyle(e);
+    const own = (e as ElementCSSInlineStyle & Element).style;
+    if (computed.mixBlendMode !== "normal") {
+      own.setProperty("isolation", "isolate", "important");
+      own.setProperty("mix-blend-mode", "normal", "important");
+    }
+    if (computed.filter !== "none") own.setProperty("filter", "opacity(1)", "important");
+    const root: Node = e.getRootNode();
+    e = e.assignedSlot ?? e.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   }
 }
 
