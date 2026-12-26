@@ -642,6 +642,27 @@ describe("the next night", () => {
     });
   });
 
+  it("fills in the conclusion of a step the guard skipped on that night, keeping it skipped", async () => {
+    const SKIPPED_FORM = FULL_LOG.replace(
+      "NIGHTLY fleet-form-e2e.yml dispatched run=107 at=2026-10-26T07:55:00Z",
+      "NIGHTLY fleet-form-e2e.yml skipped: run 555 (created 2026-10-26T02:30:00Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)",
+    ).replace("NIGHTLY fleet-form-e2e.yml run=107 conclusion=success minutes=5\n", "");
+    await write(NIGHT_RUN, SKIPPED_FORM);
+    await write(
+      NEXT,
+      FULL_LOG.replaceAll("2026-10-26T", "2026-10-27T"),
+      { runConclusion: async (id) => (id === 555 ? "success" : null) },
+      new Date("2026-10-27T08:20:00Z"),
+    );
+    expect(
+      (await rows()).find((r) => r.night === "2026-10-25")!.counts.steps["fleet-form-e2e.yml"],
+    ).toEqual({
+      outcome: "skipped",
+      runId: 555,
+      conclusion: "success",
+    });
+  });
+
   it("adds tonight's events to the previous row's total, never re-counting it", async () => {
     await write(NIGHT_RUN, FULL_LOG);
     expect((await only()).events).toEqual({ value: { pr_automerged: 1, vuln_cleared: 1 } });

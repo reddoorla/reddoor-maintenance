@@ -160,23 +160,34 @@ export function fullNightSteps(
   return Object.fromEntries(planned.map((f) => [f, log.steps[f] ?? null]));
 }
 
-/** The `running` steps on a row, whose conclusions the next night fills in. */
+/** The steps on a row whose conclusion the next night fills in: a `running` step the
+ *  conductor stopped waiting for, and a step the guard skipped (its run is this night's
+ *  own, and GitHub may know its result by now). */
 export function runningRunIds(counts: FleetDailyCounts): number[] {
-  return Object.values(counts.steps)
-    .filter((s): s is Extract<StepResult, { outcome: "running" }> => s?.outcome === "running")
-    .map((s) => s.runId);
+  return Object.values(counts.steps).flatMap((s) => {
+    if (s?.outcome === "running") return [s.runId];
+    if (s?.outcome === "skipped" && s.runId !== null && s.conclusion === null) return [s.runId];
+    return [];
+  });
 }
 
-/** Fill in the conclusions GitHub now has for an earlier row's `running` steps. */
+/** Fill in the conclusions GitHub now has for an earlier row's `running` and skipped
+ *  steps. A skipped step keeps its outcome: it still did not run on its own night. */
 export function fillRunning(
   counts: FleetDailyCounts,
   concluded: ReadonlyMap<number, string>,
 ): FleetDailyCounts {
   const steps = Object.fromEntries(
     Object.entries(counts.steps).map(([f, s]): [string, StepResult | null] => {
-      if (s?.outcome !== "running") return [f, s];
-      const c = concluded.get(s.runId);
-      return [f, c === undefined ? s : { outcome: "completed", runId: s.runId, conclusion: c }];
+      if (s?.outcome === "running") {
+        const c = concluded.get(s.runId);
+        return [f, c === undefined ? s : { outcome: "completed", runId: s.runId, conclusion: c }];
+      }
+      if (s?.outcome === "skipped" && s.runId !== null) {
+        const c = concluded.get(s.runId);
+        return [f, c === undefined ? s : { outcome: "skipped", runId: s.runId, conclusion: c }];
+      }
+      return [f, s];
     }),
   );
   return { ...counts, steps };

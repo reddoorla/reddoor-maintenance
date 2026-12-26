@@ -414,5 +414,18 @@
     ],
     "test": "tests/fleet-daily/write.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "7-skipped-not-filled",
+    "why": "#1769 item 1: a step the guard skipped is left out of the next night's conclusion fill",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "    if (s?.outcome === \"skipped\" && s.runId !== null && s.conclusion === null) return [s.runId];",
+        "replace": "    if (false) return [];"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
   }
 ]
