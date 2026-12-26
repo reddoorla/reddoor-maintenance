@@ -527,7 +527,7 @@ export function fleetWriteGate(result: FleetWriteResult): FleetWriteGate {
       : kept.length > 0 && kept.length === owed
         ? `every one of ${owed} site(s) had nothing new to write and kept its verdicts — ${keptList(kept)}`
         : kept.length > 0
-          ? `wrote 0 of ${total} site(s): ${kept.length} had nothing new to write and kept their verdicts — ${keptList(kept)}`
+          ? `wrote 0 of ${total} site(s): ${failed + missing.length > 0 ? `${failed + missing.length} not written or missing, ` : ""}${kept.length} had nothing new to write and kept their verdicts — ${keptList(kept)}`
           : `wrote 0 of ${total} site(s)`;
   // Triage starts at the first reason. Kept sites explain an empty night, but a write that
   // failed is the thing to look at, so then theirs comes after the write reasons (#1717).

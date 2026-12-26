@@ -114,8 +114,8 @@ export function defaultFunctionHealthDeps(
 /**
  * Audit a site's deployed `/health` function. Checkout-free — needs only `site.deployedUrl`. Skips
  * a site with no deployed URL. Status mapping (spec Phase 2, R2.1):
- *  - no usable report (unreachable, timeout, or `/health` 404 — not yet adopted) → `skip` WITHOUT
- *    details → the write-back preserves the prior verdict (a site that hasn't adopted
+ *  - no usable report (unreachable, timeout, or `/health` 404 — not yet adopted) → `skip` without
+ *    a report → the write-back preserves the prior verdict (a site that hasn't adopted
  *    `/health`, or a transient outage, stays "never ran"; Plan 4 maps that to unknown/amber, which
  *    blocks). A 404 says so in `details.notFound`, and the write-back counts it as not
  *    applicable on a site that never had a verdict (#1649).

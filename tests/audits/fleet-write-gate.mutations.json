@@ -154,5 +154,44 @@
     ],
     "test": "tests/audits/fleet-write-gate.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "1649-stored-fail-excused",
+    "why": "A /health that had failed and now 404s is excused",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "if (target.functionHealth !== null) return results;",
+        "replace": "if (target.functionHealth === \"pass\") return results;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1717-kept-reds-a-written-night",
+    "why": "One kept and one failed site turn a night that wrote red",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "if (wrote === 0 && keptAfter) reasons.push(wroteNone);",
+        "replace": "if (keptAfter) reasons.push(wroteNone);"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1717-failure-uncounted",
+    "why": "A small failure is left out of the first reason",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "failed + missing.length > 0 ? `",
+        "replace": "failed < 0 ? `"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
   }
 ]
