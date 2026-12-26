@@ -755,9 +755,9 @@ row and every residual in `ledger.csv` is rebuilt from that union on each write.
 never merged with rows, which three review rounds found loses runs on some order of harvests.
 Around that:
 
-- `sessions.csv` takes listing fields (title, tags joined with `;`, status, `updated_at`) from the newer listing or
+- `sessions.csv` takes listing fields (title, status, `updated_at`) from the newer listing or
   `get_session`, and `get_session` figures from the newer `get_session` reading. An empty field
-  never blanks a stored one. A session's `history` is `complete` while no stored result is newer than its newest complete read (`complete_through`), and the fullest `coverage` sticks. A reading that lacks a group of fields (no title, or no `get_session` cost) leaves that group, and its clock, as stored, so readings give the same table in any order.
+  never blanks a stored one. `tags` holds every tag any reading gave, joined with `;`: a tag taken off later stays. A session's `history` is `complete` while no stored result is newer than its newest complete read (`complete_through`), and the fullest `coverage` sticks. A reading that lacks a group of fields (no title, or no `get_session` cost) leaves that group, and its clock, as stored, so readings give the same table in any order.
 - `usage/events.jsonl` does the same for the `assistant-events` rows: one record per assistant
   message (`message_id`, session, the server's `agent_id`, `parent_tool_use_id` and `subagent_type`,
   model, time, usage, thinking and search counts; no text). A harvest adds to it as a union by

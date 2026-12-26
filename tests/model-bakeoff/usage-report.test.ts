@@ -583,6 +583,6 @@ describe("personal side projects", () => {
   it("says so when none is tagged", () => {
     const r = tagged({});
     expect(r.cloud.personal).toEqual({ cost_usd: 0, share: 0, sessions: 0 });
-    expect(formatReport(r)).toContain("No session here is tagged `personal`.");
+    expect(formatReport(r)).toContain("No spend here by a session tagged `personal`.");
   });
 });

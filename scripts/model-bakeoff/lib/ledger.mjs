@@ -2,7 +2,7 @@ export const PRICE_SOURCE =
   "platform.claude.com pricing page, read 2026-12-26; $ per million tokens";
 
 export const PRICES = Object.freeze({
-  // The models before these, for transcripts from before October 2026 (reddoor-workspace#2).
+  // The models before these, which older rows still name (reddoor-workspace#2).
   "claude-opus-4-5-20251101": { in: 5, out: 25, cr: 0.5, cw5m: 6.25, cw1h: 10 },
   "claude-opus-5": { in: 5, out: 25, cr: 0.5, cw5m: 6.25, cw1h: 10 },
   "claude-sonnet-5": { in: 2, out: 10, cr: 0.2, cw5m: 2.5, cw1h: 4 },

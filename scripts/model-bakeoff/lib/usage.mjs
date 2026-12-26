@@ -826,6 +826,16 @@ const COVERAGE = { "": 0, "not-read": 0, "no-result": 1, "no-server-usage": 2, m
  * get_session; `coverage`, `history` and `complete_through` from its list_events pages.
  */
 export function harvestSessions(calls) {
+  const tags = new Map();
+  for (const { tool, payload: p } of calls) {
+    if (!p || p.error) continue;
+    const read = tool === "list_sessions" ? (p.data ?? []) : tool === "get_session" ? [p] : [];
+    for (const s of read)
+      tags.set(
+        s.id,
+        unionTags(tags.get(s.id), (s.tags ?? []).map((t) => t.replaceAll(";", ",")).join(";")),
+      );
+  }
   const listed = new Map(listedSessions(calls).map((s) => [s.id, s]));
   const got = new Map();
   const pages = new Map();
@@ -858,7 +868,7 @@ export function harvestSessions(calls) {
       created_at: newerOf("created_at"),
       updated_at: newerOf("updated_at"),
       title: newerOf("title"),
-      tags: [newerOf("tags")].flat().join(";"),
+      tags: tags.get(id) ?? "",
       origin: newerOf("origin"),
       environment: newerOf("environment_kind"),
       status: newerOf("session_status"),
@@ -881,7 +891,14 @@ export function harvestSessions(calls) {
   return out;
 }
 
-const META = ["created_at", "updated_at", "title", "tags", "origin", "environment", "status"];
+/**
+ * Every tag either `;`-joined list has, sorted. Tagging may not move a session's `updated_at`, so
+ * no reading can be called the newer one; a union is the same in any order of harvests.
+ */
+const unionTags = (a, b) =>
+  [...new Set([a, b].flatMap((t) => String(t ?? "").split(";")).filter(Boolean))].sort().join(";");
+
+const META = ["created_at", "updated_at", "title", "origin", "environment", "status"];
 const READ = [
   "get_session_cost_usd",
   "get_session_input_tokens",
@@ -917,6 +934,7 @@ export function mergeSessions(stored, incoming) {
       ...old,
       ...s,
       ...group(old, s, META, (x) => has(x.title), "updated_at"),
+      tags: unionTags(old.tags, s.tags),
       ...group(old, s, READ, (x) => has(x.get_session_cost_usd), "cost_read_at"),
       // The newest get_session reading of any kind, which `stale` compares with the listing.
       read_updated_at:
@@ -1353,7 +1371,7 @@ export function formatReport(r) {
     "",
     r.cloud.personal.sessions
       ? `Personal side projects (${count(r.cloud.personal.sessions, "session")} tagged \`personal\`): ${usd(r.cloud.personal.cost_usd)} of that total, ${pct(r.cloud.personal.share)}. Reddoor: ${usd(r.cloud.total - r.cloud.personal.cost_usd)}.`
-      : "No session here is tagged `personal`.",
+      : "No spend here by a session tagged `personal`.",
     "",
     "Top 5 sessions by spend (the sum of their runs in the window; hours from created_at to as_of):",
     "",

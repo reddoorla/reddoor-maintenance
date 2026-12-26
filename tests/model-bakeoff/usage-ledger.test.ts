@@ -491,22 +491,31 @@ describe("session tags", () => {
   });
   const tagsOf = (st: Store) => st.sessions[0]!.tags;
 
-  it("reads them from the listing or get_session, whichever is newer", () => {
-    expect(tagsOf(harvest([listed(T(1), ["personal", "caldea"])]))).toBe("personal;caldea");
-    const got = getSession("s1", 3, T(5), { title: "T", tags: ["personal"] });
-    expect(tagsOf(harvest([listed(T(1), ["old"]), got]))).toBe("personal");
-    expect(tagsOf(harvest([listed(T(9), ["new"]), got]))).toBe("new");
+  it("keeps every tag any reading gave, in any order and however the harvests are split", () => {
+    // Tagging need not move updated_at, and the last reading has lost its tags.
+    const readings = [
+      listed(T(1), ["x"]),
+      listed(T(1), ["x", "personal"]),
+      getSession("s1", 3, T(5), { title: "T", tags: ["y"] }),
+      listed(T(9), []),
+      listed(T(9)),
+    ];
+    for (const calls of [readings, [...readings].reverse()]) {
+      expect(tagsOf(harvest(calls))).toBe("personal;x;y");
+      expect(tagsOf(calls.reduce((st, c) => harvest([c], st), empty))).toBe("personal;x;y");
+    }
   });
 
-  it("fills them in on a session stored before the column, whose updated_at has not moved", () => {
+  it("fills them in on a session stored before the column", () => {
     const { tags: _, ...before } = harvest([listed(T(1))]).sessions[0]!;
     const store = { ...harvest([listed(T(1))]), sessions: [before] };
     expect(tagsOf(harvest([listed(T(1), ["personal"])], store as never))).toBe("personal");
   });
 
-  it("keeps stored tags when a later reading has none, and survives the CSV", () => {
-    const first = harvest([listed(T(1), ["personal", "a, b"])]);
-    expect(tagsOf(harvest([listed(T(2))], first))).toBe("personal;a, b");
+  it("does not take one tag for two", () => {
+    expect(tagsOf(harvest([listed(T(1), ["not;personal", 'a "b", c'])]))).toBe(
+      'a "b", c;not,personal',
+    );
   });
 });
 
