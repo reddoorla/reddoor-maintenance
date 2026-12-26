@@ -137,7 +137,8 @@ safe:
 1. **TDD** — red test first, watch it fail, minimal green, refactor.
 2. **Adversarial review** — fresh subagents/workflow review the diff across
    distinct lenses; **every real finding is folded in before merge**, except
-   that a round whose findings are all minors files them as issues instead,
+   that a round whose findings are all minors adds them to the area's rolling
+   `<area>: minors` issue instead,
    and a `decision` goes to the PR body or, when it is an open choice, to the
    operator, or to an issue for a content case no live page has
    (`CLAUDE.md` → "Worker sessions ask a blocking question once, with all its

@@ -84,10 +84,10 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   `blocker`, `critical`, `major`, `minor` or `nit`, or `decision` (below); a
   minor is `minor` or `nit`, and anything else but `decision`, unlabelled
   included, is a real defect. A
-  minors-only round is clean: file each minor as an issue in the PR's repo,
-  link them from the PR body, and stop reviewing. A minor in a file the PR
-  already touches, whose fix needs no new test, is folded in instead (the
-  operator, 2026-10-20). A reproduced behaviour
+  minors-only round is clean: add the minors to the area's rolling list
+  (next rule), link it from the PR body, and stop reviewing. A minor in a file
+  the PR already touches, whose fix needs no new test, is folded in instead
+  (the operator, 2026-10-20). A reproduced behaviour
   defect is never a minor. If the fifth round still finds a real defect, the
   PR goes to a decision file with each round's findings, unless the next
   paragraph's one exception sends it to a sixth round first; a PR held under
@@ -123,6 +123,33 @@ follows these rules. Why each exists: the workspace's `directives/sessions.md`.
   wrong output it gives, through the entry point production uses); the
   operator can still choose it.
 
+- **Minors go on one rolling open issue per area, never an issue each** (the
+  operator, 2026-12-26, the workspace's
+  `decisions/2026-12-26-1554-issue-cleanup-scope.md`). A minor that is not
+  folded into its PR is one unticked checklist line in the body of the issue
+  titled `<area>: minors`, in the PR's repo: what is wrong, the file, and the
+  PR it came from. Search the open issues for that exact title first and open
+  the list only when there is none. An edit replaces the whole body, and other
+  sessions edit these lists too, so read it again just before you write and
+  check afterwards that your line and theirs are there. An issue of its own is
+  for a real defect, or for the content case under `decision` below. When a
+  fix lands on `main` (on `staging` where the site has one), its worker ticks
+  the line, and closes the list when no unticked line is left; the next minor
+  opens a new one. A PR refers to the list as `Refs #N`, never `Closes #N`,
+  which would close it over the lines still open. The areas here are
+  `cockpit`, `reports`, `forms`, `audits`, `nightlies`, `prospect` and
+  `scripts`; anything else goes in `scripts`, and no area is added. Every
+  other repo has one list, titled `minors`. Why: on 2026-12-26 this repo had
+  370 open issues, 332 of them review follow-ups and minors, and closed about
+  one for every ten filed.
+
+- **Every open issue sits in a backlog item, with a priority** (the operator,
+  2026-12-26: "issues should get wrapped in a backlog item, they should always
+  be in a priority"). A session that files an issue names, in the issue and in
+  its report, the item it belongs to in the workspace's `BACKLOG.md`: an
+  existing ID, or a new item with a proposed tier (P0, P1 or later). A rolling
+  `<area>: minors` issue sits in an item too. Only the morning pass and the
+  cockpit write `BACKLOG.md`; the full rule is the workspace's `CLAUDE.md`.
 - **From round 3, a round reviews the previous fix; when that fix caused the
   finding, offer a cut first** (the operator, 2026-12-14: "take all 3", R1 of
   the workspace's `audits/2026-12-14-agent-review-practice/report.md`).
