@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  maskAddresses,
   withSubjectFailover,
   isAuthShapedError,
   isForbidden,
@@ -220,5 +221,25 @@ describe("withSubjectFailover", () => {
     ).resolves.toBe(9);
     const msg = warn.mock.calls[0]![0] as string;
     expect(msg).toContain("ga-search-role-account-cutover.md");
+  });
+});
+
+describe("maskAddresses (#2098)", () => {
+  it.each([
+    ["denied for (a@b.com), retry", "denied for (<account>), retry"],
+    ["user a%40b.com denied", "user <account> denied"],
+    [
+      "GET https://x.test/v1?sub=a%40b.com&n=1 failed",
+      "GET https://x.test/v1?sub=<account>&n=1 failed",
+    ],
+    ['{"email":"a.b+c@d-e.co.uk"}', '{"email":"<account>"}'],
+    ["a@b.com or c@d.com.", "<account> or <account>."],
+    ["for a@b.com: not found", "for <account>: not found"],
+    ["user@localhost refused", "<account> refused"],
+    ["o'brien@b.com refused", "<account> refused"],
+    ["jörg@bücher.example refused", "<account> refused"],
+    ["at 5 @ noon, no address", "at 5 @ noon, no address"],
+  ])("%s", (text, masked) => {
+    expect(maskAddresses(text)).toBe(masked);
   });
 });

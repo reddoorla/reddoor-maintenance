@@ -101,10 +101,16 @@ export function isForbidden(e: unknown): boolean {
   );
 }
 
+/** An address, also as a URL writes it (`a%40b.com`): what surrounds the `@` up to a space,
+ *  a bracket, a double quote, a list or URL separator, or closing punctuation, so the words
+ *  around it stay (#2098). No dot is asked for: `user@localhost` is an address too. */
+const ADDRESS =
+  /[^\s()<>[\]{}",;:=&/?#]+(?:@|%40)[^\s()<>[\]{}",;:=&/?#]*[^\s()<>[\]{}",;:=&/?#.!']/gi;
+
 /** `text` with every address masked. This repo's Actions logs are public, and GitHub masks
  *  only the whole `GA_SUBJECT` secret, not each address in it (#2096). */
 export function maskAddresses(text: string): string {
-  return text.replace(/\S+@\S+/g, "<account>");
+  return text.replace(ADDRESS, "<account>");
 }
 
 /**
