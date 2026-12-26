@@ -83,7 +83,7 @@
     "edits": [
       {
         "file": "src/reports/search/client.ts",
-        "find": "maskAddresses((e as Error).message)",
+        "find": "maskAddresses(String((e as Error).message))",
         "replace": "(e as Error).message"
       }
     ],

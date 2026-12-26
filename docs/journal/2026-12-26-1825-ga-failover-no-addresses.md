@@ -9,3 +9,5 @@ The error text beside it was a second way out. Google's messages, and our own "n
 Review found the third: when every account fails, the original error comes back to the draft, whose two "skipped" lines printed it as it came. They mask it now too.
 
 Not covered: logs already written still hold the addresses. Deleting a run's logs is the operator's call.
+
+The merged branch's review found one more place: a refused URL Inspection stored Google's message as it came in the report's evidence, and the send log prints that note. It is masked now. Notes stored earlier stay as they are until the preview is refreshed.

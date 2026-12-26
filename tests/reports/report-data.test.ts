@@ -132,7 +132,7 @@ describe("buildReportDataForSite", () => {
 });
 
 /** 2026-12-26 (#2287): the preview carries the LEADS block a draft would. NOW is June 26,
- *  so the last 30 complete days are May 26 to June 24 and the 30 before are Apr 26 to May 25. */
+ *  so the report's 30 days are May 26 to June 24 and the 30 before are Apr 26 to May 25. */
 describe("buildReportDataForSite: leads (#2287)", () => {
   const LEADS = {
     read: async () => ["2026-06-20T12:00:00Z", "2026-05-20T12:00:00Z"],

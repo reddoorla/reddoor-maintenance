@@ -16,7 +16,8 @@ import signatures from "./email-images.signatures.json" with { type: "json" };
  *  - the HTML. It changes with every wording edit.
  * Instead the header is checked by its decoded format and size, and by a coarse
  * pixel signature: the header shrunk to a 48x24 grid, alpha dropped, compared
- * with the committed grid within ±12 per channel, room for a sharp release that shrinks a JPEG differently. 16x8 could not tell Maintenance
+ * with the committed grid within ±12 per channel, room for a sharp release that
+ * shrinks a JPEG differently. 16x8 could not tell Maintenance
  * from Testing (their grids differ by 9 at most), so the grid is 48x24, where
  * every pair differs by 32 or more. Each type stamps its own headline, so the
  * four signatures must be distinguishable; that is asserted below.

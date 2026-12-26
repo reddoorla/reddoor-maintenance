@@ -103,7 +103,7 @@ describe("commentary that names a cid (2026-12-26)", () => {
   });
 });
 
-/** Every `cid:` a report type renders sits in an quoted image src, so the
+/** Every `cid:` a report type renders sits in a quoted image src, so the
  *  anchored match finds each one. A new cid placed anywhere else fails here. */
 describe("every cid a report renders is an image src", () => {
   const TYPES: ReportType[] = ["Maintenance", "Testing", "Launch", "Announcement"];
