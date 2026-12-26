@@ -1,0 +1,15 @@
+[
+  {
+    "id": "1-feed-critical-only-in-broken",
+    "why": "#1773: undo the Attention critical-first step in buildNeedsYouFeed",
+    "edits": [
+      {
+        "file": "src/dashboard/fleet-cockpit.ts",
+        "find": "if (x.group !== \"watch\" && x.group !== \"approval\" && x.hasCritical !== y.hasCritical)",
+        "replace": "if (x.group === \"broken\" && x.hasCritical !== y.hasCritical)"
+      }
+    ],
+    "test": "tests/dashboard/fleet-cockpit.test.ts",
+    "expect": "red"
+  }
+]

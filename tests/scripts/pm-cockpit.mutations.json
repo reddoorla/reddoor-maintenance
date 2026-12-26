@@ -1,0 +1,15 @@
+[
+  {
+    "id": "1-comparator-critical-only-in-broken",
+    "why": "#1773: undo the Attention critical-first step in comparePmEntries",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "(a.group === \"broken\" || a.group === \"attention\") &&",
+        "replace": "a.group === \"broken\" &&"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
+  }
+]

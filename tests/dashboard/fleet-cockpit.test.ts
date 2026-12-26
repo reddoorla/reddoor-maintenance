@@ -1578,6 +1578,40 @@ describe("buildNeedsYouFeed", () => {
       ["Beta", false],
     ]);
   });
+  it("sorts a critical attention row above an older warning one (#1773)", () => {
+    const criticalToday = {
+      ...delivery("Zeta"),
+      title: "critical preflight",
+      severity: "critical" as const,
+      firstFlaggedAt: "2026-06-11",
+    };
+    const warningOld = { ...delivery("Beta"), firstFlaggedAt: "2026-05-01" };
+    const feed = buildNeedsYouFeed(
+      feedModel({
+        cards: [
+          { ...attnCard("Beta", [warningOld]), tier: "attention" },
+          { ...attnCard("Zeta", [criticalToday]), tier: "attention" },
+        ],
+      }),
+    );
+    expect(feed.map((f) => [f.siteName, f.group, f.hasCritical])).toEqual([
+      ["Zeta", "attention", true],
+      ["Beta", "attention", false],
+    ]);
+  });
+  it("keeps the age order inside Attention when neither row is critical (#1773)", () => {
+    const newer = { ...delivery("Zeta"), firstFlaggedAt: "2026-06-11" };
+    const older = { ...delivery("Beta"), firstFlaggedAt: "2026-05-01" };
+    const feed = buildNeedsYouFeed(
+      feedModel({
+        cards: [
+          { ...attnCard("Zeta", [newer]), tier: "attention" },
+          { ...attnCard("Beta", [older]), tier: "attention" },
+        ],
+      }),
+    );
+    expect(feed.map((f) => f.siteName)).toEqual(["Beta", "Zeta"]);
+  });
   it("merges a broken site's pending report into the same broken row", () => {
     const feed = buildNeedsYouFeed(
       feedModel({

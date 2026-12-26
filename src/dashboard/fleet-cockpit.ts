@@ -614,8 +614,8 @@ const NEEDS_YOU_GROUP_RANK: Record<NeedsYouGroup, number> = {
  * ladder: Broken, Attention (fix this week) or Watch. Its items are named worst
  * first; a Watch card names its watch reasons. A vulnerability that reaches the card
  * has failed its wait (or could not be dated), so it is Attention, never a red card
- * in the watch group. Order: broken → attention → watch → approval; within broken,
- * critical-first; then site name.
+ * in the watch group. Order: broken → attention → watch → approval; within broken and
+ * attention, critical-first; then age; then site name.
  */
 export function buildNeedsYouFeed(model: CockpitModel): NeedsYouItem[] {
   type Acc = {
@@ -721,7 +721,10 @@ export function buildNeedsYouFeed(model: CockpitModel): NeedsYouItem[] {
   items.sort((x, y) => {
     if (NEEDS_YOU_GROUP_RANK[x.group] !== NEEDS_YOU_GROUP_RANK[y.group])
       return NEEDS_YOU_GROUP_RANK[x.group] - NEEDS_YOU_GROUP_RANK[y.group];
-    if (x.group === "broken" && x.hasCritical !== y.hasCritical) return x.hasCritical ? -1 : 1;
+    // Critical first inside Broken and Attention (#1773): an Attention row is not older
+    // news than a critical one just because its items were flagged earlier.
+    if (x.group !== "watch" && x.group !== "approval" && x.hasCritical !== y.hasCritical)
+      return x.hasCritical ? -1 : 1;
     // Then by age, oldest first: a dated row before an undated one.
     if (x.since !== y.since) {
       if (x.since === null) return 1;
