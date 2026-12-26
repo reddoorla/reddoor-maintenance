@@ -10,6 +10,7 @@ import { gtagLoaderIds, type PropertyRead, type TagProbe } from "../audits/analy
 import { siteHostnames } from "../client/site-host.js";
 import { isCalendarDate } from "../dashboard/site-details.js";
 import { addMonths, MONTHS } from "../reports/due.js";
+import { propertyCovers } from "../reports/search/property.js";
 import { isPreLaunch } from "../fleet/site-row.js";
 import { prismicTokenEnvName } from "../prismic/models/token.js";
 import { isNetlifyAppUrl } from "../util/url.js";
@@ -471,41 +472,6 @@ async function checkGaProperty(
     "ok",
     `property ${id} answers the Data API for ${answered.join(", ")}`,
   );
-}
-
-/** The bare host a Search Console property or a url names, the comparison
- *  `bareHost` in reports/search/client.ts makes. Not imported from there: that
- *  module loads google-auth-library at import time. */
-function searchHost(s: string): string {
-  return s
-    .trim()
-    .replace(/^sc-domain:/i, "")
-    .replace(/^https?:\/\//i, "")
-    .split("/")[0]!
-    .replace(/^www\./i, "")
-    .toLowerCase();
-}
-
-/**
- * Does a Search Console property cover the site's url? A Domain property
- * (`sc-domain:example.com`) covers the domain and every subdomain. A URL-prefix
- * property records only its own scheme and host, so `https://example.com/`
- * collects nothing for a site served at `https://www.example.com/`.
- */
-function propertyCovers(property: string, url: string): boolean {
-  const host = hostOf(url).toLowerCase();
-  if (host === "") return false;
-  if (/^sc-domain:/i.test(property)) {
-    const domain = searchHost(property);
-    return host === domain || host.endsWith(`.${domain}`);
-  }
-  try {
-    const p = new URL(property);
-    const u = new URL(url);
-    return p.protocol === u.protocol && p.hostname.toLowerCase() === host;
-  } catch {
-    return false;
-  }
 }
 
 function hostOf(url: string): string {

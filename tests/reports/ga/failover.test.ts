@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   withSubjectFailover,
   isAuthShapedError,
+  isForbidden,
   isQuotaShapedError,
 } from "../../../src/reports/ga/failover.js";
 
@@ -80,6 +81,33 @@ describe("isQuotaShapedError", () => {
     expect(isQuotaShapedError(quotaError("forbidden"))).toBe(false);
     expect(isQuotaShapedError(new Error("7 PERMISSION_DENIED: no access"))).toBe(false);
     expect(isQuotaShapedError(new Error("invalid_grant: Invalid email or User ID"))).toBe(false);
+  });
+});
+
+describe("isForbidden", () => {
+  it.each([{ status: 403 }, { response: { status: 403 } }, { code: 403 }, { code: "403" }])(
+    "reads a 403 carried as %j",
+    (shape) => {
+      expect(isForbidden(Object.assign(new Error("x"), shape))).toBe(true);
+    },
+  );
+
+  it.each([{ status: 401 }, { response: { status: 401 } }, { code: 401 }, { code: 7 }, {}])(
+    "is false for %j",
+    (shape) => {
+      expect(isForbidden(Object.assign(new Error("x"), shape))).toBe(false);
+    },
+  );
+
+  it("is false for a quota 403 and for an API switched off for our project (#2456)", () => {
+    expect(isForbidden(quotaError())).toBe(false);
+    const off = Object.assign(new Error("x"), {
+      response: { status: 403, data: { error: { errors: [{ reason: "accessNotConfigured" }] } } },
+    });
+    expect(isForbidden(off)).toBe(false);
+    const text =
+      "Google Search Console API has not been used in project 1 before or it is disabled.";
+    expect(isForbidden(Object.assign(new Error(text), { status: 403 }))).toBe(false);
   });
 });
 

@@ -834,8 +834,12 @@ describe("launchCheck", () => {
       expect(stateOf(lines, "search-console")).toBe("missing");
     });
 
-    it("is missing a URL-prefix property for another scheme or host", async () => {
-      for (const p of ["https://example.com/", "http://www.example.com/"]) {
+    it("is missing a URL-prefix property for another scheme, host or path", async () => {
+      for (const p of [
+        "https://example.com/",
+        "http://www.example.com/",
+        "https://www.example.com/blog/",
+      ]) {
         const lines = await launchCheck(row({ "Search Console property": p }), goodDeps());
         expect(stateOf(lines, "search-console"), p).toBe("missing");
       }

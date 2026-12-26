@@ -1,6 +1,7 @@
 import type { ReportType } from "./types.js";
 import type { WebsiteRow } from "../fleet/site-row.js";
 import type { SearchPresence } from "./search/client.js";
+import { propertyCovers } from "./search/property.js";
 import { checklistFor } from "./checklist.js";
 import { searchConsoleOptedOut } from "../fleet/opt-outs.js";
 import { isNetlifyAppUrl } from "../util/url.js";
@@ -170,6 +171,10 @@ function securityEvidence(site: WebsiteRow, now: Date): EvidenceRecord | null {
   return { result: "fail", checkedAt: at, note: `${crit} critical / ${high} high vuln(s)` };
 }
 
+/** Only a preview refresh asks Google again: the nightly re-check before a send keeps the
+ *  stored answer, so without this a passing error holds a draft with no word of the way out. */
+const ASK_AGAIN = "press “refresh preview” to ask Google again";
+
 /**
  * Google Indexed: URL Inspection's answer to "is the home page in Google's index" (R18; the
  * operator, 2026-12-23). `pass` only when Google said so. Ranking is not evidence either way:
@@ -190,9 +195,15 @@ function googleEvidence(
     return { result: "n/a", checkedAt: at, note: "Search Console is not used for this site" };
   }
   if (search.denied) {
-    return unknown("The reports account has no access to this site's Search Console property");
+    const refused = "The reports account has no access to this site's Search Console property";
+    const property = site.searchConsoleProperty?.trim();
+    return unknown(
+      property && site.url && !propertyCovers(property, site.url)
+        ? `${refused}, and ${property} does not cover ${site.url}: set the site's Search Console property to one that does, and add the account to it as a user`
+        : `${refused}: add it there as a user, then ${ASK_AGAIN}`,
+    );
   }
-  if (search.softFailed) return unknown("Search Console unavailable this run");
+  if (search.softFailed) return unknown(`Search Console unavailable this run: ${ASK_AGAIN}`);
   if (search.notConfigured) {
     return unknown("Search Console not configured in the environment that drafted this report");
   }
@@ -202,7 +213,9 @@ function googleEvidence(
     );
   }
   if (search.value.propertyFound === false) {
-    return unknown("No Search Console property matched this site");
+    return unknown(
+      `No Search Console property matched this site: verify one for ${site.url} and add the reports account to it as a user, then ${ASK_AGAIN}`,
+    );
   }
   const { indexing, position } = search.value;
   switch (indexing?.state) {
@@ -221,7 +234,7 @@ function googleEvidence(
         note: `Home page is not in Google's index: ${indexing.detail}`,
       };
     default:
-      return unknown(indexing?.detail ?? "The home page was not inspected");
+      return unknown(`${indexing?.detail ?? "The home page was not inspected"}; ${ASK_AGAIN}`);
   }
 }
 

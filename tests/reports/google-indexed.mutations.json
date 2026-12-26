@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "src/reports/search/client.ts",
-        "find": "    return { state: \"unknown\", detail: `URL Inspection failed",
-        "replace": "    return { state: \"indexed\", detail: `URL Inspection failed"
+        "find": "indexing: { state: \"unknown\", detail: `URL Inspection failed",
+        "replace": "indexing: { state: \"indexed\", detail: `URL Inspection failed"
       }
     ],
     "test": "tests/reports/search/client.test.ts",
@@ -31,7 +31,7 @@
     "edits": [
       {
         "file": "src/reports/auto-tick.ts",
-        "find": "      return unknown(indexing?.detail ?? \"The home page was not inspected\");",
+        "find": "      return unknown(`${indexing?.detail ?? \"The home page was not inspected\"}; ${ASK_AGAIN}`);",
         "replace": "      return { result: \"pass\", checkedAt: at, note: \"\" };"
       }
     ],
@@ -44,7 +44,7 @@
     "edits": [
       {
         "file": "src/reports/auto-tick.ts",
-        "find": "  if (search.softFailed) return unknown(\"Search Console unavailable this run\");",
+        "find": "  if (search.softFailed) return unknown(`Search Console unavailable this run: ${ASK_AGAIN}`);",
         "replace": "  if (search.softFailed) return { result: \"pass\", checkedAt: at, note: \"\" };"
       }
     ],
@@ -137,6 +137,175 @@
         "file": "src/reports/retick.ts",
         "find": "record.result === \"unknown\" && isVerdict",
         "replace": "record.result !== \"pass\" && isVerdict"
+      }
+    ],
+    "test": "tests/reports/retick.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-refused-inspection-final",
+    "why": "an account refused the inspection ends the read, though the next one may ask",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "if (refused === undefined) return",
+        "replace": "if (refused === undefined || true) return"
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-any-error-tries-next",
+    "why": "an outage is asked again as every account",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "...(isAuthShapedError(e) ? { refused: e } : {})",
+        "replace": "refused: e"
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-refusal-loses-position",
+    "why": "when every account is refused, the position already read is lost",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "    if (refusedInspection) return refusedInspection;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-empty-coverage-blank",
+    "why": "an empty coverage state renders as nothing",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "r?.coverageState || \"no reason given\"",
+        "replace": "r?.coverageState ?? \"no reason given\""
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-own-canonical-named",
+    "why": "the page's own address is named as the one Google uses instead",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "r.googleCanonical && r.googleCanonical !== inspected",
+        "replace": "r.googleCanonical"
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-prefix-ignores-path",
+    "why": "a `/blog/` property is read as covering the home page",
+    "edits": [
+      {
+        "file": "src/reports/search/property.ts",
+        "find": "return page.href.startsWith(new URL(p).href);",
+        "replace": "return page.origin === new URL(p).origin;"
+      }
+    ],
+    "test": "tests/reports/search/property.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "launch-prefix-ignores-path",
+    "why": "launch-check passes a property that does not cover the home page",
+    "edits": [
+      {
+        "file": "src/reports/search/property.ts",
+        "find": "return page.href.startsWith(new URL(p).href);",
+        "replace": "return page.origin === new URL(p).origin;"
+      }
+    ],
+    "test": "tests/recipes/launch-check.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-api-off-is-refusal",
+    "why": "an API switched off for our project reads as a missing grant, by its reason",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "r?.reason?.toLowerCase() === API_DISABLED_REASON",
+        "replace": "r?.reason === \"never\""
+      }
+    ],
+    "test": "tests/reports/ga/failover.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-api-off-text-is-refusal",
+    "why": "an API switched off for our project reads as a missing grant, by its text",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "return API_DISABLED_MESSAGE.test(e instanceof Error ? e.message : String(e));",
+        "replace": "return false;"
+      }
+    ],
+    "test": "tests/reports/ga/failover.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-refused-response-status",
+    "why": "a 403 on `response.status` is not read as a refusal",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "[err?.status, err?.response?.status, err?.code].some",
+        "replace": "[err?.status, err?.code].some"
+      }
+    ],
+    "test": "tests/reports/ga/failover.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-refused-code",
+    "why": "a 403 on `code` is not read as a refusal",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "[err?.status, err?.response?.status, err?.code].some",
+        "replace": "[err?.status, err?.response?.status].some"
+      }
+    ],
+    "test": "tests/reports/ga/failover.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-refused-and-uncovering",
+    "why": "a refused property that would not cover the site hides the second fault",
+    "edits": [
+      {
+        "file": "src/reports/auto-tick.ts",
+        "find": "property && site.url && !propertyCovers(property, site.url)",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/reports/auto-tick.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "search-na-outlives-opt-out",
+    "why": "a stored n/a keeps passing the gate after the opt-out is dropped",
+    "edits": [
+      {
+        "file": "src/reports/retick.ts",
+        "find": "if (stored[field]?.result !== \"n/a\") continue;",
+        "replace": "continue;"
       }
     ],
     "test": "tests/reports/retick.test.ts",
