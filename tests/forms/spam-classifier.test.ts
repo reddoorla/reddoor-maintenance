@@ -504,6 +504,22 @@ describe("classifySpam — cold-outreach / gibberish / bare-domain tuning (2026-
     expect(clean({ message }).reasons).toContain(reason);
   });
 
+  // "page one" is a seller phrase, and a link plus a keyword reaches the threshold.
+  it.each([
+    [
+      "dashed list items",
+      "We need https://acme.com rebuilt:\n- a landing page\n- one contact form",
+    ],
+    ["capitalised lines", "Our site is https://acme.com. We need a home page\nOne contact form"],
+    ["numbered lines", "Rebuild https://acme.com:\n1. a landing page\n2. one contact form"],
+    ["bulleted lines", "Rebuild https://acme.com:\r\n• a landing page\r\n• one contact form"],
+    ["a blank line", "Our site is https://acme.com, and it needs a home page\n\none contact form"],
+  ])("does not join a phrase across %s (#2466 review)", (_label, message) => {
+    const v = clean({ message });
+    expect(v.reasons).toContain("links:1");
+    expect(v.reasons).not.toContain("keywords:1");
+  });
+
   it("folds hyphens before matching — 'link-building' / 'custom-built AI' were live keyword dodges", () => {
     expect(clean({ message: "I run a link-building package that fixes this" }).reasons).toContain(
       "keywords:1",

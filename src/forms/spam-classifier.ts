@@ -237,12 +237,23 @@ function countUrls(text: string): number {
   return (text.match(URL_RE) ?? []).length;
 }
 
+/** A line break that starts something new: a blank line, or a next line that does
+ *  not begin with a lowercase letter (a list marker, a number, a capital). A wrapped
+ *  sentence goes on in lowercase. Kept as a break so no phrase matches across it:
+ *  "- a landing page\n- one contact form" is two list items and not "page one"
+ *  (#2466 review, where a genuine enquiry with a link scored 55). The cost is a
+ *  template that wraps just before a capital, which goes unmatched as it always did. */
+const NEW_LINE_RE = /\r?\n(?=[^\S\n]*(?:\n|[^\s\p{Ll}]))/gu;
+
 /** `text` as the phrase lists spell it: lowercase, with every dash and run of
  *  whitespace folded to one space. "link-building" was a live keyword dodge, and a
  *  pasted template wraps, so a line break or a double space inside a phrase hid it
- *  (#1914). */
+ *  (#1914). `|` marks a break no phrase crosses; no listed phrase holds one. */
 function foldForPhrases(text: string): string {
-  return text.toLowerCase().replace(/[-–—\s]+/g, " ");
+  return text
+    .replace(NEW_LINE_RE, "|")
+    .toLowerCase()
+    .replace(/[-–—\s]+/g, " ");
 }
 
 /** How many of `keywords` appear in `text` (each counted once), see foldForPhrases. */

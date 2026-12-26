@@ -76,5 +76,31 @@
     ],
     "test": "tests/forms/spam-classifier.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "2466-no-boundary",
+    "why": "a phrase joins across list items again",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": ".replace(NEW_LINE_RE, \"|\")",
+        "replace": ""
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2466-every-break",
+    "why": "no phrase crosses any line break",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "(?=[^\\S\\n]*(?:\\n|[^\\s\\p{Ll}]))",
+        "replace": ""
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
   }
 ]
