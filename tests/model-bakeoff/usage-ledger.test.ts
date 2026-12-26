@@ -498,6 +498,8 @@ describe("session tags", () => {
       listed(T(1), ["x", "personal"]),
       getSession("s1", 3, T(5), { title: "T", tags: ["y"] }),
       listed(T(9), []),
+      listed(T(9), [null, 1] as never),
+      listed(T(9), {} as never),
       listed(T(9)),
     ];
     for (const calls of [readings, [...readings].reverse()]) {

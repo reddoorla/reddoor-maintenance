@@ -822,7 +822,7 @@ const COVERAGE = { "": 0, "not-read": 0, "no-result": 1, "no-server-usage": 2, m
 
 /**
  * One harvest's sessions table. A session's fields come, one by one, from whichever of its
- * listing and its get_session reading is newer (`updated_at`); its usage figures from
+ * listing and its get_session reading is newer (`updated_at`), its tags from every reading; its usage figures from
  * get_session; `coverage`, `history` and `complete_through` from its list_events pages.
  */
 export function harvestSessions(calls) {
@@ -833,7 +833,14 @@ export function harvestSessions(calls) {
     for (const s of read)
       tags.set(
         s.id,
-        unionTags(tags.get(s.id), (s.tags ?? []).map((t) => t.replaceAll(";", ",")).join(";")),
+        unionTags(
+          tags.get(s.id),
+          [s.tags]
+            .flat()
+            .filter((t) => typeof t === "string")
+            .map((t) => t.replaceAll(";", ","))
+            .join(";"),
+        ),
       );
   }
   const listed = new Map(listedSessions(calls).map((s) => [s.id, s]));
