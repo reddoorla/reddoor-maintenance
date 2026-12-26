@@ -416,7 +416,14 @@ export async function mutate(o, deps = {}) {
 
   // State the signal handler needs, set up before anything is created, so a signal at any
   // point removes exactly what this run made and nothing else.
-  const st = { tmp: undefined, work: undefined, root: undefined, mode: "worktree" };
+  const st = {
+    tmp: undefined,
+    work: undefined,
+    root: undefined,
+    mode: "worktree",
+    sha: undefined,
+    planned: undefined,
+  };
   const results = [];
   let rep;
   const applied = new Map(); // file -> original text, while a mutant is on disk
@@ -447,10 +454,17 @@ export async function mutate(o, deps = {}) {
     }
     stopping = true;
     cleanupSync();
-    // --json always prints JSON, with no results yet too (#1646).
+    // --json always prints JSON, with no results yet too (#1646). Before the first result
+    // there is no report yet, so the run's sha and planned count, and in --check mode ok and
+    // unparsed, are given as far as they are known.
+    const early = rep ?? {
+      sha: st.sha,
+      planned: st.planned,
+      ...(o.check ? { ok: false, unparsed: [] } : {}),
+    };
     if (o.json)
       (deps.writeOut ?? ((t) => writeSync(1, t)))(
-        JSON.stringify({ ...(rep ?? {}), results, stopped: sig }, null, 2) + "\n",
+        JSON.stringify({ ...early, results, stopped: sig }, null, 2) + "\n",
       );
     else if (results.length && rep)
       (deps.writeOut ?? ((t) => writeSync(1, t)))(
@@ -471,6 +485,7 @@ export async function mutate(o, deps = {}) {
     const root = realpathSync(top.stdout.trim());
     st.root = root;
     const sha = (await git(ctx, root, ["rev-parse", "HEAD"])).trim();
+    st.sha = sha;
 
     const sidecarPath = resolve(cwd, o.sidecar);
     let raw;
@@ -492,6 +507,7 @@ export async function mutate(o, deps = {}) {
     }
     if (mutants.length === 0)
       throw new Refusal("the sidecar names no mutants, so nothing would run");
+    st.planned = mutants.length;
 
     const dirty = o.check ? [] : await dirtyLines(ctx, root);
     if (dirty.length)
