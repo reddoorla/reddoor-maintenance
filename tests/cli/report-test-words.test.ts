@@ -28,11 +28,11 @@ describe("report --test-verdict and --test-streak refuse words they would drop",
       ["ts_b", "clean", "--", "except", "the", "footer"],
       "clean except the footer",
     ],
-    ["the verdict itself after --", ["ts_b", "--", "clean"], "got 1 words (clean)"],
+    ["the verdict itself after --", ["ts_b", "--", "clean"], "got 1 word (clean)"],
   ])("a verdict with %s", (_name, words, named) => {
     const r = report("--test-verdict", ...words);
     expect(r.text).toContain(named);
-    expect(r.text).toContain("quote the verdict");
+    expect(r.text).toContain("quote a verdict and leave out any bare --");
     expect(r.code).toBe(2);
   });
 
