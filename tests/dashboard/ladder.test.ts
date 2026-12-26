@@ -560,7 +560,16 @@ describe("review round 1 (P1-78b)", () => {
       ["Amber", daysAgo(1)],
     ]);
     const rows = buildCockpitView(m, NOW).feed[0]!.rows;
-    expect(rows.map((r) => r.age)).toEqual(["for 6 days", "for 1 day"]);
+    expect(rows.map((r) => r.age)).toEqual(["first flagged 6 days ago", "first flagged 1 day ago"]);
+  });
+
+  it("the triage age says which date it counts: first flagged, not days red (#1774)", () => {
+    const m = model([site({ defaultBranchCi: "failing" })], {
+      prior: { "ci:recS": { metric: 1, firstFlaggedAt: TODAY } },
+    });
+    expect(buildCockpitView(m, NOW).feed[0]!.rows.map((r) => r.age)).toEqual([
+      "first flagged today",
+    ]);
   });
 
   it("the stale probe counts every non-archived row, as the digest does", () => {
@@ -618,7 +627,7 @@ describe("review round 2 (P1-78b): a row's age is its own level's oldest item", 
       prior: { "deadletter:ghost": { metric: 1, firstFlaggedAt: daysAgo(4) } },
     });
     expect(buildCockpitView(m, NOW).cardless.map((c) => [c.levelLabel, c.age])).toEqual([
-      ["Broken", "for 4 days"],
+      ["Broken", "first flagged 4 days ago"],
     ]);
   });
 });
