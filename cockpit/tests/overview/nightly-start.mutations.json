@@ -1,0 +1,132 @@
+[
+  {
+    "id": "87-record-ignored",
+    "why": "The bar ignores the recorded start and times the run from the cron, so a fallback run reads not recorded",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "Number.isFinite(realMs) && realMs >= lastStartMs && realMs <= nowMs ? realMs : lastStartMs",
+        "replace": "lastStartMs"
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-future-start-accepted",
+    "why": "A start recorded after now is taken as this run's, so the bar reads running before the run has begun",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "realMs <= nowMs ? realMs",
+        "replace": "true ? realMs"
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-start-before-cron-accepted",
+    "why": "A start before the scheduled start is taken, so a stale record moves the window back",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "realMs >= lastStartMs && ",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-other-night-accepted",
+    "why": "A start recorded for another night is used for this night's run",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "recorded.night === runNight ?",
+        "replace": "true ?"
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-window-past-next-start",
+    "why": "A fallback's window runs past the next 06:07Z start, so the bar keeps reading the run after the next one began",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "const windowEndMs = Math.min(startMs + RUN_WINDOW_MINUTES * 60_000, nextStart.getTime());",
+        "replace": "const windowEndMs = startMs + RUN_WINDOW_MINUTES * 60_000;"
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-window-from-cron",
+    "why": "The window is timed from the cron even when the run's real start is known, so a late clock run reads not recorded at 5h20m",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "const windowEndMs = Math.min(startMs + RUN_WINDOW_MINUTES * 60_000, nextStart.getTime());",
+        "replace": "const windowEndMs = Math.min(lastStartMs + RUN_WINDOW_MINUTES * 60_000, nextStart.getTime());"
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-marker-divides-by-zero",
+    "why": "markerAt divides by an empty wait when the window ends at the next start, so the marker is not 1",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "  if (!(to > from)) return 1;",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-stamps-from-cron",
+    "why": "Tonight's stamps are counted from the cron, so a stamp from before a late run began marks a step finished",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "stampsIn(maintained, step.stamps, startMs, tonightEnd)",
+        "replace": "stampsIn(maintained, step.stamps, lastStartMs, tonightEnd)"
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-running-since-cron",
+    "why": "Running since shows the cron's time, not the run's real start",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "`Running since ${clockOf(start)} PT",
+        "replace": "`Running since ${clockOf(new Date(lastStartMs))} PT"
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "87-snapshot-drops-start",
+    "why": "The snapshot does not carry the recorded start, so the bar never sees it",
+    "edits": [
+      {
+        "file": "src/dashboard/snapshot.ts",
+        "find": "    nightlyStart,\n  };\n}",
+        "replace": "  };\n}"
+      }
+    ],
+    "test": "tests/dashboard/snapshot-nightly-start.test.ts",
+    "expect": "red"
+  }
+]
