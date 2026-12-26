@@ -22,7 +22,10 @@
         "replace": "const payload = testSendPayload(rendered, site.reportRecipientsTo ?? to, sendId);"
       }
     ],
-    "test": ["tests/reports/send/test-send.test.ts", "tests/cli/report-test-send.test.ts"],
+    "test": [
+      "tests/reports/send/test-send.test.ts",
+      "tests/cli/report-test-send.test.ts"
+    ],
     "expect": "red"
   },
   {
@@ -35,7 +38,10 @@
         "replace": "    to: [operator],\n    cc: [\"info@reddoorla.com\"],\n"
       }
     ],
-    "test": ["tests/reports/send/test-send.test.ts", "tests/cli/report-test-send.test.ts"],
+    "test": [
+      "tests/reports/send/test-send.test.ts",
+      "tests/cli/report-test-send.test.ts"
+    ],
     "expect": "red"
   },
   {
@@ -48,7 +54,10 @@
         "replace": "export const TEST_SUBJECT_PREFIX = \"\";"
       }
     ],
-    "test": ["tests/reports/send/test-send.test.ts", "tests/cli/report-test-send.test.ts"],
+    "test": [
+      "tests/reports/send/test-send.test.ts",
+      "tests/cli/report-test-send.test.ts"
+    ],
     "expect": "red"
   },
   {
@@ -100,7 +109,10 @@
         "replace": "    if (rows[i]!.verdict === \"awaiting\") continue;\n    if (rows[i]!.verdict !== \"clean\") break;"
       }
     ],
-    "test": ["tests/db/test-sends.test.ts", "tests/cli/report-test-send.test.ts"],
+    "test": [
+      "tests/db/test-sends.test.ts",
+      "tests/cli/report-test-send.test.ts"
+    ],
     "expect": "red"
   },
   {
@@ -113,7 +125,10 @@
         "replace": "    if (rows[i]!.verdict === \"awaiting\") break;"
       }
     ],
-    "test": ["tests/db/test-sends.test.ts", "tests/cli/report-test-send.test.ts"],
+    "test": [
+      "tests/db/test-sends.test.ts",
+      "tests/cli/report-test-send.test.ts"
+    ],
     "expect": "red"
   },
   {
@@ -139,7 +154,10 @@
         "replace": "  if (text === \"\" && false) {"
       }
     ],
-    "test": ["tests/db/test-sends.test.ts", "tests/cli/report-test-send.test.ts"],
+    "test": [
+      "tests/db/test-sends.test.ts",
+      "tests/cli/report-test-send.test.ts"
+    ],
     "expect": "red"
   },
   {
@@ -148,8 +166,8 @@
     "edits": [
       {
         "file": "src/cli/commands/report.ts",
-        "find": "  if ((opts.positionals?.length ?? 0) > 1) {",
-        "replace": "  if ((opts.positionals?.length ?? 0) > 99) {"
+        "find": "words.length > 1 || afterDashes.length > 0",
+        "replace": "false"
       }
     ],
     "test": "tests/cli/report-test-send.test.ts",
