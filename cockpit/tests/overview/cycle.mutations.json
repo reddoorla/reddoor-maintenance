@@ -70,7 +70,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/cycle.ts",
-        "find": "const hit = stampsIn(maintained, step.stamps, lastStartMs, tonightEnd);",
+        "find": "const hit = stampsIn(maintained, step.stamps, startMs, tonightEnd);",
         "replace": "const hit = stampsIn(maintained, step.stamps, -Infinity, tonightEnd);"
       }
     ],
