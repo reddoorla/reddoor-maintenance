@@ -33,7 +33,7 @@ const SHORT_REPOS = new Map([
 ]);
 /** The longest row the parser reads. Markdown parsing is not linear in a row built
  *  to defeat it (#2261: 4.6 s at 323 KB), and a real row is a few KB. */
-const MAX_ROW = 65_536;
+const MAX_ROW = 16_384;
 
 export type BacklogRef = { label: string; href: string };
 
@@ -205,7 +205,7 @@ const LOOKALIKES: Record<string, string> = {
 function asSeen(text: string): string {
   return text
     .normalize("NFKC")
-    .replace(/[\p{Cf}\u034f]/gu, "")
+    .replace(/[\p{Cf}\p{Variation_Selector}\u034f]/gu, "")
     .replace(/[^\p{ASCII}]/gu, (c) => LOOKALIKES[c] ?? c);
 }
 
@@ -310,7 +310,7 @@ function sentenceEnd(flat: Flat, from = 0, to = flat.text.length): number {
 }
 
 /** A full stop that shortens a word, so it ends no sentence. */
-const ABBREVIATION = /(?:^|[^\p{L}.])(?:e\.g|i\.e|vs|cf|approx|incl|ca)\.$/iu;
+const ABBREVIATION = /(?:^|[^\p{L}\p{N}.])(?:e\.g|i\.e|vs|cf|approx|incl|ca)\.$/iu;
 
 /** As `sentenceEnd`, but -1 when no sentence ends before `to`, and `scan` is left
  *  there, so a caller whose text grows reads each character once. Every open bracket
@@ -334,7 +334,8 @@ function findSentenceEnd(
       while (j < to && flat.kinds[j] !== "html" && /["'’”)*_~]/.test(t[j]!)) j++;
       // Not a decimal point, a version or a domain (`4.2.0`, `reddoorla.com`).
       if ((j >= to || blank(flat, j)) && i > from && !blank(flat, i - 1)) {
-        if (j < to && ABBREVIATION.test(t.slice(Math.max(from, i - 8), i + 1))) continue;
+        const word = flat.kinds[i - 1] === "code" ? "" : t.slice(Math.max(from, i - 8), i + 1);
+        if (j < to && ABBREVIATION.test(word)) continue;
         let end = i + 1;
         while (end < j && /["'’”]/.test(t[end]!)) end++;
         return end;
@@ -388,11 +389,12 @@ export function refsIn(text: string): BacklogRef[] {
   const out: BacklogRef[] = [];
   const seen = new Set<string>();
   for (const m of text.matchAll(
-    /(?<![\w/#.-])(?:([A-Za-z0-9][\w.-]*\/[\w.-]+)#(\d+)|([A-Za-z][A-Za-z0-9-]*)?#(\d+))(?!\w)/g,
+    // A bare `#N` may follow a hyphen or a dot (`#10-#12`, `...#12`); a repo's name may not.
+    /(?:(?<![\w/#.-])(?:([A-Za-z0-9][\w.-]*\/[\w.-]*\w)#(\d+)|([A-Za-z](?:[A-Za-z0-9-]*[A-Za-z0-9])?)#(\d+))|(?<![\w/#])#(\d+))(?!\w)/g,
   )) {
     const repo = m[1] ?? (m[3] ? shortRepo(m[3]) : DEFAULT_REF_REPO);
     if (repo === null) continue;
-    const num = m[2] ?? m[4]!;
+    const num = m[2] ?? m[4] ?? m[5]!;
     const key = `${repo}#${num}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -457,24 +459,41 @@ function statusesIn(id: string, column: number, flat: Flat): BacklogStatus[] {
   });
 }
 
-/** Where a status's text begins: past what may follow its date, which is a time
- *  (`14:05Z`), then any run of provenance tags (`[M, merge commits]`, which may hold
- *  brackets of their own), `:`, `,`, `.` and dashes. */
+/** A time of day as the backlog writes one: `14:05Z`, `14:05 UTC`, `2:05pm PT`, `2:05 p.m. PT`. */
+const TIME = String.raw`\s*~?\d{1,2}:\d{2}(?::\d{2})?(?:Z|\s?[ap]\.?m\.?)?(?:\s(?:UTC|GMT|[PMCE][SD]?T))?`;
+/** Straight after the date, a time needs only to end its word. */
+const TIME_AFTER_DATE = new RegExp(`^${TIME}(?=[\\s[:,.—–]|-\\s|$)`, "i");
+/** After a `:` or `,` it must be set off again, or it is the text's own ("14:05 deploy failed"). */
+const TIME_SET_OFF = new RegExp(`^${TIME}(?=\\s*(?:[[:,—–]|-\\s))`, "i");
+
+/** Where a status's text begins: past what may follow its date, which is a time,
+ *  then any run of provenance tags (`[M, merge commits]`, which may hold brackets
+ *  of their own) and separators. A `.`, `,` or `-` glued to a word belongs to the
+ *  word (`-3 errors`, `.env`, `--force`). */
 function leadEnd(flat: Flat, from: number, to: number): number {
   const t = flat.text;
-  const time = /^\s*~?\d{1,2}:\d{2}(?::\d{2})?(?:Z|\s?[ap]m)?(?:\s[PM]T)?(?=[\s[:,.—–-]|$)/i;
-  let i = from + (time.exec(t.slice(from, Math.min(to, from + 32)))?.[0].length ?? 0);
+  const past = (time: RegExp, i: number) =>
+    i + (time.exec(t.slice(i, Math.min(to, i + 32)))?.[0].length ?? 0);
+  let i = past(TIME_AFTER_DATE, from);
   for (;;) {
     while (i < to && blank(flat, i)) i++;
     if (i >= to || flat.kinds[i] !== "plain") return i;
     if (/[:,.—–-]/.test(t[i]!)) {
-      i++;
+      let j = i;
+      while (j < to && flat.kinds[j] === "plain" && /[:,.—–-]/.test(t[j]!)) j++;
+      if (j < to && !blank(flat, j) && t[j] !== "[") {
+        j = i;
+        while (j < to && /[:—–]/.test(t[j]!)) j++;
+        if (j === i) return i;
+      }
+      i = past(TIME_SET_OFF, j);
       continue;
     }
     if (t[i] !== "[") return i;
     let depth = 0;
     let j = i;
     for (; j < to; j++) {
+      if (flat.kinds[j] === "code") continue;
       if (t[j] === "[") depth++;
       else if (t[j] === "]" && --depth === 0) break;
     }
@@ -517,8 +536,9 @@ function titleOf(id: string, nodes: PhrasingContent[]): PhrasingContent {
     if (statusBold(node)) {
       seenStatus = true;
       const flat = flatten([node]);
-      const date = STATUS_AT.exec(flat.text)![0].length;
-      labelOnly = leadEnd(flat, date, flat.text.length) === flat.text.length;
+      // Null when a tag or code is glued to the date: `statusesIn` refuses it by row.
+      const date = STATUS_AT.exec(flat.text)?.[0].length;
+      labelOnly = date !== undefined && leadEnd(flat, date, flat.text.length) === flat.text.length;
       since = { text: "", kinds: [] };
       scan = { at: 0, depth: 0 };
       blankSoFar = true;
@@ -572,7 +592,8 @@ function parseItem(rank: number, cells: string[], lineNo: number): BacklogItem {
   const tierText = tierCell
     ? tidy(tierCell, 0, STATUS_SEARCH.exec(tierCell.text)?.index, false)
     : "";
-  return { rank, id, title, tier: tierText === "" ? null : tierText, status: newest };
+  const tier = tierText.replace(/[\s·,;:—–-]+$/, "");
+  return { rank, id, title, tier: tier === "" ? null : tier, status: newest };
 }
 
 /** "Last full re-rank: 2026-11-23 ~13:20Z" → the ISO instant, or null. */
@@ -587,8 +608,9 @@ function parseRerank(md: string): string | null {
 /** A table row: GitHub allows up to three spaces before its first pipe. */
 const TABLE_ROW = /^ {0,3}\|/;
 
-/** The first `count` rows of the backlog's P1 table, in rank order. */
-export function topBacklogItems(md: string, count = 5): BacklogTop {
+/** The first `count` rows of the backlog's P1 table, in rank order. A row longer than
+ *  `maxRow` is refused; only a test passes its own. */
+export function topBacklogItems(md: string, count = 5, maxRow = MAX_ROW): BacklogTop {
   const lines = md.split(/\r?\n/);
   const heading = lines.findIndex((l) => /^## P1\b/.test(l));
   if (heading === -1) throw new BacklogParseError("no `## P1` heading in the backlog");
@@ -612,9 +634,9 @@ export function topBacklogItems(md: string, count = 5): BacklogTop {
   }
   const items: BacklogItem[] = [];
   for (let j = i + 2; j < lines.length && TABLE_ROW.test(lines[j]!) && items.length < count; j++) {
-    if (lines[j]!.length > MAX_ROW) {
+    if (lines[j]!.length > maxRow) {
       throw new BacklogParseError(
-        `line ${j + 1}: the P1 table's row is longer than ${MAX_ROW} characters`,
+        `line ${j + 1}: the P1 table's row is longer than ${maxRow} characters`,
       );
     }
     items.push(parseItem(items.length + 1, splitRow(lines[j]!), j + 1));

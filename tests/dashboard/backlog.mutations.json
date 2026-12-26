@@ -520,7 +520,7 @@
     "edits": [
       {
         "file": "src/dashboard/backlog.ts",
-        "find": "if (lines[j]!.length > MAX_ROW) {",
+        "find": "if (lines[j]!.length > maxRow) {",
         "replace": "if (false) {"
       }
     ],
@@ -590,6 +590,123 @@
       }
     ],
     "test": "cockpit/tests/triage/backlog.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "46-glued-date-crashes",
+    "why": "A bold status with a tag glued to its date fails with a TypeError, not its row.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "STATUS_AT.exec(flat.text)?.[0].length;",
+        "replace": "STATUS_AT.exec(flat.text)![0].length;"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "47-word-loses-its-dash",
+    "why": "A `-`, `.` or `,` glued to a word is dropped from the text.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "        if (j === i) return i;\n",
+        "replace": "        if (j === i) j++;\n"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "48-own-time-dropped",
+    "why": "A time that belongs to the text after a colon is dropped.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "i = past(TIME_SET_OFF, j);",
+        "replace": "i = past(TIME_AFTER_DATE, j);"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "49-time-after-comma-kept",
+    "why": "A time after a comma stays in the sentence.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "i = past(TIME_SET_OFF, j);",
+        "replace": "i = j;"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "50-hash-is-abbreviation",
+    "why": "A commit hash ending in `ca` ends no sentence.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "(?:^|[^\\p{L}\\p{N}.])(?:e\\.g",
+        "replace": "(?:^|[^\\p{L}.])(?:e\\.g"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "51-code-is-abbreviation",
+    "why": "Code ending in `cf` ends no sentence.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "flat.kinds[i - 1] === \"code\" ? \"\" : ",
+        "replace": ""
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "52-ref-after-hyphen-lost",
+    "why": "`post-#13` links nothing.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "|(?<![\\w/#])#(\\d+))(?!\\w)/g",
+        "replace": "|(?<![\\w/#.-])#(\\d+))(?!\\w)/g"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "53-tier-keeps-separator",
+    "why": "A cut tier keeps its trailing dot.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "tierText.replace(/[\\s·,;:—–-]+$/, \"\")",
+        "replace": "tierText"
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "54-variation-selector-passes",
+    "why": "A status split by a variation selector is ignored.",
+    "edits": [
+      {
+        "file": "src/dashboard/backlog.ts",
+        "find": "\\p{Variation_Selector}",
+        "replace": ""
+      }
+    ],
+    "test": "tests/dashboard/backlog.test.ts",
     "expect": "red"
   }
 ]

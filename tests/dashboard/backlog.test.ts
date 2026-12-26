@@ -258,7 +258,7 @@ describe("topBacklogItems", () => {
         `| P1-944 | **Status 2026-11-22:** ${"a `x` b. ".repeat(k)}**T** | 🟢 |`;
       const time = (k: number) => {
         const t0 = performance.now();
-        topBacklogItems(backlog([long(k)]));
+        topBacklogItems(backlog([long(k)]), 5, Infinity);
         return performance.now() - t0;
       };
       time(200);
@@ -299,7 +299,7 @@ describe("topBacklogItems", () => {
       const row = (k: number) => `| P1-953 | **T** | 🟢 |${" `` `|".repeat(k)}`;
       const time = (k: number) => {
         const t0 = performance.now();
-        topBacklogItems(backlog([row(k)]));
+        topBacklogItems(backlog([row(k)]), 5, Infinity);
         return performance.now() - t0;
       };
       time(200);
@@ -370,6 +370,8 @@ describe("topBacklogItems", () => {
       ["e.g.", "fixed e.g. #12. More.", "fixed e.g. #12."],
       ["i.e. in brackets with no end", "done (i.e. now, #4. More.", "done (i.e. now, #4."],
       ["a word that only ends like one", "moved to Dyncorp. More.", "moved to Dyncorp."],
+      ["a commit hash that ends like one", "merged at 41f03ca. Then #9.", "merged at 41f03ca."],
+      ["code that ends like one", "used `cf`. Then #9.", "used cf."],
       ["a full stop inside closing quotes", 'he said "done." Then more.', 'he said "done."'],
       ["curly quotes", "he said “done.” Then more.", "he said “done.”"],
       ["an unclosed bracket", "done (see v1. Then more.", "done (see v1."],
@@ -385,6 +387,12 @@ describe("topBacklogItems", () => {
       ["a tag after the colon", ": [M] done."],
       ["a UTC time", " 14:05Z: done."],
       ["a Pacific time", " 2:05pm PT [M]: done."],
+      ["a UTC time by name", " 14:05 UTC: done."],
+      ["a Pacific standard time", " 2:05pm PST: done."],
+      ["a time with p.m.", " 2:05 p.m. PT: done."],
+      ["a time after a comma", ", 2:05pm PT: done."],
+      ["a time after a colon", ": 2:05pm PT: done."],
+      ["a tag holding a bracket in code", " [see `a]`]: done."],
       ["a comma", ", done."],
       ["a full stop", ". done."],
     ])("drops %s between the date and the text", (_what, lead) => {
@@ -394,6 +402,13 @@ describe("topBacklogItems", () => {
       );
       expect([label.title, label.status?.sentence]).toEqual(["T", "done."]);
     });
+
+    it.each(["-3 errors now.", ".env is set.", "--force removed.", "14:05 deploy failed."])(
+      "keeps what the text itself opens with: %s",
+      (text) => {
+        expect(status(`Status 2026-11-22: ${text}`).sentence).toBe(text);
+      },
+    );
 
     it("keeps a link, and a tag that never closes, at the start of the text", () => {
       expect(status("Status 2026-11-22: [[M] x](https://x.example) done.").sentence).toBe(
@@ -417,6 +432,7 @@ describe("topBacklogItems", () => {
       const item = one("| P1-972 | **T** | P1 **Status 2026-11-22:** x. | S |");
       expect([item.tier, item.status?.sentence]).toEqual(["P1", "x."]);
       expect(one("| P1-972 | **T** | Status 2026-11-22: x. | S |").tier).toBeNull();
+      expect(one("| P1-972 | **T** | P1 · Status 2026-11-22: x. | S |").tier).toBe("P1");
     });
 
     it("a label-only prefix with many bolds parses in linear time", () => {
@@ -424,7 +440,7 @@ describe("topBacklogItems", () => {
         `| P1-973 | **Status 2026-11-22:** ${"a **b** c ".repeat(k)}end. **T** |`;
       topBacklogItems(backlog([row(200)]));
       const t0 = performance.now();
-      expect(one(row(6000)).title).toBe("T");
+      expect(topBacklogItems(backlog([row(6000)]), 5, Infinity).items[0]!.title).toBe("T");
       expect(performance.now() - t0).toBeLessThan(1500);
     });
 
@@ -442,9 +458,9 @@ describe("topBacklogItems", () => {
     });
 
     it("refuses a row too long to read quickly, by its line", () => {
-      const row = `| P1-974 | **T** ${"x".repeat(65_536)} |`;
+      const row = `| P1-974 | **T** ${"x".repeat(16_384)} |`;
       expect(() => topBacklogItems(backlog([ROWS.a, row]))).toThrow(
-        /^line 16: the P1 table's row is longer than 65536 characters$/,
+        /^line 16: the P1 table's row is longer than 16384 characters$/,
       );
     });
   });
@@ -527,6 +543,9 @@ describe("topBacklogItems", () => {
     expect(() =>
       topBacklogItems(backlog(["| P1-909 | **Status page for clients** | 🟢 |"])),
     ).toThrow(/^P1-909: its title begins with the word Status/);
+    expect(() => topBacklogItems(backlog(["| P1-909 | **→ Status page** | 🟢 |"]))).toThrow(
+      /^P1-909: its title begins with the word Status/,
+    );
     const ok = topBacklogItems(backlog(["| P1-909 | **Statuses and a status page** | 🟢 |"]));
     expect(ok.items[0]!.title).toBe("Statuses and a status page");
   });
@@ -542,6 +561,21 @@ describe("topBacklogItems", () => {
       [
         "a lower-case status",
         "| P1-908 | **status 2026-11-11: shipped.** **Title** | 🟢 |",
+        /^P1-908: .*Status/,
+      ],
+      [
+        "a bold status with a line break glued to its date",
+        "| P1-908 | **Status 2026-11-22<br>shipped.** **T** | 🟢 |",
+        /^P1-908: .*Status/,
+      ],
+      [
+        "a bold status with code glued to its date",
+        "| P1-908 | **Status 2026-11-22`x` done.** **T** | 🟢 |",
+        /^P1-908: .*Status/,
+      ],
+      [
+        "a status split by an invisible variation selector",
+        "| P1-908 | **T** Sta\ufe0ftus 2026-11-22: done. | 🟢 |",
         /^P1-908: .*Status/,
       ],
       [
@@ -801,6 +835,16 @@ describe("refsIn", () => {
         ["#14", "reddoor-maintenance/issues/14"],
       ].map(([label, path]) => ({ label, href: `https://github.com/reddoorla/${path}` })),
     );
-    expect(refsIn("item#3, x.md#4, constructor#5")).toEqual([]);
+    expect(refsIn("item#3, x.md#4, constructor#5, x/a-b/c#6")).toEqual([]);
+  });
+
+  it("reads a bare ref after a hyphen or a dot", () => {
+    expect(refsIn("merged #10-#12, post-#13 and pre-#14, ...#15").map((r) => r.label)).toEqual([
+      "#10",
+      "#12",
+      "#13",
+      "#14",
+      "#15",
+    ]);
   });
 });
