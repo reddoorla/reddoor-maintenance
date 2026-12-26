@@ -425,6 +425,7 @@ describe("accessibility coverage lost (#910, Attention)", () => {
     expect(rest).toEqual([]);
     expect(it!.key).toBe("a11y-coverage:recS");
     expect(level(it!)).toBe("attention");
+    expect(it!.severity).toBe("warning");
     expect(it!.title).toBe("accessibility scan reached only 1 of 2 routes");
     expect(it!.metric).toBe(1);
   });
@@ -469,6 +470,7 @@ describe("accessibility coverage lost (#910, Attention)", () => {
     const findings = items[1]!;
     expect(findings.title).toBe("4 accessibility findings from a partial scan");
     expect(findings.metric).toBe(4);
+    expect(findings.severity).toBe("warning");
     expect(level(findings)).toBe("attention");
     const one = collectA11yCoverageAlerts(
       [

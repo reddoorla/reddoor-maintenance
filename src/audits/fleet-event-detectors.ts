@@ -61,7 +61,13 @@ function groupThousands(n: number): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-/** vuln_cleared (critical+high >0 → 0) and cert_renewed (<30 → >60) from a single
+/** The most days a certificate has left when Netlify renews it. Netlify renews at about 30
+ *  (Data Dynamiq and MSOT both read 30 on the 2026-11-03 nightly and renewed that day), and
+ *  the reading a night earlier can be a few days higher (#1909). Not `CERT_ATTENTION_DAYS`:
+ *  at 20, nearly every renewal would go unrecorded. */
+const CERT_RENEWAL_WINDOW_DAYS = 35;
+
+/** vuln_cleared (critical+high >0 → 0) and cert_renewed (≤35 → >60) from a single
  *  site's prior WebsiteRow vs the freshly-audited values. PURE. A null prior count
  *  reads as 0 (vuln) or "not a renewal" (cert) — both fire only on a real transition. */
 export function detectAuditEvents(
@@ -120,7 +126,12 @@ export function detectAuditEvents(
     const prevDays = prev.certDaysRemaining;
     const newDays = audits.domain.certDaysRemaining;
     // Null prior = never measured / unresolved → first measurement, not a renewal.
-    if (prevDays !== null && prevDays < 30 && newDays !== null && newDays > 60) {
+    if (
+      prevDays !== null &&
+      prevDays <= CERT_RENEWAL_WINDOW_DAYS &&
+      newDays !== null &&
+      newDays > 60
+    ) {
       events.push({
         id: `cert_renewed:${prev.id}:${ymd(at)}`,
         ts: at,

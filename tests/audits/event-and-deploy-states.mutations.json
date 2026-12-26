@@ -1,0 +1,67 @@
+[
+  {
+    "id": "1-window-30",
+    "why": "The renewal window stops short of exactly 30 days (#1909)",
+    "edits": [
+      {
+        "file": "src/audits/fleet-event-detectors.ts",
+        "find": "const CERT_RENEWAL_WINDOW_DAYS = 35;",
+        "replace": "const CERT_RENEWAL_WINDOW_DAYS = 29;"
+      }
+    ],
+    "test": "tests/audits/fleet-event-detectors.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-window-open",
+    "why": "Any rise past 60 days reads as a renewal",
+    "edits": [
+      {
+        "file": "src/audits/fleet-event-detectors.ts",
+        "find": "      prevDays <= CERT_RENEWAL_WINDOW_DAYS &&\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-event-detectors.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-window-exclusive",
+    "why": "A renewal from exactly 35 days is missed",
+    "edits": [
+      {
+        "file": "src/audits/fleet-event-detectors.ts",
+        "find": "prevDays <= CERT_RENEWAL_WINDOW_DAYS",
+        "replace": "prevDays < CERT_RENEWAL_WINDOW_DAYS"
+      }
+    ],
+    "test": "tests/audits/fleet-event-detectors.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4-ready-case",
+    "why": "isReadyState is case-sensitive again (#1926)",
+    "edits": [
+      {
+        "file": "src/audits/netlify-deploy.ts",
+        "find": "READY_STATES.has(state.toLowerCase())",
+        "replace": "READY_STATES.has(state)"
+      }
+    ],
+    "test": "tests/audits/netlify-deploy.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-failed-case",
+    "why": "isFailedState is case-sensitive again (#1926)",
+    "edits": [
+      {
+        "file": "src/audits/netlify-deploy.ts",
+        "find": "FAILED_STATES.has(state.toLowerCase())",
+        "replace": "FAILED_STATES.has(state)"
+      }
+    ],
+    "test": "tests/audits/netlify-deploy.test.ts",
+    "expect": "red"
+  }
+]
