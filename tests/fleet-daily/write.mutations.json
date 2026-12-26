@@ -388,5 +388,18 @@
     ],
     "test": "tests/fleet-daily/write.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "5-nightof-minus-6h",
+    "why": "#2325: the night is the run's Pacific date less 6 hours, as before the conductor's clock",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "  return PACIFIC_DAY.format(new Date(start));",
+        "replace": "  return PACIFIC_DAY.format(new Date(ms - 6 * 3600_000));"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
   }
 ]

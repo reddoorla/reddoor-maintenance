@@ -86,13 +86,28 @@ const PACIFIC_DAY = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
-/** The night a full run names: the Pacific date of its start less 6 hours, so the
- *  11:07pm PT clock names its own evening and a run after midnight names the one
- *  before. */
+/** The conductor's clock, UTC (`CLOCK_UTC` in scripts/nightly-conductor.mjs). A night
+ *  runs from one clock to the next. This file ships in src and cannot import scripts/,
+ *  so it keeps its own copy; the writer's test holds the two equal. */
+const CLOCK_UTC_HOUR = 6;
+const CLOCK_UTC_MINUTE = 7;
+
+/** The night a run belongs to: the Pacific date its night started, the latest clock
+ *  (06:07Z) at or before its start. The 11:07pm PT clock names its own evening, and a
+ *  fallback that starts after the next clock still names the night it reports on. */
 export function nightOf(createdAtIso: string): string {
   const ms = Date.parse(createdAtIso);
   if (Number.isNaN(ms)) throw new Error(`nightOf: not a time: ${createdAtIso}`);
-  return PACIFIC_DAY.format(new Date(ms - 6 * 3600_000));
+  const d = new Date(ms);
+  const clock = Date.UTC(
+    d.getUTCFullYear(),
+    d.getUTCMonth(),
+    d.getUTCDate(),
+    CLOCK_UTC_HOUR,
+    CLOCK_UTC_MINUTE,
+  );
+  const start = clock <= ms ? clock : clock - 24 * 3600_000;
+  return PACIFIC_DAY.format(new Date(start));
 }
 
 export type StoredRow = { night: string; counts: FleetDailyCounts; writtenAt: string };

@@ -15,6 +15,7 @@ import { readRecentRows } from "../../src/fleet-daily/read.js";
 import type { FleetDailyCounts, TrafficCounts } from "../../src/fleet-daily/types.js";
 import type { CockpitModel } from "../../src/dashboard/fleet-cockpit.js";
 import { countFirstParentMerges, githubReads } from "../../scripts/fleet-daily.mjs";
+import { CLOCK_UTC, nightStart } from "../../scripts/nightly-conductor.mjs";
 
 const PLANNED = [
   "fleet-db-backup.yml",
@@ -228,6 +229,54 @@ describe("the night key", () => {
     expect(nightOf("2026-10-26T06:07:05Z")).toBe("2026-10-25"); // 11:07pm PDT Sun
     expect(nightOf("2026-10-26T07:19:00Z")).toBe("2026-10-25"); // 12:19am PDT Mon
     expect(nightOf("2026-11-03T07:07:00Z")).toBe("2026-11-02"); // 11:07pm PST, after DST ends
+  });
+
+  it("agrees with the conductor's night start over a year, at the clock's own boundary", () => {
+    const pacific = (ms: number) =>
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Los_Angeles",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(ms));
+    const day0 = Date.parse("2026-01-01T00:00:00Z");
+    const instants: number[] = [];
+    for (let d = 0; d < 365; d++) {
+      const midnight = day0 + d * 24 * 3600_000;
+      instants.push(midnight + 6 * 3600_000 + 7 * 60_000 - 1); // 06:06:59.999Z
+      instants.push(midnight + 6 * 3600_000 + 7 * 60_000); // 06:07:00Z
+      for (let h = 0; h < 24; h++) instants.push(midnight + h * 3600_000 + 30 * 60_000);
+    }
+    expect(CLOCK_UTC).toBe("06:07");
+    for (const ms of instants)
+      expect(nightOf(new Date(ms).toISOString())).toBe(pacific(nightStart(ms)));
+  });
+
+  it("a fallback that starts after the clock's 06:07Z keeps its own night, and the next clock's run is a new one", async () => {
+    const FALLBACK = {
+      ...NIGHT_RUN,
+      id: 7001,
+      event: "schedule",
+      createdAt: "2026-12-01T19:20:57Z",
+      startedAt: "2026-12-01T19:21:02Z",
+    };
+    const CLOCK = {
+      ...NIGHT_RUN,
+      id: 7002,
+      createdAt: "2026-12-02T06:07:08Z",
+      startedAt: "2026-12-02T06:07:12Z",
+    };
+    await write(FALLBACK, FULL_LOG, {}, new Date("2026-12-01T20:00:00Z"));
+    await write(
+      CLOCK,
+      FULL_LOG.replaceAll("2026-10-26T", "2026-12-02T"),
+      {},
+      new Date("2026-12-02T08:00:00Z"),
+    );
+    const r = await rows();
+    expect(r.map((x) => x.night)).toEqual(["2026-12-01", "2026-11-30"]);
+    expect(r[0]!.counts.run.id).toBe(CLOCK.id);
+    expect(r[1]!.counts.run.id).toBe(FALLBACK.id);
   });
 });
 
