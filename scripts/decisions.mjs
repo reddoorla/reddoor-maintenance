@@ -588,20 +588,32 @@ export function slugify(n, title) {
 
 // A ref that looks like an issue or PR must be owner/repo#N, so a typo like
 // o/r#12) still fails: a # then a digit (spaces allowed) or nothing, or a
-// GitHub pull/N or issues/N URL, or a bare owner/repo/pull/N. Any other ref is
-// a path, repo or link: kept as text, never looked up. A URL elsewhere may
-// carry a numeric #fragment or an issues/ path.
+// GitHub pull/N or issues/N URL, or a bare owner/repo/pull/N. The number must
+// end its segment, so briefs/issues/2026-11-01-x.md is a path. A # then digits
+// and a slug (plan.md#1-scope) is a link when the part before # ends in a file
+// extension or has no slash; o/r#12-abc has a slash and no extension, so it
+// stays a ref and fails. Any other ref is a path, repo or link: kept as text,
+// never looked up. A URL elsewhere may carry a numeric #fragment or an issues/ path.
+const SLUG_FRAGMENT = /^#\d+-[a-z]/i;
+const issueHash = (r) => {
+  if (!/#\s*(?:\d|$)/.test(r)) return false;
+  const h = r.indexOf("#");
+  const before = r.slice(0, h);
+  const slug =
+    SLUG_FRAGMENT.test(r.slice(h)) && (/\.[A-Za-z0-9]+$/.test(before) || !before.includes("/"));
+  return !slug;
+};
 export function isLink(r) {
   if (r === "") return false;
-  if (/github\.com\/[^/]+\/[^/]+\/(?:pull|issues)\/\d/i.test(r)) return false;
+  if (/github\.com\/[^/]+\/[^/]+\/(?:pull|issues)\/\d+(?:[/#?]|$)/i.test(r)) return false;
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(r)) return true;
   return (
-    !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:pull|issues)\/\d/.test(r) && !/#\s*(?:\d|$)/.test(r)
+    !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:pull|issues)\/\d+(?:[/#?]|$)/.test(r) && !issueHash(r)
   );
 }
 
 export const URL_REF =
-  /github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/(?:pull|issues)\/(\d+)\b/g;
+  /github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/(?:pull|issues)\/(\d+)(?![\w-])/g;
 
 export function knownRepos(text) {
   const out = new Set([HOME_REPO, `${DEFAULT_OWNER}/.github`]);

@@ -1,6 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  readdirSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -504,6 +512,45 @@ describe("refs", () => {
     ).toMatchObject({ errors: [], refs: [] });
   });
 
+  it("takes a heading slug on a file as a link, and refuses an issue ref that only looks like one (#1984)", () => {
+    const X = "2026-10-12-0900-x.md";
+    expect(pd(X, file({ refs: "[plan.md#1-scope, docs/plan.md#2-the-model]" }))).toMatchObject({
+      errors: [],
+      refs: [],
+      links: ["plan.md#1-scope", "docs/plan.md#2-the-model"],
+    });
+    for (const r of ["o/r#12a", "o/r#12)", "o/r#12.", "o/r#12-abc"])
+      expect(pd(X, file({ refs: `[${r}]` })).errors).toEqual([`ref is not owner/repo#N: ${r}`]);
+  });
+
+  it("reads a path that holds issues or pull as a path, and a number that ends a segment as a ref (#1985)", () => {
+    const X = "2026-10-12-0900-x.md";
+    expect(
+      pd(
+        X,
+        file({
+          refs: "[briefs/reports/issues/2026-11-01-x.md, notes/game/pull/3-review.md, github.com/o/r/pull/12-review.md]",
+        }),
+      ),
+    ).toMatchObject({
+      errors: [],
+      refs: [],
+      links: [
+        "briefs/reports/issues/2026-11-01-x.md",
+        "notes/game/pull/3-review.md",
+        "github.com/o/r/pull/12-review.md",
+      ],
+    });
+    for (const r of [
+      "o/r/pull/12/",
+      "o/r/pull/12",
+      "o/r/issues/12?x",
+      "o/r/issues/3#issuecomment-1",
+      "https://github.com/o/r/issues/3#issuecomment-1",
+    ])
+      expect(pd(X, file({ refs: `[${r}]` })).errors).toEqual([`ref is not owner/repo#N: ${r}`]);
+  });
+
   it("never looks up a path or link ref on GitHub", async () => {
     const calls: string[] = [];
     const run: Runner = async (_c, args) => {
@@ -861,6 +908,18 @@ describe("directory and time edges", () => {
     expect(r.out).toContain("ERROR images: ");
   });
 
+  it("still reports a symlink named images, since a link is not a folder (#2116)", () => {
+    const d = dirWith({ "2026-10-13-1200-good.md": file({}) });
+    const target = mkdtempSync(join(tmpdir(), "decisions-images-target-"));
+    symlinkSync(target, join(d, "images"));
+    const r = cli(["check", d, "--offline"]);
+    expect(r.code).toBe(1);
+    expect(r.out.split("\n")[0]).toBe(
+      "DECISIONS_SUMMARY parsed=1 errors=1 open=1 parked=0 unchecked=0",
+    );
+    expect(r.out).toContain("ERROR images: not a regular file");
+  });
+
   it("names a missing directory in one line", () => {
     const missing = join(tmpdir(), "decisions-does-not-exist-0f3a");
     const r = cli(["check", missing, "--offline"]);
@@ -929,6 +988,17 @@ describe("directory and time edges", () => {
 });
 
 describe("round 3 edges", () => {
+  it("reads a github.com pull path that runs on into a name as no ref (#1985)", () => {
+    expect(extractRefs("kept in https://github.com/o/r/pull/12-review.md")).toEqual({
+      refs: [],
+      dropped: [],
+    });
+    expect(extractRefs("see https://github.com/o/r/pull/12.")).toEqual({
+      refs: ["o/r#12"],
+      dropped: [],
+    });
+  });
+
   it("takes refs from github.com URLs, and knows their repos", () => {
     const t =
       "See [caltex-landing#76](https://github.com/reddoorla/caltex-landing/pull/76) and caltex-landing#75.";
