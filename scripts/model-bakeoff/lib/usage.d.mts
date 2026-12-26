@@ -139,6 +139,7 @@ export interface WeeklyReport {
     total: number;
     byModel: { model: string; cost_usd: number; share: number }[];
     opusShare: number;
+    personal: { cost_usd: number; share: number; sessions: number };
   };
   top: { session_id: string; title: string; hours: number | null; cost_usd: number }[];
   agents: {
