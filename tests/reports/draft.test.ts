@@ -497,6 +497,28 @@ describe("draftReportForSite", () => {
       expect(fields["GA users (prev period)"]).toBeUndefined();
     });
 
+    it("masks an address Google's error quotes: these lines reach public Actions logs (#2096)", async () => {
+      process.env.GA_SUBJECT = "reports@reddoorla.com";
+      const quoting = new Error("7 PERMISSION_DENIED: reports@reddoorla.com cannot read this");
+      vi.mocked(fetchReportVisits).mockRejectedValue(quoting);
+      vi.mocked(fetchSearchPresence).mockRejectedValue(quoting);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await draftReportForSite(
+          siteFixture({ ga4PropertyId: "471880366", searchQuery: "acme" }),
+          "Maintenance",
+          NO_HEADER,
+        );
+        const lines = warn.mock.calls.map((c) => String(c[0]));
+        for (const prefix of ["⚠ GA skipped", "⚠ Search presence skipped"]) {
+          const line = lines.find((l) => l.startsWith(prefix));
+          expect(line).toContain("7 PERMISSION_DENIED: <account> cannot read this");
+        }
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it("skips GA (never calls the API) when the site has no property ID", async () => {
       process.env.GA_SUBJECT = "tucker@reddoorla.com";
 

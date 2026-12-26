@@ -6,4 +6,6 @@ Landed in the PR that closes #2096.
 
 The error text beside it was a second way out. Google's messages, and our own "no property is visible to <address>", can quote the account, so the text goes through the same mask the traffic block already used. That mask is now one shared function.
 
+Review found the third: when every account fails, the original error comes back to the draft, whose two "skipped" lines printed it as it came. They mask it now too.
+
 Not covered: logs already written still hold the addresses. Deleting a run's logs is the operator's call.
