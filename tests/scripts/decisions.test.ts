@@ -988,6 +988,54 @@ describe("directory and time edges", () => {
 });
 
 describe("round 3 edges", () => {
+  it("takes a slug after a document extension as a link, and refuses an issue ref with any other name before # (#1984)", () => {
+    const X = "2026-10-12-0900-x.md";
+    for (const r of [
+      "reddoorla/.github#12-abc",
+      "o/next.js#12-abc",
+      "reddoorla/reddoorla.com#12-abc",
+      "r#12-abc",
+      "#12-abc",
+    ])
+      expect(pd(X, file({ refs: `[${r}]` })).errors).toEqual([`ref is not owner/repo#N: ${r}`]);
+    expect(
+      pd(
+        X,
+        file({
+          refs: "[plan.md#1--scope, docs/x.md#2026-12-26--title, README.MD#1-scope, notes.markdown#3-x]",
+        }),
+      ),
+    ).toMatchObject({
+      errors: [],
+      links: [
+        "plan.md#1--scope",
+        "docs/x.md#2026-12-26--title",
+        "README.MD#1-scope",
+        "notes.markdown#3-x",
+      ],
+    });
+  });
+
+  it("ends a bare or GitHub-URL number at any char but - or .word, so a path passes and a ref fails (#1985)", () => {
+    const X = "2026-10-12-0900-x.md";
+    for (const r of [
+      "o/r/pull/12)",
+      "o/r/pull/12.",
+      "o/r/pull/12a",
+      "https://github.com/o/r/pull/12/files",
+      "https://github.com/o/r/pull/12a",
+    ])
+      expect(pd(X, file({ refs: `[${r}]` })).errors).toEqual([`ref is not owner/repo#N: ${r}`]);
+    expect(
+      pd(
+        X,
+        file({
+          refs: "[briefs/reports/issues/12.md, o/r/issues/12.md, notes/game/pull/3-review.md, o/r/issues/2026-11-01-x.md]",
+        }),
+      ),
+    ).toMatchObject({ errors: [], refs: [] });
+  });
+
   it("reads a github.com pull path that runs on into a name as no ref (#1985)", () => {
     expect(extractRefs("kept in https://github.com/o/r/pull/12-review.md")).toEqual({
       refs: [],
