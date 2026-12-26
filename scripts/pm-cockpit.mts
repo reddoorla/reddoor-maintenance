@@ -168,6 +168,8 @@ export type DatedReason = {
   /** #1798: the prior digest snapshot already held this key, so the digest saw it on
    *  its day. A reason on the --since day is NEW only when this is not set. */
   recorded?: boolean;
+  /** #1799: a cockpit-only kind the digest never collects, so it is undated by design. */
+  cockpitOnly?: boolean;
 };
 
 export type PmEntry = {
@@ -235,7 +237,7 @@ function askedFrom(it: AttentionItem, prior: DigestSnapshot, today: string): Dat
   }
   // P1-78c: a cockpit-only Watch item never reaches the digest's snapshot, so it has
   // no first-flagged day; it prints undated, like every other Watch reason, never NEW.
-  if (isCockpitOnly(it)) return { text: it.title, day: null, how: null };
+  if (isCockpitOnly(it)) return { text: it.title, day: null, how: null, cockpitOnly: true };
   const was = prior[it.key];
   if (was === undefined)
     return { text: it.title, day: today, how: "first flagged", recorded: false };
@@ -412,6 +414,9 @@ function reasonText(r: DatedReason): string {
   return r.day === null ? `${r.text} (undated)` : `${r.text} (${r.how} ${r.day})`;
 }
 
+const WATCH_UNDATED_NOTE =
+  "(undated): the digest never collects this kind, so it has no first-flagged day. Other first-flagged days are UTC dates.";
+
 export function formatPmCockpit(pm: PmCockpit): string {
   const all = [...pm.needsYou, ...pm.watch];
   const count = (g: NeedsYouItem["group"]): number => all.filter((e) => e.group === g).length;
@@ -434,6 +439,9 @@ export function formatPmCockpit(pm: PmCockpit): string {
     out.push(
       `- ${e.isNew ? "NEW " : ""}${e.siteName} · ${e.url} · ${e.reasons.map(reasonText).join("; ")}`,
     );
+  // #1799: a cockpit-only kind has no first-flagged day, and nothing else says why.
+  if (pm.watch.some((e) => e.reasons.some((r) => r.cockpitOnly === true && r.day === null)))
+    out.push(WATCH_UNDATED_NOTE);
   out.push("", `## Setup (${pm.setup.length})`);
   if (pm.setup.length === 0) out.push("(none)");
   for (const e of pm.setup) out.push(`- ${e.siteName} · ${e.url} · ${e.gaps.join("; ")}`);

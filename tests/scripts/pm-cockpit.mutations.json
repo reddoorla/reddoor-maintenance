@@ -76,5 +76,31 @@
     ],
     "test": "tests/scripts/pm-cockpit.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "7-footnote-never-printed",
+    "why": "#1799: the footnote condition is never true, so the undated row goes unexplained again",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "r.cockpitOnly === true && r.day === null",
+        "replace": "false"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "8-cockpit-only-not-flagged",
+    "why": "#1799: a cockpit-only reason is not flagged, so no footnote names it",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "how: null, cockpitOnly: true }",
+        "replace": "how: null }"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
   }
 ]

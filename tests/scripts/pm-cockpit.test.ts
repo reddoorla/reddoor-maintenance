@@ -692,6 +692,47 @@ describe("pm-cockpit --since", () => {
     expect(out).toContain("Watch Co · /s/watch-co · Performance 80 (undated)");
   });
 
+  it("footnotes an undated cockpit-only Watch row, and says the other days are UTC (#1799)", () => {
+    const dw = site({ id: "recDW", name: "Deps Watch Co", url: "https://dw.example.com" });
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          websites: [HEALTHY, dw],
+          deps: {
+            night: "2026-10-06",
+            sites: {
+              recDW: {
+                name: "Deps Watch Co",
+                packages: ["svelte@4"],
+                at: NOW.toISOString(),
+                firstSeen: { "svelte@4": "2026-10-05" },
+              },
+            },
+          },
+        }),
+        NOW,
+        "2026-10-05T00:00:00Z",
+      ),
+    );
+    expect(out).toContain("Deps Watch Co · /s/deps-watch-co · ");
+    expect(out).toContain("(undated)");
+    expect(out).toContain(
+      "(undated): the digest never collects this kind, so it has no first-flagged day. Other first-flagged days are UTC dates.",
+    );
+  });
+  it("prints no Watch footnote when every undated Watch row is an ordinary reason (#1799)", () => {
+    const watch = site({
+      id: "recW2",
+      name: "Watch Two",
+      url: "https://watch2.example.com",
+      pScore: 80,
+    });
+    const out = formatPmCockpit(
+      buildPmCockpit(inputs({ websites: [HEALTHY, watch] }), NOW, "2026-10-05T00:00:00Z"),
+    );
+    expect(out).toContain("Watch Two · /s/watch-two · Performance 80 (undated)");
+    expect(out).not.toContain("(undated): the digest never collects");
+  });
   it("lists a Setup-only site under Setup, never counted as watch (#672 step 2)", () => {
     const gaps = site({
       id: "recGAP",
