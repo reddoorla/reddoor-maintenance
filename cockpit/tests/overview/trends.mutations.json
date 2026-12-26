@@ -96,8 +96,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "      if (levels && c.ladderVersion !== ladder) return point({ value: null, note: EARLIER }, true);\n",
-        "replace": ""
+        "find": "if (levels && c.ladderVersion !== ladder)",
+        "replace": "if (levels && false)"
       }
     ],
     "test": "cockpit/tests/overview/trends.ssr.test.ts",
@@ -200,8 +200,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "      if (run.length === 1) dots.push({ series: si, broken: s.broken, x: run[0]!.x, y: run[0]!.y });",
-        "replace": "      if (run.length === 1) run = [];"
+        "find": "        dots.push({ series: si, broken: s.broken, ...only });",
+        "replace": ""
       }
     ],
     "test": "cockpit/tests/overview/trends.ssr.test.ts",
@@ -239,8 +239,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "{#each g.lines as l, li (li)}\n              <path\n                class=\"ov-line-mark",
-        "replace": "{#each g.lines.filter((l) => l.series === 0) as l, li (li)}\n              <path\n                class=\"ov-line-mark"
+        "find": "{#each g.marks as m, mi (mi)}",
+        "replace": "{#each g.marks.filter((m) => m.series === 0) as m, mi (mi)}"
       }
     ],
     "test": "cockpit/tests/overview/page.ssr.test.ts",

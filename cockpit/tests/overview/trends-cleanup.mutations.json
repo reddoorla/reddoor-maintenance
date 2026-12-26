@@ -141,5 +141,200 @@
     ],
     "test": "cockpit/tests/overview/trends.ssr.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "1867-blank-sentence-only-when-unversioned",
+    "why": "#1867 (1): the blank-night sentence is said only for rules-not-recorded nights, so a chart blanked by unread counts says nothing",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const blank = s.some((x) => x.points.some((p) => p.value === null && !p.earlier));",
+        "replace": "const blank = s.some((x) => x.points.some((p) => p.note === NO_VERSION));"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1867-status-without-totals-suffix",
+    "why": "#1867 (2): the status's gap count omits the night after each gap on the charts of totals",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": " (and the night after each on the charts of totals)",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1867-dot-on-every-run",
+    "why": "#1867 (3): every run of a line gets an end dot, so a run that stops before a gap reads as the latest",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const newest = end.x === xAt(n - 1) ? [{ x: end.x, y: end.y }] : [];",
+        "replace": "const newest = [{ x: end.x, y: end.y }];"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1867-zero-line-on-the-axis",
+    "why": "#1867 (4): a line at 0 is drawn on the axis, not MIN_LINE above it",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "y: p.value === 0 ? zero - MIN_LINE : yAt(p.value)",
+        "replace": "y: yAt(p.value)"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1867-rollback-said-as-earlier",
+    "why": "#1867 (5): a night above the newest ladder version reads 'earlier rules', as before the fix",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "              c.ladderVersion > ladder\n                ? OTHER",
+        "replace": "              false\n                ? OTHER"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1867-note-never-says-other",
+    "why": "#1867 (5): the chart note keeps 'earlier rules' even when a night reads 'other rules'",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "${other ? \"earlier or other\" : \"earlier\"}",
+        "replace": "earlier"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1869-raw-coverage-reason-reaches-the-page",
+    "why": "#1869 (1): a stored coverage reason is shown as it is stored, not in plain words",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "if (hit !== undefined) return hit[1];",
+        "replace": "return hit?.[1] ?? (col[\"reason\"] as string);"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1869-no-middle-tick",
+    "why": "#1869 (2): the middle night is not labelled",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const mid = n >= 9 ? Math.floor((n - 1) / 2) : -1;",
+        "replace": "const mid = -1;"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1866-finite-accepts-negatives",
+    "why": "#1866 (1): a negative stored count is read as a count, below the axis",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "typeof v === \"number\" && Number.isFinite(v) && v >= 0 ? v : null;",
+        "replace": "typeof v === \"number\" && Number.isFinite(v) ? v : null;"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1866-broken-drawn-first",
+    "why": "#1866 (2): Broken's line and dots are drawn before Attention's, so Attention's dot can sit over Broken's line",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "[...chart.series.entries()].reverse().forEach(([si, s]) => {",
+        "replace": "[...chart.series.entries()].forEach(([si, s]) => {"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2142-slot-width-unrounded",
+    "why": "#2142: a slot's width reaches the SVG with float noise",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "width: r1(leftOf(i + 1) - leftOf(i)),",
+        "replace": "width: leftOf(i + 1) - leftOf(i),"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2142-earlier-width-unrounded",
+    "why": "#2142: the earlier band's width reaches the SVG with float noise",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "earlier.push({ x: leftOf(i), width: r1(leftOf(j + 1) - leftOf(i)) });",
+        "replace": "earlier.push({ x: leftOf(i), width: leftOf(j + 1) - leftOf(i) });"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2143-one-day-each-of",
+    "why": "#2143: a chart with one column drawn says 'on each of the 1 day drawn'",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const flat = drawn.length === 1 ? `${lo} on the ${over}` : `${lo} on each of the ${over}`;",
+        "replace": "const flat = `${lo} on each of the ${over}`;"
+      }
+    ],
+    "test": "cockpit/tests/overview/trends.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2144-hatch-stroke-1px-in-css",
+    "why": "#2144: the hatch stroke is back to 1px in the stylesheet",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "/* 2 units, not 1: a 1px antialiased line is under 3:1 against the page at 1x (#2144). */\n  stroke-width: 2px;",
+        "replace": "/* 2 units, not 1: a 1px antialiased line is under 3:1 against the page at 1x (#2144). */\n  stroke-width: 1px;"
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2209-preview-kept-on-length-change",
+    "why": "#2209: a chart that gains a column keeps its resting preview on a night under no pointer",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "if (prev === null || prev[ci] !== n) hoverSel[ci] = null;",
+        "replace": "if (prev === null) hoverSel[ci] = null;"
+      }
+    ],
+    "test": "cockpit/tests/overview/page-identity.dom.test.ts",
+    "expect": "red"
   }
 ]

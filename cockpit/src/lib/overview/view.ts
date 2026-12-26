@@ -1549,6 +1549,20 @@ const UNREAD_NIGHT = "could not be read that night";
 const NO_BASE = "no count the night before, so nothing to subtract";
 const UNREAD_BASE = "the night before could not be read, so nothing to subtract";
 const EARLIER = "sorted into levels by earlier rules";
+/** A night on a ladder version above the newest night's (a rollback), not an earlier one (#1867). */
+const OTHER = "sorted into levels by other rules";
+/** A stored reason of a check that did not finish, in plain words (#1869): the reasons
+ *  explainCoverage (src/fleet-daily/core.ts) writes, matched whole; any other text is not said. */
+const COVERAGE_WORDS: Array<[RegExp, string]> = [
+  [
+    /^run \S+ was still running when this row was written$/,
+    "still running when the night was written",
+  ],
+  [
+    /^skipped by the guard: run \S+ ran it before this night's run began$/,
+    "skipped by the guard, as it ran before this night's run began",
+  ],
+];
 const NO_VERSION = "the nightly did not record which ladder rules it used";
 
 const shiftNight = (night: string, days: number): string =>
@@ -1639,6 +1653,16 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
     .ladderVersion;
 
   const unread: TrendPoint = point({ value: null, note: UNREAD_NIGHT });
+  /** The first null coverage column whose stored reason is one of the plain words (#1869). */
+  const coverageWhy = (c: Counts): string | null => {
+    for (const m of Object.values(keyed(c.coverage.value) ?? {})) {
+      const col = keyed(m);
+      if (col === null || col["value"] !== null || typeof col["reason"] !== "string") continue;
+      const hit = COVERAGE_WORDS.find(([re]) => re.test(col["reason"] as string));
+      if (hit !== undefined) return hit[1];
+    }
+    return null;
+  };
   const noCount: TrendPoint = point({ value: null, note: NO_COUNT });
   /** A count read off one night's own row; `levels` reads only the current ladder. */
   const own = (read: (c: Counts) => unknown, levels = false) =>
@@ -1647,7 +1671,19 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
       if (c === undefined) return noCount;
       if (levels && typeof c.ladderVersion !== "number")
         return point({ value: null, note: NO_VERSION });
-      if (levels && c.ladderVersion !== ladder) return point({ value: null, note: EARLIER }, true);
+      if (levels && c.ladderVersion !== ladder)
+        return point(
+          {
+            value: null,
+            note:
+              ladder !== undefined &&
+              typeof c.ladderVersion === "number" &&
+              c.ladderVersion > ladder
+                ? OTHER
+                : EARLIER,
+          },
+          true,
+        );
       const v = finite(read(c));
       return v === null ? unread : point({ value: v });
     });
@@ -1674,6 +1710,15 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
 
   const tier = (t: Tier) => (c: Counts) => keyOf(keyed(c.sites.value)?.["tiers"], t);
   const checks = checksRun;
+  /** The checks column: its sum, or the night's blank with a plain reason when one is stored (#1869). */
+  const checksOwn = days.map((d) => {
+    const c = byNight.get(d);
+    if (c === undefined) return noCount;
+    const v = checks(c);
+    if (v !== null) return point({ value: v });
+    const why = coverageWhy(c);
+    return why === null ? unread : point({ value: null, note: `a check had no count: ${why}` });
+  });
   const sentOn = (c: Counts) => keyed(c.leads.value)?.["notified"];
   /** The sent-on total on both nights when both hold `notifiedEver` (#1865), else `notified` on
    *  both: the two are never mixed in one difference. */
@@ -1710,11 +1755,16 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
       const lo = Math.min(...drawn);
       const hi = Math.max(...drawn);
       const over = count(drawn.length, `${one} drawn`, `${many} drawn`);
-      return `${x.name}: ${lo === hi ? `${lo} on each of the ${over}` : `from ${lo} to ${hi} over the ${over}`}, ${x.points[at]!.value} on ${labels[at]}`;
+      // One day drawn reads "on the 1 day drawn", not "on each of the 1 day drawn" (#2143).
+      const flat = drawn.length === 1 ? `${lo} on the ${over}` : `${lo} on each of the ${over}`;
+      return `${x.name}: ${lo === hi ? flat : `from ${lo} to ${hi} over the ${over}`}, ${x.points[at]!.value} on ${labels[at]}`;
     });
     const gaps = days.filter((_, i) => s.every((x) => x.points[i]!.value === null)).length;
     const earlier = s.some((x) => x.points.some((p) => p.earlier));
+    const other = s.some((x) => x.points.some((p) => p.note === OTHER));
     const unversioned = s.some((x) => x.points.some((p) => p.note === NO_VERSION));
+    // Any blank night that is not shaded, whatever its reason, is said under the chart (#1867).
+    const blank = s.some((x) => x.points.some((p) => p.value === null && !p.earlier));
     const high = roundUp(Math.max(1, ...vals));
     return {
       title,
@@ -1730,12 +1780,14 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
         note,
         ...(earlier
           ? [
-              "On the shaded nights, sites were sorted into levels by earlier rules, so those nights are left out rather than compared.",
+              `On the shaded nights, sites were sorted into levels by ${other ? "earlier or other" : "earlier"} rules, so those nights are left out rather than compared.`,
             ]
           : []),
-        ...(unversioned
+        ...(blank
           ? [
-              "A blank night has no count, could not be read, or did not record its rules; the table says which.",
+              unversioned
+                ? `A blank ${one} has no count or could not be read, or did not record its rules; the table says why.`
+                : `A blank ${one} has no count or could not be read; the table says why.`,
             ]
           : []),
       ].join(" "),
@@ -1832,7 +1884,7 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
   const lag = nightsBetween(newest, end);
   const missing = days.filter((d) => !byNight.has(d)).length;
   return {
-    status: `The ${span} nights from ${nightLabel(days[0]!)} to ${nightLabel(end)}${missing > 0 ? `, ${missing} with no count` : ""}${lag > 0 ? `; none counted since the night of ${nightLabel(newest)}` : ""}`,
+    status: `The ${span} nights from ${nightLabel(days[0]!)} to ${nightLabel(end)}${missing > 0 ? `, ${missing} with no count (and the night after each on the charts of totals)` : ""}${lag > 0 ? `; none counted since the night of ${nightLabel(newest)}` : ""}`,
     charts: [
       // Each chart's note is the one place its marks are defined (review round 3: a
       // definition kept both here and in How we count drifted apart twice).
@@ -1846,7 +1898,7 @@ export function trendsFromDaily(nights: OverviewNight[] | null, now: Date): Tren
       ),
       make(
         "Checks run on sites, each night",
-        [series("Checks run", own(checks), true)],
+        [series("Checks run", checksOwn, true)],
         "Each column adds up, for each kind of check, the sites it checked that night: five checks on seven sites count 35.",
       ),
       make(
@@ -1898,6 +1950,16 @@ export type TrendGeometry = {
   }>;
   /** A night alone between gaps, and each line's newest point: a dot. */
   dots: Array<{ series: number; broken: boolean; x: number; y: number }>;
+  /** Each run in the order it is drawn (the last series first, so Broken is on top): its path, if
+   *  it is a line, and its dots, together (#1866). */
+  marks: Array<{
+    series: number;
+    broken: boolean;
+    d: string | null;
+    dots: Array<{ x: number; y: number }>;
+  }>;
+  /** The middle night's label and the x it is centred on, or null with fewer than nine (#1869). */
+  midNight: { x: number; label: string } | null;
   /** A column per night with a value; a 0 is a low column, so it never reads as a gap. */
   bars: Array<{ series: number; x: number; height: number; d: string; partial: boolean }>;
   /** Shaded bands over the nights of an earlier ladder version: the break. */
@@ -1916,6 +1978,9 @@ const r1 = (n: number): number => Math.round(n * 10) / 10;
 /** The least height a column is drawn at, so a night of 0 shows as a low mark and
  *  only a night with no value is empty (review round 1). */
 export const MIN_COLUMN = 2;
+/** How far above the axis a line's 0 is drawn, so it reads apart from the axis (#1867). The value
+ *  stays 0; only the geometry moves. */
+export const MIN_LINE = 2;
 
 /** A column from the zero line up to `top`: rounded at the data end, square at the base. */
 function column(left: number, w: number, zero: number, top: number): string {
@@ -1938,6 +2003,7 @@ export function trendGeometry(chart: TrendChart, width = 320, height = 132): Tre
   const zero = yAt(0);
   const lines: TrendGeometry["lines"] = [];
   const dots: TrendGeometry["dots"] = [];
+  const marks: TrendGeometry["marks"] = [];
   const bars: TrendGeometry["bars"] = [];
   const barW = r1(Math.max(1, Math.min(24, slot - 2)));
   // The last series first, so the first (Broken, on the level chart) is drawn on top
@@ -1959,18 +2025,27 @@ export function trendGeometry(chart: TrendChart, width = 320, height = 132): Tre
     }
     let run: Array<{ x: number; y: number; value: number }> = [];
     const close = () => {
-      if (run.length === 1) dots.push({ series: si, broken: s.broken, x: run[0]!.x, y: run[0]!.y });
-      else if (run.length > 1) {
+      if (run.length === 1) {
+        const only = { x: run[0]!.x, y: run[0]!.y };
+        dots.push({ series: si, broken: s.broken, ...only });
+        marks.push({ series: si, broken: s.broken, d: null, dots: [only] });
+      } else if (run.length > 1) {
         const d = run.map((p, k) => `${k === 0 ? "M" : "L"}${p.x},${p.y}`).join("");
         lines.push({ series: si, broken: s.broken, d, points: run });
+        // A run gets an end dot only when it holds the axis's newest night (#1867): a run that
+        // stops before a gap is not "the latest".
         const end = run.at(-1)!;
-        dots.push({ series: si, broken: s.broken, x: end.x, y: end.y });
+        const newest = end.x === xAt(n - 1) ? [{ x: end.x, y: end.y }] : [];
+        for (const dot of newest) dots.push({ series: si, broken: s.broken, ...dot });
+        marks.push({ series: si, broken: s.broken, d, dots: newest });
       }
       run = [];
     };
     s.points.forEach((p, i) => {
       if (p.value === null) close();
-      else run.push({ x: xAt(i), y: yAt(p.value), value: p.value });
+      // A line at 0 is drawn MIN_LINE above the axis, so it is not lost in it (#1867).
+      else
+        run.push({ x: xAt(i), y: p.value === 0 ? zero - MIN_LINE : yAt(p.value), value: p.value });
     });
     close();
   });
@@ -1980,7 +2055,7 @@ export function trendGeometry(chart: TrendChart, width = 320, height = 132): Tre
     if (!first[i]!.earlier) continue;
     let j = i;
     while (j + 1 < n && first[j + 1]!.earlier) j++;
-    earlier.push({ x: leftOf(i), width: leftOf(j + 1) - leftOf(i) });
+    earlier.push({ x: leftOf(i), width: r1(leftOf(j + 1) - leftOf(i)) });
     i = j;
   }
   const lag: TrendGeometry["lag"] = [];
@@ -2000,7 +2075,7 @@ export function trendGeometry(chart: TrendChart, width = 320, height = 132): Tre
     q.value === null ? q.note! : q.note ? `${q.value}, ${q.note}` : String(q.value);
   const slots = first.map((p, i) => ({
     left: leftOf(i),
-    width: leftOf(i + 1) - leftOf(i),
+    width: r1(leftOf(i + 1) - leftOf(i)),
     x: xAt(i),
     // One reason said once when no series has a value that night.
     title: `${chart.nights[i]}: ${
@@ -2009,6 +2084,8 @@ export function trendGeometry(chart: TrendChart, width = 320, height = 132): Tre
         : chart.series.map((s) => `${s.name}: ${say(s.points[i]!)}`).join("; ")
     }`,
   }));
+  // The middle night is labelled as well as the two ends, so a phone can place a column (#1869).
+  const mid = n >= 9 ? Math.floor((n - 1) / 2) : -1;
   return {
     width,
     height,
@@ -2020,6 +2097,8 @@ export function trendGeometry(chart: TrendChart, width = 320, height = 132): Tre
     plotRight,
     lines,
     dots,
+    marks,
+    midNight: mid < 0 ? null : { x: xAt(mid), label: chart.nights[mid]! },
     bars,
     earlier,
     lag,

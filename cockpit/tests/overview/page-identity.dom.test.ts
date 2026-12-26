@@ -159,6 +159,47 @@ describe("the overview across a data refresh (P1-87 minors)", () => {
     ).toBe(slider().getAttribute("aria-valuemax"));
   });
 
+  // #2209: a preview is a place, so it ends when a chart's nights change length (a column is added,
+  // and every hit rect moves under a resting pointer) or the charts go back to collecting.
+  const TREND_IDLE = "Point at a night, or focus the chart and use the arrow keys, to read it.";
+  const viewWith = (count: number, now: Date) =>
+    overviewFromSnapshot(
+      snapshot({
+        nights: Array.from({ length: count }, (_, i) =>
+          night(new Date(now.getTime() - (i + 1) * DAY).toISOString().slice(0, 10)),
+        ),
+      }),
+      now,
+    );
+  const hoverOn = (k: number) => {
+    const enter = new Event("pointerenter");
+    Object.defineProperty(enter, "pointerType", { value: "mouse" });
+    target.querySelectorAll<SVGRectElement>("figure.ov-trend rect.ov-hit")[k]!.dispatchEvent(enter);
+    flushSync();
+  };
+  const readoutText = () =>
+    target.querySelector("figure.ov-trend p.ov-trend-readout")!.textContent!.trim();
+
+  it("a preview ends when a chart gains a column (#2209)", async () => {
+    vi.useFakeTimers({ now: NOW.getTime() });
+    await mountWith(viewWith(20, NOW));
+    hoverOn(5);
+    expect(readoutText()).not.toBe(TREND_IDLE);
+    show(viewWith(21, NOW));
+    expect(readoutText(), "the resting pointer names no night now").toBe(TREND_IDLE);
+  });
+
+  it("a preview ends when the charts go back to collecting and return (#2209)", async () => {
+    vi.useFakeTimers({ now: NOW.getTime() });
+    await mountWith(viewWith(20, NOW));
+    hoverOn(5);
+    expect(readoutText()).not.toBe(TREND_IDLE);
+    show(viewWith(10, NOW));
+    expect(target.querySelector("figure.ov-trend")).toBeNull();
+    show(viewWith(20, NOW));
+    expect(readoutText(), "the same length back, but the preview began before").toBe(TREND_IDLE);
+  });
+
   // Review round 1 (correctness and accessibility lenses): a hover is where the pointer rests, so
   // after the window moves on the preview is the night now under the pointer, not the old date.
   it("after a refresh moves the window on, a resting mouse previews the night under it (#2174, review round 1)", async () => {

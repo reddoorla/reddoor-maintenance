@@ -918,6 +918,8 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
         tickLabel(c.low),
         c.nights[0],
         c.nights.at(-1),
+        // #1869: the middle night is labelled too, after the two ends.
+        g.midNight?.label,
       ]);
       // Review round 2 (T2): a chart of two series names each in its key, with the
       // mark it is drawn with.
@@ -2183,6 +2185,18 @@ describe("P1-87 PR 7b: the traffic charts on the page", () => {
   const DOC7 = parse(pageHtml(VIEW));
   const section = DOC7.querySelector('section[aria-labelledby="ov-trends"]')!;
   const figs = section.querySelectorAll("figure.ov-trend");
+
+  // #2144: the hatch stroke is 2 units wide in the pattern and in the CSS, so it reads at 1x.
+  it("the lag hatch's stroke is 2 units, in the pattern and in the stylesheet (#2144)", () => {
+    const hatch = DOC7.querySelector("pattern#ov-lag-hatch")!;
+    expect(hatch.getAttribute("width")).toBe("6");
+    expect(hatch.querySelector("line")!.getAttribute("stroke-width")).toBe("2");
+    const css = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    );
+    expect(css).toMatch(/\.ov-lag-hatch line \{[^}]*stroke-width: 2px;/);
+  });
 
   it("draws seven figures, and the search charts alone carry a lag band", () => {
     expect(figs).toHaveLength(7);
