@@ -8,7 +8,15 @@
  * guard retires itself: the test passes whatever is imported.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +32,19 @@ function readsWrongServerDir(shim: string): boolean {
 
 /** True when a source file imports anything from `$app/server`. */
 function importsAppServer(source: string): boolean {
-  return /from\s+["']\$app\/server["']/.test(source);
+  return /(?:from\s+|import\s*\(\s*)["']\$app\/server["']/.test(source);
+}
+
+/** The adapter's read() shim. A missing file names what the adapter ships now. */
+function readShim(adapterDir: string): string {
+  const shimPath = join(adapterDir, "files/serverless.js");
+  if (existsSync(shimPath)) return readFileSync(shimPath, "utf8");
+  const filesDir = join(adapterDir, "files");
+  const holds = existsSync(filesDir) ? readdirSync(filesDir).join(", ") : "no files/ directory";
+  throw new Error(
+    `files/serverless.js is gone from @sveltejs/adapter-netlify: files/ now holds ${holds}. ` +
+      "The read() shim has moved; point this tripwire at the file that now holds it.",
+  );
 }
 
 function sourceFiles(dir: string): string[] {
@@ -34,7 +54,13 @@ function sourceFiles(dir: string): string[] {
 }
 
 const adapterDir = dirname(require.resolve("@sveltejs/adapter-netlify/package.json"));
-const shim = readFileSync(join(adapterDir, "files/serverless.js"), "utf8");
+let shim = "";
+let shimError: string | undefined;
+try {
+  shim = readShim(adapterDir);
+} catch (e) {
+  shimError = (e as Error).message;
+}
 const WHY =
   "adapter-netlify's serverless shim reads server assets from .netlify/server/, not .netlify/v1/server, " +
   "so $app/server read() would miss its files on Netlify. Keep cockpit/src free of $app/server " +
@@ -42,6 +68,7 @@ const WHY =
 
 describe("$app/server tripwire (#1745)", () => {
   it("no cockpit source imports $app/server while the installed adapter reads the wrong directory", () => {
+    if (shimError !== undefined) throw new Error(shimError);
     if (!readsWrongServerDir(shim)) return;
     const offenders = sourceFiles(cockpitSrc)
       .filter((f) => importsAppServer(readFileSync(f, "utf8")))
@@ -53,6 +80,19 @@ describe("$app/server tripwire (#1745)", () => {
     expect(importsAppServer(`import { read } from "$app/server";\n`)).toBe(true);
     expect(importsAppServer(`import { read } from '$app/server'\n`)).toBe(true);
     expect(importsAppServer(`import { page } from "$app/state";\n`)).toBe(false);
+  });
+
+  it("the control fixture with a dynamic import is caught too", () => {
+    expect(importsAppServer(`const { read } = await import("$app/server");\n`)).toBe(true);
+    expect(importsAppServer(`const m = await import("$app/state");\n`)).toBe(false);
+  });
+
+  it("a missing shim fails naming what the adapter ships now, not a bare ENOENT", () => {
+    const fixture = mkdtempSync(join(tmpdir(), "adapter-fixture-"));
+    mkdirSync(join(fixture, "files"));
+    writeFileSync(join(fixture, "files/edge.js"), "export {};\n");
+    expect(() => readShim(fixture)).toThrow(/files\/ now holds edge\.js/);
+    expect(() => readShim(fixture)).not.toThrow(/ENOENT/);
   });
 
   it("the shim check tells the old directory from a fixed one, so the guard can retire", () => {
