@@ -1135,15 +1135,19 @@ export function normalizeCandidates(
   const seen = new Set<string>();
   const pages: string[] = [];
   const placed = new Set<string>();
-  const asked = entry === null ? null : fetchableOnSite(entry, origin, robotsTxt);
+  // `/` that redirected to `/?lang=en` is that page's own address (#2271). Only
+  // on the same path: a redirect from `/contact` to another host's `/`, or from
+  // `/` to `/en/`, leaves an address the site may still serve or link to.
+  const entryUrl = entry === null ? null : fetchableOnSite(entry, origin, robotsTxt);
+  const asked =
+    entryUrl !== null && sitePathKey(entryUrl) === sitePathKey(new URL(urls[0] as string))
+      ? entryUrl
+      : null;
   if (home !== null) {
     seen.add(identityKey(home));
     pages.push(home.toString());
     if (!hasContentQuery(home)) placed.add(sitePathKey(home));
-    // `/` that redirected to `/?lang=en` is the page already seated (#2271). Only
-    // an address with no key to strip: `/?ref=flyer` that went to `/flyer` says
-    // nothing about `/`.
-    if (asked !== null && !hasNonContentQuery(asked)) seen.add(identityKey(asked));
+    if (asked !== null) seen.add(identityKey(asked));
   }
   // Of the addresses that are one page, the clean one is the one fetched when
   // the sitemap or a link lists it; otherwise the first one, with its tracking

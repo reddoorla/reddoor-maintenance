@@ -2526,6 +2526,7 @@ describe("package 23 — W4 minors and the home page's address", () => {
 
   it.each([
     ["thank-you-contact", true],
+    ["thank-you-contact-us", true],
     ["thank-you-consultation", true],
     ["thank-you-for-2024-registration", true],
     ["thank-you-notes-for-teachers", false],

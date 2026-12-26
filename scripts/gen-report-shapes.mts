@@ -212,8 +212,8 @@ const deps: PipelineDeps = {
         // 2. unverified on ratings_reviews, read off its text, with no values kept, because
         //    on a withheld topic an uncomparable pair keeps none.
         // 3. contradicted: two years, each in its own quote, that differ (#2268).
-        // 4. unverified: the mock asks for "absent", but we read 3 pages and could not
-        //    learn how many the site has, so nothing can be called absent.
+        // 4. unverified: the mock asks for "absent", but we read 3 pages and not the
+        //    whole site, so nothing can be called absent. Row 5 is demoted the same way.
         // 5. a statement about another business, with its name (#2268).
         {
           claim: "Acme Roofing responds within five business days.",

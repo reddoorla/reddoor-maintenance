@@ -503,14 +503,14 @@ const PENALTY_CONTEXT =
 
 /** Where the words that lead up to an amount begin: at the last of these, or at
  *  the amount before it. */
-const LEAD_BREAK = /[,;()–—]|\b(?:but|while)\b/gi;
+const LEAD_BREAK = /[,;–—]|\b(?:but|while)\b/gi;
 /** "haircuts from", "exams start at", and the lead then names what is sold. */
 const STATED =
   /\w.*\b(?:from|(?:start|begin)(?:s|ing|ning)? (?:at|from)|as (?:low|little) as)\s*$/is;
 /** Words that say the amount is a charge, not what something is sold for, or
  *  that point back at one ("cancellation fees, which start at $50"). */
 const CHARGE =
-  /\b(?:fees?|fine[sd]?|charg\w*|billed|penalt\w*|cancel\w*|no[- ]?shows?|missed|late|resched\w*|overdue|returned|bounced|forfeit\w*|restocking|interest|deposits?|which|these|those|they|it)\b/i;
+  /\b(?:fees?|fine[sd]?|charg\w*|billed|penalt\w*|cancel\w*|no[- ]?shows?|missed|late|resched\w*|overdue|returned|bounced|forfeit\w*|restocking|interest|deposits?|bill|pay|collect|rates?|prices?|amounts?|costs?|which|these|those|they|it)\b/i;
 
 /** "Haircuts from $45": the words leading up to the amount state a price, and
  *  none of them is a charge. A penalty elsewhere in the sentence is then about
@@ -521,9 +521,10 @@ function statedPrice(lead: string): boolean {
 
 /** A sentence that recites a law: every amount after these words is a penalty,
  *  however far on ("Penalties include civil suits for no less than $1,000 and
- *  fines ranging from $5,000", #2276), unless its lead says it is our own. */
+ *  fines ranging from $5,000", #2276), unless its lead states a price or says it
+ *  is our own. */
 const STATUTE =
-  /\b(?:penalt(?:y|ies)\s+(?:(?:may|can|shall|will)\s+)?(?:includes?|ranges? (?:from|between|up))|punishable by|subject to (?:a |an )?(?:(?:civil|criminal|monetary)\s+)?(?:penalt(?:y|ies)|fines?))\b/i;
+  /\b(?:penalt(?:y|ies)\s+(?:(?:may|can|shall|will)\s+)?(?:includes?|ranges? (?:from|between|up))|punishable by)\b/i;
 const OURS = /\b(?:our|we|my|flat|consultations?)\b/i;
 /** Extracted text can run on for pages with no full stop, so a statute's reach
  *  has an end. A recited penalty clause is well inside it. */
@@ -533,7 +534,7 @@ const STATUTE_REACH = 300;
  *  $5,000" a penalty: on its own the word is also herbs, a creek and crushed
  *  stone, each with a real price after it (#2273's review rounds 3 to 6). */
 const OFFENCE =
-  /\b(?:violat(?:e|es|ed|ing|ions?|ors?)|penalt(?:y|ies)|misdemeanou?rs?|felon(?:y|ies)|unlawful|convict(?:ed|ions?)|statut(?:es?|ory))\b/i;
+  /\b(?:violat(?:e|es|ed|ing|ions?|ors?)|penalt(?:y|ies)|misdemeanou?rs?|felon(?:y|ies)|unlawful|convict(?:ed|ions?)|statutes?)\b/i;
 const FINES_OF =
   /\bfines?\s+(?:(?:of|ranging|range|starting|start|from|at|up|to|between|not|no|less|more|than|exceeding|over|as|high|can|may|be|reach|[$£€]\s?[\d,.]+)\s+)*$/i;
 
@@ -555,7 +556,7 @@ function priceSignal(text: string): string | null {
 
     const words = spansOf(PRICE_WORDS, sentence);
     if (words.length === 0) continue;
-    const offence = OFFENCE.test(sentence);
+    const offence = OFFENCE.exec(sentence)?.index ?? Infinity;
     const statute = STATUTE.exec(sentence)?.index ?? null;
     let firstWord = 0;
     let previousEnd = 0;
@@ -565,14 +566,17 @@ function priceSignal(text: string): string | null {
       previousEnd = m.end;
       while (firstWord < words.length && words[firstWord]!.end + PRICE_WINDOW < m.end) firstWord++;
 
-      if (offence && FINES_OF.test(sentence.slice(Math.max(0, m.start - PRICE_WINDOW), m.start)))
+      if (
+        offence < m.start &&
+        FINES_OF.test(sentence.slice(Math.max(0, m.start - PRICE_WINDOW), m.start))
+      )
         continue;
+      const stated = statedPrice(lead);
       const recited = statute !== null && m.start > statute && m.start - statute <= STATUTE_REACH;
-      if (recited && !OURS.test(lead)) continue;
+      if (recited && !stated && !OURS.test(lead)) continue;
 
       // Every price word with this amount in its window; one whose window holds
       // no penalty is enough.
-      const stated = statedPrice(lead);
       let price = false;
       for (let i = firstWord; !price && i < words.length; i++) {
         const w = words[i]!;

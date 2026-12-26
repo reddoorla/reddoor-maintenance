@@ -1880,7 +1880,7 @@ function analyticsCheck(pages: { url: string; extract: PageExtract }[]): SiteChe
  * `/legal/terms` match and `/privacy-dentistry-blog-post` does not.
  */
 const DELIBERATELY_HIDDEN_SEGMENT =
-  /^(?:privacy(?:-policy|-notice|-statement)?|terms(?:-of-(?:use|service))?|terms-(?:and-)?conditions|legal|disclaimer|cookies?(?:-policy|-notice)?|thank-?you(?:-for-[a-z0-9-]+|-page|-\d+|-(?:contact|consultation|submission|request|booking|order))?|thanks|confirmation|search|login|log-in|signin|sign-in|wp-login|account|my-account)$/i;
+  /^(?:privacy(?:-policy|-notice|-statement)?|terms(?:-of-(?:use|service))?|terms-(?:and-)?conditions|legal|disclaimer|cookies?(?:-policy|-notice)?|thank-?you(?:-for-[a-z0-9-]+|-page|-\d+|-(?:contact(?:-us)?|consultation|submission|request|booking|order))?|thanks|confirmation|search|login|log-in|signin|sign-in|wp-login|account|my-account)$/i;
 
 export function isDeliberatelyHiddenPath(url: string): boolean {
   try {

@@ -2485,6 +2485,25 @@ describe("#2271 — review round 1: the entry address", () => {
   const ABOUT = "https://acme.example/about";
   const SITEMAP = "https://acme.example/sitemap.xml";
 
+  it("keeps its own seat when it redirected to another path, or lost its path on the way", async () => {
+    const pagesOf = async (entry: string, landed: string, listed: string) =>
+      (
+        await crawlSite(
+          entry,
+          stubDeps({
+            [landed]: { body: NO_MENU_HOME },
+            [listed]: { body: NO_MENU_HOME },
+            [entry]: { body: NO_MENU_HOME, url: landed },
+            [new URL("/sitemap.xml", landed).toString()]: { body: urlset([listed]) },
+          }),
+        )
+      ).pages.map((p) => p.url);
+    // `/` is linked by its menu, and its canonical decides whether it is /en/.
+    expect(await pagesOf(HOME, `${HOME}en/`, HOME)).toEqual([`${HOME}en/`, HOME]);
+    const www = "https://www.acme.example/";
+    expect(await pagesOf(`${HOME}contact`, www, `${www}contact`)).toEqual([www, `${www}contact`]);
+  });
+
   it("is the home page when only the address it redirected to is disallowed", async () => {
     const asked: string[] = [];
     const base = stubDeps({
