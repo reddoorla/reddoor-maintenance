@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -145,6 +145,7 @@ describe("runMigrations from several OS processes at once (#1674)", () => {
       get(target, prop, receiver) {
         if (prop === "executeMultiple") {
           return async (sql: string) => {
+            if (/\b_migrations\b/.test(sql)) return target.executeMultiple(sql);
             calls++;
             if (calls <= times) throw error();
             return target.executeMultiple(sql);
@@ -185,14 +186,13 @@ describe("runMigrations from several OS processes at once (#1674)", () => {
     let busyLeft = 1;
     const client = new Proxy(real, {
       get(target, prop, receiver) {
-        if (prop === "execute") {
-          return async (stmt: Parameters<Client["execute"]>[0]) => {
-            const text = typeof stmt === "string" ? stmt : stmt.sql;
-            if (/INSERT\b.*\b_migrations\b/i.test(text) && busyLeft-- > 0)
+        if (prop === "executeMultiple") {
+          return async (sql: string) => {
+            if (/INSERT\b.*\b_migrations\b/i.test(sql) && busyLeft-- > 0)
               throw Object.assign(new Error("SQLITE_BUSY: database is locked"), {
                 code: "SQLITE_BUSY",
               });
-            return target.execute(stmt);
+            return target.executeMultiple(sql);
           };
         }
         const v = Reflect.get(target, prop, receiver);
@@ -203,6 +203,113 @@ describe("runMigrations from several OS processes at once (#1674)", () => {
       expect(await runMigrations(client)).toEqual(MIGRATIONS.map((m) => m.id));
       const markers = await real.execute("SELECT COUNT(*) AS n FROM _migrations");
       expect(Number(markers.rows[0]?.n)).toBe(MIGRATIONS.length);
+      expect(busyLeft).toBeLessThan(0);
+    } finally {
+      real.close();
+    }
+  });
+
+  type Stmt = Parameters<Client["execute"]>[0];
+  /** `real`, with `before` run ahead of the first statement matching `match`,
+   *  however it is sent, and `after` once that statement settles. */
+  function around(
+    real: Client,
+    match: RegExp,
+    before: () => Promise<void>,
+    after = async () => {},
+  ) {
+    let met = 0;
+    const executed: string[] = [];
+    const client = new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop === "execute" || prop === "executeMultiple") {
+          return async (stmt: Stmt) => {
+            const text = typeof stmt === "string" ? stmt : stmt.sql;
+            if (prop === "execute") executed.push(text);
+            const send = () =>
+              prop === "execute" ? target.execute(stmt) : target.executeMultiple(text);
+            if (!match.test(text) || met++ > 0) return send();
+            await before();
+            try {
+              return await send();
+            } finally {
+              await after();
+            }
+          };
+        }
+        const v = Reflect.get(target, prop, receiver);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    }) as Client;
+    return { client, met: () => met, executed };
+  }
+
+  // The flake in #1822. The local-file driver never resets a prepared statement
+  // that met BUSY, and SQLite defers autocommit while one is active, so the
+  // retry's RETURNING handed back a row only its own connection could see.
+  it.each([
+    ["marker insert", /INSERT\b.*\b_migrations\b/i, 1],
+    ["first CREATE TABLE", /CREATE TABLE IF NOT EXISTS _migrations/i, MIGRATIONS.length],
+  ])(
+    "a %s refused by a REAL lock is committed before it is reported",
+    async (_, match, pending) => {
+      const url = scratchUrl();
+      if (pending === 1) await dbWithLastAddColumnPending(url);
+      const real = createClient({ url });
+      const holder = createClient({ url });
+      const other = createClient({ url });
+      let lock: Awaited<ReturnType<Client["transaction"]>> | undefined;
+      const db = around(
+        real,
+        match,
+        async () => {
+          lock = await holder.transaction("write");
+        },
+        async () => lock?.rollback(),
+      );
+      try {
+        const ran = await runMigrations(db.client);
+        expect(db.met()).toBeGreaterThan(1);
+        expect(ran).toHaveLength(pending);
+        const seen = await other.execute("SELECT id FROM _migrations");
+        expect(seen.rows.map((r) => r.id)).toEqual(expect.arrayContaining(ran));
+        expect(await runMigrations(other)).toEqual([]);
+      } finally {
+        for (const c of [real, holder, other]) c.close();
+      }
+    },
+  );
+
+  it("a marker another client recorded in the same millisecond is not reported", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-01T00:00:00.000Z") });
+    const url = scratchUrl();
+    const pending = await dbWithLastAddColumnPending(url);
+    const real = createClient({ url });
+    const winner = createClient({ url });
+    let won: string[] = [];
+    const db = around(real, /INSERT\b.*\b_migrations\b/i, async () => {
+      won = await runMigrations(winner);
+    });
+    try {
+      expect(await runMigrations(db.client)).toEqual([]);
+      expect(won).toEqual([pending.id]);
+    } finally {
+      vi.useRealTimers();
+      real.close();
+      winner.close();
+    }
+  });
+
+  it("costs one extra read when something was pending, and none otherwise", async () => {
+    const real = createClient({ url: scratchUrl() });
+    const reads = (executed: string[]) => executed.filter((q) => /^SELECT/i.test(q)).length;
+    try {
+      const first = around(real, /$^/, async () => {});
+      await runMigrations(first.client);
+      expect(reads(first.executed)).toBe(2);
+      const second = around(real, /$^/, async () => {});
+      expect(await runMigrations(second.client)).toEqual([]);
+      expect(reads(second.executed)).toBe(1);
     } finally {
       real.close();
     }

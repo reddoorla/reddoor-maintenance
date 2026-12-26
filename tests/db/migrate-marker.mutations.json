@@ -1,0 +1,67 @@
+[
+  {
+    "id": "1822-marker-execute",
+    "why": "the marker goes back to a statement whose retry never commits",
+    "edits": [
+      {
+        "file": "src/db/migrate.ts",
+        "find": "client.executeMultiple(\n        `INSERT",
+        "replace": "client.execute(\n        `INSERT"
+      }
+    ],
+    "test": "tests/db/migrate-processes.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1822-create-execute",
+    "why": "a refused CREATE stops every later write on the connection committing",
+    "edits": [
+      {
+        "file": "src/db/migrate.ts",
+        "find": "client.executeMultiple(\n      \"CREATE TABLE IF NOT EXISTS _migrations",
+        "replace": "client.execute(\n      \"CREATE TABLE IF NOT EXISTS _migrations"
+      }
+    ],
+    "test": "tests/db/migrate-processes.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1822-any-marker",
+    "why": "a marker another client recorded counts as ours",
+    "edits": [
+      {
+        "file": "src/db/migrate.ts",
+        "find": "stampOf.get(id) === stamp",
+        "replace": "stampOf.has(id)"
+      }
+    ],
+    "test": "tests/db/migrate-processes.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1822-plain-time",
+    "why": "two clients in one millisecond share a stamp",
+    "edits": [
+      {
+        "file": "src/db/migrate.ts",
+        "find": ".replace(\"Z\", `${own}Z`)",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/migrate-processes.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1822-always-read",
+    "why": "an open with nothing pending pays for the read-back",
+    "edits": [
+      {
+        "file": "src/db/migrate.ts",
+        "find": "  if (stamps.size === 0) return [];\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/migrate-processes.test.ts",
+    "expect": "red"
+  }
+]

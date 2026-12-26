@@ -19,9 +19,13 @@ export function isBusy(err: unknown): boolean {
  * `attempts` tries. Only for statements that are safe to run again: a retry
  * re-runs all of `run`.
  *
- * On the local-file driver, after a BUSY attempt the connection's affected-row
- * count can be stale (measured 2026-09-29), so a caller that needs to know
- * whether ITS statement wrote reads `RETURNING`, not `rowsAffected`.
+ * On the local-file driver (`@libsql/client` 0.8), a WRITE sent with `execute`
+ * is not safe to retry on the same client: a prepared statement that met BUSY is
+ * not reset until it is garbage-collected, and SQLite defers autocommit while it
+ * is active. The retry then returns its `RETURNING` row, and the same client
+ * reads the row back, but it never commits (#1822). Send the write with
+ * `executeMultiple`, which finalizes its statements. HTTP clients are unaffected.
+ * `healCockpitVersion` and `prospect-audits.ts` still retry such writes.
  */
 export async function retryOnBusy<T>(
   run: () => Promise<T>,
