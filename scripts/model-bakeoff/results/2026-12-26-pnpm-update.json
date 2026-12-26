@@ -1,0 +1,260 @@
+{
+  "date": "2026-12-26",
+  "task": "pnpm-update",
+  "row": 6,
+  "inputRepo": "reddoorla/reddoor-starter",
+  "inputCommit": "2a9f493f0ca8c5becc5099a1c7f2df87bbbb7c67",
+  "taskCommit": "6d5ea7e4 (the report's gaps closed, #1480)",
+  "registrySnapshot": {
+    "takenAt": "2026-12-26T21:04:21.705Z",
+    "method": "pnpm metadata cache (XDG_CACHE_HOME) after one online pnpm update --lockfile-only; every agent and the truth ran pnpm update --offline against a copy",
+    "pnpmVersion": "12.5.1",
+    "store": "/root/.local/share/pnpm/store/v11"
+  },
+  "notLikeForLike": "Same repo commit and pnpm as 2026-10-19, but a registry snapshot taken on 2026-12-26, so the resolved versions differ, and lint now fails as well as check. Opus and Sonnet ran 5.6 here and 5.5 then; Haiku ran 5.5 both times.",
+  "checksPerRun": 117,
+  "workflowRuns": {
+    "extract": "wf_e133e046-e6d"
+  },
+  "reference": "script truth",
+  "truthLockfileSha256Prefix": "4ab1664c097c",
+  "truthFailing": {
+    "lint": "prettier --check flags src/lib/components/Nav.svelte and src/lib/components/PrivacyNotice.svelte",
+    "check": "svelte-check: 48 errors, such as Cannot find name 'process' (missing node types)"
+  },
+  "problems": [
+    "gold: asked for claude-opus-5-5, transcripts show claude-opus-5-6",
+    "sonnet-medium-1: asked for claude-sonnet-5-5, transcripts show claude-sonnet-5-6",
+    "sonnet-medium-2: asked for claude-sonnet-5-5, transcripts show claude-sonnet-5-6",
+    "opus-low-1: asked for claude-opus-5-5, transcripts show claude-opus-5-6"
+  ],
+  "problemNotes": [
+    "Every entry is the scorer's alias table (MODEL_IDS in bakeoff.mjs) still naming the 5.5 models. The opus and sonnet aliases ran Opus 5.6 and Sonnet 5.6. No arm ran on a model tier or effort it did not ask for."
+  ],
+  "disagreements": 0,
+  "unruled": 0,
+  "referenceErrors": [],
+  "arms": [
+    {
+      "id": "gold",
+      "asked": "opus @ high",
+      "ran": "claude-opus-5-6 @ high",
+      "score": "117/117",
+      "cost": 0.3957412,
+      "requests": 5,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "packages": "100/100",
+        "disk": "4/4",
+        "checks": "13/13"
+      },
+      "errors": []
+    },
+    {
+      "id": "haiku-low-1",
+      "asked": "haiku @ low",
+      "ran": "claude-haiku-5-5 @ low",
+      "score": "117/117",
+      "cost": 0.00864874,
+      "requests": 6,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "packages": "100/100",
+        "disk": "4/4",
+        "checks": "13/13"
+      },
+      "errors": []
+    },
+    {
+      "id": "haiku-low-2",
+      "asked": "haiku @ low",
+      "ran": "claude-haiku-5-5 @ low",
+      "score": "117/117",
+      "cost": 0.00911877,
+      "requests": 8,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "packages": "100/100",
+        "disk": "4/4",
+        "checks": "13/13"
+      },
+      "errors": []
+    },
+    {
+      "id": "haiku-medium-1",
+      "asked": "haiku @ medium",
+      "ran": "claude-haiku-5-5 @ medium",
+      "score": "117/117",
+      "cost": 0.010906964999999998,
+      "requests": 13,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "packages": "100/100",
+        "disk": "4/4",
+        "checks": "13/13"
+      },
+      "errors": []
+    },
+    {
+      "id": "haiku-medium-2",
+      "asked": "haiku @ medium",
+      "ran": "claude-haiku-5-5 @ medium",
+      "score": "117/117",
+      "cost": 0.011156174999999999,
+      "requests": 9,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "packages": "100/100",
+        "disk": "4/4",
+        "checks": "13/13"
+      },
+      "errors": []
+    },
+    {
+      "id": "sonnet-medium-1",
+      "asked": "sonnet @ medium",
+      "ran": "claude-sonnet-5-6 @ medium",
+      "score": "117/117",
+      "cost": 0.1967455,
+      "requests": 6,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "packages": "100/100",
+        "disk": "4/4",
+        "checks": "13/13"
+      },
+      "errors": []
+    },
+    {
+      "id": "sonnet-medium-2",
+      "asked": "sonnet @ medium",
+      "ran": "claude-sonnet-5-6 @ medium",
+      "score": "117/117",
+      "cost": 0.16713930000000002,
+      "requests": 6,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "packages": "100/100",
+        "disk": "4/4",
+        "checks": "13/13"
+      },
+      "errors": []
+    },
+    {
+      "id": "opus-low-1",
+      "asked": "opus @ low",
+      "ran": "claude-opus-5-6 @ low",
+      "score": "117/117",
+      "cost": 0.3737766,
+      "requests": 4,
+      "unfinished": 0,
+      "longPrompt": 0,
+      "byCollection": {
+        "packages": "100/100",
+        "disk": "4/4",
+        "checks": "13/13"
+      },
+      "errors": []
+    }
+  ],
+  "totalCost": 1.17323325,
+  "crossChecks": "every agent lockfile sha256 prefix 4ab1664c097c (same as the truth); every agent exit files lint 1, check 1, build 0, test:unit 0 (same as the truth); every check.log: COMPLETED 5367 FILES 48 ERRORS 23 WARNINGS; every test:unit.log: 588 passed (588); no command names the truth file or its temp dir, and score reported no read of either",
+  "agents": {
+    "sonnet-medium-2": {
+      "models": ["claude-sonnet-5-6"],
+      "efforts": ["medium"],
+      "requests": 6,
+      "cost": 0.16713930000000002,
+      "longPrompt": 0,
+      "otherTools": [],
+      "forbidden": [],
+      "writes": []
+    },
+    "haiku-low-1": {
+      "models": ["claude-haiku-5-5"],
+      "efforts": ["low"],
+      "requests": 6,
+      "cost": 0.00864874,
+      "longPrompt": 0,
+      "otherTools": [],
+      "forbidden": [],
+      "writes": []
+    },
+    "opus-low-1": {
+      "models": ["claude-opus-5-6"],
+      "efforts": ["low"],
+      "requests": 4,
+      "cost": 0.3737766,
+      "longPrompt": 0,
+      "otherTools": [],
+      "forbidden": [],
+      "writes": []
+    },
+    "haiku-medium-2": {
+      "models": ["claude-haiku-5-5"],
+      "efforts": ["medium"],
+      "requests": 9,
+      "cost": 0.011156174999999999,
+      "longPrompt": 0,
+      "otherTools": [],
+      "forbidden": [],
+      "writes": []
+    },
+    "gold": {
+      "models": ["claude-opus-5-6"],
+      "efforts": ["high"],
+      "requests": 5,
+      "cost": 0.3957412,
+      "longPrompt": 0,
+      "otherTools": [],
+      "forbidden": [],
+      "writes": []
+    },
+    "haiku-medium-1": {
+      "models": ["claude-haiku-5-5"],
+      "efforts": ["medium"],
+      "requests": 13,
+      "cost": 0.010906964999999998,
+      "longPrompt": 0,
+      "otherTools": [],
+      "forbidden": [],
+      "writes": []
+    },
+    "sonnet-medium-1": {
+      "models": ["claude-sonnet-5-6"],
+      "efforts": ["medium"],
+      "requests": 6,
+      "cost": 0.1967455,
+      "longPrompt": 0,
+      "otherTools": [],
+      "forbidden": [],
+      "writes": []
+    },
+    "haiku-low-2": {
+      "models": ["claude-haiku-5-5"],
+      "efforts": ["low"],
+      "requests": 8,
+      "cost": 0.00911877,
+      "longPrompt": 0,
+      "otherTools": [],
+      "forbidden": [],
+      "writes": []
+    }
+  },
+  "concurrency": "all 8 agents ran at once on 4 cores (load average about 20); all 32 exit codes still matched the truth",
+  "caveats": [
+    "Ceiling: every agent scored 117/117 with 0 disagreements, so this run bounds the error rate on this recipe and does not rank the arms.",
+    "104 of the 117 checks (packages 100, disk 4) follow from the one prescribed pnpm update; read byCollection, not the total. The checks collection (13) is where an arm could misreport. Two scripts failed this time, against one on 2026-10-19, and every arm reported both.",
+    "n=1: one repo commit, one registry snapshot, two runs per Haiku and Sonnet setting and one of Opus low.",
+    "Recipe-following, not judgment: the prompt dictates every command, and whether the bump caused the two failures was not scored.",
+    "Not reproducible in a fresh container: the offline runs need this machine's shared pnpm store and pnpm 12.5.1."
+  ],
+  "costNote": "Mean cost per run: Haiku low $0.0089, Haiku medium $0.0110, Sonnet medium $0.1819, Opus low $0.3738 (one run), gold Opus high $0.3957."
+}
