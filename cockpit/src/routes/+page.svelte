@@ -473,6 +473,11 @@
 
   <section class="ov-happening" aria-labelledby="ov-happening-h">
     <h2 id="ov-happening-h">How much is happening</h2>
+    {#if v.nightly.noNight}
+      <p class="muted">
+        The nightly has not recorded a night yet, so the figures that come from it are blank.
+      </p>
+    {/if}
     <div class="ov-tiles" data-intro={intro ? "" : undefined} style="--spark-ms: {SPARK_MS}ms">
       {#each v.numbers as n (n.key)}
         {const long = $derived(n.measured && n.value.length > 7)}
@@ -662,7 +667,7 @@
       <span data-term="Client notified">
         and the client was notified of {v.leads.allTime.notified}.
       </span>
-      {#if v.leads.biggest}<span data-term="Biggest share">
+      {#if v.leads.biggest}<span data-term="Site with the most submissions">
           Of the {v.leads.allTime.submissions} submissions, {v.leads.biggest.submissions} ({v.leads
             .biggest.share}%) came from one site, {v.leads.biggest.siteName}, through {v.leads
             .biggest.formKind}; {v.leads.biggest.accepted} of the {v.leads.allTime.accepted} accepted
@@ -704,7 +709,7 @@
         </tr>
       </tbody>
     </table>
-    <h3 data-term="Per site">Per site</h3>
+    <h3 data-term="Per site">Per site, all time</h3>
     <table class="ov-table ov-leads-sites" data-term="Per site">
       <thead>
         <tr>
@@ -738,7 +743,7 @@
       {v.reports.sent.real}
       {v.reports.sent.real === 1 ? "report" : "reports"} sent to clients: {v.reports.sent
         .approvedFirst} approved by one of us before sending, and {v.reports.sent.aroundGate} without
-      that yes.
+      that yes. {#if v.reports.bounced}{v.reports.bounced} bounced, not counted as sent.{/if}
     </p>
   {/if}
   <table class="ov-table ov-due">

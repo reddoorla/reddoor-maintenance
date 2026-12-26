@@ -284,6 +284,9 @@
     <p class="how-kicker">Every night</p>
     <h2 id="how-night">While everyone sleeps, every site gets a full check-up</h2>
   </hgroup>
+  {#if v.nightly.noNight}
+    <p>The nightly has not recorded a night yet, so the figures that come from it are blank.</p>
+  {/if}
   <ol
     class="how-steps"
     role="list"
@@ -301,14 +304,15 @@
           </span>
         </strong>
         <span class="how-step-what">{s.label}</span>
-        <span class="how-step-last">
-          {v.nightly.nightOf}: {s.outcome}. Last finished: {s.lastFinished}. Reached: {s.sites}.
+        <span class={v.nightly.noNight ? "how-step-last unknown" : "how-step-last"}>
+          {#if !v.nightly.noNight}{v.nightly.nightOf}: {s.outcome}. Last finished: {s.lastFinished}.
+            Reached: {s.sites}.{/if}
         </span>
       </li>
     {/each}
   </ol>
   <p>
-    <span data-term="Times">
+    <span data-term="When the nightly runs">
       The run starts at {v.nightly.startsAt}, and reports go out at {v.nightly.sendsAt}: the ones a
       person has approved, and most Maintenance reports with nothing wrong, on their due date.
     </span>

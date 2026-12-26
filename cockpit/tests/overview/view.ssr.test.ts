@@ -16,7 +16,7 @@ import {
   latelyView,
   UNREADABLE,
   expectedNight,
-  launchingNote,
+  launchingClauses,
   liveCell,
   outcomeText,
   pacificMonthStart,
@@ -198,6 +198,33 @@ describe("section 2: is every site live?", () => {
   });
 });
 
+describe("section 2: a stale URL probe beside a fresh page failure (#1846)", () => {
+  it("names the fresh page failure, dated by the browser check, and not the stale probe", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        sites: [
+          healthy({
+            id: "recA",
+            name: "Acme",
+            urlCheckedAt: STALE,
+            urlResolves: "fail",
+            browserCheckedAt: FRESH,
+            reachableOk: "fail",
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.live[0]!.live).toEqual({
+      ok: false,
+      text: "A page not answering",
+      at: "Oct 26, 11:30pm PT",
+      atIso: FRESH,
+      unsampled: false,
+    });
+  });
+});
+
 describe("section 3: leads", () => {
   const subs = [
     ...Array.from({ length: 3 }, (_, i) =>
@@ -330,6 +357,21 @@ describe("section 4: client reports", () => {
     expect(v.reports.sent).toEqual({ real: 3, approvedFirst: 2, aroundGate: 1, testSends: 2 });
   });
 
+  it("counts a bounced report apart, never as sent (#1852)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        reports: [
+          report({ id: "r1" }),
+          report({ id: "b1", deliveryStatus: "bounced" }),
+          report({ id: "t1", approvedBy: "test send via Claude", deliveryStatus: "bounced" }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.reports.sent).toEqual({ real: 1, approvedFirst: 1, aroundGate: 0, testSends: 1 });
+    expect(v.reports.bounced).toBe(1);
+  });
+
   it("names the six checks a report carries, each with the job that proves it", () => {
     const v = overviewFromSnapshot(snapshot(), NOW);
     expect(v.reports.checks.map((c) => c.name)).toEqual(DEFAULT_COPY.maintenanceChecks);
@@ -390,7 +432,8 @@ describe("section 5: what runs every night", () => {
     const v = overviewFromSnapshot(snapshot({ nights: [] }), NOW);
     expect(v.nightly.scale).toBe(NOT_YET);
     expect(v.nightly.reliability).toBe(NOT_YET);
-    expect(v.nightly.steps.map((s) => s.outcome)).toEqual(Array(8).fill(NOT_YET));
+    // The /how step cells read blank here, the page says once why (#1855).
+    expect(v.nightly.steps.map((s) => s.outcome)).toEqual(Array(8).fill(""));
     expect(v.upkeep.automerged).toBe(NOT_YET);
     expect(v.upkeep.vulnsCleared).toBe(NOT_YET);
     expect(v.upkeep.depsBehind).toBe(NOT_YET);
@@ -607,9 +650,33 @@ describe("review round 1: the counts behind every shown number", () => {
     const v = overviewFromSnapshot(
       snapshot({
         sites: [
-          healthy({ id: "a", name: "A", pScore: 90, rScore: 100, bpScore: 70, seoScore: null }),
-          healthy({ id: "b", name: "B", pScore: 60, rScore: 80, bpScore: 90, seoScore: 91 }),
-          healthy({ id: "c", name: "C", pScore: 70, rScore: 90, bpScore: 80, seoScore: 99 }),
+          healthy({
+            id: "a",
+            name: "A",
+            pScore: 90,
+            rScore: 100,
+            bpScore: 70,
+            seoScore: null,
+            lastLighthouseAuditAt: FRESH,
+          }),
+          healthy({
+            id: "b",
+            name: "B",
+            pScore: 60,
+            rScore: 80,
+            bpScore: 90,
+            seoScore: 91,
+            lastLighthouseAuditAt: FRESH,
+          }),
+          healthy({
+            id: "c",
+            name: "C",
+            pScore: 70,
+            rScore: 90,
+            bpScore: 80,
+            seoScore: 99,
+            lastLighthouseAuditAt: FRESH,
+          }),
         ],
       }),
       NOW,
@@ -620,6 +687,42 @@ describe("review round 1: the counts behind every shown number", () => {
       { label: "Best practices", median: "80" },
       { label: "SEO", median: "95" },
     ]);
+  });
+
+  it("leaves a score out of the medians when its audit is stale (#1844)", () => {
+    const mixed = overviewFromSnapshot(
+      snapshot({
+        sites: [
+          healthy({ id: "a", name: "A", pScore: 90, lastLighthouseAuditAt: FRESH }),
+          healthy({ id: "b", name: "B", pScore: 10, lastLighthouseAuditAt: STALE }),
+        ],
+      }),
+      NOW,
+    );
+    expect(mixed.reports.lighthouse[0]).toEqual({ label: "Performance", median: "90" });
+    expect(mixed.reports.lighthouseAsOf).toBe("Oct 26");
+  });
+
+  it("reads the median as not checked lately when every score is stale (#1844)", () => {
+    const stale = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "b", name: "B", pScore: 10, lastLighthouseAuditAt: STALE })],
+      }),
+      NOW,
+    );
+    expect(stale.reports.lighthouse[0]).toEqual({
+      label: "Performance",
+      median: "Not checked lately",
+    });
+    expect(stale.reports.lighthouseAsOf).toBeNull();
+  });
+
+  it("keeps not yet collected when no site has a score at all (#1844)", () => {
+    const none = overviewFromSnapshot(
+      snapshot({ sites: [healthy({ id: "c", name: "C", pScore: null })] }),
+      NOW,
+    );
+    expect(none.reports.lighthouse[0]).toEqual({ label: "Performance", median: NOT_YET });
   });
 
   it("names each site's next report due (T4)", () => {
@@ -637,6 +740,103 @@ describe("review round 1: the counts behind every shown number", () => {
       ["Acme", "Maintenance, Nov 2"],
       ["Rsvp Site", "none scheduled"],
     ]);
+  });
+
+  it("says an overdue report is overdue, and one due today is due today (#1853)", () => {
+    const overdue = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: "Acme", maintenanceFreq: "Monthly" })],
+        reports: [report({ id: "m1", siteId: "recA", sentAt: "2026-09-20T16:07:00.000Z" })],
+      }),
+      NOW,
+    );
+    expect(overdue.reports.perSite[0]!.nextDue).toBe("Maintenance, overdue since Oct 20 (7 days)");
+    const today = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: "Acme", maintenanceFreq: "Monthly" })],
+        reports: [report({ id: "m1", siteId: "recA", sentAt: "2026-09-27T16:07:00.000Z" })],
+      }),
+      NOW,
+    );
+    expect(today.reports.perSite[0]!.nextDue).toBe("Maintenance, due today");
+  });
+
+  it("with no night recorded yet, says so and leaves the step cells blank (#1855)", () => {
+    const none = overviewFromSnapshot(snapshot({ nights: [] }), NOW);
+    expect(none.nightly.noNight).toBe(true);
+    for (const st of none.nightly.steps) {
+      expect(st.outcome).toBe("");
+      expect(st.lastFinished).not.toBe(NOT_YET);
+      expect(st.sites).not.toBe(NOT_YET);
+    }
+    const some = overviewFromSnapshot(snapshot({ nights: [night("2026-10-26")] }), NOW);
+    expect(some.nightly.noNight).toBe(false);
+    expect(some.nightly.steps.map((st) => st.outcome)).not.toContain("");
+    // Nights not read at all stay unreadable, never "no night yet".
+    const unread = overviewFromSnapshot(snapshot({ nights: null }), NOW);
+    expect(unread.nightly.noNight).toBe(false);
+    expect(unread.nightly.steps[0]!.outcome).toBe(UNREADABLE);
+  });
+
+  it("with both report types due, names the earlier and the type that is due first (#1845)", () => {
+    const sentMaintenanceFirst = overviewFromSnapshot(
+      snapshot({
+        sites: [
+          healthy({
+            id: "recA",
+            name: "Acme",
+            maintenanceFreq: "Monthly",
+            testingFreq: "Quarterly",
+          }),
+        ],
+        reports: [
+          report({
+            id: "m1",
+            siteId: "recA",
+            reportType: "Maintenance",
+            sentAt: "2026-10-02T16:07:00.000Z",
+          }),
+          report({
+            id: "t1",
+            siteId: "recA",
+            reportType: "Testing",
+            sentAt: "2026-08-15T16:07:00.000Z",
+          }),
+        ],
+      }),
+      NOW,
+    );
+    // Maintenance is due Nov 2, Testing Nov 15: the earlier one is named.
+    expect(sentMaintenanceFirst.reports.perSite[0]!.nextDue).toBe("Maintenance, Nov 2");
+    const swapped = overviewFromSnapshot(
+      snapshot({
+        sites: [
+          healthy({
+            id: "recA",
+            name: "Acme",
+            maintenanceFreq: "Quarterly",
+            testingFreq: "Monthly",
+          }),
+        ],
+        reports: [
+          report({
+            id: "m1",
+            siteId: "recA",
+            reportType: "Maintenance",
+            sentAt: "2026-08-20T16:07:00.000Z",
+          }),
+          report({
+            id: "t1",
+            siteId: "recA",
+            reportType: "Testing",
+            sentAt: "2026-10-10T16:07:00.000Z",
+          }),
+        ],
+      }),
+      NOW,
+    );
+    // Now Testing is due Nov 10, Maintenance Nov 20: the type follows the dates.
+    expect(swapped.reports.perSite[0]!.nextDue).toBe("Testing, Nov 10");
   });
 
   it("names each step's result and when it last finished, with data present (T4, O5, O13)", () => {
@@ -670,12 +870,12 @@ describe("review round 1: the counts behind every shown number", () => {
     expect(step("fleet-smoke.yml").outcome).toBe("ran out of time");
     // A step that stamps no site: the run it last finished in, and how.
     expect(step("fleet-db-backup.yml").lastFinished).toBe(
-      "in the run that started Oct 26, 11:07pm PT (ran to the end)",
+      "in the run that started Oct 26, 11:07pm PT",
     );
     // Still running on the newest night, so the night before is its last finish.
     expect(step("fleet-prismic-sync.yml")).toMatchObject({
       outcome: "still running when the night was written",
-      lastFinished: "in the run that started Oct 25, 11:07pm PT (ran to the end)",
+      lastFinished: "in the run that started Oct 25, 11:07pm PT",
     });
     // A stamping step no site has stamped.
     expect(step("fleet-smoke.yml").lastFinished).toBe("no site stamped yet");
@@ -706,7 +906,7 @@ describe("review round 1: the counts behind every shown number", () => {
       NOW,
     );
     expect(v.nightly.reliability).toBe(
-      "16 of 16 nightly steps ran to the end over the last 3 nights (1 night not recorded)",
+      "16 of 16 nightly steps ran to the end over the last 3 nights (the night of Oct 25 not recorded)",
     );
   });
 
@@ -832,6 +1032,23 @@ describe("review round 1: open vulnerabilities name the one wait that applies (O
     );
   });
 
+  // One vulnerability: the singular forms of the Watch wording (#1907).
+  it("a transitive one past its window, one vuln: on Watch, in the singular", () => {
+    expect(open({ ...deepSite(), securityVulnsHigh: 1 }, "2026-10-01")[0]!.text).toBe(
+      "has 1 critical or high vulnerability; Monday's weekly package refresh did not clear it by Oct 7, so it is on Watch; the weekly refresh keeps trying",
+    );
+  });
+
+  it("a transitive one with no first sighting, one vuln: on Watch, in the singular (#1907)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({ sites: [{ ...deepSite(), securityVulnsHigh: 1 }] }),
+      NOW,
+    );
+    expect(v.upkeep.open[0]!.text).toBe(
+      "has 1 critical or high vulnerability; we could not confirm when it was first seen, so it is on Watch",
+    );
+  });
+
   it("a transitive one with no first sighting to read: on Watch, and it says so", () => {
     const v = overviewFromSnapshot(snapshot({ sites: [deepSite()] }), NOW);
     expect(v.upkeep.open[0]!.text).toBe(
@@ -944,6 +1161,27 @@ describe("review round 1: the check proofs are numbered from the nightly (T3)", 
 });
 
 describe("review round 1: How we count", () => {
+  it("says the engaged visits include our own nightly (#2449)", () => {
+    const text = HOW_WE_COUNT.find((h) => h.term === "Engaged visits")!.text;
+    expect(text).toContain("Our own nightly's visits are included.");
+  });
+
+  it("says the per-site tables count all time (#1857)", () => {
+    const text = HOW_WE_COUNT.find((h) => h.term === "Submissions")!.text;
+    expect(text).toContain("The tables by site count all time.");
+    expect(text).toContain("This month counts from the 1st, Pacific time.");
+  });
+
+  it("names the leads' share and the schedule in plain words (#1854)", () => {
+    const terms = HOW_WE_COUNT.map((h) => h.term);
+    expect(terms).toContain("Site with the most submissions");
+    expect(terms).toContain("When the nightly runs");
+    expect(terms).not.toContain("Biggest share");
+    expect(terms).not.toContain("Times");
+    const biggest = HOW_WE_COUNT.find((h) => h.term === "Site with the most submissions")!;
+    expect(biggest.text).toContain("all submissions, all time");
+  });
+
   it("builds its freshness window from PRODUCTION_STALE_DAYS, not a typed 3", () => {
     const live = HOW_WE_COUNT.find((h) => h.term === "Live")!.text;
     expect(live).toContain(`more than ${PRODUCTION_STALE_DAYS} days old`);
@@ -1062,7 +1300,7 @@ describe("review round 2", () => {
     newest.counts.steps["fleet-db-backup.yml"] = { outcome: "running", runId: 2, conclusion: null };
     const v = overviewFromSnapshot(snapshot({ nights: [newest, older] }), NOW);
     expect(v.nightly.steps[stepNumber("fleet-db-backup.yml") - 1]!.lastFinished).toBe(
-      "on the night of Oct 25 (ran to the end)",
+      "on the night of Oct 25",
     );
   });
 
@@ -1073,7 +1311,7 @@ describe("review round 2", () => {
       n.counts.run!.startedAt = startedAt;
       const v = overviewFromSnapshot(snapshot({ nights: [n] }), NOW);
       expect(v.nightly.steps.find((s) => s.label.includes("Backup"))!.lastFinished).toBe(
-        "on the night of Oct 26 (ran to the end)",
+        "on the night of Oct 26",
       );
     },
   );
@@ -1141,20 +1379,20 @@ describe("review round 2", () => {
     );
   });
 
-  it("with no fleet_daily row, each step's reach and last finish say not yet collected (T3)", () => {
+  it("with no fleet_daily row, each step's reach and last finish are blank when no night is recorded (T3, #1855)", () => {
     const v = overviewFromSnapshot(
       snapshot({ sites: [healthy({ id: "recA", name: "Acme" })], nights: [] }),
       NOW,
     );
     expect(v.nightly.steps.map((s) => [s.sites, s.lastFinished])).toEqual([
-      ["the whole database, every site's records in one copy", NOT_YET],
-      [NOT_YET, "no site stamped yet"],
-      ["sites on Prismic, with a pull request only where something changed", NOT_YET],
-      [NOT_YET, "Oct 26, 11:30pm PT"],
-      [NOT_YET, "Oct 26, 11:30pm PT"],
-      [NOT_YET, "no site stamped yet"],
-      [NOT_YET, "Oct 26, 11:30pm PT"],
-      ["sites with a report due", NOT_YET],
+      ["the whole database, every site's records in one copy", ""],
+      ["", "no site stamped yet"],
+      ["sites on Prismic, with a pull request only where something changed", ""],
+      ["", "Oct 26, 11:30pm PT"],
+      ["", "Oct 26, 11:30pm PT"],
+      ["", "no site stamped yet"],
+      ["", "Oct 26, 11:30pm PT"],
+      ["sites with a report due", ""],
     ]);
   });
 
@@ -1226,8 +1464,9 @@ describe("review round 2", () => {
       }),
       NOW,
     );
-    // C has no score, so its older stamp is not behind any median.
-    expect(v.reports.lighthouseAsOf).toBe("Oct 19");
+    // C has no score, so its older stamp is not behind any median. B's audit is stale, so
+    // its score is not behind one either (#1844): the oldest fresh audit is A's.
+    expect(v.reports.lighthouseAsOf).toBe("Oct 26");
   });
 
   it("puts the URL probe's status in plain words (minor)", () => {
@@ -1249,7 +1488,7 @@ describe("review round 2", () => {
     // Review round 3 (O3): nothing for us to act on, since a vulnerability waiting
     // on an automatic update leaves a site at OK and is listed under Open now.
     expect(LADDER_LINES.at(-1)).toBe(
-      'OK: nothing for us to act on at the last checks. A vulnerability waiting on an automatic update is listed under Open now, and a cell that reads "not checked lately" says what we could not confirm.',
+      'OK: nothing for us to act on at the last checks. A vulnerability waiting on an automatic update is listed on the overview under Open now, and a cell that reads "not checked lately" says what we could not confirm.',
     );
   });
 });
@@ -1686,7 +1925,7 @@ describe("review round 5", () => {
       NOW,
     );
     expect(two.nightly.reliability).toBe(
-      `${NIGHTLIES.length} of ${NIGHTLIES.length} nightly steps ran to the end over the last 2 nights (1 night not recorded, none since the night of Oct 25)`,
+      `${NIGHTLIES.length} of ${NIGHTLIES.length} nightly steps ran to the end over the last 2 nights (the night of Oct 26 not recorded, none since the night of Oct 25)`,
     );
     // Steps written while still running are results: none had finished.
     const running = Object.fromEntries(
@@ -1787,7 +2026,12 @@ describe("review round 6 (on the round-5 fix)", () => {
     );
     expect(v.status.line).toContain("1 site broken.");
     expect(v.status.line).toContain("Reports waiting for your yes: not readable.");
-    expect(v.status.cls).toBe("broken");
+    // The class comes from the Broken site alone, so pin the line, which changes with the read (#1860).
+    const readOk = overviewFromSnapshot(
+      snapshot({ sites: [healthy({ id: "recB", name: "Bravo", reachableOk: "fail" })] }),
+      NOW,
+    );
+    expect(v.status.line).not.toBe(readOk.status.line);
     // Alone, the level is still worked out from the sites read, which are all fine.
     expect(overviewFromSnapshot(snapshot({ reports: null }), NOW).status.cls).toBe("ok");
   });
@@ -1861,6 +2105,11 @@ describe("review round 7 (on the round-6 fix)", () => {
       `${all} over the last 2 nights (1 night still running when written)`,
     ],
     [
+      "a missing night and a still-running one are both said, joined (#1862)",
+      [night("2026-10-26", { steps: running }), night("2026-10-24")],
+      `${all} over the last 3 nights (the night of Oct 25 not recorded; 1 night still running when written)`,
+    ],
+    [
       "two stepless nights beside a full one, plural (R7 minor)",
       [night("2026-10-26", { steps: {} }), night("2026-10-25", { steps: {} }), night("2026-10-24")],
       `${all} over the last 3 nights (2 nights not recorded, none since the night of Oct 24)`,
@@ -1901,6 +2150,37 @@ describe("review round 7 (on the round-6 fix)", () => {
       NOW,
     );
     expect(one.status.broken[0]!.age).toBe("first flagged 1 day ago");
+  });
+
+  it("counts a Broken site's age in Pacific days, a bare date as stored (#1850)", () => {
+    // Flagged at 10am Pacific on Oct 26; at 5:30pm Pacific that same day it is today,
+    // not "1 day ago" as a UTC count (the new UTC day starts at 5pm Pacific) would say.
+    const evening = new Date("2026-10-27T00:30:00.000Z");
+    const flaggedToday = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recB", name: "Bravo", reachableOk: "fail" })],
+        digest: { "uptime:recB": { metric: 1, firstFlaggedAt: "2026-10-26T17:00:00.000Z" } },
+      }),
+      evening,
+    );
+    expect(flaggedToday.status.broken[0]!.age).toBe("first flagged today");
+    const bareDate = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recB", name: "Bravo", reachableOk: "fail" })],
+        digest: { "uptime:recB": { metric: 1, firstFlaggedAt: "2026-10-25" } },
+      }),
+      NOW,
+    );
+    expect(bareDate.status.broken[0]!.age).toBe("first flagged 2 days ago");
+    // A stamp after today reads as today, never a negative count.
+    const future = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recB", name: "Bravo", reachableOk: "fail" })],
+        digest: { "uptime:recB": { metric: 1, firstFlaggedAt: "2026-10-28" } },
+      }),
+      NOW,
+    );
+    expect(future.status.broken[0]!.age).toBe("first flagged today");
   });
 
   it("the deploy gate holds at exactly its window (R7 minor)", () => {
@@ -2640,12 +2920,12 @@ describe("review round 3: each unknown kind is named on its own check (group C, 
 describe("review round 3: the words the first screen prints are defined (group G, H)", () => {
   const terms = () => new Set(HOW_WE_COUNT.map((h) => h.term));
 
-  it("pluralises an off-care note by its count (H)", () => {
-    expect(launchingNote([{ level: "watch", count: 2, kind: "other" }])).toBe(
-      "plus 2 sites not marked maintained at Watch",
+  it("pluralises an off-care clause by its count (H)", () => {
+    expect(launchingClauses([{ level: "watch", count: 2, kind: "other" }])[0]!.text).toBe(
+      "2 sites not marked maintained at Watch",
     );
-    expect(launchingNote([{ level: "watch", count: 1, kind: "other" }])).toBe(
-      "plus 1 site not marked maintained at Watch",
+    expect(launchingClauses([{ level: "watch", count: 1, kind: "other" }])[0]!.text).toBe(
+      "1 site not marked maintained at Watch",
     );
   });
 
@@ -2905,18 +3185,19 @@ describe("review round 2: the launching note names what it counts (group D)", ()
     );
     // An unrecognised status is surfaced as Watch (HOW_WE_COUNT), and the bar does not count it.
     expect(H.health.launching).toEqual([{ level: "watch", count: 1, kind: "other" }]);
-    expect(launchingNote(H.health.launching)).toBe("plus 1 site not marked maintained at Watch");
-    expect(launchingNote(H.health.launching)).not.toContain("launching");
+    const clauses = launchingClauses(H.health.launching).map((c) => c.text);
+    expect(clauses).toEqual(["1 site not marked maintained at Watch"]);
+    expect(clauses[0]).not.toContain("launching");
   });
 
-  it("joins the levels with 'and' and pluralises each count", () => {
+  it("gives each level its own clause and pluralises each count", () => {
     expect(
-      launchingNote([
+      launchingClauses([
         { level: "broken", count: 2, kind: "launching" },
         { level: "attention", count: 1, kind: "launching" },
-      ]),
-    ).toBe("plus 2 launching sites at Broken and 1 launching site at Attention");
-    expect(launchingNote([])).toBeNull();
+      ]).map((c) => c.text),
+    ).toEqual(["2 launching sites at Broken", "1 launching site at Attention"]);
+    expect(launchingClauses([])).toEqual([]);
   });
 });
 
@@ -3717,7 +3998,7 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
       key: "visits",
       value: "1,674",
       label: "engaged visits, last 30 days",
-      context: "up 9% on the 30 days before · 16 sites",
+      context: "up 9% on the 30 days before · 16 sites · our nightly included",
       measured: true,
       spark: null,
     });
@@ -3760,10 +4041,14 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
           }),
         ],
       ]).visits.context;
-    expect(cmp(1674, 1542)).toBe("down 8% on the 30 days before · 16 sites");
-    expect(cmp(1000, 1004)).toBe("about the same as the 30 days before · 16 sites");
-    expect(cmp(0, 12)).toBe("none in the 30 days before · 16 sites");
-    expect(cmp(1674, 1542, 1)).toBe("down 8% on the 30 days before · 1 site");
+    expect(cmp(1674, 1542)).toBe("down 8% on the 30 days before · 16 sites · our nightly included");
+    expect(cmp(1000, 1004)).toBe(
+      "about the same as the 30 days before · 16 sites · our nightly included",
+    );
+    expect(cmp(0, 12)).toBe("none in the 30 days before · 16 sites · our nightly included");
+    expect(cmp(1674, 1542, 1)).toBe(
+      "down 8% on the 30 days before · 1 site · our nightly included",
+    );
   });
 
   it("a half-way percentage rounds up: 1,832 against 1,600 is up 15%, 17 against 40 is down 58%", () => {
@@ -3781,8 +4066,8 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
           }),
         ],
       ]).visits.context;
-    expect(cmp(1600, 1832)).toBe("up 15% on the 30 days before · 16 sites");
-    expect(cmp(40, 17)).toBe("down 58% on the 30 days before · 16 sites");
+    expect(cmp(1600, 1832)).toBe("up 15% on the 30 days before · 16 sites · our nightly included");
+    expect(cmp(40, 17)).toBe("down 58% on the 30 days before · 16 sites · our nightly included");
   });
 
   it("a large percentage is grouped the way the other numbers are: 123,446,600%", () => {
@@ -3799,7 +4084,9 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
       ],
     ]).visits;
     expect(N.value).toBe("1,234,467");
-    expect(N.context).toBe("up 123,446,600% on the 30 days before · 16 sites");
+    expect(N.context).toBe(
+      "up 123,446,600% on the 30 days before · 16 sites · our nightly included",
+    );
   });
 
   it("the wrong window is caught: a previous window shifted a day later would read up 8%", () => {
@@ -3813,11 +4100,13 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
       [OCT26, unmeasured(OCT26, "traffic: timeout")],
       ["2026-10-25", block("2026-10-25")],
     ]).visits;
-    expect(stale.context).toBe("up 9% on the 30 days before · 16 sites; as of the night of Oct 25");
+    expect(stale.context).toBe(
+      "up 9% on the 30 days before · 16 sites; as of the night of Oct 25 · our nightly included",
+    );
     expect(stale.value).toBe("1,674");
     // 11:00Z on Oct 27 is 4am Pacific: the expected night is Oct 25, and Oct 26 is newer.
     const early = tiles([[OCT26, block(OCT26)]], new Date("2026-10-27T11:00:00.000Z")).visits;
-    expect(early.context).toBe("up 9% on the 30 days before · 16 sites");
+    expect(early.context).toBe("up 9% on the 30 days before · 16 sites · our nightly included");
   });
 
   // PR 7a review round 1, group C (f2-f4): the "as of" clause, at the 6am Pacific edge and on
@@ -3830,11 +4119,13 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
     ];
     const at13 = tiles(rows, new Date("2026-10-27T13:00:00.000Z"));
     expect(at13.visits.context).toBe(
-      "up 9% on the 30 days before · 16 sites; as of the night of Oct 25",
+      "up 9% on the 30 days before · 16 sites; as of the night of Oct 25 · our nightly included",
     );
     expect(at13.search.context).toBe("623 clicks through · 16 sites; as of the night of Oct 25");
     const at1259 = tiles(rows, new Date("2026-10-27T12:59:00.000Z"));
-    expect(at1259.visits.context).toBe("up 9% on the 30 days before · 16 sites");
+    expect(at1259.visits.context).toBe(
+      "up 9% on the 30 days before · 16 sites · our nightly included",
+    );
     expect(at1259.search.context).toBe("623 clicks through · 16 sites");
   });
 
@@ -3853,7 +4144,7 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
       ["2026-10-25", unmeasured("2026-10-25", "traffic: timeout")],
       ["2026-10-24", unmeasured("2026-10-24", "traffic: timeout")],
     ]);
-    expect(t.visits.context).toBe("up 9% on the 30 days before · 16 sites");
+    expect(t.visits.context).toBe("up 9% on the 30 days before · 16 sites · our nightly included");
     expect(t.search.context).toBe("623 clicks through · 16 sites");
   });
 

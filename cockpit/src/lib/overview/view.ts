@@ -22,7 +22,7 @@ import {
   transitiveVulnAttentionAt,
   TRANSITIVE_ATTENTION_WINDOWS,
 } from "../../../../src/alerts/waiting.js";
-import { daysFlagged, levelOf } from "../../../../src/alerts/ladder.js";
+import { levelOf } from "../../../../src/alerts/ladder.js";
 import {
   A11Y_STALE_DAYS,
   CERT_ATTENTION_DAYS,
@@ -187,9 +187,18 @@ export type StatusView = {
  *  and any other site not marked maintained (a misspelt status, or no card at all). */
 export type OffCare = { launching: number; other: number };
 
+/** The age in Pacific calendar days (#1850). A bare date is that day as stored; an instant
+ *  is its Pacific day. Never negative. */
 function ageOf(since: string | undefined | null, now: Date): string | null {
   if (!since) return null;
-  const days = daysFlagged(since, now);
+  const sinceYmd = /^\d{4}-\d{2}-\d{2}$/.test(since) ? since : pacificYmd(new Date(since));
+  if (!Number.isFinite(Date.parse(sinceYmd))) return null;
+  const days = Math.max(
+    0,
+    Math.round(
+      (Date.parse(`${pacificYmd(now)}T00:00:00Z`) - Date.parse(`${sinceYmd}T00:00:00Z`)) / DAY_MS,
+    ),
+  );
   // The site's age, from its oldest open Broken item, said beside its name so it is
   // never read as the last reason's (review rounds 6 and 7, R6-2, R7-3).
   return days === 0 ? "first flagged today" : `first flagged ${count(days, "day", "days")} ago`;
@@ -866,6 +875,8 @@ export type ReportsView = {
   lighthouseAsOf: string | null;
   /** Null when the reports read failed. */
   sent: { real: number; approvedFirst: number; aroundGate: number; testSends: number } | null;
+  /** Real sends whose email bounced (#1852): not in `sent`, counted apart. Null when unread. */
+  bounced: number | null;
   /** `waiting` is a count as text: "not readable" when the reports read failed. */
   perSite: Array<{ siteId: string; siteName: string; nextDue: string; waiting: string }>;
 };
@@ -883,6 +894,19 @@ const SHORT_DATE = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
 });
 
+/** "Maintenance, Nov 2" when upcoming; past its day, "overdue since Oct 20 (7 days)"; on
+ *  its day, "due today" (#1853). The due day is the UTC day it is stored as. */
+function nextDueWords(due: { type: string; at: Date }, now: Date): string {
+  const dueDay = due.at.toISOString().slice(0, 10);
+  const days = Math.round(
+    (Date.parse(`${pacificYmd(now)}T00:00:00Z`) - Date.parse(`${dueDay}T00:00:00Z`)) / DAY_MS,
+  );
+  if (days === 0) return `${due.type}, due today`;
+  if (days > 0)
+    return `${due.type}, overdue since ${SHORT_DATE.format(due.at)} (${count(days, "day", "days")})`;
+  return `${due.type}, ${SHORT_DATE.format(due.at)}`;
+}
+
 function reportsView(model: CockpitModel, reports: ReportRow[] | null, now: Date): ReportsView {
   const maintained = model.cards.map((c) => c.site).filter((s) => s.status === "maintained");
   const scores: Array<[string, (s: WebsiteRow) => number | null]> = [
@@ -892,7 +916,9 @@ function reportsView(model: CockpitModel, reports: ReportRow[] | null, now: Date
     ["SEO", (s) => s.seoScore],
   ];
   const sentRows = (reports ?? []).filter((r) => r.sentAt !== null);
-  const real = sentRows.filter((r) => !isTestSend(r));
+  const nonTest = sentRows.filter((r) => !isTestSend(r));
+  // A bounce never reached the client, so it is not a send (#1852).
+  const real = nonTest.filter((r) => r.deliveryStatus !== "bounced");
   // Compared as instants: "…:00Z" and "…:00.000Z" are one moment but not one string.
   const approvedFirst = real.filter(
     (r) =>
@@ -906,12 +932,21 @@ function reportsView(model: CockpitModel, reports: ReportRow[] | null, now: Date
       if (proof === undefined) throw new Error(`overview: no nightly proof for "${name}"`);
       return { name, proof: proof(stepNumber) };
     }),
+    // A score enters the medians only from a fresh audit (#1844): a stale one is left out.
     lighthouse: scores.map(([label, get]) => {
-      const m = median(maintained.map(get).filter((v): v is number => v !== null));
-      return { label, median: m === null ? NOT_YET : String(m) };
+      if (!maintained.some((x) => get(x) !== null)) return { label, median: NOT_YET };
+      const fresh = maintained.filter(
+        (x) => get(x) !== null && freshWithin(x.lastLighthouseAuditAt, PRODUCTION_STALE_DAYS, now),
+      );
+      const m = median(fresh.map(get).filter((v): v is number => v !== null));
+      return { label, median: m === null ? "Not checked lately" : String(m) };
     }),
     lighthouseAsOf: (() => {
-      const scored = maintained.filter((x) => scores.some(([, get]) => get(x) !== null));
+      const scored = maintained.filter(
+        (x) =>
+          scores.some(([, get]) => get(x) !== null) &&
+          freshWithin(x.lastLighthouseAuditAt, PRODUCTION_STALE_DAYS, now),
+      );
       const oldest = olderOf(scored.map((x) => x.lastLighthouseAuditAt));
       return oldest === null ? null : pacificDay(new Date(oldest));
     })(),
@@ -922,8 +957,9 @@ function reportsView(model: CockpitModel, reports: ReportRow[] | null, now: Date
             real: real.length,
             approvedFirst: approvedFirst.length,
             aroundGate: real.length - approvedFirst.length,
-            testSends: sentRows.length - real.length,
+            testSends: sentRows.length - nonTest.length,
           },
+    bounced: reports === null ? null : nonTest.length - real.length,
     perSite: [...maintained]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((site) => {
@@ -940,7 +976,7 @@ function reportsView(model: CockpitModel, reports: ReportRow[] | null, now: Date
         return {
           siteId: site.id,
           siteName: site.name,
-          nextDue: due ? `${due.type}, ${SHORT_DATE.format(due.at)}` : "none scheduled",
+          nextDue: due ? nextDueWords(due, now) : "none scheduled",
           waiting: String(
             reports.filter((r) => r.siteId === site.id && isPendingApproval(r)).length,
           ),
@@ -1207,6 +1243,9 @@ export type NightlyView = {
   scale: string;
   /** "N of M nightly steps ran to the end over the last K nights". */
   reliability: string;
+  /** The nights were read and none is recorded yet (#1855): the page says so once, and
+   *  the step cells that would read "not yet collected" are blank. */
+  noNight: boolean;
 };
 
 /** GitHub's conclusions, in plain words. */
@@ -1243,6 +1282,7 @@ const finished = (r: StepResult | null | undefined): boolean =>
 function nightlyView(s: CockpitSnapshot, now: Date): NightlyView {
   const unread = s.nights === null;
   const nights = s.nights ?? [];
+  const noNight = !unread && nights.length === 0;
   const newest = nights[0];
   // Coverage from the newest night that measured it, said with that night's date:
   // an older night's reach is never passed off as the newest night's.
@@ -1258,7 +1298,7 @@ function nightlyView(s: CockpitSnapshot, now: Date): NightlyView {
     return m && m.value !== null ? m.value : null;
   };
   const maintained = (s.sites ?? []).filter((x) => x.status === "maintained");
-  const steps = NIGHTLY_STEPS.map((step) => {
+  const stepRows = NIGHTLY_STEPS.map((step) => {
     const stamps = maintained
       .flatMap((site) => step.stamps.map((f) => site[f]))
       .filter((v): v is string => typeof v === "string" && Number.isFinite(Date.parse(v)))
@@ -1278,7 +1318,9 @@ function nightlyView(s: CockpitSnapshot, now: Date): NightlyView {
               ? UNREADABLE
               : lastRun === undefined
                 ? NOT_YET
-                : `${isTime(lastRun.counts.run?.startedAt) ? `in the run that started ${pacificStamp(lastRun.counts.run.startedAt)}` : `on the night of ${nightLabel(lastRun.night)}`} (${outcomeText(lastRun.counts.steps[step.file])})`,
+                : isTime(lastRun.counts.run?.startedAt)
+                  ? `in the run that started ${pacificStamp(lastRun.counts.run.startedAt)}`
+                  : `on the night of ${nightLabel(lastRun.night)}`,
       sites:
         step.reach ??
         (unread
@@ -1288,6 +1330,13 @@ function nightlyView(s: CockpitSnapshot, now: Date): NightlyView {
             : `${count(Math.max(...sites), "site", "sites")}${coverageNight}`),
     };
   });
+  const blank = (x: string): string => (noNight && x === NOT_YET ? "" : x);
+  const steps = stepRows.map((st) => ({
+    ...st,
+    outcome: blank(st.outcome),
+    lastFinished: blank(st.lastFinished),
+    sites: blank(st.sites),
+  }));
   // A hand-written null column is not a count (P1-78h review round 3).
   const values = Object.values(coverage?.value ?? {})
     .map((m) => m?.value)
@@ -1324,8 +1373,27 @@ function nightlyView(s: CockpitSnapshot, now: Date): NightlyView {
     lag > 0 && newestRecorded !== undefined
       ? `, none since the night of ${nightLabel(newestRecorded.night)}`
       : "";
+  // Exactly one missing night is named, so a reader can match it to the scale's night (#1859).
+  const missingNight =
+    missing !== 1 || window.length === 0
+      ? null
+      : (() => {
+          const seen = new Set(window.map((n) => n.night));
+          const first = Date.parse(`${window.at(-1)!.night}T00:00:00Z`);
+          for (let k = 0; k < span; k++) {
+            const day = new Date(first + k * DAY_MS).toISOString().slice(0, 10);
+            if (!seen.has(day)) return day;
+          }
+          return null;
+        })();
   const notes = [
-    ...(missing > 0 ? [`${count(missing, "night", "nights")} not recorded${newestSaid}`] : []),
+    ...(missing > 0
+      ? [
+          missingNight !== null
+            ? `the night of ${nightLabel(missingNight)} not recorded${newestSaid}`
+            : `${count(missing, "night", "nights")} not recorded${newestSaid}`,
+        ]
+      : []),
     ...(stillRunning > 0 && results.length > 0
       ? [`${count(stillRunning, "night", "nights")} still running when written`]
       : []),
@@ -1336,6 +1404,7 @@ function nightlyView(s: CockpitSnapshot, now: Date): NightlyView {
     sendsAt: pacificTimeOfCron(SEND_CRON, now),
     steps,
     scale,
+    noNight,
     reliability: unread
       ? UNREADABLE
       : newest === undefined
@@ -2198,13 +2267,6 @@ export function launchingClauses(
   });
 }
 
-export function launchingNote(launching: HealthView["launching"]): string | null {
-  if (launching.length === 0) return null;
-  return `plus ${launchingClauses(launching)
-    .map((c) => c.text)
-    .join(" and ")}`;
-}
-
 /** The first screen's checks, in the sketch's order. */
 export const HEALTH_CHECK_NAMES = [
   "Live",
@@ -2345,7 +2407,7 @@ function trafficTiles(nights: OverviewNight[] | null, now: Date): [NumberTile, N
           label: "engaged visits, last 30 days",
           measured: true,
           value: WHOLE.format(visits.value.current),
-          context: `${againstBefore(visits.value.current, visits.value.previous)} · ${count(visits.value.sitesRead, "site", "sites")}${asOfClause(visits.value.night, expected)}`,
+          context: `${againstBefore(visits.value.current, visits.value.previous)} · ${count(visits.value.sitesRead, "site", "sites")}${asOfClause(visits.value.night, expected)} · our nightly included`,
           spark: null,
         };
   const searchTile: NumberTile =
@@ -2824,7 +2886,7 @@ export const LADDER_LINES: readonly string[] = [
   "Broken: a visitor or a client is affected now, such as a site that does not answer, or leads not reaching the client.",
   "Attention: fix this week. Nobody outside is affected yet, but someone will be if it waits.",
   "Watch: we keep an eye on it. Nothing to do yet.",
-  'OK: nothing for us to act on at the last checks. A vulnerability waiting on an automatic update is listed under Open now, and a cell that reads "not checked lately" says what we could not confirm.',
+  'OK: nothing for us to act on at the last checks. A vulnerability waiting on an automatic update is listed on the overview under Open now, and a cell that reads "not checked lately" says what we could not confirm.',
 ];
 
 const STALE = `A result more than ${count(PRODUCTION_STALE_DAYS, "day", "days")} old`;
@@ -2894,11 +2956,11 @@ export const HOW_WE_COUNT: ReadonlyArray<{ term: string; text: string }> = [
   },
   {
     term: "Submissions",
-    text: "Everything a site's forms received and stored. This month counts from the 1st, Pacific time.",
+    text: "Everything a site's forms received and stored. This month counts from the 1st, Pacific time. The tables by site count all time.",
   },
   {
-    term: "Biggest share",
-    text: "The site with the most submissions, and its part of the total. One site can hold far more than the rest (an RSVP form, say), so every site's own count sits in the overview's table.",
+    term: "Site with the most submissions",
+    text: "The site with the most submissions, and its share of all submissions, all time. One site can hold far more than the rest (an RSVP form, say), so every site's own count sits in the overview's table.",
   },
   {
     term: "Accepted as real",
@@ -2917,7 +2979,7 @@ export const HOW_WE_COUNT: ReadonlyArray<{ term: string; text: string }> = [
   },
   {
     term: "Reports sent",
-    text: 'Reports that went out to clients, less every test send (one whose approval is marked "test send", as the August ones were). Approved first means one of us said yes before it went; the rest went without that yes, as a Maintenance report with nothing wrong does on its due date.',
+    text: 'Reports that went out to clients, less every test send (one whose approval is marked "test send", as the August ones were) and every report whose email bounced; those are counted apart as bounced, since they never reached the client. Approved first means one of us said yes before it went; the rest went without that yes, as a Maintenance report with nothing wrong does on its due date.',
   },
   {
     term: "Checks per report",
@@ -2925,19 +2987,19 @@ export const HOW_WE_COUNT: ReadonlyArray<{ term: string; text: string }> = [
   },
   {
     term: "Lighthouse",
-    text: "Google's Lighthouse audit scores each site out of 100 in four areas. Each figure is the middle score for that area across our sites on a maintenance plan (half score higher, half lower), worked out for each area on its own. The date is the oldest audit behind them.",
+    text: `Google's Lighthouse audit scores each site out of 100 in four areas. Each figure is the middle score for that area across our sites on a maintenance plan (half score higher, half lower), worked out for each area on its own. The date is the oldest audit behind them. ${STALE} is left out of the middle score; when no score is that recent, the middle reads "not checked lately".`,
   },
   {
     term: "Next report due",
-    text: "The earlier of the next Maintenance and Testing report, from each site's schedule.",
+    text: "The earlier of the next Maintenance and Testing report, from each site's schedule. A report past its due day reads as overdue, with how many days it has waited; one due today reads as due today.",
   },
   {
-    term: "Times",
+    term: "When the nightly runs",
     text: "Worked out from the schedule the nightly runs on, in Pacific time, so they move with daylight saving.",
   },
   {
     term: "Steps",
-    text: "Each step's result on the night named, when it last finished, and how many sites it reached. A step that runs to the end can still find problems; what it found is in the overview's tables. Last finished is the last time it stamped a site; for a step that stamps none, the nightly run it last finished in, with its result. Reached is the most sites one of its checks stamped, dated by the night it was counted; the backup, the Prismic sync and the report drafts keep no count of sites, so they say what they reach instead.",
+    text: "Each step's result on the night named, when it last finished, and how many sites it reached. A step that runs to the end can still find problems; what it found is in the overview's tables. Last finished is the last time it stamped a site; for a step that stamps none, the nightly run it last finished in. Reached is the most sites one of its checks stamped, dated by the night it was counted; the backup, the Prismic sync and the report drafts keep no count of sites, so they say what they reach instead.",
   },
   {
     term: "Scale",
@@ -2973,7 +3035,7 @@ export const HOW_WE_COUNT: ReadonlyArray<{ term: string; text: string }> = [
   },
   {
     term: "Engaged visits",
-    text: "The engaged sessions Google Analytics counts on each site, for each day, as the nightly writes them and added across the sites it could read (the first screen's tile says how many). The tile counts the last 30 days and sets them against the 30 before; each column is one day, and the newest day is still being counted, so its column is drawn in outline.",
+    text: "The engaged sessions Google Analytics counts on each site, for each day, as the nightly writes them and added across the sites it could read (the first screen's tile says how many). Our own nightly's visits are included. The tile counts the last 30 days and sets them against the 30 before; each column is one day, and the newest day is still being counted, so its column is drawn in outline.",
   },
   {
     term: "Times shown in Google",

@@ -474,7 +474,7 @@ describe("the sentinel render: each leaf in its labelled element (T1, T2; round 
     expect(span("Client notified")).toBe(
       `and the client was notified of ${sent("leads.allTime.notified")}.`,
     );
-    expect(span("Biggest share")).toBe(
+    expect(span("Site with the most submissions")).toBe(
       `Of the ${sent("leads.allTime.submissions")} submissions, ${sent("leads.biggest.submissions")} (${sent("leads.biggest.share")}%) came from one site, ${sent("leads.biggest.siteName")}, through ${sent("leads.biggest.formKind")}; ${sent("leads.biggest.accepted")} of the ${sent("leads.allTime.accepted")} accepted are from it. Every site's own count is in the table below.`,
     );
   });
@@ -535,9 +535,13 @@ describe("the sentinel render: each leaf in its labelled element (T1, T2; round 
     );
   });
 
+  it("the per-site leads table says it counts all time (#1857)", () => {
+    expect(one('h3[data-term="Per site"]')).toBe("Per site, all time");
+  });
+
   it("the reports section reads each field: sends, due and waiting; the medians sit in Fleet health", () => {
     expect(one('p[data-term="Reports sent"]')).toBe(
-      `${sent("reports.sent.real")} reports sent to clients: ${sent("reports.sent.approvedFirst")} approved by one of us before sending, and ${sent("reports.sent.aroundGate")} without that yes.`,
+      `${sent("reports.sent.real")} reports sent to clients: ${sent("reports.sent.approvedFirst")} approved by one of us before sending, and ${sent("reports.sent.aroundGate")} without that yes. ${sent("reports.bounced")} bounced, not counted as sent.`,
     );
     const meds = SDOC.querySelectorAll(".ov-medians dt").map(text);
     expect(meds).toEqual(
@@ -730,35 +734,52 @@ describe("review round 4: emphasis, the none-open sentence, and the shipping cop
   });
 });
 
+/** The attributes a reader gets as words: a number typed into any of them is read (#1861). */
+const READER_ATTRS = [
+  "title",
+  "aria-label",
+  "alt",
+  "placeholder",
+  "aria-valuetext",
+  "aria-description",
+];
+
+/** The page's two fixed phrases, each taken out only of the element that holds it, found by
+ *  its `data-term` (#1861): the Lighthouse scale and the checks count. A phrase typed
+ *  anywhere else is a number the page reads. */
+const FIXED_PHRASES: Array<{ re: (checks: number) => RegExp; holder: string }> = [
+  { re: () => /out of 100\b/g, holder: "Lighthouse" },
+  { re: (checks) => new RegExp(`carries ${checks} checks`, "g"), holder: "Checks per report" },
+];
+
 /** The digit runs a visitor reads outside How we count's definitions: every text node
- *  under the body, plus `title` and `aria-label`, where every number must be a binding
- *  (review round 6: the whole body, not three selectors). The page's two fixed
- *  phrases are taken out by their own words, never by allowing their digits
- *  page-wide: Lighthouse's scale ("out of 100") and the one count the page derives
- *  ("carries N checks", from `checks.length`). */
+ *  under the body, plus each reader-facing attribute, where every number must be a binding
+ *  (review round 6: the whole body, not three selectors). */
 function boundNumbers(doc: HTMLElement, checks: number): string[] {
   const runs: string[] = [];
-  const walk = (n: Node) => {
+  const clean = (text: string, el: HTMLElement): string => {
+    let out = text;
+    for (const f of FIXED_PHRASES) {
+      if (el.closest(`[data-term="${f.holder}"]`) !== null) out = out.replace(f.re(checks), "");
+    }
+    return out;
+  };
+  const walk = (n: Node, el: HTMLElement) => {
     if (n instanceof TextNode) {
-      runs.push(n.text);
+      runs.push(clean(n.text, el));
       return;
     }
-    const el = n as HTMLElement;
-    if (el.tagName === "DL" && el.closest(".ov-how") !== null) return;
-    for (const a of ["title", "aria-label"]) {
-      const v = el.getAttribute?.(a);
-      if (v) runs.push(v);
+    const e = n as HTMLElement;
+    if (e.tagName === "DL" && e.closest(".ov-how") !== null) return;
+    for (const a of READER_ATTRS) {
+      const v = e.getAttribute?.(a);
+      if (v) runs.push(clean(v, e));
     }
-    for (const c of n.childNodes) walk(c);
+    for (const c of n.childNodes) walk(c, e);
   };
-  walk(doc.querySelector("body") ?? doc);
-  return (
-    runs
-      .join(" | ")
-      .replace(/out of 100\b/g, "")
-      .replace(new RegExp(`carries ${checks} checks`, "g"), "")
-      .match(/\d+/g) ?? []
-  );
+  const body = doc.querySelector("body") ?? doc;
+  walk(body, body);
+  return runs.join(" | ").match(/\d+/g) ?? [];
 }
 
 describe("no count is typed into the page, over the sentinel render (review rounds 5 and 6)", () => {
@@ -784,6 +805,12 @@ describe("no count is typed into the page, over the sentinel render (review roun
     );
     // And in an attribute.
     expect(stray(html.replace("<h1", '<h1 title="30 nights a month"'))).toEqual(["30"]);
+    // In the attributes a reader gets as words, alt and placeholder included (#1861).
+    expect(stray(html.replace("<h1", '<h1 alt="30 nights a month"'))).toEqual(["30"]);
+    expect(stray(html.replace("<h1", '<h1 placeholder="30 nights a month"'))).toEqual(["30"]);
+    // The fixed phrases are taken out of their own element only: "out of 100" in the leads
+    // heading is a number the page reads (#1861).
+    expect(stray(html.replace(leads, '<h2 id="ov-leads">Leads out of 100</h2>'))).toEqual(["100"]);
   });
 });
 
@@ -2055,7 +2082,7 @@ describe("P1-87 PR 7a: the traffic tiles on the page", () => {
     expect(visits.querySelector(".ov-num")!.classList.contains("unknown")).toBe(false);
     expect(text(visits.querySelector(".ov-label")!)).toBe("engaged visits, last 30 days");
     expect(text(visits.querySelector(".ov-context")!)).toBe(
-      "up 9% on the 30 days before · 16 sites",
+      "up 9% on the 30 days before · 16 sites · our nightly included",
     );
     expect(text(search.querySelector(".ov-num")!)).toBe("12,521");
     expect(text(search.querySelector(".ov-label")!)).toBe("times shown in Google, 28 days");
