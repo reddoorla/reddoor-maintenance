@@ -1,6 +1,7 @@
 import { renderReportHtml } from "../render.js";
 import { loadBundledImages } from "../maintenance-email/assets/index.js";
 import { defaultReportSubject } from "../subject.js";
+import { referencesCid } from "../preview-images.js";
 import type { ReportData } from "../types.js";
 import type { ResendSendInput } from "./resend.js";
 
@@ -62,7 +63,7 @@ export async function renderReportEmail(
     }),
   ];
   for (const img of [bundled.check]) {
-    if (html.includes(`cid:${img.cid}`)) {
+    if (referencesCid(html, img.cid)) {
       attachments.push(
         toInlineAttachment({
           bytes: img.bytes,

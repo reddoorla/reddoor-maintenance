@@ -1,0 +1,158 @@
+[
+  {
+    "id": "withdrawn-storeChecklistEvidence",
+    "why": "storeChecklistEvidence writes into a withdrawn report",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": ".set({\n      checklist: JSON.stringify(stored),\n      checklist_auto_evidence: JSON.stringify(autoEvidence),\n      ...(search\n        ? {\n            search_found_page1:\n              search.searchFoundPage1 === null ? null : search.searchFoundPage1 ? 1 : 0,\n            search_position: search.searchPosition,\n          }\n        : {}),\n    })\n    .where(\"id\", \"=\", reportId)\n    .where(\"sent_at\", \"is\", null)\n    .where(\"withdrawn_at\", \"is\", null)\n    .where(\"approved_to_send\", \"=\", 0)\n",
+        "replace": ".set({\n      checklist: JSON.stringify(stored),\n      checklist_auto_evidence: JSON.stringify(autoEvidence),\n      ...(search\n        ? {\n            search_found_page1:\n              search.searchFoundPage1 === null ? null : search.searchFoundPage1 ? 1 : 0,\n            search_position: search.searchPosition,\n          }\n        : {}),\n    })\n    .where(\"id\", \"=\", reportId)\n    .where(\"sent_at\", \"is\", null)\n    .where(\"approved_to_send\", \"=\", 0)\n"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "withdrawn-storeLighthouseScores",
+    "why": "storeLighthouseScores writes into a withdrawn report",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": ".set({\n      lighthouse_performance: scores.performance,\n      lighthouse_accessibility: scores.accessibility,\n      lighthouse_best_practices: scores.bestPractices,\n      lighthouse_seo: scores.seo,\n    })\n    .where(\"id\", \"=\", reportId)\n    .where(\"sent_at\", \"is\", null)\n    .where(\"withdrawn_at\", \"is\", null)\n    .where(\"approved_to_send\", \"=\", 0)\n",
+        "replace": ".set({\n      lighthouse_performance: scores.performance,\n      lighthouse_accessibility: scores.accessibility,\n      lighthouse_best_practices: scores.bestPractices,\n      lighthouse_seo: scores.seo,\n    })\n    .where(\"id\", \"=\", reportId)\n    .where(\"sent_at\", \"is\", null)\n    .where(\"approved_to_send\", \"=\", 0)\n"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "withdrawn-storeLeadCounts",
+    "why": "storeLeadCounts writes into a withdrawn report",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": ".set({ leads_current: leads.current, leads_previous: leads.previous })\n    .where(\"id\", \"=\", reportId)\n    .where(\"sent_at\", \"is\", null)\n    .where(\"withdrawn_at\", \"is\", null)\n    .where(\"approved_to_send\", \"=\", 0)\n",
+        "replace": ".set({ leads_current: leads.current, leads_previous: leads.previous })\n    .where(\"id\", \"=\", reportId)\n    .where(\"sent_at\", \"is\", null)\n    .where(\"approved_to_send\", \"=\", 0)\n"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "withdrawn-storeGaVisits",
+    "why": "storeGaVisits writes into a withdrawn report",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": ".set({ ga_users_current: visits.current, ga_users_previous: visits.previous })\n    .where(\"id\", \"=\", reportId)\n    .where(\"sent_at\", \"is\", null)\n    .where(\"withdrawn_at\", \"is\", null)\n    .where(\"approved_to_send\", \"=\", 0)\n",
+        "replace": ".set({ ga_users_current: visits.current, ga_users_previous: visits.previous })\n    .where(\"id\", \"=\", reportId)\n    .where(\"sent_at\", \"is\", null)\n    .where(\"approved_to_send\", \"=\", 0)\n"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "refresh-ignores-date",
+    "why": "a refresh overwrites the re-dated body",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "(dueOn === null ? eb(\"due_on\", \"is\", null) : eb(\"due_on\", \"=\", dueOn))",
+        "replace": "eb(\"id\", \"=\", reportId)"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "refresh-null-date",
+    "why": "a report with no date can never be refreshed",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "(dueOn === null ? eb(\"due_on\", \"is\", null) : eb(\"due_on\", \"=\", dueOn))",
+        "replace": "eb(\"due_on\", \"=\", dueOn)"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "refresh-ignores-send",
+    "why": "a refresh overwrites a body sent while it rendered",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "    q = q\n      .where(\"sent_at\", \"is\", null)\n",
+        "replace": "    q = q\n"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "refresh-unbound",
+    "why": "the CLI's refresh passes no date",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "storeRenderedHtml(db, id, html, previewHeader, { dueOn })",
+        "replace": "storeRenderedHtml(db, id, html, previewHeader)"
+      }
+    ],
+    "test": "tests/cli/report-rerender-binding.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "refresh-miss-green",
+    "why": "a refresh that stored nothing reads as rendered",
+    "edits": [
+      {
+        "file": "src/reports/send/rerender.ts",
+        "find": "  if (!(await deps.store(reportId, html, previewHeader ?? null, current.dueOn))) {",
+        "replace": "  if ((await deps.store(reportId, html, previewHeader ?? null, current.dueOn)) === undefined) {"
+      }
+    ],
+    "test": "tests/cli/report-rerender-binding.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "resend-keeps-bounce",
+    "why": "a report sent again keeps the old bounce",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "        .else(\"pending\")",
+        "replace": "        .else(eb.ref(\"delivery_status\"))"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "replay-resets-status",
+    "why": "the same message stamped again loses its webhook's status",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "        .when(\"resend_message_id\", \"=\", messageId)",
+        "replace": "        .when(\"resend_message_id\", \"=\", \"\")"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "resend-unwired",
+    "why": "the CLI's stamp writes the columns without starting the delivery status again",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "return stampReportSent(db, reportId, sentAt.toISOString(), messageId);",
+        "replace": "return (\n              (await db\n                .updateTable(\"reports\")\n                .set({ sent_at: sentAt.toISOString(), ...(messageId ? { resend_message_id: messageId } : {}) })\n                .where(\"id\", \"=\", reportId)\n                .executeTakeFirst()).numUpdatedRows > 0n\n            );"
+      }
+    ],
+    "test": "tests/cli/report-send-ready-mirror.test.ts",
+    "expect": "red"
+  }
+]

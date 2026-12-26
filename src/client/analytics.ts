@@ -35,7 +35,7 @@ type DocumentLike = {
   querySelectorAll(selectors: string): ArrayLike<{ src?: string }>;
 };
 
-type LocationLike = { hostname: string };
+type LocationLike = { hostname: string; pathname?: string };
 
 type WindowLike = {
   dataLayer?: unknown[];
@@ -113,10 +113,20 @@ export type AnalyticsOutcome =
   | "no-id"
   /** Not the production hostname or its twin. */
   | "off-host"
+  /**
+   * The page is a Prismic editor route (`/preview`, `/slice-simulator`, or
+   * anything under them). Checked after the host, before `gate`, so a caller's
+   * predicate never runs for an editor page. A path that only looks similar,
+   * like `/previews` or `/about/preview`, is not one and loads as usual.
+   */
+  | "editor-route"
   /** The caller's `gate` predicate returned false. */
   | "gated"
   /** No document/window/location — SSR, or a non-browser runtime. */
   | "no-dom";
+
+/** The Prismic editor routes: `/preview`, `/slice-simulator` and what is under them. */
+const EDITOR_ROUTE = /^\/(preview|slice-simulator)(\/|$)/;
 
 const LOADER_ORIGIN = "https://www.googletagmanager.com";
 
@@ -262,6 +272,7 @@ export function initAnalytics(opts: InitAnalyticsOptions): AnalyticsOutcome {
 
   const hostname = loc.hostname;
   if (!isSiteHost(hostname, opts.productionHost)) return "off-host";
+  if (loc.pathname !== undefined && EDITOR_ROUTE.test(loc.pathname)) return "editor-route";
   if (opts.gate && !opts.gate({ hostname })) return "gated";
 
   if (loaderPresentFor(doc, id)) return "already-loaded";
