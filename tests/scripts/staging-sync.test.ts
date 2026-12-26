@@ -175,9 +175,10 @@ class GitHub {
     }
     if (/^DELETE git\/refs\/heads\//.test(at)) return null; // land-prs.mjs, after a merge
     if (/^GET compare\/main\.\.\./.test(at))
-      return { status: "ahead", merge_base_commit: { sha: MAIN } };
+      return { status: "ahead", total_commits: 1, commits: [{ sha: HEAD }] };
     if (at === `GET compare/staging...${MAIN}`) return { ahead_by: this.missing };
-    if (/^GET compare\/staging\.\.\./.test(at)) return { status: "ahead" };
+    if (/^GET compare\/staging\.\.\./.test(at))
+      return { status: "ahead", total_commits: 2, commits: [{ sha: MAIN }, { sha: HEAD }] };
     if (/^GET commits\/\w+\/check-runs/.test(at)) {
       this.onChecks();
       const c = this.ci.length > 1 ? this.ci.shift()! : this.ci[0]!;
