@@ -47,8 +47,8 @@ export type SpamVerdict = { score: number; reasons: string[] };
  * no single signal scores above 45).
  *
  * Accepted (the operator, 2026-12-26, #1915): a few entries a customer could also write
- * ("free shipping", "would you be open") bucket with a single link. No stored message was
- * a real one like that, and a held one is recoverable.
+ * ("free shipping", "would you be open") bucket with a single link. None of the 755
+ * messages stored on 2026-11-03 was a real one like that, and a held one is recoverable.
  *
  * NOTE: entries must not be substrings of each other ("page one" + "page one of
  * google" would double-count one occurrence) and must be written hyphen-free (the
@@ -699,8 +699,8 @@ export function classifySpam(input: {
   // when ALL THREE hold, and then alone (reddoor-workspace
   // reports/2026-11-03-forms-spam-review, recommendation 4).
   // Accepted (the operator, 2026-12-26, #1917): a real guest who types one name with an
-  // odd letter pair ("Maxwell"), from such an address, for a party over 10, is held too.
-  // It held 0 of 183 real RSVPs, and a held one is recoverable.
+  // odd letter pair or a last "q" ("Maxwell", "Farooq"), from such an address, for a party over 10, is held too.
+  // It held 0 of the 183 real RSVPs stored then, and a held one is recoverable.
   if (
     input.formType === "rsvp" &&
     isRandomSingleTokenName(name) &&
