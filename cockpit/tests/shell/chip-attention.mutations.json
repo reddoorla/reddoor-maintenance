@@ -1,0 +1,41 @@
+[
+  {
+    "id": "1-drop-attention-class",
+    "why": "chipClass stops naming the Attention level, so an Attention chip is a plain chip again",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/cockpit/view.ts",
+        "find": "    level === \"attention\" ? \"attention\" : null,\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-health-attention-not-bold",
+    "why": "The cockpit sheet's Attention chip loses its bold label, so it is told from Watch by the outline alone",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/cockpit/health.css",
+        "find": "  color: var(--ink);\n  font-weight: var(--weight-bold);\n  box-shadow: inset 0 0 0 1.5px currentColor;",
+        "replace": "  color: var(--ink);\n  box-shadow: inset 0 0 0 1.5px currentColor;"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-site-attention-not-bold",
+    "why": "The site sheet's Attention chip loses its bold label",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/s/[slug]/site.css",
+        "find": "  color: var(--ink);\n  font-weight: var(--weight-bold);\n  box-shadow: inset 0 0 0 1.5px currentColor;",
+        "replace": "  color: var(--ink);\n  box-shadow: inset 0 0 0 1.5px currentColor;"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  }
+]

@@ -288,9 +288,12 @@ const WATCH_CHIP_TITLE =
  *  ladder level, never its severity: a stuck vulnerability or an approved report's
  *  preflight is critical but Attention, and a failed deploy is Broken at warning. */
 export function chipClass(it: AttentionItem): string {
+  const level = itemLevel(it);
   return [
     "chip",
-    itemLevel(it) === "broken" ? "broken" : null,
+    level === "broken" ? "broken" : null,
+    level === "attention" ? "attention" : null,
+    level === "watch" ? "watch" : null,
     it.autoFixExhausted ? "stuck" : null,
   ]
     .filter(Boolean)

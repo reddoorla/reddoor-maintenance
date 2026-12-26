@@ -492,6 +492,15 @@ button.site-retest:disabled {
   padding: 0.1rem 0.5rem;
   background: var(--band);
 }
+/* Attention: a dark outline and a bold label, never a colour (the state is not colour alone).
+   It sits before .chip.stuck, so a stuck Attention chip keeps the stuck mark's border. */
+.chip.attention {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ink);
+  font-weight: var(--weight-bold);
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
 /* Red and bold: a Broken chip is never told from its neighbours by colour alone. */
 .chip.broken {
   background: var(--broken-fill);

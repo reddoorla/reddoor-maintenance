@@ -950,7 +950,7 @@ describe("renderCockpitHtml — auto-fix-exhausted vuln", () => {
     // the chip renders with the distinct stuck class + escalated text. P1-78e: a
     // stuck vulnerability is Attention on the ladder, so its chip is never red
     // (it was "chip critical stuck", red by severity).
-    expect(html).toContain('class="chip stuck"');
+    expect(html).toContain('class="chip attention stuck"');
     expect(html).not.toContain("chip broken");
     expect(html).toContain("auto-fix failed (3×)");
   });

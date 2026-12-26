@@ -951,7 +951,21 @@ describe("a Broken item renders a red chip on the pages", () => {
     const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
     const html = renderPage(SitePage, { data: { view } });
     expect(html).toMatch(/<span class="chip broken">(?:\s|<!--[^>]*-->)*Site down/);
-    expect(html).toMatch(/<span class="chip">(?:\s|<!--[^>]*-->)*Critical vuln/);
+    expect(html).toMatch(/<span class="chip attention">(?:\s|<!--[^>]*-->)*Critical vuln/);
+  });
+
+  it("/s/:slug: an Attention chip is the attention class, a Watch item and a Watch reason stay plain", () => {
+    const [, i] = SITE_CASES.find(([n]) => n.startsWith("alarm: attention items"))!;
+    const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+    const html = renderPage(SitePage, { data: { view } });
+    expect(html).toMatch(/<span class="chip attention">(?:\s|<!--[^>]*-->)*Critical vuln/);
+    expect(html).toMatch(/<span class="chip watch stuck">(?:\s|<!--[^>]*-->)*Stuck PR/);
+    expect(html).toMatch(
+      /<span class="chip" title="[^"]*">(?:\s|<!--[^>]*-->)*on \*\.netlify\.app/,
+    );
+    expect(html).toMatch(
+      /<span class="chip waiting" title="[^"]*">(?:\s|<!--[^>]*-->)*waiting: Being fixed/,
+    );
   });
 
   it("/fleet: the Broken card's uptime item is a red chip", () => {
@@ -1004,8 +1018,29 @@ describe("a chip is red by its ladder level, never its severity", () => {
   });
 
   it("a critical Attention item, stuck or not, is not red", () => {
-    expect(chipClass(item({ level: "attention" }))).toBe("chip");
-    expect(chipClass(item({ level: "attention", autoFixExhausted: true }))).toBe("chip stuck");
+    expect(chipClass(item({ level: "attention" }))).toBe("chip attention");
+    expect(chipClass(item({ level: "attention", autoFixExhausted: true }))).toBe(
+      "chip attention stuck",
+    );
+  });
+
+  it("an Attention and a Watch item get different chip classes", () => {
+    expect(chipClass(item({ level: "watch" }))).toBe("chip watch");
+    expect(chipClass(item({ level: "attention" }))).not.toBe(chipClass(item({ level: "watch" })));
+  });
+
+  it("the sheets make an Attention chip bold and outlined, and a Watch chip neither", () => {
+    for (const path of [
+      join(SRC, "lib/cockpit/health.css"),
+      join(SRC, "routes/s/[slug]/site.css"),
+    ]) {
+      const rule = rules(read(path)).find(([sel]) => /(^|[\s,])\.chip\.attention\b/.test(sel));
+      expect(rule, `${rel(path)} has .chip.attention`).toBeDefined();
+      expect(rule![1]).toMatch(/font-weight\s*:\s*var\(--weight-bold\)/);
+      expect(rule![1]).toMatch(/box-shadow\s*:\s*inset\s+0\s+0\s+0\s+1\.5px\s+currentColor/);
+      const watch = rules(read(path)).filter(([sel]) => /\.chip\.watch\b/.test(sel));
+      expect(watch.some(([, b]) => /font-weight|box-shadow/.test(b))).toBe(false);
+    }
   });
 
   it("a Broken item is red whatever its severity", () => {
