@@ -340,8 +340,8 @@
     "edits": [
       {
         "file": "src/dashboard/merges.ts",
-        "find": "(m) => \"x\".repeat(m.length)",
-        "replace": "(m) => m"
+        "find": "\"x\".repeat(m.length)",
+        "replace": "m"
       }
     ],
     "test": ["tests/dashboard/merges.test.ts"],
