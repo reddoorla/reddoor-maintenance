@@ -3,7 +3,9 @@ import { join } from "node:path";
 import type { AuditResult } from "../types.js";
 import type { AuditContext } from "./util/inject.js";
 import { defaultSpawn, isSpawnTimeout } from "./util/spawn.js";
+import { readSiteConfig } from "./util/site-config.js";
 import { siteLabel } from "../util/site.js";
+import { readTextIfExists } from "../util/fs.js";
 import { hasSmokeResult } from "./smoke-fields.js";
 import { PORT_ATTEMPTS, portInUse, spawnOutput, withPortRetry } from "../util/port-retry.js";
 
@@ -184,6 +186,38 @@ async function smokeScriptState(sitePath: string): Promise<"no" | string | { bui
   }
 }
 
+/** The Playwright config names Playwright itself looks for. */
+const PLAYWRIGHT_CONFIGS = ["ts", "js", "mts", "mjs", "cts", "cjs"].map(
+  (ext) => `playwright.config.${ext}`,
+);
+
+/**
+ * True when the suite's own server makes the build, so a build before it is a
+ * second one (#1801): the site is on `reddoor.gateServer: "preview"` (or the
+ * REDDOOR_GATE_SERVER override) and takes the shared config's `webServer`,
+ * which runs `npm run build && npm run preview`. A config with a `webServer`
+ * of its own is not that: the smoke-suite template's serves `vite dev` on
+ * REDDOOR_SMOKE_PORT whatever the gate server is, and builds nothing.
+ */
+async function suiteBuildsSite(sitePath: string): Promise<boolean> {
+  const fromEnv = process.env.REDDOOR_GATE_SERVER;
+  const gate =
+    fromEnv === "preview" || fromEnv === "dev"
+      ? fromEnv
+      : (await readSiteConfig(sitePath)).gateServer;
+  if (gate !== "preview") return false;
+  for (const name of PLAYWRIGHT_CONFIGS) {
+    const config = await readTextIfExists(join(sitePath, name));
+    if (config === null) continue;
+    return config.includes("configs/playwright-a11y") && !config.includes("webServer");
+  }
+  return false;
+}
+
+/** Playwright's own words when the suite's server never came up, so no test ran. */
+const SERVER_NEVER_STARTED =
+  /Process from config\.webServer (?:was not able to start|exited early)|Timed out waiting \d+ms from config\.webServer/;
+
 async function hasNodeModules(sitePath: string): Promise<boolean> {
   try {
     await access(join(sitePath, "node_modules"));
@@ -312,7 +346,10 @@ export async function smokeAudit(ctx: AuditContext): Promise<AuditResult> {
   // block skips itself, so a build buys nothing, and a local `reddoor-maint
   // audit` runs a11y beside smoke on the same checkout, whose build (with its
   // fixtures flag) would race this one into one `.svelte-kit/output` (review).
-  if (script.build && process.env.CI) {
+  //
+  // Not when the suite's own server makes that build (#1801).
+  const serverBuilds = script.build && !!process.env.CI && (await suiteBuildsSite(site.path));
+  if (script.build && process.env.CI && !serverBuilds) {
     let build;
     try {
       build = await spawn("pnpm", ["build"], { cwd: site.path, timeoutMs: SMOKE_BUILD_TIMEOUT_MS });
@@ -390,6 +427,17 @@ export async function smokeAudit(ctx: AuditContext): Promise<AuditResult> {
       site: label,
       status: "fail",
       summary: `${SMOKE_UNMEASURED_PREFIX} — port ${lastPort} was already in use on all ${PORT_ATTEMPTS} attempts; no verdict, prior stored value preserved`,
+    };
+  }
+
+  // The build moved into the suite's server, so a build that fails or wedges there is
+  // still no verdict on the suite, exactly as when the audit makes it.
+  if (serverBuilds && raw.code !== 0 && SERVER_NEVER_STARTED.test(spawnOutput(raw))) {
+    return {
+      audit: "smoke",
+      site: label,
+      status: "fail",
+      summary: `${SMOKE_UNMEASURED_PREFIX} — the suite's server, which builds the site, never came up — ${buildFailureTail(raw.stdout, raw.stderr)}; prior stored value preserved`,
     };
   }
 

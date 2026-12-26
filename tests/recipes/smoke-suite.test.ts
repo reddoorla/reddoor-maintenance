@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { writeFile, readFile, rm, mkdir, realpath } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname, join } from "node:path";
 import { smokeSuite } from "../../src/recipes/smoke-suite/index.js";
@@ -11,6 +13,7 @@ import {
   SMOKE_SPEC_TEMPLATE,
   PLAYWRIGHT_CONFIG_RELATIVE,
   PLAYWRIGHT_CONFIG_TEMPLATE,
+  PLAYWRIGHT_CONFIG_TEMPLATE_CJS,
   PLAYWRIGHT_CONFIG_PRE_R11,
 } from "../../src/recipes/smoke-suite/template.js";
 import { PRETTIER_FLAG_NOTE } from "../../src/recipes/_prettier.js";
@@ -116,27 +119,73 @@ describe("the emitted config's vite 8.4 lock bypass (#2312)", () => {
     expect(PLAYWRIGHT_CONFIG_TEMPLATE).not.toMatch(/import base, \{/);
   });
 
-  it("decides the flag by the installed vite version", async () => {
-    // Evaluate the template's own check against fixture installs.
-    const body = PLAYWRIGHT_CONFIG_TEMPLATE.match(
-      /function viteHasCommandLock\(\): boolean \{[\s\S]*?\n\}/,
-    )![0];
-    const { readFileSync } = await import("node:fs");
-    const check = new Function(
-      "readFileSync",
-      `${body.replace(": boolean", "")}; return viteHasCommandLock();`,
-    ) as (r: typeof readFileSync) => boolean;
-    const reading = (version: string | null) =>
-      ((path: string) => {
-        expect(path).toBe("node_modules/vite/package.json");
-        if (version === null) throw new Error("ENOENT");
-        return JSON.stringify({ version });
-      }) as unknown as typeof readFileSync;
-    expect(check(reading("8.4.0"))).toBe(true);
-    expect(check(reading("9.0.0"))).toBe(true);
-    expect(check(reading("8.3.8"))).toBe(false);
-    expect(check(reading(null))).toBe(false);
-  });
+  // Loaded by the real Playwright, from the site's PARENT directory: the read used to
+  // resolve against the shell's cwd and miss (#2329). Playwright's JSON report prints the
+  // config it loaded, `webServer.command` included. A site that is not `"type": "module"`
+  // gets its config loaded as CommonJS, where `import.meta` stops it loading at all.
+  function commandFor(type: "module" | "commonjs", config: string, vite: string | null): string {
+    const parent = mkdtempSync(join(tmpdir(), "reddoor-smoke-config-"));
+    try {
+      const site = join(parent, "site");
+      const base = join(site, "node_modules/@reddoorla/maintenance/configs/playwright-a11y");
+      mkdirSync(base, { recursive: true });
+      writeFileSync(join(site, "package.json"), JSON.stringify({ type }));
+      writeFileSync(join(base, "index.js"), "module.exports = { testDir: '.' };");
+      writeFileSync(
+        join(site, "node_modules/@reddoorla/maintenance/package.json"),
+        JSON.stringify({
+          exports: { "./configs/playwright-a11y": "./configs/playwright-a11y/index.js" },
+        }),
+      );
+      symlinkSync(
+        resolve(here, "../../node_modules/@playwright"),
+        join(site, "node_modules/@playwright"),
+      );
+      if (vite !== null) {
+        mkdirSync(join(site, "node_modules/vite"));
+        writeFileSync(
+          join(site, "node_modules/vite/package.json"),
+          JSON.stringify({ version: vite }),
+        );
+      }
+      writeFileSync(join(site, "playwright.config.ts"), config);
+      writeFileSync(
+        join(site, "a.spec.ts"),
+        'import { test } from "@playwright/test"; test("x", () => {});',
+      );
+      const out = execFileSync(
+        resolve(here, "../../node_modules/.bin/playwright"),
+        ["test", "--list", "--reporter=json", "-c", "site/playwright.config.ts"],
+        { cwd: parent, encoding: "utf-8", env: { ...process.env, REDDOOR_SMOKE_PORT: "5199" } },
+      );
+      return (JSON.parse(out) as { config: { webServer: { command: string } } }).config.webServer
+        .command;
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  }
+  const PLAIN = "npm run vite:dev -- --port 5199 --strictPort";
+  it.each([
+    ["8.4.0", `${PLAIN} --bypass-lock`],
+    // Both published 8.4 betas already carry the lock and the flag.
+    ["8.4.0-beta.1", `${PLAIN} --bypass-lock`],
+    ["9.0.0", `${PLAIN} --bypass-lock`],
+    ["8.3.8", PLAIN],
+    [null, PLAIN],
+  ])(
+    "from the parent directory, with vite %s installed, runs %s",
+    (vite, command) => {
+      expect(commandFor("module", PLAYWRIGHT_CONFIG_TEMPLATE, vite)).toBe(command);
+    },
+    60_000,
+  );
+
+  it("the CommonJS variant loads on a site that is not type: module, and reads the same", () => {
+    expect(commandFor("commonjs", PLAYWRIGHT_CONFIG_TEMPLATE_CJS, "8.4.0")).toBe(
+      `${PLAIN} --bypass-lock`,
+    );
+    expect(PLAYWRIGHT_CONFIG_TEMPLATE_CJS).not.toContain("import.meta");
+  }, 60_000);
 });
 
 describe("recipes/smoke-suite", () => {
@@ -381,6 +430,18 @@ describe("recipes/smoke-suite", () => {
 
     await smokeSuite({ path: cwd }, { spawn: fakeSpawn().fn });
     expect(await readFile(cfg, "utf-8")).toBe(PLAYWRIGHT_CONFIG_TEMPLATE);
+  });
+
+  it("writes the CommonJS config on a site whose package.json is not type: module", async () => {
+    const cwd = await copyFixtureToTmp(pristine);
+    const { type: _type, ...pkg } = (await readPkg(cwd)) as Record<string, unknown>;
+    await writeFile(join(cwd, "package.json"), JSON.stringify(pkg, null, 2));
+    commitSetup(cwd);
+
+    await smokeSuite({ path: cwd }, { spawn: fakeSpawn().fn });
+    expect(await readFile(join(cwd, PLAYWRIGHT_CONFIG_RELATIVE), "utf-8")).toBe(
+      PLAYWRIGHT_CONFIG_TEMPLATE_CJS,
+    );
   });
 
   it("flags an unusual existing config for manual patch, applies the rest", async () => {
