@@ -8,7 +8,7 @@ import { commandOf, forbiddenCommand, textStructured, withoutHeredocs } from "./
 import { cmpTime, historyComplete, sessionUsage } from "./usage.mjs";
 
 // What each alias runs today. A new release makes every scored run report a mismatch until
-// this names it.
+// this names it, and an older run scored again reports one too.
 export const MODEL_IDS = Object.freeze({
   sonnet: "claude-sonnet-5-6",
   opus: "claude-opus-5-6",

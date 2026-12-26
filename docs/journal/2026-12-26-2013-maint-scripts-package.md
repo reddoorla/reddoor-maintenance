@@ -17,9 +17,6 @@ Landed in reddoorla/reddoor-maintenance. It closes 48 issues. Each of the twelve
 
 **Left open.** #2498: on a local database file, three writes can still be lost after a lock of more than a second. #1897 waits for the `main-gate.yml` rollout.
 
-<<<<<<< HEAD
-=======
 CI found two things the local runs could not. The bake-off's store test had nothing to install, and with `CI=true` pnpm 11 then stops early and makes no store (pnpm 12 makes it); its fixture now has a dependency. Then, on pnpm 12.10, a host with no sandbox (an Actions runner) reinstalled the scored tree from pnpm's default store before each gate: the dependency check was off only inside the box. It is off everywhere now. To see what CI sees, run the bake-off tests with `CI=true` and an `unshare` that fails first on the PATH.
 
->>>>>>> origin/main
 Usage: see ledger, session_013FT5PDU7pXwK6rrcsy8JYM
