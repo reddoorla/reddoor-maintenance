@@ -1319,26 +1319,42 @@ describe("cockpit navigation, in a browser, against the built app", () => {
     }
   });
 
-  // Review round 1: a wide screen at a 40px default does not stack its tables, and the page's column is
-  // 27.5rem wide. A name breaks only when it is longer than its cell, so the cell keeps 8rem.
-  it("the per-site table's names keep 8rem at 2560px with a 40px default font", async () => {
-    const page = await signedIn();
-    await page.setViewportSize({ width: 2560, height: 900 });
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 40 } });
-    await page.goto(`${origin}/`);
-    const names = page.locator(".ov-leads-sites tbody th");
-    await expect.poll(() => names.count()).toBeGreaterThan(0);
-    for (const w of await names.evaluateAll((all) =>
-      all.map((e) => e.getBoundingClientRect().width),
-    ))
-      expect(w).toBeGreaterThanOrEqual(8 * 40);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      ),
-    ).toBeLessThanOrEqual(0);
-  });
+  // Review rounds 1 and 2: the page's column stops at 1100px, so a wide screen at a large default font
+  // has no more room for a table than a tablet. The tables stack on the room they have; where they do
+  // not, a name's cell keeps 8rem, and none leaves the column (the wide margins would hide it).
+  it.each([
+    [2560, 40],
+    [1960, 48],
+    [1450, 31],
+    [600, 16],
+  ])(
+    "the tables keep to their column at %spx with a %spx default font, their names at 8rem or more",
+    async (width, standard) => {
+      const page = await signedIn();
+      await page.setViewportSize({ width, height: 900 });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard } });
+      await page.goto(`${origin}/`);
+      const names = page.locator(".ov-leads-sites tbody th");
+      await expect.poll(() => names.count()).toBeGreaterThan(0);
+      for (const w of await names.evaluateAll((all) =>
+        all.map((e) => e.getBoundingClientRect().width),
+      ))
+        expect(w).toBeGreaterThanOrEqual(8 * standard);
+      const past = await page.locator(".ov-leads-sites, .ov-due").evaluateAll((all) =>
+        all.map((t) => {
+          const column = t.closest("section")!.getBoundingClientRect().right;
+          return Math.max(0, Math.round(t.getBoundingClientRect().right - column));
+        }),
+      );
+      expect(past).toEqual([0, 0]);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+    },
+  );
 
   // #1858: the longest forms of the page's strings, laid out on a phone. Longname's failed deploy
   // was last checked long ago, and the nightly stopped three nights back, so both say so at length.

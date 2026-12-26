@@ -173,9 +173,9 @@
       requestAnimationFrame(recheck);
     };
     // While armed, a mouseout with no related target means the pointer has left the page: its entry
-    // clears. A drag's start may send one too, with the pointer still in place, so not during a drag.
+    // clears. A drag's start may send one too, and its dragend sets the entry again.
     const onDocOut = (e: MouseEvent) => {
-      if (dragging || e.relatedTarget !== null) return;
+      if (e.relatedTarget !== null) return;
       setOver(dragType, false);
       disarmDoc();
       requestAnimationFrame(recheck);
@@ -193,6 +193,9 @@
     };
     const onDragStart = (e: DragEvent) => {
       dragging = true;
+      // The page listener can wait for one pointer: a drag by another ends the wait for the first, and
+      // its last drop is no longer trusted.
+      if (docArmed && dragType !== pressType) setOver(dragType, false);
       dragType = pressType;
       dragSource = e.target as Node;
       armDoc();
@@ -772,7 +775,7 @@
   {/if}
 </section>
 
-<section aria-labelledby="ov-leads">
+<section class="ov-tables" aria-labelledby="ov-leads">
   <h2 id="ov-leads">Leads</h2>
   {#if v.leads.allTime === null}
     <p class="muted">The submissions could not be read just now. Reload to try again.</p>
@@ -899,7 +902,7 @@
   {/if}
 </section>
 
-<section aria-labelledby="ov-reports">
+<section class="ov-tables" aria-labelledby="ov-reports">
   <h2 id="ov-reports">Client reports</h2>
   {#if v.reports.sent === null}
     <p class="muted">The reports could not be read just now. Reload to try again.</p>
@@ -958,7 +961,7 @@
   {/if}
 </section>
 
-<section aria-labelledby="ov-trends" data-term="Trends">
+<section class="ov-tables" aria-labelledby="ov-trends" data-term="Trends">
   <h2 id="ov-trends">Trends</h2>
   <p>{v.trends.status}.</p>
   {#if v.trends.charts}

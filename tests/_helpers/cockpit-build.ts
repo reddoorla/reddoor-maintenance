@@ -45,6 +45,8 @@ export function buildIsFresh(root: string): boolean {
   });
 }
 
+const SQLITE_BUSY = 5;
+
 /** Builds the cockpit when its build is missing or older than its sources, one test run at a time.
  *  Two runs that built in one checkout at once took the whole test file down: the second met Vite's
  *  "Found another Vite build process", or read the first's half-written output and found no
@@ -59,6 +61,7 @@ export function ensureBuilt(root: string, build: () => void, waitMs = 240_000): 
     try {
       lock.exec("BEGIN EXCLUSIVE");
     } catch (err) {
+      if ((err as { errcode?: number }).errcode !== SQLITE_BUSY) throw err; // a damaged lock file
       throw new Error(`another run has been building the cockpit for ${waitMs} ms (${file})`, {
         cause: err,
       });

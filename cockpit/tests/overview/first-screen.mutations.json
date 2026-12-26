@@ -1547,7 +1547,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "@media (max-width: 40rem) {",
+        "find": "@container ov-tables (max-width: 35rem) {",
         "replace": "@media (max-width: 640px) {"
       }
     ],
@@ -1594,13 +1594,13 @@
     "expect": "red"
   },
   {
-    "id": "124-name-column-has-no-floor",
-    "why": "(review round 1) on a wide screen at a 40px default, \"Roalson Interests\" breaks into six pieces",
+    "id": "124-tables-stack-by-the-screen",
+    "why": "(review rounds 1 and 2) the tables stack by the screen, not the column: on a wide screen at a 40px default a name breaks into six pieces",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "    min-width: 8rem;\n",
-        "replace": "    min-width: 0;\n"
+        "find": "@container ov-tables (max-width: 35rem) {",
+        "replace": "@media (max-width: 40rem) {"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],

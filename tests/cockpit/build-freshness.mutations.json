@@ -94,5 +94,18 @@
     ],
     "test": ["tests/cockpit/build-freshness.test.ts"],
     "expect": "red"
+  },
+  {
+    "id": "9-damaged-lock-called-busy",
+    "why": "(review round 2) a damaged lock file is reported as another run",
+    "edits": [
+      {
+        "file": "tests/_helpers/cockpit-build.ts",
+        "find": "!== SQLITE_BUSY) throw err;",
+        "replace": "=== 0) throw err;"
+      }
+    ],
+    "test": ["tests/cockpit/build-freshness.test.ts"],
+    "expect": "red"
   }
 ]

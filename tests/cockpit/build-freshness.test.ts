@@ -165,4 +165,13 @@ describe("the cockpit test build", () => {
     expect(() => ensureBuilt(root, vi.fn(), 300)).toThrow("another run has been building");
     run.kill("SIGKILL");
   });
+
+  it("a damaged lock file is reported as one, not as another run", () => {
+    mkdirSync(dirname(join(root, LOCK)), { recursive: true });
+    writeFileSync(
+      join(root, LOCK),
+      "not a database, and long enough to be read as a header".repeat(20),
+    );
+    expect(() => ensureBuilt(root, vi.fn(), 300)).toThrow("file is not a database");
+  });
 });

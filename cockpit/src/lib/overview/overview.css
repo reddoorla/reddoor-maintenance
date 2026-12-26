@@ -78,17 +78,15 @@ h1 {
 .ov-leads-sites tbody th {
   overflow-wrap: anywhere;
 }
-/* Its column still keeps room for a word: without a floor, "Roalson Interests" broke into six pieces
-   at a 40px default font on a wide screen. */
-@media (min-width: 40.01rem) {
-  .ov-leads-sites th:first-child {
-    min-width: 8rem;
-  }
-}
 /* A phone (390px), or a wider screen at a large text size: each table row becomes a small block,
-   label beside value, so nothing scrolls sideways. In rem, so it follows the reader's text size:
-   at a 32px default the table was 1597px wide (#2109). */
-@media (max-width: 40rem) {
+   label beside value, so nothing scrolls sideways. In rem, so it follows the reader's text size: at
+   a 32px default the table was 1597px wide (#2109). Of the section, not the screen: the page's
+   column stops at 1100px, where at a 40px default "Roalson Interests" broke into six pieces. Just
+   above this limit the name column is 10.8rem wide. */
+.ov-tables {
+  container: ov-tables / inline-size;
+}
+@container ov-tables (max-width: 35rem) {
   .ov-table thead {
     position: absolute;
     width: 1px;

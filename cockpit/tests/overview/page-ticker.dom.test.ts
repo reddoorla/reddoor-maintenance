@@ -252,6 +252,36 @@ describe("the ticker's still layout, event by event", () => {
     expect(isStill()).toBe(true);
   });
 
+  it.each(["on the page", "straight off it"])(
+    "a touch's drag after a mouse's does not leave the mouse over the row for good (its move %s)",
+    async (way) => {
+      await mountTicker();
+      pressed();
+      startDrag();
+      drop("inside");
+      fire(link, "pointerdown", { pointerType: "touch" });
+      startDrag("touch");
+      drop("outside");
+      frame(1_100);
+      if (way === "on the page") fire(document.body, "pointermove", { pointerType: "mouse" });
+      else fire(document.body, "mouseout", { relatedTarget: null });
+      key();
+      expect(isStill()).toBe(true);
+    },
+  );
+
+  it("a tap while a mouse drags a ringed link does not end the drag", async () => {
+    await mountTicker();
+    pressed();
+    key();
+    startDrag();
+    fire(fact, "pointerdown", { pointerType: "touch" });
+    fire(fact, "pointerup", { pointerType: "touch" });
+    frame(1_100);
+    key();
+    expect(isStill()).toBe(false);
+  });
+
   it("a mouse that leaves during a touch's drag is gone", async () => {
     await mountTicker();
     moveOver("mouse");
@@ -265,18 +295,21 @@ describe("the ticker's still layout, event by event", () => {
     expect(isStill()).toBe(true);
   });
 
-  it("a drag whose link a refresh removed, so no dragend comes, is over at the next key", async () => {
-    await mountTicker();
-    pressed();
-    const gone = document.createElement("a");
-    fact.append(gone);
-    fire(gone, "dragstart");
-    fire(gone, "pointercancel", { pointerType: "mouse" });
-    fire(win, "pointerleave", { pointerType: "mouse" });
-    gone.remove();
-    key();
-    expect(isStill()).toBe(true);
-  });
+  it.each([true, false])(
+    "a drag whose link a refresh removed, so no dragend comes, is over at the next key (its start sent a leave: %s)",
+    async (left) => {
+      await mountTicker();
+      pressed();
+      const gone = document.createElement("a");
+      fact.append(gone);
+      fire(gone, "dragstart");
+      fire(gone, "pointercancel", { pointerType: "mouse" });
+      if (left) fire(win, "pointerleave", { pointerType: "mouse" });
+      gone.remove();
+      key();
+      expect(isStill()).toBe(true);
+    },
+  );
 
   it("a touch drag dropped inside marks no pointer as over the row (#2135)", async () => {
     await mountTicker();

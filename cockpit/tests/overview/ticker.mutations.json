@@ -728,7 +728,7 @@
         "replace": "        setOver(dragType, false);\n      }\n"
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -1041,8 +1041,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (dragging || e.relatedTarget !== null) return;\n",
-        "replace": "      if (dragging) return;\n"
+        "find": "      if (e.relatedTarget !== null) return;\n",
+        "replace": ""
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -1345,6 +1345,45 @@
       }
     ],
     "test": ["cockpit/tests/overview/ticker.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "110-second-drag-orphans-the-first",
+    "why": "(review round 2) a touch's drag takes the page listener from the mouse, whose entry then never clears",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (docArmed && dragType !== pressType) setOver(dragType, false);\n",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "111-any-press-ends-the-drag",
+    "why": "(review round 2) a tap while a mouse drags ends the drag, and its timer stills the row under it",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (e.pointerType === dragType) dragging = false;",
+        "replace": "      dragging = false;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "112-removed-link-keeps-its-pointer",
+    "why": "(review round 2) a removed link's drag ends but its pointer stays over the row, in a browser that sent no leave",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "        dragging = false;\n        setOver(dragType, false);\n",
+        "replace": "        dragging = false;\n"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   }
 ]
