@@ -8,6 +8,7 @@ import type { SubmissionRow } from "../../../../src/reports/submission-row.js";
 import type { ScreenOutTotals } from "../../../../src/db/screenouts.js";
 import { relativeTimeFromNow } from "../../../../src/dashboard/relative-time.js";
 import { safeUrl } from "../../../../src/util/html.js";
+import { percentChange, type PercentChange } from "../../../../src/reports/percent-change.js";
 import { onboardingStatus, missingOnboarding } from "../../../../src/dashboard/onboarding.js";
 import { checklistFor, isHealthGateClear } from "../../../../src/reports/checklist.js";
 import { rendersCommentary } from "../../../../src/reports/template-for.js";
@@ -718,18 +719,23 @@ export type LeadsView = {
   allTime: number;
 };
 
+function leadsChangeWords(c: PercentChange): string {
+  switch (c.kind) {
+    case "up":
+      return `up ${c.pct}%`;
+    case "down":
+      return `down ${c.pct}%`;
+    case "flat":
+      return "no change";
+    case "new":
+      return "new";
+    case "none":
+      return "";
+  }
+}
+
 export function leadsView(p: LeadPeriods): LeadsView {
-  const pct = p.prior30 === 0 ? 0 : Math.round(((p.last30 - p.prior30) / p.prior30) * 100);
-  const change =
-    p.prior30 === 0
-      ? p.last30 > 0
-        ? "new"
-        : ""
-      : pct > 0
-        ? `up ${pct}%`
-        : pct < 0
-          ? `down ${Math.abs(pct)}%`
-          : "no change";
+  const change = leadsChangeWords(percentChange(p.last30, p.prior30));
   return {
     last30: p.last30,
     prior30: p.prior30,
