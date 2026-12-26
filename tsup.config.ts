@@ -54,6 +54,8 @@ export default defineConfig({
     // Light, runtime-free subpath for site relays and build code (no fs, no
     // child_process; node:crypto only). The node-only pipeline is not exported.
     "src/video-pipeline/index.ts",
+    // Light subpath for seeds (`decodeSlotText`): node-html-parser only.
+    "src/blux/index.ts",
     "src/util/git.ts",
     "src/util/pkg.ts",
     "src/recipes/sync-configs.ts",

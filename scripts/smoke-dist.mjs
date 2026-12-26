@@ -143,6 +143,24 @@ for (const [label, entry] of Object.entries(subpathEntries)) {
   });
 }
 
+// The seed-side slot-text decoder (`@reddoorla/maintenance/blux`) must load with
+// the central-only deps blocked and decode an entity exactly once.
+await check("blux/index.js loads with central-only deps blocked and decodes &amp; once", () => {
+  const url = pathToFileURL(resolve(repoRoot, "dist/blux/index.js")).href;
+  try {
+    loadUnderBlocker([
+      "--input-type=module",
+      "-e",
+      `const { decodeSlotText: d } = await import(${JSON.stringify(url)});
+       if (d("&amp;lt;") !== "&lt;") throw new Error("decodeSlotText: " + d("&amp;lt;"));`,
+    ]);
+  } catch (e) {
+    throw new Error(`blux/index.js failed to load or decode: ${e.stderr ?? e.message}`, {
+      cause: e,
+    });
+  }
+});
+
 // The `audit` subcommand is the ONE command a consuming fleet site runs
 // (`reddoor-maint audit --only a11y` in CI). bin.js loads it LAZILY, so the
 // `bin.js --version` check above never exercises its import graph — a regression
