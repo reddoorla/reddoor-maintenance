@@ -546,6 +546,64 @@ const LEFTOVERS: Record<string, Fixture & { left?: true }> = {
       `<div style="writing-mode:vertical-rl;font:32px/1 sans-serif;height:200px">Label</div>`,
     ),
   },
+  "a headline cut by more than its bearing": {
+    left: true,
+    expected: "cut",
+    html: section(`<h1 style="margin:0 0 0 -.2em;font:bold 40px/1 Arial">Hello</h1>`),
+  },
+  "small text less than a pixel over the edge": {
+    left: true,
+    expected: "fine",
+    html: section(`<p style="margin:0 0 0 -.95px;font:8px Arial">Hello</p>`),
+    paintOverride: { painted: true, why: "it starts at the edge; nothing of it is lost" },
+  },
+  "an aligned headline, zoomed": {
+    left: true,
+    expected: "fine",
+    html: section(`<h1 style="zoom:2;margin:0 0 0 -.04em;font:bold 40px/1 Arial">Hello</h1>`),
+  },
+  "a vertical label on a line shorter than its font": {
+    left: true,
+    expected: "fine",
+    html: section(
+      `<div style="writing-mode:vertical-rl;font:32px/.8 Arial;height:200px">Label</div>`,
+    ),
+  },
+  "a vertical text in a scroll box": {
+    left: true,
+    expected: "fine",
+    html: `<div style="writing-mode:vertical-rl;overflow-x:auto;margin-left:20px;width:350px;height:100px">${`${LONG} `.repeat(6)}</div>`,
+  },
+  "a line that reads cut above where the page is scrolled to": {
+    expected: "cut",
+    html: `${section(line(""))}<div style="height:3000px"></div><script>scrollTo(0,900)</script>`,
+    paintOverride: { painted: false, why: "it is off the screen until the visitor scrolls up" },
+  },
+  "a fixed skip link above the screen, the page scrolled": {
+    left: true,
+    expected: "fine",
+    html: `<a style="position:fixed;left:-10px;top:-60px">Skip to main content</a><div style="height:3000px"></div><script>scrollTo(0,900)</script>`,
+    invisible: true,
+  },
+  "a right-to-left app shell's own scroller": {
+    left: true,
+    expected: "cut",
+    html: `<main dir="rtl" style="height:100vh;overflow-y:auto">${line("")}<div style="height:2000px"></div></main>`,
+  },
+  "a tall panel beside a rail on the left": {
+    expected: "fine",
+    html: `<div style="height:100vh;overflow-y:auto;margin-left:30px">${line("")}<div style="height:2000px"></div></div>`,
+    paintOverride: { painted: true, why: "the visitor scrolls the panel to the rest" },
+  },
+  "a tall panel beside a rail on the right": {
+    expected: "fine",
+    html: `<div style="height:100vh;overflow-y:auto;width:360px">${line("")}<div style="height:2000px"></div></div>`,
+  },
+  "a short full-width list that scrolls": {
+    expected: "fine",
+    html: `<div style="height:100px;overflow-y:auto">${line("")}<div style="height:2000px"></div></div>`,
+    paintOverride: { painted: true, why: "the visitor scrolls the list to the rest" },
+  },
   "a skip link above the page": {
     left: true,
     expected: "fine",

@@ -354,9 +354,11 @@ export function measureInPage(): OverflowMeasure {
         const [leftBefore, xBefore] = [x0, x1];
         if (scrolls(cs.overflowX)) {
           // scrollLeft runs from 0 down to a negative number in a right-to-left box.
-          // So does a reversed row's.
+          // So does a reversed row's, and a box's whose lines run down the page from the right.
           const reversed = /flex/.test(cs.display) && cs.flexDirection === "row-reverse";
-          const fromRight = (cs.direction === "rtl") !== reversed;
+          const fromRight = /^(vertical|sideways)-/.test(cs.writingMode)
+            ? cs.writingMode.endsWith("rl")
+            : (cs.direction === "rtl") !== reversed;
           const l = fromRight ? pr - (a.scrollWidth + a.scrollLeft) * qx : pl - a.scrollLeft * qx;
           const r = l + a.scrollWidth * qx;
           if (Math.min(x1, r) - Math.max(x0, l) <= 1) return null;
@@ -445,16 +447,17 @@ export function measureInPage(): OverflowMeasure {
       if (peek) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
-      // A line's rect runs past its ink on the left by the first letter's side bearing
-      // (a headline set at -.04em to align it), and across a vertical line by what the
-      // font's box has over its line-height, up to a tenth of the font size.
-      const bearing = Math.max(1, parseFloat(getComputedStyle(el).fontSize) / 10);
       // A line counts when some of it can be seen on the screen and it
       // straddles an edge.
       const cuts = [...range.getClientRects()].some((r) => {
         const edges = seen(start, r);
         if (!edges) return false;
         const [begin, end] = edges;
+        // A line's rect starts before its ink: by the first letter's side bearing (a
+        // headline set at -.04em to align it), or, across a vertical line, by what the
+        // font's box has over its line-height. Both go by the rect, which is in screen
+        // pixels, zoomed or scaled with the text.
+        const bearing = Math.max(1, r.height > r.width ? r.width / 6 : r.height / 11);
         return (end > vw + 1 && r.left < vw - 1) || (begin < -bearing && r.right > 1);
       });
       if (cuts) cut.push(`<${el.tagName.toLowerCase()}> "${n.textContent.trim().slice(0, 60)}"`);
