@@ -42,6 +42,7 @@ const routes = endpointRoutes();
  *  status poll answers 400 before auth without `since`). The rest act on POST. */
 const READS: Record<string, string> = {
   "/api/backlog": "",
+  "/api/merges": "",
   "/api/reports/rec1/preview": "",
   "/api/fleet/refresh/status": "?since=2026-10-21T00:00:00Z",
   "/api/cockpit/version": "",
@@ -83,6 +84,8 @@ describe("the cockpit's endpoint routes", () => {
       "/api/cockpit/version",
       "/api/fleet/refresh",
       "/api/fleet/refresh/status",
+      // The cockpit's own: the Merges page's read of GitHub.
+      "/api/merges",
       "/api/prospect-audit/run",
       "/api/reports/rec1/approve",
       "/api/reports/rec1/commentary",

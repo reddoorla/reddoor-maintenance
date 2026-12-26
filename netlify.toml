@@ -8,7 +8,7 @@
 # the same reason; `svelte` itself is in `dependencies`.
 #
 # The build is the SvelteKit cockpit (#582): the pages (`/`, `/fleet`,
-# `/triage`, `/s/:slug`, `/submissions`, `/audits`, `/how`), the dashboard's own `/api/*`
+# `/triage`, `/merges`, `/s/:slug`, `/submissions`, `/audits`, `/how`), the dashboard's own `/api/*`
 # endpoints and sign-in (`/auth/*`). Its adapter writes them as one function,
 # `sveltekit-render` on `/*`, to `.netlify/v1/functions` (Netlify's Frameworks
 # API; the build runs `vite.cockpit.config.ts` at the repo root, which is why

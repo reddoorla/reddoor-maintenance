@@ -91,11 +91,12 @@ const one = (doc: HTMLElement, sel: string): string => {
 };
 
 describe("the page sits beside the overview in the nav", () => {
-  it("the nav reads Overview · How this works · Triage · Sites · Inbox · Audits", () => {
+  it("the nav reads Overview · How this works · Triage · Merges · Sites · Inbox · Audits", () => {
     expect(NAV_ITEMS.map((n) => [n.label, n.href])).toEqual([
       ["Overview", "/"],
       ["How this works", "/how"],
       ["Triage", "/triage"],
+      ["Merges", "/merges"],
       ["Sites", "/fleet"],
       ["Inbox", "/submissions"],
       ["Audits", "/audits"],
