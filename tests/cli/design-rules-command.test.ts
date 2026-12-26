@@ -149,9 +149,24 @@ describe("resolveDesignRulesUrls", () => {
   it("refuses a --base with a ?query or #hash, naming why", () => {
     for (const base of ["http://h/sub?x=1", "http://h/sub#h", "http://h/sub?", "http://h/sub#"]) {
       expect(resolveDesignRulesUrls(["contact"], base, [])).toEqual({
-        error: `--base takes no ?query or #hash, got ${base}`,
+        error: "--base takes no ?query or #hash",
       });
     }
+  });
+
+  it("does not echo a token carried in a --base query", () => {
+    const out = resolveDesignRulesUrls(["contact"], "http://h/?access_token=SECRET", []);
+    expect(out).toEqual({ error: "--base takes no ?query or #hash" });
+    expect(JSON.stringify(out)).not.toContain("SECRET");
+  });
+
+  it("names the normalised --base when a target falls outside it, never a raw one", () => {
+    expect(resolveDesignRulesUrls(["../admin"], "HTTP://H:1/app", [])).toEqual({
+      error: "../admin is not a path under --base http://h:1/app/",
+    });
+    expect(resolveDesignRulesUrls([], "HTTP://H:1/app", ["/../x"])).toEqual({
+      error: "/../x is not a path under --base http://h:1/app/",
+    });
   });
 
   it("refuses a path that climbs out of --base's path, a target or a route", () => {

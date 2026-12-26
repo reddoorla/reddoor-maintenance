@@ -20,6 +20,8 @@ import {
   unmetRequiredChecks,
   isTestFile,
   testChangeFlags,
+  lineStatesOf,
+  rebuildBefore,
   testChangesSection,
   unnamedTestChanges,
   type RunResult,
@@ -202,11 +204,20 @@ const CLASSIC_OFF = ok(
   }),
 );
 const BRANCH = (branch = "main") => new RegExp(`^gh api ${P}/branches/${branch}$`);
-// GET compare/{base}...{head}, in the fields the bring-main check reads.
+// GET compare/{base}...{head}, page 1 and later pages, in the fields the bring-main check reads.
 const COMPARE = (base: string, head: string) =>
-  new RegExp(`^gh api ${P}/compare/${base}\\.\\.\\.${head}\\?per_page=1$`);
-const compared = (status: string, mergeBase: string): RunResult =>
-  ok(JSON.stringify({ status, merge_base_commit: { sha: mergeBase } }));
+  new RegExp(`^gh api ${P}/compare/${base}\\.\\.\\.${head}\\?per_page=250$`);
+const COMPARE_PAGE = (base: string, head: string, page: number) =>
+  new RegExp(`^gh api ${P}/compare/${base}\\.\\.\\.${head}\\?per_page=250&page=${page}$`);
+// `commits` is the listing, oldest first; `total` is `total_commits`, and defaults to its length.
+const compared = (status: string, commits: string[] = [], total = commits.length): RunResult =>
+  ok(
+    JSON.stringify({
+      status,
+      total_commits: total,
+      commits: commits.map((sha) => ({ sha })),
+    }),
+  );
 // A PR into `staging` that brings nothing from `main` (its head cut from `staging`), so a test
 // that is not about bring-main never trips it. A bring-main test routes COMPARE ahead of this.
 const methodRoutes: Route[] = [
@@ -214,7 +225,9 @@ const methodRoutes: Route[] = [
   [RULES(ANY_BRANCH), [MAINTENANCE_MAIN_RULES]],
   [BRANCH(ANY_BRANCH), [CLASSIC_OFF]],
   [FILES(), [ok("[]")]],
-  [COMPARE(ANY_BRANCH, SHA), [compared("identical", D)]],
+  [COMPARE(ANY_BRANCH, SHA), [compared("identical")]],
+  // A test file's head text, unless a test gives one: without it the gate reads the patch alone.
+  [new RegExp(`^gh api ${P}/contents/`), [httpError(404, "Not Found")]],
 ];
 
 // What Netlify posts on this repo's heads, about 2 s before Actions registers `build`
@@ -1690,15 +1703,20 @@ describe("land-prs: merge method", () => {
  * named `claude/p1-125-main-into-staging`, and the script takes `--branch`.
  */
 describe("land-prs: bring-main PRs merge with a merge commit", () => {
-  // data-dynamiq#126 on 2026-12-09: its head (A here) is `staging` 558e98b merged with
-  // `main` ee16e22 (E here). compare main...head named ee16e22 as the merge base, and
-  // compare staging...ee16e22 answered `diverged`, as replayed against the pinned shas.
+  // data-dynamiq#126 on 2026-12-09: its head (A here) is `staging` merged with `main` (E here),
+  // and the staging side of the merge (S here) is in `main`'s history too. The commits the
+  // head has that staging lacks are E and A; the ones main lacks are S and A. E is the bring.
   const BRING = "claude/main-into-staging-20261209-1857";
+  const S = "7".repeat(40);
+  // Commits of a feature branch cut from `main`, listed in both comparisons.
+  const FEATURE = Array.from({ length: 250 }, (_, i) => (i + 1).toString(16).padStart(40, "0"));
   const bringMain = (over: Partial<Model> = {}) =>
     view({ baseRefName: "staging", headRefName: BRING, title: "Merge main into staging", ...over });
+  // The head's two comparisons: the commits staging lacks (`ahead` or `diverged`), and the
+  // commits main lacks, which hold S and the head's merge.
   const bringsMainRoutes = (head = A, status = "diverged"): Route[] => [
-    [COMPARE("main", head), [compared("diverged", E)]],
-    [COMPARE("staging", E), [compared(status, E)]],
+    [COMPARE("staging", head), [compared(status, [E, head])]],
+    [COMPARE("main", head), [compared("ahead", [S, head])]],
   ];
   const landedAs = (branch: string): Route[] => [
     [
@@ -1732,8 +1750,8 @@ describe("land-prs: bring-main PRs merge with a merge commit", () => {
       `LAND #5 bring-main: head ${A.slice(0, 7)} carries main's ${E.slice(0, 7)}, which staging lacks, so it merges with a merge commit (docs/runbooks/staging-flow.md)`,
     );
     expect(r.calls.filter((c) => /\/compare\//.test(c))).toEqual([
-      `gh api ${P}/compare/main...${A}?per_page=1`,
-      `gh api ${P}/compare/staging...${E}?per_page=1`,
+      `gh api ${P}/compare/staging...${A}?per_page=250`,
+      `gh api ${P}/compare/main...${A}?per_page=250`,
     ]);
   });
 
@@ -1797,15 +1815,122 @@ describe("land-prs: bring-main PRs merge with a merge commit", () => {
         [
           [VIEW(5), [view({ baseRefName: "staging", headRefName: BRING })]],
           [RULES("staging"), [rules()]],
-          [COMPARE("main", A), [compared("diverged", D)]],
-          [COMPARE("staging", D), [compared(status, D)]],
+          [COMPARE("staging", A), [compared(status)]],
         ],
         { ...staging, dryRun: true },
       );
       expect(r.code).toBe(0);
       expect(r.lines.some((l) => l.includes("merge --squash pinned"))).toBe(true);
       expect(r.lines.some((l) => l.includes("bring-main"))).toBe(false);
+      // Behind or identical brings nothing, so `main` is not compared at all.
+      expect(r.calls.filter((c) => /\/compare\//.test(c))).toHaveLength(1);
     }
+  });
+
+  it("a head ahead of staging by a commit main also has, and not one main lacks, is not a bring-main", async () => {
+    // A feature cut from `staging` after `main` had S: its own commit D is in both listings.
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view({ baseRefName: "staging", headRefName: BRING })]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", [D])]],
+        [COMPARE("main", A), [compared("ahead", [S, D])]],
+      ],
+      { ...staging, dryRun: true },
+    );
+    expect(r.lines.some((l) => l.includes("merge --squash pinned"))).toBe(true);
+    expect(r.lines.some((l) => l.includes("bring-main"))).toBe(false);
+  });
+
+  it("the criss-cross history: a bring-main is seen though main's merge base is a commit staging has", async () => {
+    // The head merges S (in staging and in main) with main's E. GitHub may name S as the merge
+    // base of main and the head; the commits of the head that main lacks are the merge alone.
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [bringMain()]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", [E, A])]],
+        [COMPARE("main", A), [compared("ahead", [A])]],
+      ],
+      { ...staging, dryRun: true },
+    );
+    expect(r.lines).toContain(
+      `LAND #5 bring-main: head ${A.slice(0, 7)} carries main's ${E.slice(0, 7)}, which staging lacks, so it merges with a merge commit (docs/runbooks/staging-flow.md)`,
+    );
+  });
+
+  it("a comparison listing more than one page is read to the end, on both sides", async () => {
+    // 252 commits each: the head's own 250 are in both listings, so only E is the bring.
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [bringMain()]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", FEATURE, 252)]],
+        [COMPARE_PAGE("staging", A, 2), [compared("ahead", [E, A], 252)]],
+        [COMPARE("main", A), [compared("ahead", FEATURE, 252)]],
+        [COMPARE_PAGE("main", A, 2), [compared("ahead", [S, A], 252)]],
+      ],
+      { ...staging, dryRun: true },
+    );
+    expect(r.lines).toContain(
+      `LAND #5 bring-main: head ${A.slice(0, 7)} carries main's ${E.slice(0, 7)}, which staging lacks, so it merges with a merge commit (docs/runbooks/staging-flow.md)`,
+    );
+    expect(r.calls.filter((c) => /\/compare\//.test(c))).toHaveLength(4);
+  });
+
+  it("a comparison listing that runs out before its total stops, as a missing answer does", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [bringMain()]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", FEATURE, 252)]],
+        [COMPARE_PAGE("staging", A, 2), [compared("ahead", [], 252)]],
+      ],
+      staging,
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toBe(
+      `LAND #5 stopped reason=gh api compare/staging...${A} page 2 listed no commits, of 252, so a bring-main cannot be ruled out`,
+    );
+    expect(pastTheRefusal(r.calls)).toEqual([]);
+  });
+
+  it("a PR that is BEHIND at the start is updated, then its new head is picked again: a bring-main merges", async () => {
+    // A brings nothing from main, so it starts on squash; update-branch merges main in, and B
+    // is the bring-main that merges with a merge commit.
+    const r = await land(
+      [5],
+      [
+        [
+          VIEW(5),
+          [
+            view({ baseRefName: "staging", headRefName: BRING, mergeStateStatus: "BEHIND" }),
+            view({ baseRefName: "staging", headRefName: BRING, mergeStateStatus: "BEHIND" }),
+            bringMain({ headRefOid: B, mergeStateStatus: "BLOCKED" }),
+            bringMain({ headRefOid: B, mergeStateStatus: "CLEAN" }),
+            bringMain({ headRefOid: B, state: "MERGED" }),
+          ],
+        ],
+        [RULES("staging"), [rules()]],
+        [UPDATE(5), [ok()]],
+        [COMPARE("staging", A), [compared("behind")]],
+        ...bringsMainRoutes(B),
+        ...green,
+        ...landedAs(BRING),
+      ],
+      staging,
+    );
+    expect(r.code).toBe(0);
+    expect(
+      r.lines.some((l) =>
+        l.startsWith(`LAND #5 open head=${A.slice(0, 7)} merge=BEHIND method=squash`),
+      ),
+    ).toBe(true);
+    expect(r.calls.filter((c) => MERGE_CMD(5).test(c))).toEqual([mergeCall("merge", B)]);
   });
 
   it("a PR into main is never compared, and keeps today's choice", async () => {
@@ -1869,8 +1994,7 @@ describe("land-prs: bring-main PRs merge with a merge commit", () => {
           ],
         ],
         [RULES("staging"), [rules()]],
-        [COMPARE("main", A), [compared("diverged", D)]],
-        [COMPARE("staging", D), [compared("identical", D)]],
+        [COMPARE("staging", A), [compared("behind")]],
         ...bringsMainRoutes(B),
         ...green,
         ...landedAs(BRING),
@@ -1884,17 +2008,17 @@ describe("land-prs: bring-main PRs merge with a merge commit", () => {
 
   it("stops when the comparison cannot say whether the head brings main", async () => {
     for (const [answer, why] of [
-      [httpError(404, "Not Found"), "gh api compare/main..."],
-      [compared("sideways", E), "unknown status"],
-      [ok(JSON.stringify({ status: "diverged" })), "no merge base"],
+      [httpError(404, "Not Found"), "gh api compare/staging..."],
+      [compared("sideways", [E]), "unknown status"],
+      [ok(JSON.stringify({ status: "diverged" })), "named no commit count"],
     ] as Array<[RunResult, string]>) {
       const r = await land(
         [5],
         [
           [VIEW(5), [bringMain()]],
           [RULES("staging"), [rules()]],
+          [COMPARE("staging", A), [answer]],
           [COMPARE("main", A), [answer]],
-          [COMPARE("staging", SHA), [answer]],
         ],
         staging,
       );
@@ -1919,6 +2043,12 @@ describe("land-prs: bring-main PRs merge with a merge commit", () => {
   });
 });
 
+const requireCiRule = rules(pullRequestRule(["merge", "squash", "rebase"]), {
+  type: "required_status_checks",
+  ruleset_id: 2035,
+  parameters: { required_status_checks: [{ context: "ci / ci" }] },
+});
+
 describe("land-prs: --dry-run", () => {
   it("views, prints the plan, and issues no mutating command", async () => {
     const r = await land(
@@ -1937,6 +2067,7 @@ describe("land-prs: --dry-run", () => {
           VIEW(5).test(c) ||
           REPO_META.test(c) ||
           RULES().test(c) ||
+          BRANCH().test(c) ||
           FILES(5).test(c),
       ),
     ).toBe(true);
@@ -1954,6 +2085,51 @@ describe("land-prs: --dry-run", () => {
       dryRun: true,
     });
     expect(fork.lines.some((l) => l.includes("delete branch"))).toBe(false);
+  });
+
+  it("names the required checks the wait holds for, ruleset's and classic protection's", async () => {
+    // #2044: the classic read is made before the dry-run returns, so the plan can name it.
+    const classicLint = ok(
+      JSON.stringify({
+        name: "main",
+        protection: {
+          required_status_checks: { enforcement_level: "non_admins", contexts: ["lint"] },
+        },
+      }),
+    );
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view()]],
+        [RULES(), [requireCiRule]],
+        [BRANCH(), [classicLint]],
+      ],
+      { dryRun: true },
+    );
+    expect(r.lines).toContain(
+      `LAND #5 dry-run would: wait for every check (≤ 20 min), required: \`ci / ci\`, \`lint\`; require CLEAN; merge --squash pinned to sha=${A}; delete branch feat/something`,
+    );
+  });
+
+  it("a classic protection read that fails is a note on a dry-run, never a stop", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view()]],
+        [RULES(), [requireCiRule]],
+        [BRANCH(), [httpError(500, "Server Error")]],
+      ],
+      { dryRun: true },
+    );
+    expect(r.code).toBe(0);
+    expect(
+      r.lines.some((l) =>
+        l.startsWith("LAND #5 note: classic protection not read for the dry-run"),
+      ),
+    ).toBe(true);
+    expect(r.lines).toContain(
+      `LAND #5 dry-run would: wait for every check (≤ 20 min), required: \`ci / ci\`; require CLEAN; merge --squash pinned to sha=${A}; delete branch feat/something`,
+    );
   });
 });
 
@@ -3985,6 +4161,564 @@ describe("land-prs: test changes", () => {
  * that exists has concluded" as passed. It now also waits for every context the base's
  * `required_status_checks` rule names.
  */
+describe("land-prs: exact line states of a test file (#1936, #2004, #1822)", () => {
+  const T = "tests/scripts/thing.test.ts";
+  const file = (patch: string, texts?: { before: unknown; after: unknown }): PrFile =>
+    ({
+      filename: T,
+      status: "modified",
+      changes: 2,
+      patch,
+      ...(texts === undefined ? {} : { texts }),
+    }) as unknown as PrFile;
+  // The file's text before and after, read by the parser, as the gate gives them.
+  const exact = async (before: string, after: string, patch: string) =>
+    file(patch, { before: await lineStatesOf(before, T), after: await lineStatesOf(after, T) });
+  const reasonsOf = (f: PrFile) => testChangeFlags([f]).flatMap((x) => x.reasons);
+
+  it("a bullet and a glob inside a template literal raise nothing, from the file's real states (#1936)", async () => {
+    // A Markdown bullet opens no JSDoc, and a glob in a template is text, not a comment.
+    const bullet = await exact(
+      [
+        "const out = 'x';",
+        "const md = `# Heading",
+        "",
+        "* item one",
+        "* item two",
+        "`;",
+        "expect(render(md)).toBe(out);",
+      ].join("\n"),
+      [
+        "const out = 'x';",
+        "const md = `# Heading",
+        "",
+        "* item one",
+        "* item two",
+        "`;",
+        "  expect(render(md)).toBe(out);",
+      ].join("\n"),
+      "@@ -5,3 +5,3 @@\n * item two\n `;\n-expect(render(md)).toBe(out);\n+  expect(render(md)).toBe(out);\n",
+    );
+    expect(reasonsOf(bullet)).toEqual([]);
+    // Without the file's states the guess reads the hunk as JSDoc, and flags the re-indent.
+    expect(reasonsOf(file(bullet.patch!))).toEqual([
+      "removed assertion not re-added: expect(render(md)).toBe(out);",
+    ]);
+    // The hunk starts inside the template, so the guess reads it as code.
+    const glob = await exact(
+      ["const md = `", "Run the linter on", "every file", "and report.", "`;"].join("\n"),
+      ["const md = `", "Run the linter on", "src/* files", "and report.", "`;"].join("\n"),
+      "@@ -2,4 +2,4 @@\n Run the linter on\n-every file\n+src/* files\n and report.\n `;\n",
+    );
+    expect(reasonsOf(glob)).toEqual([]);
+    expect(reasonsOf(file(glob.patch!))).toEqual([
+      "existing line now inside a block comment: and report.",
+    ]);
+  });
+
+  it("a closer moved down, with text on its added line, wraps the line it now hides (#2004)", async () => {
+    for (const closer of ["end of notes */", "**/", "// end */"]) {
+      const f = await exact(
+        ["/* notes", "more notes text", "*/", "const a = 1;"].join("\n"),
+        ["/* notes", "more notes text", "const a = 1;", closer].join("\n"),
+        `@@ -2,3 +2,3 @@\n more notes text\n-*/\n const a = 1;\n+${closer}\n`,
+      );
+      expect(reasonsOf(f), closer).toEqual([
+        "existing line now inside a block comment: const a = 1;",
+      ]);
+      // The guess reads the same hunk as code, as on main: nothing is seen.
+      expect(reasonsOf(file(f.patch!)), closer).toEqual([]);
+    }
+  });
+
+  it("a removed line inside an inline snapshot is a value, flagged when not re-added (#1822)", async () => {
+    const gone = await exact(
+      ["expect(out).toMatchInlineSnapshot(`", '  "alpha"', "`);"].join("\n"),
+      ["expect(out).toMatchInlineSnapshot(`", '  "beta"', "`);"].join("\n"),
+      '@@ -1,3 +1,3 @@\n expect(out).toMatchInlineSnapshot(`\n-  "alpha"\n+  "beta"\n `);\n',
+    );
+    expect(reasonsOf(gone)).toEqual(['removed assertion not re-added: "alpha"']);
+    expect(reasonsOf(file(gone.patch!))).toEqual([]);
+    // Re-indented, it is re-added: an inline snapshot's text is the same text.
+    const reindented = await exact(
+      ["expect(out).toMatchInlineSnapshot(`", '  "alpha"', "`);"].join("\n"),
+      ["expect(out).toMatchInlineSnapshot(`", '    "alpha"', "`);"].join("\n"),
+      '@@ -1,3 +1,3 @@\n expect(out).toMatchInlineSnapshot(`\n-  "alpha"\n+    "alpha"\n `);\n',
+    );
+    expect(reasonsOf(reindented)).toEqual([]);
+  });
+
+  it("a value whose matcher is more than three lines below it is flagged (#1822)", async () => {
+    // The matcher line is outside the patch's three context lines, so the guess never sees it.
+    const far = await exact(
+      [
+        "expect(",
+        "  first,",
+        "  second,",
+        "  third,",
+        "  fourth,",
+        "  fifth",
+        ").toBe(value);",
+      ].join("\n"),
+      [
+        "expect(",
+        "  first2,",
+        "  second,",
+        "  third,",
+        "  fourth,",
+        "  fifth",
+        ").toBe(value);",
+      ].join("\n"),
+      "@@ -1,5 +1,5 @@\n expect(\n-  first,\n+  first2,\n   second,\n   third,\n   fourth,\n",
+    );
+    expect(reasonsOf(far)).toEqual(["removed assertion not re-added: first,"]);
+    expect(reasonsOf(file(far.patch!))).toEqual([]);
+  });
+
+  it("a state input that does not parse, or that cannot be rebuilt, is not used", async () => {
+    // Unterminated template: a parse diagnostic, so there are no states at all.
+    expect(await lineStatesOf("const a = `x\nit.skip('a', () => {});", T)).toBeNull();
+    expect(await lineStatesOf("const a = 1;\n", T)).not.toBeNull();
+    const after = ["const out = 1;", "expect(out).toBe(2);"].join("\n");
+    const patch =
+      "@@ -1,2 +1,2 @@\n const out = 1;\n-expect(out).toBe(1);\n+expect(out).toBe(2);\n";
+    expect(rebuildBefore(after, patch)).toBe(["const out = 1;", "expect(out).toBe(1);"].join("\n"));
+    // A context line the head text does not have: the old text cannot be rebuilt.
+    expect(rebuildBefore(after, patch.replace("const out = 1;", "const out = 9;"))).toBeNull();
+    // A hunk header that does not line up with the text: also not rebuilt.
+    expect(rebuildBefore(after, patch.replace("@@ -1,2 +1,2 @@", "@@ -3,2 +3,2 @@"))).toBeNull();
+  });
+
+  it("the gate reads a test file's head text, and a file it cannot read is read from its patch", async () => {
+    const after = ["const md = `", "Run the linter on", "src/* files", "and report.", "`;"].join(
+      "\n",
+    );
+    const patch =
+      "@@ -2,4 +2,4 @@\n Run the linter on\n-every file\n+src/* files\n and report.\n `;\n";
+    const f = file(patch);
+    const files = (...fs: PrFile[]): RunResult => ok(JSON.stringify(fs));
+    const contents = (text: string) =>
+      ok(JSON.stringify({ encoding: "base64", content: Buffer.from(text).toString("base64") }));
+    const CONTENTS = new RegExp(`^gh api ${P}/contents/`);
+    const through = (route: RunResult): Route[] => [
+      [VIEW(5), [view(), view(), merged()]],
+      [FILES(5), [files(f)]],
+      [CONTENTS, [route]],
+      ...green,
+      ...landed(),
+    ];
+    const read = await land([5], through(contents(after)));
+    expect(read.code).toBe(0);
+    expect(read.lines.some((l) => l.startsWith("LAND #5 test change: "))).toBe(false);
+    const unread = await land([5], through(httpError(404, "Not Found")));
+    expect(unread.code).toBe(1);
+    expect(unread.lines).toContain(
+      "LAND #5 test change: tests/scripts/thing.test.ts: existing line now inside a block comment: and report.",
+    );
+  });
+});
+
+describe("land-prs: test-change gate, review round 1 (#1822, #2004, #1936)", () => {
+  const T = "tests/scripts/thing.test.ts";
+  const TSX = "tests/scripts/thing.test.tsx";
+  const file = (patch: string, texts?: { before: unknown; after: unknown }, name = T): PrFile =>
+    ({
+      filename: name,
+      status: "modified",
+      changes: 2,
+      patch,
+      ...(texts === undefined ? {} : { texts }),
+    }) as unknown as PrFile;
+  const reasonsOf = (f: PrFile) => testChangeFlags([f]).flatMap((x) => x.reasons);
+  // One hunk over the whole file: the common head and tail are context, the rest is `-` then `+`.
+  const oneHunk = (before: string, after: string): string => {
+    const a = before.split("\n");
+    const b = after.split("\n");
+    let head = 0;
+    while (head < a.length && head < b.length && a[head] === b[head]) head++;
+    let tail = 0;
+    while (
+      tail < a.length - head &&
+      tail < b.length - head &&
+      a[a.length - 1 - tail] === b[b.length - 1 - tail]
+    ) {
+      tail++;
+    }
+    const lines = [
+      ...a.slice(0, head).map((l) => ` ${l}`),
+      ...a.slice(head, a.length - tail).map((l) => `-${l}`),
+      ...b.slice(head, b.length - tail).map((l) => `+${l}`),
+      ...a.slice(a.length - tail).map((l) => ` ${l}`),
+    ];
+    return `@@ -1,${a.length} +1,${b.length} @@\n${lines.join("\n")}`;
+  };
+  // The change read with the parser's states of both texts, as the gate gives them.
+  const gateOf = async (before: string, after: string, name = T) =>
+    reasonsOf(
+      file(
+        oneHunk(before, after),
+        { before: await lineStatesOf(before, name), after: await lineStatesOf(after, name) },
+        name,
+      ),
+    );
+  // The same change read from its patch alone, as on main.
+  const patchOnly = (before: string, after: string, name = T) =>
+    reasonsOf(file(oneHunk(before, after), undefined, name));
+
+  // #1822 item 1: an assertion moved into an inline snapshot's text is removed, not re-added.
+  it.each([
+    "expect(src).toMatchInlineSnapshot(`",
+    "const never = () => expect(0).toMatchInlineSnapshot(`",
+    "x.toMatchInlineSnapshot(`",
+  ])("an assertion parked in an inline snapshot (%s) is not re-added", async (opener) => {
+    const before = ['it("x", () => {', "  expect(a).toBe(1);", "  foo();", "});"].join("\n");
+    const after = [
+      'it("x", () => {',
+      "  foo();",
+      `  ${opener}`,
+      "  expect(a).toBe(1);",
+      "  `);",
+      "});",
+    ].join("\n");
+    expect(await gateOf(before, after)).toEqual([
+      "removed assertion not re-added: expect(a).toBe(1);",
+    ]);
+  });
+
+  // Round 2: an added line of an inline snapshot re-adds only a removed snapshot line.
+  it("a plain value line parked in an inline snapshot does not re-add the value", async () => {
+    const before = ["expect(x).toEqual([", '"a",', '"b",', "]);"].join("\n");
+    const after = [
+      "expect(x).toEqual([",
+      '"b",',
+      "]);",
+      "y.toMatchInlineSnapshot(`",
+      '"a",',
+      "`);",
+    ].join("\n");
+    expect(await gateOf(before, after)).toEqual(['removed assertion not re-added: "a",']);
+  });
+
+  it("a snapshot line re-added inside a snapshot is not flagged", async () => {
+    const before = ["y.toMatchInlineSnapshot(`", '"a",', '"b",', "`);"].join("\n");
+    const after = ["y.toMatchInlineSnapshot(`", '"b",', '"a",', "`);"].join("\n");
+    expect(await gateOf(before, after)).toEqual([]);
+  });
+
+  // Round 3: template text that is a value re-adds itself, whatever matcher holds it.
+  it.each([
+    ["a matcher on any receiver", "  ctx.expect(f).toBe(`"],
+    ["a bare expect", "  expect(f).toBe(`"],
+    ["an error snapshot", "  expect(f).toThrowErrorMatchingInlineSnapshot(`"],
+    ["a snapshot with properties", "  expect(f).toMatchInlineSnapshot({ a: 1 }, `"],
+  ])("a template value moved unchanged with its test is not flagged: %s", async (_, call) => {
+    const moved = ['it("a", () => {', call, "  boom", "`);", "});"];
+    const other = ['it("b", () => {', "  run();", "  stop();", "  wait();", "});"];
+    expect(await gateOf([...moved, ...other].join("\n"), [...other, ...moved].join("\n"))).toEqual(
+      [],
+    );
+  });
+
+  it("a check removed from an assertion helper's body stays a removed value", async () => {
+    const before = [
+      "function assertShape(x: { a: number; b: number }) {",
+      '  if (x.a !== 1) throw new Error("a");',
+      '  if (x.b !== 2) throw new Error("b");',
+      "}",
+    ];
+    const after = before.filter((l) => !l.includes("x.a"));
+    expect(await gateOf(before.join("\n"), after.join("\n"))).toEqual([
+      'removed assertion not re-added: if (x.a !== 1) throw new Error("a");',
+    ]);
+  });
+
+  it("a skip removed from an inline snapshot's text backs no added skip", async () => {
+    const before = [
+      "expect(o).toMatchInlineSnapshot(`",
+      'it.skip("a", f);',
+      "`);",
+      'it("a", f);',
+    ].join("\n");
+    const after = ["expect(o).toMatchInlineSnapshot(`", "`);", 'it.skip("a", f);'].join("\n");
+    expect(await gateOf(before, after)).toEqual(['added skip: it.skip("a", f);']);
+  });
+
+  // #1822 item 2: every receiver of an expected value, not only a bare `expect(`.
+  it.each([
+    "expect<Foo>(x).toEqual({",
+    "ctx.expect(x).toEqual({",
+    "test.expect(x).toEqual({",
+    "expectBody(x).toEqual({",
+    "held.toEqual({",
+    "t.assert.deepEqual(x, {",
+    "(expect(x)).toEqual({",
+    "expect['soft'](x).toEqual({",
+    "expect?.(x).toEqual({",
+    "assert.deepEqual<Foo>(x, {",
+  ])("a changed value under `%s` is a removed value", async (opener) => {
+    const body = (a: number) =>
+      [`it("x", () => {`, `  ${opener}`, `    a: ${a},`, "    b: 2,", "  });", "});"].join("\n");
+    expect(await gateOf(body(1), body(9))).toEqual(["removed assertion not re-added: a: 1,"]);
+  });
+
+  // Round 2: the opener is more than three lines above the changed value, so the patch's
+  // context never shows it. Only the parser's states read it.
+  const farBody = (opener: string, a: number) =>
+    [
+      `it("x", () => {`,
+      `  ${opener}`,
+      "    k1: 0,",
+      "    k2: 0,",
+      "    k3: 0,",
+      "    k4: 0,",
+      `    a: ${a},`,
+      "    b: 2,",
+      "  });",
+      "});",
+    ].join("\n");
+  const farPatch =
+    "@@ -4,5 +4,5 @@\n     k2: 0,\n     k3: 0,\n     k4: 0,\n-    a: 1,\n+    a: 9,\n     b: 2,\n";
+  it.each([
+    "expect<Foo>(x).toEqual({",
+    "ctx.expect(x).toEqual({",
+    "test.expect(x).toEqual({",
+    "expectBody(x).toEqual({",
+    "t.assert.deepEqual(x, {",
+    "assert.deepEqual<Foo>(x, {",
+    "(expect(x)).toEqual({",
+  ])("a far changed value under `%s` is a removed value", async (opener) => {
+    const f = file(farPatch, {
+      before: await lineStatesOf(farBody(opener, 1), T),
+      after: await lineStatesOf(farBody(opener, 9), T),
+    });
+    expect(reasonsOf(f)).toEqual(["removed assertion not re-added: a: 1,"]);
+    // The patch alone, as on main, cannot see the opener.
+    expect(reasonsOf(file(farPatch))).toEqual([]);
+  });
+
+  it("a far changed value under a call that is not an assertion is not flagged", async () => {
+    const f = file(farPatch, {
+      before: await lineStatesOf(farBody("build({", 1), T),
+      after: await lineStatesOf(farBody("build({", 9), T),
+    });
+    expect(reasonsOf(f)).toEqual([]);
+  });
+
+  // Round 2: the closing line of a multi-line assertion is a value, the last line included.
+  it("a changed closing line of a multi-line expect is a removed value", async () => {
+    const before = ["expect(", "run({", "a: 1,", "}),", ").toBe(true)"].join("\n");
+    const after = ["expect(", "run({", "a: 1,", "}) || true,", ").toBe(true)"].join("\n");
+    expect(await gateOf(before, after)).toEqual(["removed assertion not re-added: }),"]);
+  });
+
+  it("a changed last line of a multi-line expect is a removed value", async () => {
+    const before = ['it("x", () => {', "  expect(", "    run(1),", "  );", "});"].join("\n");
+    const after = ['it("x", () => {', "  expect(", "    run(1),", "  ) || true;", "});"].join("\n");
+    expect(await gateOf(before, after)).toEqual(["removed assertion not re-added: );"]);
+  });
+
+  // #1822 item 3: TypeScript breaks lines at U+2028 and a lone CR; the arrays break at LF only.
+  // A snapshot's value is read from the parser's lines alone, so a shifted map misses it.
+  it.each([
+    ["a U+2028 earlier in a comment", "// a\u2028// b\u2028"],
+    ["a lone CR earlier in a comment", "// a\r// b"],
+  ])("a snapshot value is read at its own line after %s", async (_, head) => {
+    const body = (v: string) =>
+      [
+        head,
+        'it("x", () => {',
+        "  expect(out).toMatchInlineSnapshot(`",
+        `    "${v}"`,
+        "  `);",
+        "});",
+      ].join("\n");
+    expect(await gateOf(body("alpha"), body("beta"))).toEqual([
+      'removed assertion not re-added: "alpha"',
+    ]);
+  });
+
+  // #1822 item 4: a file with JSX is not read by the parser's states, so it reads as on main.
+  it.each(["const a = <p>{x}/*.ts</p>;", "const a = <p>/* hi</p>;"])(
+    "a file with JSX text (%s) gets no state input and reads as on main",
+    async (jsx) => {
+      const before = [
+        jsx,
+        'it("x", () => {',
+        "  a1();",
+        "  expect(a).toBe(1);",
+        "  b();",
+        "});",
+      ].join("\n");
+      const after = [
+        jsx,
+        'it("x", () => {',
+        "  a1();",
+        "  /*",
+        "  expect(a).toBe(1);",
+        "  b();",
+        "  */",
+        "});",
+      ].join("\n");
+      expect(await lineStatesOf(after, TSX)).toBeNull();
+      expect(await gateOf(before, after, TSX)).toEqual(patchOnly(before, after, TSX));
+    },
+  );
+
+  it("a .tsx file is parsed as TSX, so `<T>(` in it is JSX and reads as no states", async () => {
+    expect(await lineStatesOf("const f = <T>(x: T) => x;\n", TSX)).toBeNull();
+    expect(await lineStatesOf("const f = <T>(x: T) => x;\n", T)).not.toBeNull();
+  });
+
+  // Round 2: a self-closing element and a fragment are JSX too, so their file reads as on main.
+  it.each(["const a = <A/>;", "const a = <></>;"])(
+    "a file whose only JSX is `%s` gets no state input",
+    async (src) => {
+      expect(await lineStatesOf(src, TSX)).toBeNull();
+    },
+  );
+
+  // #1822 item 5: a file too deep for the walk is read as on main, not thrown.
+  it.each([
+    ["20,000 joined strings", `const s = ${Array(20_000).fill('"a"').join(" + ")};\n`],
+    ["a 5,000-call chain", `const s = a${".b()".repeat(5_000)};\n`],
+  ])("a file with %s is read as on main, not thrown", async (_, src) => {
+    await expect(lineStatesOf(src, T)).resolves.toBeNull();
+  });
+
+  // #1822 item 6: each mutant below must go red.
+  it("an assertion removed and re-added inside a block comment is not re-added", async () => {
+    const before = ['it("x", () => {', "  expect(a).toBe(1);", "  foo();", "});"].join("\n");
+    const after = [
+      'it("x", () => {',
+      "  /*",
+      "  expect(a).toBe(1);",
+      "  */",
+      "  foo();",
+      "});",
+    ].join("\n");
+    expect(await gateOf(before, after)).toEqual([
+      "removed assertion not re-added: expect(a).toBe(1);",
+    ]);
+  });
+
+  it("a skip that was only commented out backs no added skip", async () => {
+    const before = [
+      'it("x", () => {',
+      "  /*",
+      '  it.skip("a", f);',
+      "  */",
+      "  foo();",
+      "});",
+    ].join("\n");
+    const after = ['it("x", () => {', '  it.skip("a", f);', "  foo();", "});"].join("\n");
+    expect(await gateOf(before, after)).toEqual(['added skip: it.skip("a", f);']);
+  });
+
+  it("a context line that starts with a closer is not the line a comment wraps", () => {
+    // The added `/* note` opens a comment above the context `*\/`, which hides nothing.
+    const patch = "@@ -1,3 +1,4 @@\n const x = 1;\n+/* note\n */\n foo();";
+    expect(reasonsOf(file(patch))).toEqual([]);
+  });
+
+  it("a runner config line removed twice and re-added twice is unchanged, not moved", () => {
+    const patch = [
+      "@@ -1,4 +1,4 @@",
+      " export default {",
+      '-  exclude: ["a"],',
+      '-  exclude: ["a"],',
+      '+    exclude: ["a"],',
+      '+    exclude: ["a"],',
+      " };",
+    ].join("\n");
+    expect(testChangeFlags([file(patch, undefined, "vitest.config.ts")])).toEqual([]);
+  });
+
+  it("a state input that does not cover every line of the patch is not used", async () => {
+    const before = ['it("x", () => {', "  expect(a).toBe(1);", "  foo();", "});"].join("\n");
+    const after = ['it("x", () => {', "  foo();", "});"].join("\n");
+    const patch = oneHunk(before, after);
+    const whole = await lineStatesOf(after, T);
+    // Missing the old side's lines, or the new side's, each reads as on main.
+    expect(reasonsOf(file(patch, { before: [], after: whole }))).toEqual(reasonsOf(file(patch)));
+    expect(
+      reasonsOf(file(patch, { before: await lineStatesOf(before, T), after: whole?.slice(0, 1) })),
+    ).toEqual(reasonsOf(file(patch)));
+  });
+
+  it("rebuildBefore returns null when an old start, a new count or a tail does not hold", () => {
+    const after = ["const out = 1;", "expect(out).toBe(2);", "foo();"].join("\n");
+    const patch =
+      "@@ -1,2 +1,2 @@\n const out = 1;\n-expect(out).toBe(1);\n+expect(out).toBe(2);\n";
+    expect(rebuildBefore(after, patch)).toBe(
+      ["const out = 1;", "expect(out).toBe(1);", "foo();"].join("\n"),
+    );
+    // An old start that the rebuilt text does not reach.
+    expect(rebuildBefore(after, patch.replace("@@ -1,2 +1,2 @@", "@@ -2,2 +1,2 @@"))).toBeNull();
+    // A new count the hunk's new lines do not make.
+    expect(rebuildBefore(after, patch.replace("@@ -1,2 +1,2 @@", "@@ -1,2 +1,3 @@"))).toBeNull();
+  });
+
+  it("the head text is read at the PR's head sha, and only as base64 text", async () => {
+    const after = ["const md = `", "Run the linter on", "src/* files", "and report.", "`;"].join(
+      "\n",
+    );
+    const patch =
+      "@@ -2,4 +2,4 @@\n Run the linter on\n-every file\n+src/* files\n and report.\n `;\n";
+    const f = file(patch);
+    const listed = (...fs: PrFile[]): RunResult => ok(JSON.stringify(fs));
+    const contents = (text: string, encoding = "base64") =>
+      ok(JSON.stringify({ encoding, content: Buffer.from(text).toString("base64") }));
+    const AT_HEAD = new RegExp(`^gh api ${P}/contents/.*\\?ref=${A}$`);
+    const through = (route: RunResult): Route[] => [
+      [VIEW(5), [view(), view(), merged()]],
+      [FILES(5), [listed(f)]],
+      [AT_HEAD, [route]],
+      ...green,
+      ...landed(),
+    ];
+    const read = await land([5], through(contents(after)));
+    expect(read.code).toBe(0);
+    // The same text, not labelled base64: read as absent, so the patch alone is read.
+    const labelled = await land([5], through(contents(after, "none")));
+    expect(labelled.code).toBe(1);
+    expect(labelled.lines).toContain(
+      "LAND #5 test change: tests/scripts/thing.test.ts: existing line now inside a block comment: and report.",
+    );
+  });
+});
+
+describe("land-prs: runner config lines and fit.each (#1822)", () => {
+  const CONFIG = "vitest.config.ts";
+  const config = (patch: string): string[] =>
+    testChangeFlags([{ filename: CONFIG, status: "modified", patch } as PrFile]).flatMap(
+      (x) => x.reasons,
+    );
+
+  it("an exclude moved to another project is flagged; one re-indented in place is not", () => {
+    expect(
+      config(
+        '@@ -1,5 +1,5 @@\n export default {\n-  exclude: ["a"],\n   name: "two",\n+  exclude: ["a"],\n }',
+      ),
+    ).toEqual(['test runner config line moved: exclude: ["a"],']);
+    expect(
+      config('@@ -1,3 +1,3 @@\n export default {\n-  exclude: ["a"],\n+    exclude: ["a"],\n }'),
+    ).toEqual([]);
+  });
+
+  it("a fit.each is not a .only: Vitest has no fit, and the Jest form is not read as one", () => {
+    const one = (line: string) =>
+      testChangeFlags([
+        {
+          filename: "tests/x.test.ts",
+          status: "modified",
+          patch: `@@ -1 +1,2 @@\n keep();\n+${line}`,
+        } as PrFile,
+      ]).flatMap((x) => x.reasons);
+    expect(one('fit.each(rows)("x", () => {});')).toEqual([]);
+    expect(one('fit("x", () => {});')).toEqual([`added .only: fit("x", () => {});`]);
+  });
+});
+
 describe("land-prs: required checks (#2035)", () => {
   // The shape GET rules/branches/{base} gives a required_status_checks rule (GitHub's REST
   // docs); the contexts are what must pass.
@@ -4038,7 +4772,11 @@ describe("land-prs: required checks (#2035)", () => {
         requiredRule(["build", "lint"], 2),
         pullRequestRule(["merge"]),
       ]),
-    ).toEqual(["ci / ci", "build", "lint"]);
+    ).toEqual([
+      { context: "ci / ci", appId: null },
+      { context: "build", appId: null },
+      { context: "lint", appId: null },
+    ]);
     // A rule with no list (reddoor-website's `main`, 2026-10-04), malformed entries, no rules.
     expect(
       requiredChecksFrom([
@@ -4051,6 +4789,46 @@ describe("land-prs: required checks (#2035)", () => {
     ).toEqual([]);
     expect(requiredChecksFrom([])).toEqual([]);
     expect(requiredChecksFrom(undefined)).toEqual([]);
+  });
+
+  it("keeps the app a required check must come from, and reads no bypass", () => {
+    const bound = (context: string, integration_id: number) => ({ context, integration_id });
+    expect(
+      requiredChecksFrom([
+        requiredRule(["ci / ci"], 1),
+        {
+          type: "required_status_checks",
+          ruleset_id: 4,
+          parameters: {
+            required_status_checks: [
+              bound("ci / ci", 15368),
+              bound("lint", -1),
+              bound("ci / ci", 15368),
+            ],
+          },
+        },
+      ]),
+    ).toEqual([
+      { context: "ci / ci", appId: null },
+      { context: "ci / ci", appId: 15368 },
+      { context: "lint", appId: null },
+    ]);
+    // Bypass fields, and `do_not_enforce_on_create` (a branch-creation rule), do not drop a
+    // context: land-prs waits for it even when the caller could bypass it, on purpose.
+    expect(
+      requiredChecksFrom([
+        {
+          type: "required_status_checks",
+          ruleset_id: 5,
+          parameters: {
+            do_not_enforce_on_create: true,
+            required_status_checks: [{ context: "ci / ci" }],
+            bypass_actors: [{ actor_id: 1, actor_type: "RepositoryRole", bypass_mode: "always" }],
+            current_user_can_bypass: "always",
+          },
+        },
+      ]),
+    ).toEqual([{ context: "ci / ci", appId: null }]);
   });
 
   it("a required context is met only by a passing, neutral or skipped run or status", () => {
@@ -4082,7 +4860,7 @@ describe("land-prs: required checks (#2035)", () => {
       "status-error",
       "cancelled",
       "ci / ci",
-    ];
+    ].map((context) => ({ context, appId: null }));
     expect(unmetRequiredChecks(required, checks)).toEqual([
       { name: "queued", state: "pending" },
       { name: "running", state: "pending" },
@@ -4093,6 +4871,76 @@ describe("land-prs: required checks (#2035)", () => {
       { name: "ci / ci", state: "missing" },
     ]);
     expect(unmetRequiredChecks([], checks)).toEqual([]);
+  });
+
+  it("a requirement bound to an app is met by that app's run, and a status only by a source that is not GitHub Actions", () => {
+    const bound = (context: string, appId: number | null) => ({ context, appId });
+    const checks = checksFromRest(
+      [
+        { name: "ci / ci", status: "completed", conclusion: "success", app: { id: 15368 } },
+        { name: "lint", status: "completed", conclusion: "success", app: { id: 99 } },
+      ],
+      [
+        { context: "ci / ci", state: "success" },
+        { context: "deploy", state: "success" },
+      ],
+    );
+    // Met: the Actions run; a status for an app other than Actions; an unbound status or run.
+    // Unmet: a run from app 99 is not one bound to Actions; a status is not Actions' run.
+    expect(
+      unmetRequiredChecks(
+        [
+          bound("ci / ci", 15368),
+          bound("ci / ci", 99),
+          bound("ci / ci", null),
+          bound("lint", 15368),
+          bound("deploy", 15368),
+          bound("deploy", null),
+          bound("deploy", 99),
+        ],
+        checks,
+      ),
+    ).toEqual([
+      { name: "lint", state: "missing" },
+      { name: "deploy", state: "missing" },
+    ]);
+    // The issue's input: a status from another source does not meet a requirement bound to Actions.
+    expect(
+      unmetRequiredChecks(
+        [bound("ci / ci", 15368)],
+        checksFromRest([], [{ context: "ci / ci", state: "success" }]),
+      ),
+    ).toEqual([{ name: "ci / ci", state: "missing" }]);
+  });
+
+  it("a skipped run meets a required check only when no other run of that name and app exists", () => {
+    const skipped = { name: "build", status: "completed", conclusion: "skipped" };
+    const req = (appId: number | null) => [{ context: "build", appId }];
+    // The issue's input: a skipped `build` alone is met, as before.
+    expect(unmetRequiredChecks(req(null), checksFromRest([skipped], []))).toEqual([]);
+    // With another run of that name, that run decides: a failure or a pending run is unmet.
+    expect(
+      unmetRequiredChecks(
+        req(null),
+        checksFromRest([skipped, { ...skipped, conclusion: "failure" }], []),
+      ),
+    ).toEqual([{ name: "build", state: "fail" }]);
+    expect(
+      unmetRequiredChecks(
+        req(null),
+        checksFromRest([skipped, { name: "build", status: "in_progress", conclusion: null }], []),
+      ),
+    ).toEqual([{ name: "build", state: "pending" }]);
+    // "No other run" is per app: app 2's queued run does not decide for a requirement on app 1.
+    const perApp = checksFromRest(
+      [
+        { ...skipped, app: { id: 1 } },
+        { name: "build", status: "queued", conclusion: null, app: { id: 2 } },
+      ],
+      [],
+    );
+    expect(unmetRequiredChecks(req(1), perApp)).toEqual([]);
+    expect(unmetRequiredChecks(req(null), perApp)).toEqual([{ name: "build", state: "pending" }]);
   });
 
   it("#142's head: Netlify's runs alone are not 'checks passed' while `ci / ci` has no run", async () => {
@@ -4241,7 +5089,10 @@ describe("land-prs: required checks (#2035)", () => {
           ],
         }),
       ),
-    ).toEqual(["ci / ci", "lint"]);
+    ).toEqual([
+      { context: "ci / ci", appId: 15368 },
+      { context: "lint", appId: null },
+    ]);
     expect(classicRequiredChecksFrom(JSON.parse(CLASSIC_OFF.stdout))).toEqual([]);
     expect(
       classicRequiredChecksFrom(branch({ enforcement_level: "off", contexts: ["ci / ci"] })),
@@ -4354,7 +5205,7 @@ describe("land-prs: required checks (#2035)", () => {
       ],
       [],
     );
-    expect(unmetRequiredChecks(["ci / ci"], checks)).toEqual([
+    expect(unmetRequiredChecks([{ context: "ci / ci", appId: null }], checks)).toEqual([
       { name: "ci / ci", state: "pending" },
     ]);
   });
@@ -4532,6 +5383,76 @@ describe("land-prs: required checks (#2035)", () => {
     expect(r.lines.some((l) => /stopped/.test(l))).toBe(false);
   });
 
+  it("a required wait that hands back on every round stops at the round cap, A to B and back to A", async () => {
+    // Each round's required run is cancelled, and the head is seen on B in the wait and back on
+    // A at the gate, so the gate's head is `began` every time. Only the round cap ends it.
+    const r = await land(
+      [5],
+      [
+        [
+          VIEW(5),
+          // the first view; then per round, the view in the wait and the view at the gate
+          [
+            view(),
+            view({ headRefOid: B }),
+            view(),
+            view({ headRefOid: B }),
+            view(),
+            view({ headRefOid: B }),
+            view(),
+          ],
+        ],
+        [RULES(), [requireCi]],
+        [RUNS(A), [WITH_CI("completed", "cancelled")]],
+        [RUNS(B), [WITH_CI("completed", "cancelled")]],
+        [STATUSES(), [statuses()]],
+      ],
+    );
+    expect(r.code).toBe(1);
+    expect(kinds(r.calls).filter((k) => k === "checks")).toHaveLength(3);
+    expect(r.lines.at(-1)).toBe(
+      "LAND #5 stopped reason=head kept moving: 3 check rounds, now aaaaaaa",
+    );
+    expect(r.calls.some((c) => MERGE_CMD(5).test(c))).toBe(false);
+  });
+
+  it("a PR closed, not merged, during a wait held by a required check stops as CLOSED", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view(), view({ state: "CLOSED" })]],
+        [RULES(), [requireCi]],
+        [RUNS(A), [WITH_CI("completed", "cancelled")]],
+        [STATUSES(A), [statuses()]],
+      ],
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines).toContain(
+      "LAND #5 required check `ci / ci` cancelled on aaaaaaa; the PR is now CLOSED",
+    );
+    expect(r.lines.at(-1)).toBe("LAND #5 stopped reason=state=CLOSED after the checks wait");
+    expect(r.calls.some((c) => MERGE_CMD(5).test(c))).toBe(false);
+  });
+
+  it("a required check with no run is not re-viewed while another check is still pending", async () => {
+    // With `build` still running, the wait only polls the checks: the one view is the first.
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view()]],
+        [RULES(), [requireCi]],
+        [RUNS(A), [runs(["build", "in_progress", null], ...NETLIFY)]],
+        [STATUSES(A), [statuses()]],
+      ],
+      { checksTimeoutMin: 1 },
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toBe(
+      "LAND #5 stopped reason=checks still running after 1 min on aaaaaaa: build; required check `ci / ci` has no run on aaaaaaa",
+    );
+    expect(r.calls.filter((c) => VIEW(5).test(c))).toHaveLength(1);
+  });
+
   it("a context both a ruleset and classic protection require is waited for and named once", async () => {
     const r = await land(
       [5],
@@ -4565,5 +5486,135 @@ describe("land-prs: required checks (#2035)", () => {
       expect(r.lines).toContain("LAND #5 checks passed on aaaaaaa");
       expect(r.sleeps).toEqual([]);
     }
+  });
+});
+
+describe("land-prs: review round 1 on the checks wait and the bring-main read (#2043-#2045, #2360)", () => {
+  const requiredRule = (context: string, integration_id?: number): Rule => ({
+    type: "required_status_checks",
+    ruleset_id: 7,
+    parameters: {
+      required_status_checks: [
+        integration_id === undefined ? { context } : { context, integration_id },
+      ],
+    },
+  });
+  const CLASSIC_BUILD = ok(
+    JSON.stringify({
+      name: "main",
+      protected: true,
+      protection: {
+        enabled: true,
+        required_status_checks: { enforcement_level: "non_admins", contexts: ["build"] },
+      },
+    }),
+  );
+  // A check run from an app, with its conclusion, as GET check-runs gives it.
+  const appRun = (name: string, conclusion: string, app_id: number): RunResult =>
+    ok(
+      JSON.stringify({
+        total_count: 1,
+        check_runs: [
+          {
+            name,
+            status: "completed",
+            conclusion,
+            app: { id: app_id },
+          },
+        ],
+      }),
+    );
+
+  it("a cancelled run beside a skipped run of the same name and app stops the wait, in either order", () => {
+    const cancelled = {
+      name: "build",
+      status: "completed",
+      conclusion: "cancelled",
+      app: { id: 15368 },
+    };
+    const skipped = {
+      name: "build",
+      status: "completed",
+      conclusion: "skipped",
+      app: { id: 15368 },
+    };
+    for (const appId of [15368, null]) {
+      const req = [{ context: "build", appId }];
+      expect(unmetRequiredChecks(req, checksFromRest([cancelled, skipped], []))).toEqual([
+        { name: "build", state: "cancel" },
+      ]);
+      expect(unmetRequiredChecks(req, checksFromRest([skipped, cancelled], []))).toEqual([
+        { name: "build", state: "cancel" },
+      ]);
+    }
+  });
+
+  it("a cancelled required check that two requirements name is named once in the stop", async () => {
+    // One requirement bound to Actions, one for any source: both are unmet by the one cancelled run.
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view(), view()]],
+        [
+          RULES(),
+          [rules(requiredRule("build", 15368), pullRequestRule(["merge", "squash", "rebase"]))],
+        ],
+        [BRANCH(), [CLASSIC_BUILD]],
+        [RUNS(A), [appRun("build", "cancelled", 15368)]],
+        [STATUSES(A), [statuses()]],
+      ],
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toBe(
+      "LAND #5 stopped reason=required check `build` cancelled on aaaaaaa",
+    );
+  });
+
+  it("a dry-run names each required check once, and says every check is waited for", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view()]],
+        [
+          RULES(),
+          [rules(requiredRule("build", 15368), pullRequestRule(["merge", "squash", "rebase"]))],
+        ],
+        [BRANCH(), [CLASSIC_BUILD]],
+      ],
+      { dryRun: true },
+    );
+    expect(r.lines).toContain(
+      `LAND #5 dry-run would: wait for every check (≤ 20 min), required: \`build\`; require CLEAN; merge --squash pinned to sha=${A}; delete branch feat/something`,
+    );
+  });
+
+  it("a comparison whose listing is not its total_commits count stops, saying the count is the wrong one", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view({ baseRefName: "staging", headRefName: "claude/main-into-staging" })]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", [E, A], 1)]],
+      ],
+      { base: "staging", dryRun: true },
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toContain("listed 2 commits, but total_commits says 1");
+    expect(r.lines.at(-1)).not.toContain("not a sha");
+  });
+
+  it("a comparison listing a commit that is not a sha stops, saying so", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view({ baseRefName: "staging", headRefName: "claude/main-into-staging" })]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", ["not-a-sha"])]],
+      ],
+      { base: "staging", dryRun: true },
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toContain("listed a commit that is not a sha");
+    expect(r.lines.at(-1)).not.toContain("total_commits");
   });
 });

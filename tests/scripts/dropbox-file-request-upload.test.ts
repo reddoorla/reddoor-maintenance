@@ -25,6 +25,8 @@ import {
   commitFinal,
   missingAfterDrop,
   waitForCommits,
+  recordCommit,
+  uploadBatch,
 } from "../../scripts/dropbox-file-request-upload.mjs";
 
 const SCRIPT = join(__dirname, "../../scripts/dropbox-file-request-upload.mjs");
@@ -306,7 +308,7 @@ describe("waitForCommits", () => {
   it("returns at once when every file already has a complete commit", async () => {
     const c = clock([]);
     c.committed.set("a.pdf", done);
-    await waitForCommits(c.committed, ["a.pdf"], 10_000, c.sleep, c.now);
+    await waitForCommits(c.committed, ["a.pdf"], 10_000, c.sleep, c.now, new Map());
     expect(c.sleeps()).toBe(0);
   });
 
@@ -317,14 +319,14 @@ describe("waitForCommits", () => {
       () => {},
       (m) => m.set("b.pdf", done),
     ]);
-    await waitForCommits(c.committed, ["a.pdf", "b.pdf"], 10_000, c.sleep, c.now);
+    await waitForCommits(c.committed, ["a.pdf", "b.pdf"], 10_000, c.sleep, c.now, new Map());
     expect(c.sleeps()).toBe(4);
     expect(c.committed.get("b.pdf")).toEqual(done);
   });
 
   it("stops at the deadline when a commit never gets a final answer", async () => {
     const c = clock([(m) => m.set("a.pdf", { status: 503, text: "" })]);
-    await waitForCommits(c.committed, ["a.pdf"], 2_000, c.sleep, c.now);
+    await waitForCommits(c.committed, ["a.pdf"], 2_000, c.sleep, c.now, new Map());
     expect(c.sleeps()).toBe(4);
   });
 
@@ -335,8 +337,107 @@ describe("waitForCommits", () => {
       (m) => m.set("a.pdf", { status: 200, text: '{"status": "error"}' }),
       (m) => m.set("b.pdf", { status: 403, text: '{"error":"closed"}' }),
     ]);
-    await waitForCommits(c.committed, ["a.pdf", "b.pdf"], 10_000, c.sleep, c.now);
+    await waitForCommits(c.committed, ["a.pdf", "b.pdf"], 10_000, c.sleep, c.now, new Map());
     expect(c.sleeps()).toBe(2);
+  });
+});
+
+/** A commit answer whose body the test resolves when it chooses (#2016). */
+function fakeCommit(file: string, status: number) {
+  let settle!: (text: string) => void;
+  const body = new Promise<string>((resolve) => (settle = resolve));
+  const url = `https://www.dropbox.com/drops/commit_file_request_by_token?name=${file}`;
+  return { url: () => url, status: () => status, text: () => body, settle };
+}
+
+describe("a commit answer whose body is still being read (#2016)", () => {
+  const complete = '{"status": "complete"}';
+  const rows = [
+    { file: "/d/a.pdf", size: 1, contentHash: "h", uploadedAs: "x - a.pdf", renameTo: "a.pdf" },
+  ];
+
+  it("a 403 whose body resolves before an earlier complete does not end the wait", async () => {
+    const committed = new Map<string, { status: number; text: string }>();
+    const reading = new Map<string, number>();
+    const first = fakeCommit("a.pdf", 200);
+    const second = fakeCommit("a.pdf", 403);
+    const firstRecorded = recordCommit(committed, reading, first);
+    const secondRecorded = recordCommit(committed, reading, second);
+    second.settle('{"error": "closed"}');
+    await secondRecorded;
+    let polls = 0;
+    await waitForCommits(
+      committed,
+      ["a.pdf"],
+      Infinity,
+      async () => {
+        polls += 1;
+        first.settle(complete);
+        await firstRecorded;
+      },
+      () => 0,
+      reading,
+    );
+    expect(polls).toBe(1);
+    expect(verdicts(rows, committed)[0]!.ok).toBe(true);
+  });
+
+  it("the same two answers in the other order also end complete", async () => {
+    const committed = new Map<string, { status: number; text: string }>();
+    const reading = new Map<string, number>();
+    const first = fakeCommit("a.pdf", 200);
+    const second = fakeCommit("a.pdf", 403);
+    const firstRecorded = recordCommit(committed, reading, first);
+    const secondRecorded = recordCommit(committed, reading, second);
+    first.settle(complete);
+    await firstRecorded;
+    second.settle('{"error": "closed"}');
+    await secondRecorded;
+    await waitForCommits(
+      committed,
+      ["a.pdf"],
+      Infinity,
+      async () => {
+        throw new Error("the wait must not sleep once the complete is recorded");
+      },
+      () => 0,
+      reading,
+    );
+    expect(verdicts(rows, committed)[0]!.ok).toBe(true);
+  });
+
+  it("a body that never resolves keeps the wait going to the deadline, and the verdict uses what was recorded", async () => {
+    const committed = new Map<string, { status: number; text: string }>();
+    const reading = new Map<string, number>();
+    const first = fakeCommit("a.pdf", 200);
+    first.settle(complete);
+    await recordCommit(committed, reading, first);
+    void recordCommit(committed, reading, fakeCommit("a.pdf", 403));
+    let t = 0;
+    await waitForCommits(
+      committed,
+      ["a.pdf"],
+      2_000,
+      async (ms) => {
+        t += ms;
+      },
+      () => t,
+      reading,
+    );
+    expect(t).toBeGreaterThanOrEqual(2_000);
+    expect(verdicts(rows, committed)[0]!.ok).toBe(true);
+  });
+
+  it("an unreadable body settles as an empty answer, so the wait is not held", async () => {
+    const committed = new Map<string, { status: number; text: string }>();
+    const reading = new Map<string, number>();
+    const broken = {
+      url: () => "https://www.dropbox.com/drops/commit_file_request_by_token?name=a.pdf",
+      status: () => 503,
+      text: () => Promise.reject(new Error("closed")),
+    };
+    await recordCommit(committed, reading, broken as never);
+    expect(committed.get("a.pdf")).toEqual({ status: 503, text: "" });
   });
 });
 
@@ -471,5 +572,68 @@ describe("the command", () => {
     const r = run(["--dry-run", URL_OK, "R", "/nonexistent/x.pdf"]);
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("/nonexistent/x.pdf");
+  });
+});
+
+describe("uploadBatch, with a fake page (#2016)", () => {
+  it("a 403 whose body arrives first does not end the wait while the earlier 200 complete is still being read", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wf-upload-"));
+    const file = join(dir, "a.pdf");
+    writeFileSync(file, "pdf-bytes");
+    const rows = plan([file], "Uploader");
+    const url = (name: string) =>
+      `https://www.dropbox.com/drops/commit_file_request_by_token?name=${name}`;
+    const answer = (name: string, status: number, text: Promise<string>) => ({
+      url: () => url(name),
+      status: () => status,
+      text: () => text,
+    });
+    let releaseComplete!: (text: string) => void;
+    const complete = new Promise<string>((r) => (releaseComplete = r));
+    let handler: (res: unknown) => unknown = () => {};
+    let sleeps = 0;
+    const page = {
+      on: (_event: string, h: (res: unknown) => unknown) => {
+        handler = h;
+      },
+      goto: async () => {},
+      click: async () => {},
+      waitForSelector: async (sel: string) =>
+        sel === "#browse-target"
+          ? { evaluateHandle: async () => ({ dispatchEvent: async () => {} }) }
+          : {},
+      evaluateHandle: async () => ({
+        setInputFiles: async () => {},
+        evaluateHandle: async () => ({}),
+      }),
+      innerText: async () => "a.pdf",
+      fill: async () => {},
+      getByRole: () => ({
+        click: async () => {
+          void handler(answer("a.pdf", 200, complete));
+          void handler(answer("a.pdf", 403, Promise.resolve('{"error": "closed"}')));
+          await new Promise((r) => setTimeout(r, 0));
+        },
+      }),
+      waitForTimeout: async () => {
+        sleeps += 1;
+        releaseComplete('{"status": "complete"}');
+        await new Promise((r) => setTimeout(r, 0));
+      },
+    };
+    const ctx = { newPage: async () => page, close: async () => {} };
+    const browser = { newContext: async () => ctx };
+    const got = await uploadBatch(
+      browser as never,
+      "https://www.dropbox.com/request/abc",
+      "Uploader",
+      "u@example.com",
+      rows,
+      {
+        deadlineMs: 10_000,
+      },
+    );
+    expect(got.map((g) => g.ok)).toEqual([true]);
+    expect(sleeps).toBeGreaterThan(0);
   });
 });

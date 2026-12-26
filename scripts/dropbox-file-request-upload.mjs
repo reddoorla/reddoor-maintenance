@@ -195,12 +195,33 @@ export function commitFinal(status) {
   return status === 200 || status === 403;
 }
 
-export async function waitForCommits(committed, names, until, sleep, now = Date.now) {
+export async function waitForCommits(committed, names, until, sleep, now = Date.now, reading) {
   const final = (n) => {
     const c = committed.get(n);
-    return Boolean(c) && commitFinal(c.status);
+    return Boolean(c) && commitFinal(c.status) && !(reading.get(n) > 0);
   };
   while (names.some((n) => !final(n)) && now() < until) await sleep(500);
+}
+
+/** Records one commit answer into `committed`. A file that committed stays
+ *  committed (#1994): if the page's scheduler retries a whole batch after another
+ *  file's 5xx, a file already answered complete is committed again, and that
+ *  answer (a 403) must not replace it. While the body is read, the file counts in
+ *  `reading`, so the wait cannot call it final on an answer that is not settled
+ *  yet (#2016). */
+export async function recordCommit(committed, reading, res) {
+  const file = commitName(res.url());
+  if (file === null) return;
+  const status = res.status();
+  reading.set(file, (reading.get(file) ?? 0) + 1);
+  try {
+    const text = await res.text().catch(() => "");
+    const seen = committed.get(file);
+    if (seen && commitComplete(seen.status, seen.text)) return;
+    committed.set(file, { status, text });
+  } finally {
+    reading.set(file, reading.get(file) - 1);
+  }
 }
 
 /** One batch through one page. `deadlineMs` is how long the commits may take; it
@@ -209,17 +230,8 @@ export async function uploadBatch(browser, url, name, email, rows, { deadlineMs 
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
   const committed = new Map();
-  page.on("response", async (res) => {
-    const file = commitName(res.url());
-    if (file === null) return;
-    const text = await res.text().catch(() => "");
-    // A file that committed stays committed (#1994): if the page's scheduler
-    // retries a whole batch after another file's 5xx, a file already answered
-    // complete is committed again, and that answer (a 403) must not replace it.
-    const seen = committed.get(file);
-    if (seen && commitComplete(seen.status, seen.text)) return;
-    committed.set(file, { status: res.status(), text });
-  });
+  const reading = new Map();
+  page.on("response", (res) => recordCommit(committed, reading, res));
   try {
     await page.goto(url, { waitUntil: "networkidle", timeout: 90_000 });
     await page.click('button:has-text("Decline")', { timeout: 5_000 }).catch(() => null);
@@ -258,8 +270,13 @@ export async function uploadBatch(browser, url, name, email, rows, { deadlineMs 
     await page.fill('input[name="email"]', email);
     await page.getByRole("button", { name: "Upload", exact: true }).click();
     const bytes = rows.reduce((n, r) => n + r.size, 0);
-    await waitForCommits(committed, names, Date.now() + (deadlineMs ?? timeoutMs(bytes)), (ms) =>
-      page.waitForTimeout(ms),
+    await waitForCommits(
+      committed,
+      names,
+      Date.now() + (deadlineMs ?? timeoutMs(bytes)),
+      (ms) => page.waitForTimeout(ms),
+      Date.now,
+      reading,
     );
     return verdicts(rows, committed);
   } catch (e) {

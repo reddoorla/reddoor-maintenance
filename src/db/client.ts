@@ -2,6 +2,7 @@ import type { Client, Config as LibsqlConfig, InStatement, ResultSet } from "@li
 import type { Kysely as KyselyType } from "kysely";
 import { defaultCredentialsPath } from "../util/credentials.js";
 import type { Database } from "./schema.js";
+import { waitForLocks } from "./busy.js";
 import { runMigrations } from "./migrate.js";
 
 export type DbConfig = { url: string; authToken?: string };
@@ -68,6 +69,7 @@ export async function openDb(cfg: DbConfig, opts: OpenDbOptions = {}): Promise<D
     ? { url: cfg.url, authToken: cfg.authToken }
     : { url: cfg.url };
   const client: Client = createClient(clientConfig);
+  await waitForLocks(client); // here too: a cached url skips the migration run that sets it
   await ensureMigrated(cfg.url, client);
   if (opts.batchReads) {
     return kyselyOverClient(batchingReadClient(client), { ...opts, concurrentReads: true });

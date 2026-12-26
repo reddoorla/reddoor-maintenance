@@ -1,8 +1,25 @@
 import { describe, it, expect } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { sql } from "kysely";
 import { openDb } from "../../src/db/client.js";
 
 describe("openDb", () => {
+  it("waits for a lock on every local-file connection, one with a cached url too (#1822)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "open-db-"));
+    try {
+      for (const open of ["migrates", "cached"]) {
+        const db = await openDb({ url: `file:${join(dir, "fleet.db")}` });
+        const { rows } = await sql<{ timeout: number }>`PRAGMA busy_timeout`.execute(db);
+        expect(rows[0]?.timeout, open).toBe(1000);
+        await db.destroy();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("returns a Kysely whose connection already has the migrations applied", async () => {
     const db = await openDb({ url: ":memory:" });
     // Insert through Kysely, read it back — proves the dialect uses the migrated client.

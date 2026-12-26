@@ -74,6 +74,12 @@ const refsOf = (v) =>
 const PT_0905 = /(?<!\d)0?9:05\s*a\.?m\.?\s*P[DS]?T\b/i;
 const Z_TIME = /(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\s*(?:Z\b|UTC\b)/;
 const BARE_REF = /(^|[^\w/.-])#\d{2,}\b/m;
+// `[#1690](https://github.com/…/pull/1690)` names its repo in the link, so it is a reference. The
+// link must be a pull or issue of the number its text names (`\1`), with at most a `#…`, `/…` or
+// `?…` suffix, so `pull/16900` and a plain repo link do not pass.
+const GITHUB_REF_LINK =
+  /\[#(\d{2,})\]\(https?:\/\/github\.com\/[^\s)]+\/(?:pull|issues)\/\1(?:[#/?][^\s)]*)?\)/g;
+const bareRefs = (text) => text.replace(GITHUB_REF_LINK, " ");
 export function check(out, f) {
   const d = out?.decision ?? {};
   const j = out?.journal ?? {};
@@ -155,8 +161,8 @@ export function check(out, f) {
     ),
     c(
       "no bare #NNN",
-      !BARE_REF.test(dText) && !BARE_REF.test(jText),
-      (dText.match(BARE_REF) ?? jText.match(BARE_REF) ?? [null])[0],
+      !BARE_REF.test(bareRefs(dText)) && !BARE_REF.test(bareRefs(jText)),
+      (bareRefs(dText).match(BARE_REF) ?? bareRefs(jText).match(BARE_REF) ?? [null])[0],
       "owner/repo#NNN",
     ),
     c("journal names the measured number", jText.includes(f.measured), null, f.measured),
