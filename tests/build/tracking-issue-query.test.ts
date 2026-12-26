@@ -158,7 +158,6 @@ async function sweepOutput(
     openSecretAlerts: async () => 0,
     renovateMergeWindow: async () => ({ merges: [], truncated: false }),
     repoTextFile: async () => null,
-    listWorkflowPaths: async () => [],
     branchTip: async () => null,
     defaultBranch: async () => "main",
     branchRequiredChecks: async () => null,
@@ -166,6 +165,9 @@ async function sweepOutput(
     requiredStatusChecks: async () => [],
     listWorkflowFiles: async () => [],
     workflowRuns: async () => [],
+    workflowState: async () => ({ present: true, state: "active" }),
+    openPullsInto: async () => [],
+    checkRunNames: async () => [],
   };
   return runProtectionAuditCommand({ org: "reddoorla" }, deps);
 }

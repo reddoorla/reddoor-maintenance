@@ -5,8 +5,8 @@
     "edits": [
       {
         "file": ".github/workflows/fleet-db-backup.yml",
-        "find": "--file \"${RUNNER_TEMP:-/tmp}/verify.out\") || code=$?",
-        "replace": "--file \"${RUNNER_TEMP:-/tmp}/verify.out\")"
+        "find": "\"${RUNNER_TEMP:-/tmp}/verify.out\" > \"$log\" || code=$?",
+        "replace": "\"${RUNNER_TEMP:-/tmp}/verify.out\" > \"$log\""
       }
     ],
     "test": "tests/build/fleet-db-backup-workflow.test.ts",
@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": ".github/workflows/fleet-db-backup.yml",
-        "find": "out=$(timeout -k 30 240 node dist",
-        "replace": "out=$(node dist"
+        "find": "          timeout -k 30 240 node dist",
+        "replace": "          node dist"
       }
     ],
     "test": "tests/build/fleet-db-backup-workflow.test.ts",
@@ -83,8 +83,8 @@
     "edits": [
       {
         "file": ".github/workflows/fleet-db-backup.yml",
-        "find": "--file \"${RUNNER_TEMP:-/tmp}/verify.out\") || code=$?",
-        "replace": "--file \"${RUNNER_TEMP:-/tmp}/verify.out\" 2>&1) || code=$?"
+        "find": "\"${RUNNER_TEMP:-/tmp}/verify.out\" > \"$log\" || code=$?",
+        "replace": "\"${RUNNER_TEMP:-/tmp}/verify.out\" > \"$log\" 2>&1 || code=$?"
       }
     ],
     "test": "tests/build/fleet-db-backup-workflow.test.ts",

@@ -150,6 +150,7 @@ const RICH: RawRecord = {
     "Broken links": 0,
     "Browser checked at": "2026-08-23T06:30:00.000Z",
     "Uptime Reachable": "pass",
+    "Uptime Unreachable": "https://acme.example/old → 404",
     "Titles & Meta OK": "pass",
     "Smoke OK": "pass",
     "Last Smoke At": "2026-08-23T07:00:00.000Z",

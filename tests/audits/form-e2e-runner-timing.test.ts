@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // The live runner's waits, pinned without a browser. The browser fixture file
-// (form-e2e-live-runner.test.ts) passes small values through these options to
+// (form-e2e-live-runner/) passes small values through these options to
 // run fast, so it can no longer see the production defaults; this file is what
 // fails if a default drifts or the options stop reaching the calls.
 

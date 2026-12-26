@@ -159,13 +159,15 @@ describe("fleet-security: protection-audit refuses an empty org listing (#1612)"
     openSecretAlerts: async () => 0,
     renovateMergeWindow: async () => ({ merges: [], truncated: false }),
     repoTextFile: async () => null,
-    listWorkflowPaths: async () => [],
     defaultBranch: async () => "main",
     branchRequiredChecks: async () => null,
     // P1-140's startup reads: no required check, no workflow file.
     requiredStatusChecks: async () => [],
     listWorkflowFiles: async () => [],
     workflowRuns: async () => [],
+    workflowState: async () => ({ present: true, state: "active" }),
+    openPullsInto: async () => [],
+    checkRunNames: async () => [],
   });
 
   it("the step fails on the real command's output for a 200 [] listing", async () => {
@@ -219,7 +221,7 @@ describe("fleet-security: protection-audit refuses an empty org listing (#1612)"
   });
 
   // #1979 moved this guarantee up a step: a gap now passes the audit step with
-  // `gaps=yes`, so the fail step (`if: steps.protection.outcome == 'failure'`)
+  // `gaps=yes`, so the fail step (which skips an outcome of `success`)
   // never runs on it. Before, the audit step failed and the fail step's script
   // had to tell a gap from a broken sweep by the file alone.
   it("a sweep with real gaps leaves the run green: the gap issue speaks for it", async () => {
@@ -357,13 +359,37 @@ describe("fleet-security: a found gap is not an error, a crash is (#1979)", () =
     expect(r.out).toMatch(/^::error::protection-audit did not finish/m);
   });
 
+  it("a token of only whitespace fails the audit step, as an empty one does (#1987)", async () => {
+    for (const token of ["", " \n\t"]) {
+      const r = await runStep({
+        step: PROTECTION_STEP,
+        cliOutput: "protection-audit skipped: no GH_TOKEN configured.",
+        cliCode: 0,
+        env: { GH_TOKEN: token },
+      });
+      expect(r.code, JSON.stringify(token)).not.toBe(0);
+      expect(r.out).toMatch(/^::error::protection-audit: minted App token is empty/m);
+      expect(r.ghOutput).toBe("");
+    }
+  });
+
+  it("the gap issue names the startup and pull_request_target surfaces (#2344)", async () => {
+    const wf = await readFile(workflowPath(WF), "utf-8");
+    const step = stepRunScript(wf, OPEN_STEP);
+    expect(step).toContain("- **Required checks that cannot start**");
+    expect(step).toContain("- **`pull_request_target` outside main-gate.yml:**");
+  });
+
   it("the open, close and fail steps key on the step's result, not its outcome", async () => {
     const wf = await readFile(workflowPath(WF), "utf-8");
     const ifOf = (label: string) => workflowSteps(wf).find((s) => s.label === label)?.if ?? "";
     expect(ifOf(OPEN_STEP)).toContain("steps.protection.outputs.gaps == 'yes'");
     expect(ifOf(CLOSE_STEP)).toContain("steps.protection.outputs.gaps == 'no'");
-    // A failed step now means only "did not measure": no token, UNMEASURED, a crash.
-    expect(ifOf(UNMEASURED_STEP)).toContain("steps.protection.outcome == 'failure'");
+    // A step that did not succeed now means only "did not measure": no token, UNMEASURED, a
+    // crash, or a timeout, whichever outcome Actions gives one (#1986).
+    expect(ifOf(UNMEASURED_STEP)).toBe(
+      "!cancelled() && steps.protection.outcome != 'success' && steps.protection.outcome != 'skipped'",
+    );
     for (const label of [OPEN_STEP, CLOSE_STEP]) {
       expect(ifOf(label)).not.toContain("steps.protection.outcome");
     }
