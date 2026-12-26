@@ -62,7 +62,7 @@ export async function prepare({ dir, branch, bringMain }) {
       return { outcome: "made", branch, sha: r.sha, main: r.main, staging: r.staging };
     case "conflict": {
       // The same conflict must read the same on every push. Where the two sides have different
-      // things at one path (a file and a folder, say), git calls main's `<path>~<main's sha>`.
+      // things at one path (a file and a folder, say), git can call main's `<path>~<main's sha>`.
       const files = new Set(r.files.map((f) => f.replace(/~[0-9a-f]{40}(_\d+)?/, "")));
       return {
         outcome: "conflict",
