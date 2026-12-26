@@ -564,8 +564,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/core.ts",
-        "find": "s.outcome === \"running\" && log.summary === null && target.steps[f]?.outcome === \"completed\")",
-        "replace": "s.outcome === \"running\" && target.steps[f]?.outcome === \"completed\")"
+        "find": "const fillable = newest && log.summary !== null;",
+        "replace": "const fillable = false;"
       }
     ],
     "test": "tests/fleet-daily/write.test.ts",
@@ -577,8 +577,34 @@
     "edits": [
       {
         "file": "src/fleet-daily/core.ts",
-        "find": "    if (s.outcome === \"running\" && log.summary === null && target.steps[f]?.outcome === \"completed\")\n      return false;\n",
-        "replace": ""
+        "find": "const fillable = newest && log.summary !== null;",
+        "replace": "const fillable = newest;"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "46-merge-running-into-older-night",
+    "why": "review r3 item 1: a running step on an older night is never filled again",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "const fillable = newest && log.summary !== null;",
+        "replace": "const fillable = log.summary !== null;"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "47-merge-coverage-not-kept-per-column",
+    "why": "review r3 item 2: a slow re-run nulls the columns of its step",
+    "edits": [
+      {
+        "file": "src/fleet-daily/write.ts",
+        "find": "keep(m, stored[col] ?? m)",
+        "replace": "m"
       }
     ],
     "test": "tests/fleet-daily/write.test.ts",

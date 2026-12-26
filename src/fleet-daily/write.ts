@@ -117,7 +117,9 @@ async function mergeInto(
   log: ConductorLog,
   say: (line: string) => void,
 ): Promise<WriteOutcome> {
-  let counts = mergeOnlySteps(target.counts, log, { id: i.run.id, startedAt: i.run.startedAt });
+  const newest = !rows.some((r) => r.night > target.night);
+  const run = { id: i.run.id, startedAt: i.run.startedAt };
+  let counts = mergeOnlySteps(target.counts, log, run, newest);
   // A merge that lands no step changes nothing, so it writes nothing and reports nothing:
   // the workflow's close step must not read a green run that changed nothing as a row.
   if (counts.merges[counts.merges.length - 1]!.steps.length === 0)
@@ -128,18 +130,22 @@ async function mergeInto(
   const since = target.counts.run.startedAt;
   const keep = <T>(fresh: Measured<T>, stored: Measured<T>): Measured<T> =>
     fresh.value === null ? stored : fresh;
-  if (rows.some((r) => r.night > target.night)) {
+  if (!newest) {
     await upsertRow(i.db, { ...target, counts });
     say(`FLEET_DAILY merged run=${i.run.id} steps into older night=${target.night}`);
     return { action: "merged", night: target.night };
   }
   const steps = counts.steps;
+  const stored = target.counts.coverage.value ?? {};
   counts = {
     ...counts,
     coverage: keep(
-      await measure("coverage", async () =>
-        explainCoverage(await readCoverage(i.db, since), steps),
-      ),
+      await measure("coverage", async () => {
+        const fresh = explainCoverage(await readCoverage(i.db, since), steps);
+        return Object.fromEntries(
+          Object.entries(fresh).map(([col, m]) => [col, keep(m, stored[col] ?? m)]),
+        );
+      }),
       target.counts.coverage,
     ),
   };

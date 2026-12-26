@@ -601,6 +601,50 @@ describe("the runs that are not a full night", () => {
     });
   });
 
+  it("a re-read of an older night never puts a filled step back to running, which nothing would fill again", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 9101,
+        createdAt: "2026-10-27T06:07:05Z",
+        startedAt: "2026-10-27T06:07:10Z",
+      },
+      FULL_LOG,
+      { runConclusion: async (id) => (id === 105 ? "success" : null) },
+      new Date("2026-10-27T08:20:00Z"),
+    );
+    const older = async () => (await rows()).find((r) => r.night === "2026-10-25")!;
+    const filled = { outcome: "completed", runId: 105, conclusion: "success" };
+    expect((await older()).counts.steps["fleet-lighthouse.yml"]).toEqual(filled);
+    await write(NIGHT_RUN, FULL_LOG);
+    expect((await older()).counts.steps["fleet-lighthouse.yml"]).toEqual(filled);
+  });
+
+  it("a slow --only re-run keeps the coverage the night already counted", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    const before = (await only()).coverage.value!;
+    expect(before.security_audit_at).toEqual({ value: 1 });
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 9003,
+        createdAt: "2026-10-26T16:51:00Z",
+        startedAt: "2026-10-26T16:51:05Z",
+      },
+      logOf(
+        [
+          "NIGHTLY fleet-security.yml dispatched run=301 at=2026-10-26T16:51:10Z",
+          "NIGHTLY fleet-security.yml run=301 still in_progress after 30 min; moving on, it files its own issue if it fails",
+        ],
+        "NIGHTLY_CONDUCTOR_SUMMARY dispatched=1 completed=0 wait_exceeded=1 skipped=0 dispatch_failed=0 total=1",
+      ),
+    );
+    const after = await only();
+    expect(after.steps["fleet-security.yml"]!.outcome).toBe("running");
+    expect(after.coverage.value).toEqual(before);
+  });
+
   it("a cut --only log with no summary never overwrites a step the night already completed", async () => {
     await write(NIGHT_RUN, FULL_LOG);
     const before = await rows();
