@@ -308,6 +308,14 @@ describe("carriedByLastMail (#1776)", () => {
     expect([...carriedByLastMail([{ ...line("vulns", 1), critical: true }], log)]).toEqual([]);
   });
 
+  it("leaves out a critical key Renovate has given up on since", () => {
+    const vulns = { ...line("vulns", 2), critical: true };
+    const log = sent([vulns]);
+    expect([...carriedByLastMail([{ ...vulns, exhausted: true }], log)]).toEqual([]);
+    const stored = coerceSendLog(JSON.parse(JSON.stringify(sent([{ ...vulns, exhausted: true }]))));
+    expect([...carriedByLastMail([{ ...vulns, exhausted: true }], stored)]).toEqual(["vulns"]);
+  });
+
   it("survives the store, and garbage in it does not", () => {
     const log = sent([line("a", 3)]);
     expect(coerceSendLog(JSON.parse(JSON.stringify(log)))).toEqual(log);

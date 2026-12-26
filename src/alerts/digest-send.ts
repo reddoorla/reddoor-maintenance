@@ -16,7 +16,7 @@ export type SentItem = {
   /** #1776: the key as the last email carried it, for the badge. `metric` cannot say:
    *  it keeps the highest value mailed, so a noisy score is not mailed twice. Absent
    *  when the last email left the key out. */
-  mailed?: { metric: number; critical: boolean };
+  mailed?: { metric: number; critical: boolean; exhausted?: boolean };
 };
 
 export type DigestSendLog = {
@@ -33,6 +33,8 @@ export type DigestLine = {
   asks?: readonly string[];
   tolerance?: number;
   critical?: boolean;
+  /** #1776: Renovate has given up on the item. The badge only: it triggers no send. */
+  exhausted?: boolean;
   /** P1-78d: the item's ladder level (Broken or Attention; Watch is never mailed). */
   level?: Level;
 };
@@ -53,7 +55,13 @@ export function ageLabel(days: number | undefined): string {
   return days === 1 ? "1 day" : `${days} days`;
 }
 
-type Flat = { metric: number; tolerance: number; critical: boolean; level?: Level };
+type Flat = {
+  metric: number;
+  tolerance: number;
+  critical: boolean;
+  exhausted?: boolean;
+  level?: Level;
+};
 
 export function flattenLines(lines: readonly DigestLine[]): Map<string, Flat> {
   const out = new Map<string, Flat>();
@@ -62,6 +70,7 @@ export function flattenLines(lines: readonly DigestLine[]): Map<string, Flat> {
       metric: l.metric,
       tolerance: l.tolerance ?? 0,
       critical: l.critical ?? false,
+      ...(l.exhausted ? { exhausted: true } : {}),
       ...(l.level !== undefined ? { level: l.level } : {}),
     });
     for (const a of l.asks ?? []) {
@@ -101,13 +110,19 @@ export function digestChanges(lines: readonly DigestLine[], log: DigestSendLog):
   return { added, worse };
 }
 
-/** #1776: the keys the last email already carried at least as bad as they are now, so
- *  nothing about them is news in the next one. */
+/** #1776: the keys the last email already carried at least as bad as they are now: no
+ *  higher count, not turned critical since, and not given up on by Renovate since. */
 export function carriedByLastMail(lines: readonly DigestLine[], log: DigestSendLog): Set<string> {
   const out = new Set<string>();
   for (const [k, f] of flattenLines(lines)) {
     const mailed = log.sent[k]?.mailed;
-    if (mailed && f.metric <= mailed.metric && (mailed.critical || !f.critical)) out.add(k);
+    if (
+      mailed &&
+      f.metric <= mailed.metric &&
+      (mailed.critical || !f.critical) &&
+      (mailed.exhausted || !f.exhausted)
+    )
+      out.add(k);
   }
   return out;
 }
@@ -148,7 +163,9 @@ export function nextSent(
   const out: Record<string, SentItem> = {};
   for (const [k, f] of now) {
     const was = prior[k];
-    const mailed = sending ? { metric: f.metric, critical: f.critical } : was?.mailed;
+    const mailed = sending
+      ? { metric: f.metric, critical: f.critical, ...(f.exhausted ? { exhausted: true } : {}) }
+      : was?.mailed;
     out[k] = {
       ...(mailed ? { mailed } : {}),
       metric: was ? baseline(was, f, sending) : f.metric,
@@ -209,7 +226,13 @@ export function coerceSendLog(raw: unknown): DigestSendLog {
         ...(isRecord(v.mailed) &&
         typeof v.mailed.metric === "number" &&
         Number.isFinite(v.mailed.metric)
-          ? { mailed: { metric: v.mailed.metric, critical: v.mailed.critical === true } }
+          ? {
+              mailed: {
+                metric: v.mailed.metric,
+                critical: v.mailed.critical === true,
+                ...(v.mailed.exhausted === true ? { exhausted: true } : {}),
+              },
+            }
           : {}),
       };
     }

@@ -260,6 +260,19 @@
     "expect": "red"
   },
   {
+    "id": "1776-exhausted-ignored",
+    "why": "a line Renovate gave up on since the last mail counts as carried",
+    "edits": [
+      {
+        "file": "src/alerts/digest-send.ts",
+        "find": " && (mailed.exhausted || !f.exhausted)",
+        "replace": ""
+      }
+    ],
+    "test": "tests/alerts/digest-send.test.ts",
+    "expect": "red"
+  },
+  {
     "id": "1776-quiet-night-forgets",
     "why": "a night that mailed nothing rewrites what the last mail said",
     "edits": [

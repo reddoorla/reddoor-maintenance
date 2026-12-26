@@ -980,6 +980,7 @@ export async function runDigest(
         metric: it.metric,
         ...(it.kind === "lighthouse" ? { tolerance: LIGHTHOUSE_WORSE_POINTS } : {}),
         ...(it.severity === "critical" ? { critical: true } : {}),
+        ...(it.autoFixExhausted ? { exhausted: true } : {}),
         ...(it.askParts ? { asks: it.askParts } : {}),
         ...(it.level !== undefined ? { level: it.level } : {}),
       })),
