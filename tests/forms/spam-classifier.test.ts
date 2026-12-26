@@ -498,7 +498,6 @@ describe("classifySpam — cold-outreach / gibberish / bare-domain tuning (2026-
     ["a CRLF", "The specifications are\r\navailable for your review.", "bid-lure"],
     ["two spaces", "Please review the  attached RFQ before Friday.", "bid-lure"],
     ["a no-break space", "Please review the attached\u00a0RFQ before Friday.", "bid-lure"],
-    ["a spaced dash", "I run a link - building package that fixes this", "keywords:1"],
     ["a line break in a seller keyword", "I run a link\nbuilding package", "keywords:1"],
   ])("matches a phrase across %s (#1914)", (_label, message, reason) => {
     expect(clean({ message }).reasons).toContain(reason);
@@ -514,6 +513,8 @@ describe("classifySpam — cold-outreach / gibberish / bare-domain tuning (2026-
     ["numbered lines", "Rebuild https://acme.com:\n1. a landing page\n2. one contact form"],
     ["bulleted lines", "Rebuild https://acme.com:\r\n• a landing page\r\n• one contact form"],
     ["a blank line", "Our site is https://acme.com, and it needs a home page\n\none contact form"],
+    ["a spaced dash", "Replace our landing page - one that converts. Site: https://acme.com"],
+    ["a spaced em dash", "A new home page — one that loads faster than https://acme.com does"],
   ])("does not join a phrase across %s (#2466 review)", (_label, message) => {
     const v = clean({ message });
     expect(v.reasons).toContain("links:1");

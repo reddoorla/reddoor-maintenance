@@ -102,5 +102,18 @@
     ],
     "test": "tests/forms/spam-classifier.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "2466-dash-joins",
+    "why": "a dash used as punctuation joins two phrases",
+    "edits": [
+      {
+        "file": "src/forms/spam-classifier.ts",
+        "find": "    .replace(SPACED_DASH_RE, \"|\")\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/forms/spam-classifier.test.ts",
+    "expect": "red"
   }
 ]

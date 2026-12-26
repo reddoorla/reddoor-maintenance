@@ -245,13 +245,18 @@ function countUrls(text: string): number {
  *  template that wraps just before a capital, which goes unmatched as it always did. */
 const NEW_LINE_RE = /\r?\n(?=[^\S\n]*(?:\n|[^\s\p{Ll}]))/gu;
 
-/** `text` as the phrase lists spell it: lowercase, with every dash and run of
- *  whitespace folded to one space. "link-building" was a live keyword dodge, and a
+/** A dash with space on both sides is punctuation: "our landing page - one that
+ *  converts" is not "page one" (#2466 review). */
+const SPACED_DASH_RE = /\s[-–—]+(?=\s)/g;
+
+/** `text` as the phrase lists spell it: lowercase, with every dash inside a word and
+ *  every run of whitespace folded to one space. "link-building" was a live keyword dodge, and a
  *  pasted template wraps, so a line break or a double space inside a phrase hid it
  *  (#1914). `|` marks a break no phrase crosses; no listed phrase holds one. */
 function foldForPhrases(text: string): string {
   return text
     .replace(NEW_LINE_RE, "|")
+    .replace(SPACED_DASH_RE, "|")
     .toLowerCase()
     .replace(/[-–—\s]+/g, " ");
 }
