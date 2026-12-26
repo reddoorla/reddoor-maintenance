@@ -178,7 +178,9 @@ const GROUP_RANK: Record<NeedsYouItem["group"], number> = {
 
 export function comparePmEntries(a: PmEntry, b: PmEntry): number {
   if (GROUP_RANK[a.group] !== GROUP_RANK[b.group]) return GROUP_RANK[a.group] - GROUP_RANK[b.group];
-  if (a.group === "broken" && a.hasCritical !== b.hasCritical) return a.hasCritical ? -1 : 1;
+  // Critical first in Attention too (#1773), as in Broken; Watch and approval keep name order.
+  if ((a.group === "broken" || a.group === "attention") && a.hasCritical !== b.hasCritical)
+    return a.hasCritical ? -1 : 1;
   return a.siteName.toLowerCase().localeCompare(b.siteName.toLowerCase());
 }
 

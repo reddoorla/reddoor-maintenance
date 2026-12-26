@@ -18,6 +18,7 @@ import { makeWebsiteRow } from "../_helpers/website-row.js";
 import {
   assertReadOnly,
   buildPmCockpit,
+  comparePmEntries,
   formatPmCockpit,
   loadCockpitInputs,
   openReadOnlyDb,
@@ -105,6 +106,39 @@ describe("pm-cockpit — the formatter lists exactly the site that needs the ope
 
   it("refuses an empty digest snapshot, which would turn every just-wait item into an ask", () => {
     expect(() => buildPmCockpit(inputs({ prior: {} }), NOW)).toThrow(/digest snapshot/);
+  });
+});
+
+describe("pm-cockpit — the Needs-you order (#1773)", () => {
+  const entry = (
+    group: "broken" | "attention" | "watch" | "approval",
+    siteName: string,
+    hasCritical: boolean,
+  ) => ({
+    group,
+    siteName,
+    slug: siteName.toLowerCase().replace(/ /g, "-"),
+    url: "/s/x",
+    reasons: [],
+    isNew: false,
+    hasCritical,
+  });
+  it("puts a critical attention row above a warning one, by name otherwise", () => {
+    const rows = [entry("attention", "Alpha Co", false), entry("attention", "Zulu Co", true)].sort(
+      comparePmEntries,
+    );
+    expect(rows.map((r) => r.siteName)).toEqual(["Zulu Co", "Alpha Co"]);
+  });
+  it("keeps watch and approval rows in name order, whatever their critical flag", () => {
+    const watch = [entry("watch", "Alpha Co", false), entry("watch", "Zulu Co", true)].sort(
+      comparePmEntries,
+    );
+    expect(watch.map((r) => r.siteName)).toEqual(["Alpha Co", "Zulu Co"]);
+    const approval = [
+      entry("approval", "Alpha Co", false),
+      entry("approval", "Zulu Co", true),
+    ].sort(comparePmEntries);
+    expect(approval.map((r) => r.siteName)).toEqual(["Alpha Co", "Zulu Co"]);
   });
 });
 
