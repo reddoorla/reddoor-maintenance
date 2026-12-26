@@ -291,13 +291,14 @@ const git = (cwd, ...a) =>
 // fails that gate; only a missing binary is the harness's, and stops the score.
 export function run(cwd, cmd, args, timeout = 15 * 60 * 1000, box) {
   const config = mkdtempSync(join(tmpdir(), "t4-pnpm-config-"));
-  const env = { ...ENV, ...pnpmConfigEnv(config), CI: "1" };
+  // pnpm's dependency check before a script is off, boxed or not: it is an install without the
+  // run's store, so pnpm 12 rebuilt an unboxed tree from the default store, and in the box the
+  // store is read-only. install() has built the tree before any gate runs.
+  const env = { ...ENV, ...pnpmConfigEnv(config), ...NO_DEPS_CHECK, CI: "1" };
   let r;
   try {
     const [c, a] = box ? boxCommand(box, cmd, args) : [cmd, args];
-    // Inside the box the store is read-only, so pnpm's pre-run dependency check (an install) is
-    // off; the tree was installed before the box was built.
-    if (box) Object.assign(env, NO_DEPS_CHECK, { TMPDIR: box.tmp });
+    if (box) env.TMPDIR = box.tmp;
     // unshare ignores SIGTERM while it waits, so a boxed step's timeout kills it outright; its
     // --kill-child takes the box's whole pid namespace with it.
     const killSignal = box ? "SIGKILL" : "SIGTERM";
