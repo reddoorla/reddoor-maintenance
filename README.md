@@ -414,7 +414,8 @@ like an intro, list the page a second time with what the site stores once it is 
 ```
 
 The values are stored before the page loads and taken out again before the next
-route. The entry reads as `/ (localStorage intro-seen=1)` in the results.
+route. The entry reads as `/ (localStorage intro-seen=1)` in the results; one that
+reads as `/` alone had nothing to store, so check its spelling.
 
 It is opt-in rather than automatic on purpose. The shared CI workflow runs this
 audit with `--fail-on-violations`, and most of the fleet carries pre-existing

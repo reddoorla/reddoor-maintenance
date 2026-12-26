@@ -193,7 +193,9 @@ function siteSpecRoute(entry: A11yRouteEntry): SpecRoute {
       value.length > STORED_VALUE_SHOWN ? `${value.slice(0, STORED_VALUE_SHOWN)}…` : value;
     return `${key}=${shown}`;
   });
-  return { ...entry, name: `${entry.path} (localStorage ${stored.join(", ")})` };
+  // On one line, as the summary it is printed in is.
+  const values = stored.join(", ").replace(/\s+/g, " ");
+  return { ...entry, name: `${entry.path} (localStorage ${values})` };
 }
 
 /** The only reason this audit currently accepts a non-200 for. It is written
@@ -1032,6 +1034,11 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
         markerSeen = true;
         hydrationWait.late = true;
       }
+    } catch (error) {
+      // The run ends here, so there is no later route to restore for, and a restore that
+      // failed too would hide this error.
+      restoreStorage = null;
+      throw error;
     } finally {
       // Say whose this route's errors were while its frames can still be read,
       // then end on about:blank, so an error that route A's timers or pending

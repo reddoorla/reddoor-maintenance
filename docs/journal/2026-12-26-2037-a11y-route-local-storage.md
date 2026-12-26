@@ -6,6 +6,8 @@ Asked for by the issue cleanup lead, for reddoorla/julia-johnson#58. The a11y au
 
 **The name carries the values.** Findings are tagged by route name, and `/` is meant to be listed twice, so the second reads `/ (localStorage intro-seen=1)`.
 
+**What the review caught.** When such a route did not load, putting the storage back failed as well, and that second error replaced the first: the operator was sent to a page the site does not have. A service worker answered for the empty page, out of `page.route`'s sight, so the site's 404 page ran and was charged to the route. And `Object.entries(localStorage)` leaves out a key named `key` or `length`. Whether any fleet site has a service worker is not known: an org code search said none, but it also missed sites known to use `a11yRoutes`, so its zero says nothing.
+
 **An older test was right.** The first version visited `about:blank` once more with no time limit, and the test that every such visit is bounded went red. The visit was not needed, so it is gone.
 
 Two small things from #2494's report are in the same PR: a report's deploy tick read `Ready` as not ready (#1926 fixed the other readers), and the comment in four fleet workflows still said one unmeasured site reds the night, which stopped being true with #1649.

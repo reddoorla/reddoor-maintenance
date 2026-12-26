@@ -673,15 +673,15 @@ describe("audits/a11y — per-site real routes", () => {
   it("names a route with stored values by its path and those, long ones cut", async () => {
     const cwd = await tmpSite();
     await writePkg(cwd, {
-      a11yRoutes: ["/", { path: "/", localStorage: { seen: "1", long: "x".repeat(41) } }],
+      a11yRoutes: ["/", { path: "/", localStorage: { seen: "a\n b", long: "x".repeat(41) } }],
     });
     const { spawn, source } = captureSpec();
     await a11yAudit({ site: { path: cwd }, spawn });
     const spec = source();
     expect(spec).toContain('{"path":"/","name":"/"}');
     expect(spec).toContain(
-      `{"path":"/","localStorage":{"seen":"1","long":"${"x".repeat(41)}"},` +
-        `"name":"/ (localStorage seen=1, long=${"x".repeat(40)}…)"}`,
+      `{"path":"/","localStorage":{"seen":"a\\n b","long":"${"x".repeat(41)}"},` +
+        `"name":"/ (localStorage seen=a b, long=${"x".repeat(40)}…)"}`,
     );
   });
 
