@@ -14,6 +14,11 @@
  *  importing the database reader. */
 export const OVERVIEW_NIGHTS = 32;
 
+/** Why a site has no visits or no search reading of its own: the writer stores these and the
+ *  reader keeps them (#2113). */
+export const NO_GA_PROPERTY = "no GA4 property";
+export const NO_SEARCH_PROPERTY = "no Search Console property";
+
 /** The reason a traffic half carries when the row holds it but its value is not a valid reading
  *  (P1-87 PR 7a, review round 1). Shared with the cockpit, which words it as malformed. */
 export const MALFORMED_HALF = "malformed reading";
@@ -90,6 +95,8 @@ export type FleetDailyCounts = {
     spamAuto: number;
     spam: number;
     notified: number;
+    /** Every lead whose notify_status is `sent` now, whatever its status (#1865). A bounce flips a sent lead to `bounced`, so it can fall. */
+    notifiedEver?: number;
   }>;
   /** `spam_screenouts`, all time: honeypot and too-fast only, never `marked_spam`. */
   screenouts: Measured<{ honeypot: number; tooFast: number }>;

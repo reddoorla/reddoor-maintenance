@@ -84,7 +84,8 @@ const SNAP = snapshot({
 });
 
 function pageHtml(view: OverviewView, email: string | null = null): string {
-  const inner = render(OverviewPage, { props: { data: { view } } });
+  // The layout's offset is 0 here: the server render never runs the page's clock (#2091).
+  const inner = render(OverviewPage, { props: { data: { view, clockOffsetMs: 0 } } });
   const children = createRawSnippet(() => ({ render: () => inner.body }));
   const outer = render(Layout, { props: { data: { email, path: "/" }, children } });
   return withoutComments(`<!doctype html><html><head>${outer.head}${inner.head}</head>
@@ -286,7 +287,10 @@ describe("the overview's stylesheet (T5)", () => {
     expect(block(".ov-seg.ok")).toMatch(/border:\s*0;\s*border-top:\s*2\.25rem solid/);
     expect(block(".ov-seg.watch")).toMatch(/border-style:\s*dashed/);
     expect(block(".ov-seg.attention")).toMatch(/border-style:\s*dotted/);
-    expect(block(".ov-seg.broken")).toMatch(/border-width:\s*6px;\s*border-style:\s*double/);
+    expect(block(".ov-seg.broken")).toMatch(/border-style:\s*solid/);
+    expect(block(".ov-seg.broken")).toMatch(/outline:\s*2px solid;\s*outline-offset:\s*-6px/);
+    expect(block(".ov-status-mark")).toMatch(/border:\s*0\.3em solid currentColor/);
+    expect(block(".ov-seg.broken")).not.toMatch(/border-width:\s*6px/);
     expect(block(".ov-tier-inside")).toMatch(/display:\s*none/);
     // Review round 4 (tests minor 4): the all-OK counts keep their size under forced colours,
     // so a count is not a 1px clipped box, and the hidden copy reads as it did.
@@ -298,7 +302,7 @@ describe("the overview's stylesheet (T5)", () => {
     expect(hiddenCounts).toMatch(/clip:\s*auto/);
     expect(hiddenCounts).toMatch(/white-space:\s*normal/);
     expect(block(".ov-spark polyline")).toMatch(/stroke:\s*currentColor/);
-    expect(block(".ov-spark circle")).toMatch(/fill:\s*currentColor/);
+    expect(block(".ov-spark .ov-spark-end")).toMatch(/stroke:\s*currentColor/);
   });
 
   it("holds no rule for the sections removed from the page (round 1, item 14)", () => {
@@ -474,7 +478,7 @@ describe("the sentinel render: each leaf in its labelled element (T1, T2; round 
     expect(span("Client notified")).toBe(
       `and the client was notified of ${sent("leads.allTime.notified")}.`,
     );
-    expect(span("Biggest share")).toBe(
+    expect(span("Site with the most submissions")).toBe(
       `Of the ${sent("leads.allTime.submissions")} submissions, ${sent("leads.biggest.submissions")} (${sent("leads.biggest.share")}%) came from one site, ${sent("leads.biggest.siteName")}, through ${sent("leads.biggest.formKind")}; ${sent("leads.biggest.accepted")} of the ${sent("leads.allTime.accepted")} accepted are from it. Every site's own count is in the table below.`,
     );
   });
@@ -535,9 +539,13 @@ describe("the sentinel render: each leaf in its labelled element (T1, T2; round 
     );
   });
 
+  it("the per-site leads table says it counts all time (#1857)", () => {
+    expect(one('h3[data-term="Per site"]')).toBe("Per site, all time");
+  });
+
   it("the reports section reads each field: sends, due and waiting; the medians sit in Fleet health", () => {
     expect(one('p[data-term="Reports sent"]')).toBe(
-      `${sent("reports.sent.real")} reports sent to clients: ${sent("reports.sent.approvedFirst")} approved by one of us before sending, and ${sent("reports.sent.aroundGate")} without that yes.`,
+      `${sent("reports.sent.real")} reports sent to clients: ${sent("reports.sent.approvedFirst")} approved by one of us before sending, and ${sent("reports.sent.aroundGate")} without that yes. ${sent("reports.bounced")} bounced, not counted as sent.`,
     );
     const meds = SDOC.querySelectorAll(".ov-medians dt").map(text);
     expect(meds).toEqual(
@@ -730,35 +738,38 @@ describe("review round 4: emphasis, the none-open sentence, and the shipping cop
   });
 });
 
+/** The attributes a reader gets as words: a number typed into any of them is read (#1861). */
+const READER_ATTRS = [
+  "title",
+  "aria-label",
+  "alt",
+  "placeholder",
+  "aria-valuetext",
+  "aria-description",
+  "data-label",
+];
+
 /** The digit runs a visitor reads outside How we count's definitions: every text node
- *  under the body, plus `title` and `aria-label`, where every number must be a binding
- *  (review round 6: the whole body, not three selectors). The page's two fixed
- *  phrases are taken out by their own words, never by allowing their digits
- *  page-wide: Lighthouse's scale ("out of 100") and the one count the page derives
- *  ("carries N checks", from `checks.length`). */
-function boundNumbers(doc: HTMLElement, checks: number): string[] {
+ *  under the body, plus each reader-facing attribute, where every number must be a binding
+ *  (review round 6: the whole body, not three selectors). */
+function boundNumbers(doc: HTMLElement): string[] {
   const runs: string[] = [];
   const walk = (n: Node) => {
     if (n instanceof TextNode) {
       runs.push(n.text);
       return;
     }
-    const el = n as HTMLElement;
-    if (el.tagName === "DL" && el.closest(".ov-how") !== null) return;
-    for (const a of ["title", "aria-label"]) {
-      const v = el.getAttribute?.(a);
+    const e = n as HTMLElement;
+    if (e.tagName === "DL" && e.closest(".ov-how") !== null) return;
+    for (const a of READER_ATTRS) {
+      const v = e.getAttribute?.(a);
       if (v) runs.push(v);
     }
     for (const c of n.childNodes) walk(c);
   };
-  walk(doc.querySelector("body") ?? doc);
-  return (
-    runs
-      .join(" | ")
-      .replace(/out of 100\b/g, "")
-      .replace(new RegExp(`carries ${checks} checks`, "g"), "")
-      .match(/\d+/g) ?? []
-  );
+  const body = doc.querySelector("body") ?? doc;
+  walk(body);
+  return runs.join(" | ").match(/\d+/g) ?? [];
 }
 
 describe("no count is typed into the page, over the sentinel render (review rounds 5 and 6)", () => {
@@ -766,10 +777,10 @@ describe("no count is typed into the page, over the sentinel render (review roun
   // digit run that is not one of them was typed into the template, whatever its value.
   const allowed = sentinelDigits(S.at);
   const n = SV.reports.checks.length;
-  const stray = (html: string) => boundNumbers(parse(html), n).filter((d) => !allowed.has(d));
+  const stray = (html: string) => boundNumbers(parse(html)).filter((d) => !allowed.has(d));
 
   it("every digit run outside How we count's definitions is a sentinel", () => {
-    expect(boundNumbers(SDOC, n).length).toBeGreaterThan(20);
+    expect(boundNumbers(SDOC).length).toBeGreaterThan(20);
     expect(stray(pageHtml(SV))).toEqual([]);
   });
 
@@ -784,6 +795,36 @@ describe("no count is typed into the page, over the sentinel render (review roun
     );
     // And in an attribute.
     expect(stray(html.replace("<h1", '<h1 title="30 nights a month"'))).toEqual(["30"]);
+    // In the attributes a reader gets as words, alt and placeholder included (#1861).
+    expect(stray(html.replace("<h1", '<h1 alt="30 nights a month"'))).toEqual(["30"]);
+    expect(stray(html.replace("<h1", '<h1 placeholder="30 nights a month"'))).toEqual(["30"]);
+    // And in the rest of the attributes a reader hears: the label, the slider's words, the
+    // description and the data-label the phone layout prints (#1861).
+    expect(stray(html.replace("<h1", '<h1 aria-label="30 nights a month"'))).toEqual(["30"]);
+    expect(stray(html.replace("<h1", '<h1 aria-valuetext="30 nights a month"'))).toEqual(["30"]);
+    expect(stray(html.replace("<h1", '<h1 aria-description="30 nights a month"'))).toEqual(["30"]);
+    expect(stray(html.replace("<h1", '<h1 data-label="30 nights a month"'))).toEqual(["30"]);
+    // Typed into a heading, "carries 7 checks" and "out of 100" are numbers the page reads.
+    expect(
+      stray(html.replace(leads, '<h2 id="ov-leads">Leads carries 7 checks, out of 100</h2>')),
+    ).toEqual(["7", "100"]);
+    // The fixed phrases are taken out of their own element only: "out of 100" in the leads
+    // heading is a number the page reads (#1861).
+    expect(stray(html.replace(leads, '<h2 id="ov-leads">Leads out of 100</h2>'))).toEqual(["100"]);
+  });
+});
+
+describe("#1855: no night recorded yet, on the overview", () => {
+  const EMPTY = parse(pageHtml(overviewFromSnapshot(snapshot({ nights: [] }), NOW)));
+
+  it("says once that the figures from the nightly are not collected yet", () => {
+    const said = EMPTY.querySelectorAll("section.ov-happening p").filter((p) =>
+      text(p).includes("The nightly has not recorded a night yet"),
+    );
+    expect(said).toHaveLength(1);
+    expect(text(said[0]!)).toBe(
+      "The nightly has not recorded a night yet, so the figures that come from it are not collected yet.",
+    );
   });
 });
 
@@ -847,6 +888,25 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
     expect(text(fig.querySelector(".ov-trend-note")!)).toBe(TVIEW.trends.charts![0]!.note);
   });
 
+  // #1866: a chart where Attention and Broken both draw: each series' line and dots come together,
+  // Attention first, so Broken is on top. "All lines, then all dots" would put a dot under a line.
+  it("draws Attention's line and dots, then Broken's, not all the lines and then all the dots (#1866)", () => {
+    const fig = section.querySelectorAll("figure.ov-trend")[0]!;
+    const drawn = [
+      ...fig.querySelectorAll("svg.ov-chart path.ov-line-mark, svg.ov-chart circle.ov-dot"),
+    ].map(
+      (e) =>
+        `${e.tagName.toLowerCase()} ${e.classList.contains("broken") ? "Broken" : "Attention"}`,
+    );
+    const collapsed = drawn.filter((x, i) => x !== drawn[i - 1]);
+    expect(collapsed).toEqual([
+      "path Attention",
+      "circle Attention",
+      "path Broken",
+      "circle Broken",
+    ]);
+  });
+
   it("each chart's table gives every night, with why a night has no point", () => {
     for (const [i, f] of section.querySelectorAll("figure.ov-trend").entries()) {
       const c = TVIEW.trends.charts![i]!;
@@ -879,17 +939,21 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
         svg.querySelectorAll(sel).map((e) => names.map((n) => e.getAttribute(n)));
       expect(attrs("path.ov-bar", ["d"])).toEqual(g.bars.map((b) => [b.d]));
       expect(attrs("path.ov-line-mark", ["d", "class"])).toEqual(
-        g.lines.map((l) => [
-          l.d,
-          `ov-line-mark ${l.broken ? "broken" : ""} ${l.series > 0 ? "second" : ""}`,
-        ]),
+        g.marks
+          .filter((m) => m.d !== null)
+          .map((m) => [
+            m.d,
+            `ov-line-mark ${m.broken ? "broken" : ""} ${m.series > 0 ? "second" : ""}`,
+          ]),
       );
       expect(attrs("circle.ov-dot", ["cx", "cy", "class"])).toEqual(
-        g.dots.map((d) => [
-          String(d.x),
-          String(d.y),
-          `ov-dot ${d.broken ? "broken" : ""} ${d.series > 0 ? "second" : ""}`,
-        ]),
+        g.marks.flatMap((m) =>
+          m.dots.map((d) => [
+            String(d.x),
+            String(d.y),
+            `ov-dot ${m.broken ? "broken" : ""} ${m.series > 0 ? "second" : ""}`,
+          ]),
+        ),
       );
       // Review round 2 (T1): every coordinate of the break, so it cannot be moved off
       // the plot or drawn with no length.
@@ -918,6 +982,8 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
         tickLabel(c.low),
         c.nights[0],
         c.nights.at(-1),
+        // #1869: the middle night is labelled too, after the two ends.
+        g.midNight?.label,
       ]);
       // Review round 2 (T2): a chart of two series names each in its key, with the
       // mark it is drawn with.
@@ -937,9 +1003,16 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
     expect(TVIEW.trends.charts!.some((c) => c.mid !== null)).toBe(true);
     // The fixture reaches every kind of mark.
     const all = TVIEW.trends.charts!.map((c) => trendGeometry(c));
-    for (const k of ["bars", "lines", "dots", "earlier", "breaks"] as const)
+    const reach: Record<string, (g: ReturnType<typeof trendGeometry>) => number> = {
+      bars: (g) => g.bars.length,
+      lines: (g) => g.marks.filter((m) => m.d !== null).length,
+      dots: (g) => g.marks.flatMap((m) => m.dots).length,
+      earlier: (g) => g.earlier.length,
+      breaks: (g) => g.breaks.length,
+    };
+    for (const [k, count] of Object.entries(reach))
       expect(
-        all.some((g) => g[k].length > 0),
+        all.some((g) => count(g) > 0),
         k,
       ).toBe(true);
     expect(TVIEW.trends.charts![0]!.series).toHaveLength(2);
@@ -1045,8 +1118,15 @@ describe("P1-78h: section 8 drawn, once fleet_daily holds 14 nights", () => {
     }
     expect(checked).toBeGreaterThan(150);
     const allowed = sentinelDigits(ST.at);
-    const n = ST.view.reports.checks.length;
-    expect(boundNumbers(doc, n).filter((d) => !allowed.has(d))).toEqual([]);
+    expect(boundNumbers(doc).filter((d) => !allowed.has(d))).toEqual([]);
+  });
+
+  // #1861: the slider's words are its aria-valuetext, one night's words per position.
+  it("each trend slider speaks its night's words as aria-valuetext", () => {
+    const sliders = TDOC.querySelectorAll('[role="slider"]');
+    expect(sliders.length).toBeGreaterThan(0);
+    for (const s of sliders)
+      expect(s.getAttribute("aria-valuetext")).toMatch(/^[A-Z][a-z]{2} \d+: /);
   });
 });
 
@@ -1469,6 +1549,39 @@ describe("the first screen's layout and tones, pinned in the stylesheet (review 
     expect(ruleOf(".ov-seg.attention")).toMatch(/box-shadow:\s*inset 0 0 0 3px var\(--surface\)/);
   });
 
+  it("pins the shared fill and not-checked rule to absolute, so the grey part overlays nothing (P1-87 minors, r5-23)", () => {
+    expect(css.match(/\.ov-check-fill,\s*\.ov-check-unknown\s*\{([^}]*)\}/)?.[1] ?? "").toMatch(
+      /position:\s*absolute/,
+    );
+  });
+
+  it("starts the grey part after a pass and a fail on a row with a not-checked site (P1-87 minors, r5-18)", () => {
+    const mixed = parse(
+      pageHtml(
+        overviewFromSnapshot(
+          snapshot({
+            sites: [
+              // A certificate at 0 days is Broken (a fail); a stale domain check is not checked.
+              healthy({ id: "mxA", name: "Mia", certDaysRemaining: 0 }),
+              healthy({ id: "mxB", name: "Max" }),
+              healthy({ id: "mxC", name: "Moe", domainCheckedAt: STALE }),
+            ],
+          }),
+          NOW,
+        ),
+      ),
+    );
+    const form = mixed
+      .querySelectorAll(".ov-check")
+      .find((r) => text(r).startsWith("Certificate"))!;
+    expect(form.querySelector(".ov-check-fill")!.getAttribute("style")).toMatch(
+      /^width: 33\.3+\d*%$/,
+    );
+    expect(form.querySelector(".ov-check-unknown")!.getAttribute("style")).toMatch(
+      /^left: 33\.3+\d*%; width: 33\.3+\d*%$/,
+    );
+  });
+
   it("separates a dark pass fill from its not-checked part by a 2px gap (I, dark)", () => {
     expect(ruleOf(".ov-check-unknown")).toMatch(/box-shadow:\s*inset 2px 0 0 var\(--surface\)/);
   });
@@ -1606,9 +1719,10 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     expect(VIEW.lately.lines.length).toBeGreaterThan(0);
     const times = DOC.querySelectorAll(".ov-lately li time").map((t) => t.getAttribute("datetime"));
     expect(times).toEqual(VIEW.lately.lines.map((l) => l.atIso));
-    // The comma is for a screen reader only: the page's text reads it as a visually hidden ", ".
+    // The comma is for a screen reader and for a copy: the dot is drawn by CSS, so the text reads
+    // "text, Site" (P1-87 minors, #2076).
     expect(text(lines[0]!)).toBe(
-      `${VIEW.lately.lines[0]!.when} ${VIEW.lately.lines[0]!.text} · , ${VIEW.lately.lines[0]!.site}`,
+      `${VIEW.lately.lines[0]!.when} ${VIEW.lately.lines[0]!.text}, ${VIEW.lately.lines[0]!.site}`,
     );
   });
 
@@ -1639,11 +1753,18 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     expect(html).not.toContain("· null");
   });
 
-  it("shows the separator to a reader as a dot, and to a screen reader as a comma", () => {
-    const sep = DOC.querySelector(".ov-lately li span[aria-hidden='true']")!;
-    expect(sep.textContent).toBe(" · ");
+  it("shows the separator as a dot drawn by CSS, and to a reader and a copy as a comma (#2076)", () => {
+    const site = DOC.querySelector(".ov-lately li .ov-lately-site")!;
+    expect(site.hasAttribute("aria-hidden")).toBe(false);
+    expect(site.textContent).toBe(VIEW.lately.lines[0]!.site);
+    expect(DOC.querySelector(".ov-lately li span[aria-hidden='true']")).toBeNull();
     const comma = DOC.querySelector(".ov-lately li span.visually-hidden")!;
     expect(comma.textContent).toBe(", ");
+    const css = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    ).replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).toMatch(/\.ov-lately-site::before\s*\{[^}]*content:\s*" · " \/ ""/);
   });
 
   it("spans both columns from 60rem to 75rem, and sits in its own column from 75rem", () => {
@@ -1656,12 +1777,29 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     );
   });
 
+  it("keeps the time column's comment directly above the rule it describes (#2080)", () => {
+    const raw = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    );
+    expect(raw).toMatch(/\(#2080\)\. \*\/\n\.ov-lately time \{/);
+  });
+
   it("pins the panel's own rules: the feed does not stretch its row, and each line is ruled below", () => {
     const css = readFileSync(
       new URL("../../src/lib/overview/overview.css", import.meta.url),
       "utf8",
     ).replace(/\/\*[\s\S]*?\*\//g, "");
     expect(css).toMatch(/\.ov-lately\s*\{[^}]*align-self:\s*start/);
+    // A long name breaks at a word and never widens the panel; from 75rem its column is a full fraction
+    // (P1-87 minors, #2074).
+    expect(ruleOfCss(".ov-lately li > span")).toMatch(/overflow-wrap:\s*break-word/);
+    // No hyphens: auto, which split ordinary words across lines (#2074).
+    expect(ruleOfCss(".ov-lately li > span")).not.toMatch(/hyphens:/);
+    expect(ruleOfCss(".ov-lately li > span")).toMatch(/min-width:\s*0/);
+    expect(css).toMatch(
+      /@media \(min-width: 75rem\)\s*\{[^@]*\.ov-first\s*\{\s*grid-template-columns:\s*minmax\(0, 1\.6fr\) minmax\(0, 1fr\) minmax\(0, 1fr\);/,
+    );
     // From 75rem the three first-screen panels align to their own heights, not one row's.
     expect(css).toMatch(
       /@media \(min-width: 75rem\)\s*\{[^@]*\.ov-first\s*\{[^}]*align-items:\s*start/,
@@ -1673,7 +1811,9 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     expect(timeRule).toMatch(/flex:\s*0 0 6rem/);
     expect(timeRule).toMatch(/white-space:\s*normal/);
     expect(timeRule).not.toMatch(/nowrap/);
-    expect(css).toMatch(/\.ov-lately time > span\s*\{[^}]*white-space:\s*nowrap/);
+    // The clock stays whole; the date span may wrap, so the column holds its width (#2080).
+    expect(css).toMatch(/\.ov-lately time > span \+ span\s*\{[^}]*white-space:\s*nowrap/);
+    expect(css).toMatch(/\.ov-lately time\s*\{[^}]*min-width:\s*0/);
     const liRule = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
       ([, sel]) => sel!.trim() === ".ov-lately li",
     )![2]!;
@@ -1726,8 +1866,9 @@ describe("the Lately feed on the page (P1-87 PR 4)", () => {
     );
     expect(paragraph).toBeDefined();
     expect(paragraph!.hasAttribute("class")).toBe(false);
-    // Heading, then the sentence, then the list: a failed read is said before the lines.
-    expect([...panel.children].map((el) => el.tagName)).toEqual(["H2", "P", "OL"]);
+    // Heading, the failed read's sentence, the backup note (#2205), then the list: a failed read is
+    // said before the lines.
+    expect([...panel.children].map((el) => el.tagName)).toEqual(["H2", "P", "P", "OL"]);
     expect(panel.querySelectorAll("ol > li").length).toBeGreaterThan(0);
   });
 
@@ -1834,13 +1975,71 @@ describe("the nightly audit bar on the page (P1-87 PR 5a)", () => {
     expect(EDOC.querySelectorAll(".ov-cycle-seg.running")).toHaveLength(0);
   });
 
+  // P1-87 PR 5a, review round 3 (#2094): each step is read as one phrase from one hidden span, and
+  // the visible name, time and countdown are aria-hidden, so nothing is read twice.
+  it("reads each step as one phrase from one hidden span, with its visible text aria-hidden (#2094)", () => {
+    const items = RDOC.querySelectorAll(".ov-cycle-track > li");
+    expect(
+      items.slice(0, 8).map((li) => li.querySelector(":scope > .visually-hidden")!.textContent),
+    ).toEqual(RUNNING.cycle.steps.map((x) => `${x.short}: ${x.words}`));
+    expect(items[8]!.querySelector(":scope > .visually-hidden")!.textContent).toBe(
+      "Next run, 11:07pm PT",
+    );
+    for (const li of items) {
+      expect(li.querySelectorAll(".visually-hidden")).toHaveLength(1);
+      expect(li.querySelector(".ov-cycle-label")!.getAttribute("aria-hidden")).toBe("true");
+      expect(li.querySelector(".ov-cycle-time")!.getAttribute("aria-hidden")).toBe("true");
+    }
+    for (const hidden of RDOC.querySelectorAll(".ov-cycle-track .visually-hidden")) {
+      expect(hidden.textContent).not.toMatch(/\s[:,]/);
+    }
+  });
+
+  // P1-87 PR 5a, review round 3 (#2088): the stripes tile is unrotated, its diagonal runs corner to
+  // corner and past each corner, so the tiles join with no dot at a seam. 8 apart, as before.
+  it("tiles the running stripes unrotated, with the diagonal running past each corner (#2088)", () => {
+    const pattern = RDOC.querySelector(".ov-cycle pattern#ov-cycle-stripes")!;
+    expect(pattern.getAttribute("patternTransform")).toBeUndefined();
+    // The tile's three pieces: the diagonal, and the two neighbouring corners it meets (#2088).
+    const pieces = pattern.querySelector("path")!.getAttribute("d")!;
+    expect(pieces.match(/M/g)).toHaveLength(3);
+    expect(pieces).toContain("M -2 2 L 2 -2");
+    expect(pieces).toContain("M 9.3137 13.3137 L 13.3137 9.3137");
+    // The stroke is one unit, as the old tile drew it.
+    const defsCss = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    );
+    expect(defsCss).toMatch(/\.ov-cycle-defs path \{\s*stroke: var\(--ink\);\s*stroke-width: 1px;/);
+    const side = Number(pattern.getAttribute("width"));
+    expect(Number(pattern.getAttribute("height"))).toBe(side);
+    expect(side).toBeCloseTo(8 * Math.SQRT2, 3);
+    const [x1, y1, x2, y2] = pattern
+      .querySelector("path")!
+      .getAttribute("d")!
+      .match(/-?[\d.]+/g)!
+      .map(Number);
+    // The line runs along x + y = side, and starts and ends beyond the tile's two corners.
+    expect(x1! + y1!).toBeCloseTo(side, 3);
+    expect(x2! + y2!).toBeCloseTo(side, 3);
+    expect(x1!).toBeLessThan(0);
+    expect(y1!).toBeGreaterThan(side);
+    expect(x2!).toBeGreaterThan(side);
+    expect(y2!).toBeLessThan(0);
+    const raw = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    );
+    expect(raw.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/gradient\(/);
+  });
+
   it("says each step's words to a screen reader, after its name", () => {
     const words = RDOC.querySelectorAll(".ov-cycle-track > li")
       .slice(0, 8)
       .map((li) => text(li.querySelector(".visually-hidden")!));
-    expect(words).toEqual(RUNNING.cycle.steps.map((x) => `: ${x.words}`));
-    expect(words[1]).toBe(": finished at 11:10pm PT");
-    expect(words[2]).toBe(": running now, or the step beside it");
+    expect(words).toEqual(RUNNING.cycle.steps.map((x) => `${x.short}: ${x.words}`));
+    expect(words[1]).toBe("CMS check: finished at 11:10pm PT");
+    expect(words[2]).toBe("CMS sync: running now, or the step beside it");
   });
 
   it("shows a step's time where it has one, and none where it does not", () => {
@@ -1876,6 +2075,46 @@ describe("the nightly audit bar on the page (P1-87 PR 5a)", () => {
 
   // P1-87 PR 5a, review round 1, Group C: forced colours replace every bar's fill, so each
   // state is a border; a waiting bar is seen on the page; and each step's time is read once.
+  // P1-87 PR 5a, review round 3 (#2093): off forced colours the marker is a 2px fill; under them a
+  // 2px border, as tall as off them. The base rule's width and fill stay out of forced colours.
+  it("draws the marker 2px wide and as tall as off forced colours, scoping the fill out of forced colours (#2093)", () => {
+    const raw = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    ).replace(/\/\*[\s\S]*?\*\//g, "");
+    // Every block under a query's header, as its text: a query can open more than one.
+    const bodiesOf = (header: string): string[] => {
+      const out: string[] = [];
+      for (let at = raw.indexOf(header); at > -1; at = raw.indexOf(header, at + 1)) {
+        let depth = 0;
+        const open = raw.indexOf("{", at);
+        for (let i = open; i < raw.length; i++) {
+          if (raw[i] === "{") depth++;
+          if (raw[i] === "}" && --depth === 0) {
+            out.push(raw.slice(open + 1, i));
+            break;
+          }
+        }
+      }
+      return out;
+    };
+    const notForced = bodiesOf("@media not all and (forced-colors: active)").join("\n");
+    expect(notForced).toMatch(/\.ov-cycle-marker\s*\{[^}]*width:\s*2px/);
+    expect(notForced).toMatch(/\.ov-cycle-marker\s*\{[^}]*background:\s*var\(--ink\)/);
+    const forced = bodiesOf("@media (forced-colors: active)").join("\n");
+    expect(forced).toMatch(
+      /\.ov-cycle-seg\.wait \.ov-cycle-marker\s*\{[^}]*top:\s*calc\(-0\.3rem - 3px\)/,
+    );
+    expect(forced).toMatch(
+      /\.ov-cycle-seg\.wait \.ov-cycle-marker\s*\{[^}]*bottom:\s*calc\(-0\.3rem - 3px\)/,
+    );
+    // The unscoped marker rule, the one that positions it, sets no width or fill of its own.
+    const bases = [...raw.matchAll(/\.ov-cycle-marker\s*\{([^}]*)\}/g)].map((m) => m[1]!);
+    const positioned = bases.filter((b) => /position:\s*absolute/.test(b));
+    expect(positioned).toHaveLength(1);
+    expect(positioned[0]).not.toMatch(/width:|background:/);
+  });
+
   it("gives every state its own border under forced colours, and a waiting bar a visible outline (review round 1, C)", () => {
     const raw = readFileSync(
       new URL("../../src/lib/overview/overview.css", import.meta.url),
@@ -1954,7 +2193,7 @@ describe("the nightly audit bar on the page (P1-87 PR 5a)", () => {
       .trim();
     expect(spoken).toBe("Backup: ran to the end");
     const next = EDOC.querySelector(".ov-cycle-track > li.wait")!;
-    expect(next.querySelector(".visually-hidden")!.textContent).toBe(",");
+    expect(next.querySelector(".visually-hidden")!.textContent).toBe("Next run, 11:07pm PT");
     expect(text(next).startsWith("Next run, 11:07pm PT")).toBe(true);
   });
 
@@ -2011,12 +2250,13 @@ describe("the nightly audit bar on the page (P1-87 PR 5a)", () => {
     ]);
   });
 
-  it("reads each step's time once: the visible time is hidden, and the next run's time stays readable", () => {
+  it("reads each step's time once: the visible time is hidden, and the next run's is read in its phrase", () => {
     const steps = RDOC.querySelectorAll(".ov-cycle-track > li:not(.wait) .ov-cycle-time");
     expect(steps).toHaveLength(8);
     for (const t of steps) expect(t.getAttribute("aria-hidden")).toBe("true");
+    // The wait's time is read in its one phrase, "Next run, 11:07pm PT", so its visible time is hidden too.
     const next = RDOC.querySelector(".ov-cycle-seg.wait .ov-cycle-time")!;
-    expect(next.getAttribute("aria-hidden") ?? null).toBeNull();
+    expect(next.getAttribute("aria-hidden")).toBe("true");
     expect(text(next.querySelector(".ov-cycle-when")!)).toBe(RUNNING.cycle.next.startsAt);
   });
 
@@ -2055,7 +2295,7 @@ describe("P1-87 PR 7a: the traffic tiles on the page", () => {
     expect(visits.querySelector(".ov-num")!.classList.contains("unknown")).toBe(false);
     expect(text(visits.querySelector(".ov-label")!)).toBe("engaged visits, last 30 days");
     expect(text(visits.querySelector(".ov-context")!)).toBe(
-      "up 9% on the 30 days before · 16 sites",
+      "up 9% on the 30 days before · 16 sites · our nightly included",
     );
     expect(text(search.querySelector(".ov-num")!)).toBe("12,521");
     expect(text(search.querySelector(".ov-label")!)).toBe("times shown in Google, 28 days");
@@ -2083,7 +2323,7 @@ describe("P1-87 PR 7a: the traffic tiles on the page", () => {
     }
     expect(checked).toBe(6);
     const allowed = sentinelDigits(ST.at);
-    expect(boundNumbers(doc, PV.reports.checks.length).filter((d) => !allowed.has(d))).toEqual([]);
+    expect(boundNumbers(doc).filter((d) => !allowed.has(d))).toEqual([]);
   });
 });
 
@@ -2184,6 +2424,18 @@ describe("P1-87 PR 7b: the traffic charts on the page", () => {
   const section = DOC7.querySelector('section[aria-labelledby="ov-trends"]')!;
   const figs = section.querySelectorAll("figure.ov-trend");
 
+  // #2144: the hatch stroke is 2 units wide in the pattern and in the CSS, so it reads at 1x.
+  it("the lag hatch's stroke is 2 units, in the pattern and in the stylesheet (#2144)", () => {
+    const hatch = DOC7.querySelector("pattern#ov-lag-hatch")!;
+    expect(hatch.getAttribute("width")).toBe("6");
+    expect(hatch.querySelector("line")!.getAttribute("stroke-width")).toBe("2");
+    const css = readFileSync(
+      new URL("../../src/lib/overview/overview.css", import.meta.url),
+      "utf8",
+    );
+    expect(css).toMatch(/\.ov-lag-hatch line \{[^}]*stroke-width: 2px;/);
+  });
+
   it("draws seven figures, and the search charts alone carry a lag band", () => {
     expect(figs).toHaveLength(7);
     for (const [i, f] of figs.entries()) {
@@ -2280,9 +2532,7 @@ describe("P1-87 PR 7b: the traffic charts on the page", () => {
     }
     expect(checked).toBeGreaterThan(20);
     const allowed = sentinelDigits(ST.at);
-    expect(boundNumbers(doc, VIEW.reports.checks.length).filter((d) => !allowed.has(d))).toEqual(
-      [],
-    );
+    expect(boundNumbers(doc).filter((d) => !allowed.has(d))).toEqual([]);
   });
 });
 
@@ -2803,3 +3053,136 @@ describe("a failing health bar links to the sites that failed it (P1-87, PR 8b)"
     }
   });
 });
+
+describe("the overview's tables keep their semantics at 390px (P1-78g minors, #1848)", () => {
+  // At phone width the tables switch to display: block, which drops their table semantics in
+  // some browsers, so each one names its roles in the markup. Every .ov-table is walked.
+  it("gives every .ov-table explicit roles for its table, row groups, rows, headers and cells", () => {
+    // The page with its trends (their tables sit in a details) and without.
+    const withTrends = parse(
+      pageHtml(
+        overviewFromSnapshot(
+          snapshot({
+            nights: Array.from({ length: 14 }, (_, i) =>
+              night(
+                new Date(Date.parse("2026-10-13T00:00:00Z") + i * 86_400_000)
+                  .toISOString()
+                  .slice(0, 10),
+              ),
+            ),
+          }),
+          NOW,
+        ),
+      ),
+    );
+    const tables = [
+      ...DOC.querySelectorAll("table.ov-table"),
+      ...withTrends.querySelectorAll("table.ov-table"),
+    ];
+    expect(tables.length).toBeGreaterThanOrEqual(4);
+    for (const t of tables) {
+      expect(t.getAttribute("role")).toBe("table");
+      for (const g of t.querySelectorAll("thead, tbody, tfoot"))
+        expect(g.getAttribute("role")).toBe("rowgroup");
+      for (const r of t.querySelectorAll("tr")) {
+        expect(r.getAttribute("role")).toBe("row");
+        for (const c of r.querySelectorAll("th, td")) {
+          if (c.rawTagName === "th" && c.getAttribute("scope") === "row")
+            expect(c.getAttribute("role")).toBe("rowheader");
+          else if (c.rawTagName === "th") expect(c.getAttribute("role")).toBe("columnheader");
+          else expect(c.getAttribute("role")).toBe("cell");
+        }
+      }
+    }
+  });
+});
+
+describe("the first screen's cleanup on the page (P1-87 minors)", () => {
+  it("draws the status strip's bullet and sets the check time muted at its end (#2061)", () => {
+    const status = DOC.querySelector(".ov-status .ov-line")!;
+    expect(status.querySelector(".ov-status-mark")!.getAttribute("aria-hidden")).toBe("true");
+    const parts = status.querySelectorAll("span[data-term]");
+    expect(parts.at(-1)!.getAttribute("class")).toBe("muted");
+    expect(text(parts.at(-1)!)).toBe("Checked Oct 26, 11:30pm PT.");
+    expect(parts.slice(0, -1).some((p) => p.getAttribute("class") === "muted")).toBe(false);
+    expect(ruleOfCss(".ov-status-mark")).toMatch(/border-radius:\s*50%/);
+  });
+
+  it("gives every tile a named group, and the label is its name (#2112)", () => {
+    const tiles = DOC.querySelectorAll(".ov-tile");
+    expect(tiles.length).toBeGreaterThan(0);
+    for (const tile of tiles) {
+      expect(tile.getAttribute("role")).toBe("group");
+      const id = tile.getAttribute("aria-labelledby")!;
+      expect(id).toBeTruthy();
+      const label = DOC.querySelector(`#${id}`)!;
+      expect(label.classList.contains("ov-label")).toBe(true);
+      expect(tile.querySelector(".ov-label")).toBe(label);
+    }
+  });
+
+  it("writes a long figure as one text node per group, the comma kept on it (#2112)", () => {
+    const v = overviewFromSnapshot(snapshot(), NOW);
+    const big = {
+      ...v,
+      numbers: v.numbers.map((n) => (n.key === "leads" ? { ...n, value: "12,345,678" } : n)),
+    };
+    const page = parse(pageHtml(big));
+    const tile = [...page.querySelectorAll(".ov-tile")].find((t) =>
+      t.querySelector(".ov-num.long"),
+    )!;
+    const figure = tile.querySelector(".ov-num-final > span")!;
+    const nodes = figure.childNodes.filter((n) => n instanceof TextNode).map((n) => n.text);
+    expect(nodes).toEqual(["12,", "345,", "678"]);
+    expect(figure.querySelectorAll("wbr")).toHaveLength(2);
+  });
+
+  it("underlines the failing count on a linked row at rest (#2187)", () => {
+    const failing = parse(
+      pageHtml(
+        overviewFromSnapshot(
+          snapshot({ sites: [healthy({ id: "recA", name: "Acme", certDaysRemaining: 0 })] }),
+          NOW,
+        ),
+      ),
+    );
+    const link = failing.querySelector("a.ov-check-link")!;
+    expect(link.querySelector(".ov-check-failing")!.textContent).toBe("1 failing");
+    expect(ruleOfCss(".ov-check-link .ov-check-failing")).toMatch(/text-decoration:\s*underline/);
+  });
+
+  it("holds no empty list in the Lately panel (#2078)", () => {
+    const empty = parse(
+      pageHtml(
+        overviewFromSnapshot(
+          snapshot({ feedEvents: [], feedDeploys: [], reports: [], submissions: [], nights: [] }),
+          NOW,
+        ),
+      ),
+    );
+    expect(empty.querySelector(".ov-lately ol")).toBeNull();
+    expect(empty.querySelector(".ov-lately ol[data-term='Lately']")).toBeNull();
+  });
+
+  it("sets an unmeasured Lighthouse median at the small size, and a measured one at the large (#2077)", () => {
+    // No maintained site, so every median is not yet collected: all four are small.
+    const none = parse(pageHtml(overviewFromSnapshot(snapshot({ sites: [] }), NOW)));
+    const unmeasured = none.querySelectorAll(".ov-medians dd");
+    expect(unmeasured.length).toBe(4);
+    for (const dd of unmeasured) expect(dd.classList.contains("unknown")).toBe(true);
+    const dds = DOC.querySelectorAll(".ov-medians dd");
+    expect(dds.length).toBe(4);
+    for (const dd of dds)
+      expect(dd.classList.contains("unknown")).toBe(dd.text.trim() === "not yet collected");
+    expect(ruleOfCss(".ov-medians dd.unknown")).toMatch(/font-size:\s*0\.95rem/);
+  });
+});
+
+/** The overview's CSS rule for a selector, comments removed (the first match). */
+function ruleOfCss(sel: string): string {
+  const css = readFileSync(
+    new URL("../../src/lib/overview/overview.css", import.meta.url),
+    "utf8",
+  ).replace(/\/\*[\s\S]*?\*\//g, "");
+  return [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(([, s]) => s!.trim() === sel)?.[2] ?? "";
+}

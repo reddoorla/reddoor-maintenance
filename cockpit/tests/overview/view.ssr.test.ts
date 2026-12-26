@@ -16,10 +16,11 @@ import {
   latelyView,
   UNREADABLE,
   expectedNight,
-  launchingNote,
+  launchingClauses,
   liveCell,
   outcomeText,
   pacificMonthStart,
+  numbersView,
   sparkGeometry,
   stepNumber,
   urlStatusText,
@@ -62,7 +63,7 @@ describe("section 1: the one-line status", () => {
     const v = overviewFromSnapshot(snapshot(), NOW);
     // Dated: a nightly reading, never "now" (FRESH is 06:30Z, 11:30pm PT the night before).
     expect(v.status.line).toBe(
-      "2 sites in our care. All live at the last check, Oct 26, 11:30pm PT. Nothing needs attention.",
+      "2 sites in our care. All live. Nothing needs attention. Checked Oct 26, 11:30pm PT.",
     );
     expect(v.status.broken).toEqual([]);
   });
@@ -80,7 +81,7 @@ describe("section 1: the one-line status", () => {
     );
     expect(v.status.cls).toBe("broken");
     expect(v.status.line).toBe(
-      "2 sites in our care. 1 not live at the last check. 1 live at the last check, Oct 26, 11:30pm PT. 1 site broken.",
+      "2 sites in our care. 1 not live at the last check. 1 live. 1 site broken. Checked Oct 26, 11:30pm PT.",
     );
     // In plain words, not the triage title ("a sampled page did not answer 2xx or 3xx").
     expect(v.status.broken).toEqual([
@@ -195,6 +196,33 @@ describe("section 2: is every site live?", () => {
       NOW,
     );
     expect(v.live.find((r) => r.siteName === "Acme")!.lastLead).toBe("last real lead 5 hours ago");
+  });
+});
+
+describe("section 2: a stale URL probe beside a fresh page failure (#1846)", () => {
+  it("names the fresh page failure, dated by the browser check, and not the stale probe", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        sites: [
+          healthy({
+            id: "recA",
+            name: "Acme",
+            urlCheckedAt: STALE,
+            urlResolves: "fail",
+            browserCheckedAt: FRESH,
+            reachableOk: "fail",
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.live[0]!.live).toEqual({
+      ok: false,
+      text: "A page not answering",
+      at: "Oct 26, 11:30pm PT",
+      atIso: FRESH,
+      unsampled: false,
+    });
   });
 });
 
@@ -330,6 +358,53 @@ describe("section 4: client reports", () => {
     expect(v.reports.sent).toEqual({ real: 3, approvedFirst: 2, aroundGate: 1, testSends: 2 });
   });
 
+  it("counts a bounced report apart, never as sent (#1852)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        reports: [
+          report({ id: "r1" }),
+          report({ id: "b1", deliveryStatus: "bounced" }),
+          report({ id: "t1", approvedBy: "test send via Claude", deliveryStatus: "bounced" }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.reports.sent).toEqual({ real: 1, approvedFirst: 1, aroundGate: 0, testSends: 1 });
+    expect(v.reports.bounced).toBe(1);
+  });
+
+  it("says a bounced report bounced in the Lately feed, and a delivered one sent (#1852)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        reports: [
+          report({
+            id: "b1",
+            reportId: "REP-B",
+            sentAt: "2026-10-27T07:00:00.000Z",
+            deliveryStatus: "bounced",
+          }),
+          report({ id: "s1", reportId: "REP-S", sentAt: "2026-10-27T08:00:00.000Z" }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.lately.lines.map((l) => l.text)).toEqual([
+      "Maintenance report sent",
+      "Maintenance report bounced",
+    ]);
+  });
+
+  it("pins the clause each new How-we-count sentence carries (#1852, #1853, #1861)", () => {
+    const text = (term: string) => HOW_WE_COUNT.find((x) => x.term === term)!.text;
+    expect(text("Reports sent")).toContain(
+      "those are counted apart as bounced, since they never reached the client",
+    );
+    expect(text("Next report due")).toContain(
+      "A report past its due day reads as overdue, with how many days it has waited",
+    );
+    expect(text("Lighthouse")).toContain('the middle reads "not checked lately"');
+  });
+
   it("names the six checks a report carries, each with the job that proves it", () => {
     const v = overviewFromSnapshot(snapshot(), NOW);
     expect(v.reports.checks.map((c) => c.name)).toEqual(DEFAULT_COPY.maintenanceChecks);
@@ -390,7 +465,8 @@ describe("section 5: what runs every night", () => {
     const v = overviewFromSnapshot(snapshot({ nights: [] }), NOW);
     expect(v.nightly.scale).toBe(NOT_YET);
     expect(v.nightly.reliability).toBe(NOT_YET);
-    expect(v.nightly.steps.map((s) => s.outcome)).toEqual(Array(8).fill(NOT_YET));
+    // The /how step cells read blank here, the page says once why (#1855).
+    expect(v.nightly.steps.map((s) => s.outcome)).toEqual(Array(8).fill(""));
     expect(v.upkeep.automerged).toBe(NOT_YET);
     expect(v.upkeep.vulnsCleared).toBe(NOT_YET);
     expect(v.upkeep.depsBehind).toBe(NOT_YET);
@@ -503,12 +579,13 @@ describe("review round 1: the counts behind every shown number", () => {
     });
     expect(v.status.parts.map((p) => [p.text, p.href])).toEqual([
       ["3 sites in our care.", undefined],
-      ["All live at the last check, Oct 26, 11:30pm PT.", undefined],
+      ["All live.", undefined],
       ["2 sites need attention this week.", "/triage#attention"],
       ["1 site to watch.", "/triage#watch"],
       // Every draft is on an Attention site, so the Triage page has no approval
       // group: the count opens this page's own table (review round 2, C4).
       ["3 reports wait for your yes.", "#ov-reports"],
+      ["Checked Oct 26, 11:30pm PT.", undefined],
     ]);
     expect(v.reports.perSite.map((r) => [r.siteName, r.waiting])).toEqual([
       ["Acme", "2"],
@@ -607,19 +684,88 @@ describe("review round 1: the counts behind every shown number", () => {
     const v = overviewFromSnapshot(
       snapshot({
         sites: [
-          healthy({ id: "a", name: "A", pScore: 90, rScore: 100, bpScore: 70, seoScore: null }),
-          healthy({ id: "b", name: "B", pScore: 60, rScore: 80, bpScore: 90, seoScore: 91 }),
-          healthy({ id: "c", name: "C", pScore: 70, rScore: 90, bpScore: 80, seoScore: 99 }),
+          healthy({
+            id: "a",
+            name: "A",
+            pScore: 90,
+            rScore: 100,
+            bpScore: 70,
+            seoScore: null,
+            lastLighthouseAuditAt: FRESH,
+          }),
+          healthy({
+            id: "b",
+            name: "B",
+            pScore: 60,
+            rScore: 80,
+            bpScore: 90,
+            seoScore: 91,
+            lastLighthouseAuditAt: FRESH,
+          }),
+          healthy({
+            id: "c",
+            name: "C",
+            pScore: 70,
+            rScore: 90,
+            bpScore: 80,
+            seoScore: 99,
+            lastLighthouseAuditAt: FRESH,
+          }),
         ],
       }),
       NOW,
     );
     expect(v.reports.lighthouse).toEqual([
-      { label: "Performance", median: "70" },
-      { label: "Accessibility", median: "90" },
-      { label: "Best practices", median: "80" },
-      { label: "SEO", median: "95" },
+      { label: "Performance", median: "70", measured: true },
+      { label: "Accessibility", median: "90", measured: true },
+      { label: "Best practices", median: "80", measured: true },
+      { label: "SEO", median: "95", measured: true },
     ]);
+  });
+
+  it("leaves a score out of the medians when its audit is stale (#1844)", () => {
+    const mixed = overviewFromSnapshot(
+      snapshot({
+        sites: [
+          healthy({ id: "a", name: "A", pScore: 90, lastLighthouseAuditAt: FRESH }),
+          healthy({ id: "b", name: "B", pScore: 10, lastLighthouseAuditAt: STALE }),
+        ],
+      }),
+      NOW,
+    );
+    expect(mixed.reports.lighthouse[0]).toEqual({
+      label: "Performance",
+      median: "90",
+      measured: true,
+    });
+    expect(mixed.reports.lighthouseAsOf).toBe("Oct 26");
+  });
+
+  it("reads the median as not checked lately when every score is stale (#1844)", () => {
+    const stale = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "b", name: "B", pScore: 10, lastLighthouseAuditAt: STALE })],
+      }),
+      NOW,
+    );
+    expect(stale.reports.lighthouse[0]).toEqual({
+      label: "Performance",
+      median: "Not checked lately",
+      measured: false,
+    });
+    expect(stale.reports.lighthouseAsOf).toBeNull();
+  });
+
+  it("keeps not yet collected when no site has a score at all (#1844)", () => {
+    const none = overviewFromSnapshot(
+      snapshot({ sites: [healthy({ id: "c", name: "C", pScore: null })] }),
+      NOW,
+    );
+    expect(none.reports.lighthouse[0]).toEqual({
+      label: "Performance",
+      median: NOT_YET,
+      measured: false,
+    });
   });
 
   it("names each site's next report due (T4)", () => {
@@ -637,6 +783,155 @@ describe("review round 1: the counts behind every shown number", () => {
       ["Acme", "Maintenance, Nov 2"],
       ["Rsvp Site", "none scheduled"],
     ]);
+  });
+
+  it("says an overdue report is overdue, and one due today is due today (#1853)", () => {
+    const overdue = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: "Acme", maintenanceFreq: "Monthly" })],
+        reports: [report({ id: "m1", siteId: "recA", sentAt: "2026-09-20T16:07:00.000Z" })],
+      }),
+      NOW,
+    );
+    expect(overdue.reports.perSite[0]!.nextDue).toBe("Maintenance, overdue since Oct 20 (7 days)");
+    const today = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: "Acme", maintenanceFreq: "Monthly" })],
+        reports: [report({ id: "m1", siteId: "recA", sentAt: "2026-09-27T16:07:00.000Z" })],
+      }),
+      NOW,
+    );
+    expect(today.reports.perSite[0]!.nextDue).toBe("Maintenance, due today");
+  });
+
+  it("a site with no base date reads due today at every hour, Pacific or UTC (#1853)", () => {
+    // No maintenance day and no send: the next report is due now, whatever the hour.
+    const at = (iso: string) =>
+      overviewFromSnapshot(
+        snapshot({
+          sites: [healthy({ id: "recA", name: "Acme", maintenanceFreq: "Monthly" })],
+          reports: [],
+        }),
+        new Date(iso),
+      ).reports.perSite[0]!.nextDue;
+    // 00:30 UTC on the 27th is still the 26th in Los Angeles.
+    expect(at("2026-10-26T20:00:00.000Z")).toBe("Maintenance, due today");
+    expect(at("2026-10-27T00:30:00.000Z")).toBe("Maintenance, due today");
+  });
+
+  it("a type with no base date still reads due today when the other is dated the same evening (#1853)", () => {
+    // Maintenance is based (Sep 27, so due Oct 27 UTC); Testing has no day and no send, so
+    // it is due today. At 20:00 UTC on the 26th, and at 00:30 UTC on the 27th (still the
+    // 26th in Los Angeles), Testing is the one due today, not Maintenance a day later.
+    const at = (iso: string) =>
+      overviewFromSnapshot(
+        snapshot({
+          sites: [
+            healthy({
+              id: "recA",
+              name: "Acme",
+              maintenanceFreq: "Monthly",
+              maintenanceDay: "2026-09-27",
+              testingFreq: "Monthly",
+            }),
+          ],
+          reports: [],
+        }),
+        new Date(iso),
+      ).reports.perSite[0]!.nextDue;
+    expect(at("2026-10-26T20:00:00.000Z")).toBe("Testing, due today");
+    expect(at("2026-10-27T00:30:00.000Z")).toBe("Testing, due today");
+  });
+
+  it("a site with a base date still reads by the Pacific day (#1853)", () => {
+    // Sent Sep 27, so due Oct 27 (stored as that UTC day). At 00:30 UTC on the 27th it is
+    // the 26th in Los Angeles, so the report is still upcoming, not due today.
+    const v = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: "Acme", maintenanceFreq: "Monthly" })],
+        reports: [report({ id: "m1", siteId: "recA", sentAt: "2026-09-27T16:07:00.000Z" })],
+      }),
+      new Date("2026-10-27T00:30:00.000Z"),
+    );
+    expect(v.reports.perSite[0]!.nextDue).toBe("Maintenance, Oct 27");
+  });
+
+  it("with no night recorded yet, says so and leaves the step cells blank (#1855)", () => {
+    const none = overviewFromSnapshot(snapshot({ nights: [] }), NOW);
+    expect(none.nightly.noNight).toBe(true);
+    for (const st of none.nightly.steps) {
+      expect(st.outcome).toBe("");
+      expect(st.lastFinished).not.toBe(NOT_YET);
+      expect(st.sites).not.toBe(NOT_YET);
+    }
+    const some = overviewFromSnapshot(snapshot({ nights: [night("2026-10-26")] }), NOW);
+    expect(some.nightly.noNight).toBe(false);
+    expect(some.nightly.steps.map((st) => st.outcome)).not.toContain("");
+    // Nights not read at all stay unreadable, never "no night yet".
+    const unread = overviewFromSnapshot(snapshot({ nights: null }), NOW);
+    expect(unread.nightly.noNight).toBe(false);
+    expect(unread.nightly.steps[0]!.outcome).toBe(UNREADABLE);
+  });
+
+  it("with both report types due, names the earlier and the type that is due first (#1845)", () => {
+    const sentMaintenanceFirst = overviewFromSnapshot(
+      snapshot({
+        sites: [
+          healthy({
+            id: "recA",
+            name: "Acme",
+            maintenanceFreq: "Monthly",
+            testingFreq: "Quarterly",
+          }),
+        ],
+        reports: [
+          report({
+            id: "m1",
+            siteId: "recA",
+            reportType: "Maintenance",
+            sentAt: "2026-10-02T16:07:00.000Z",
+          }),
+          report({
+            id: "t1",
+            siteId: "recA",
+            reportType: "Testing",
+            sentAt: "2026-08-15T16:07:00.000Z",
+          }),
+        ],
+      }),
+      NOW,
+    );
+    // Maintenance is due Nov 2, Testing Nov 15: the earlier one is named.
+    expect(sentMaintenanceFirst.reports.perSite[0]!.nextDue).toBe("Maintenance, Nov 2");
+    const swapped = overviewFromSnapshot(
+      snapshot({
+        sites: [
+          healthy({
+            id: "recA",
+            name: "Acme",
+            maintenanceFreq: "Quarterly",
+            testingFreq: "Monthly",
+          }),
+        ],
+        reports: [
+          report({
+            id: "m1",
+            siteId: "recA",
+            reportType: "Maintenance",
+            sentAt: "2026-08-20T16:07:00.000Z",
+          }),
+          report({
+            id: "t1",
+            siteId: "recA",
+            reportType: "Testing",
+            sentAt: "2026-10-10T16:07:00.000Z",
+          }),
+        ],
+      }),
+      NOW,
+    );
+    // Now Testing is due Nov 10, Maintenance Nov 20: the type follows the dates.
+    expect(swapped.reports.perSite[0]!.nextDue).toBe("Testing, Nov 10");
   });
 
   it("names each step's result and when it last finished, with data present (T4, O5, O13)", () => {
@@ -670,12 +965,12 @@ describe("review round 1: the counts behind every shown number", () => {
     expect(step("fleet-smoke.yml").outcome).toBe("ran out of time");
     // A step that stamps no site: the run it last finished in, and how.
     expect(step("fleet-db-backup.yml").lastFinished).toBe(
-      "in the run that started Oct 26, 11:07pm PT (ran to the end)",
+      "in the run that started Oct 26, 11:07pm PT",
     );
     // Still running on the newest night, so the night before is its last finish.
     expect(step("fleet-prismic-sync.yml")).toMatchObject({
       outcome: "still running when the night was written",
-      lastFinished: "in the run that started Oct 25, 11:07pm PT (ran to the end)",
+      lastFinished: "in the run that started Oct 25, 11:07pm PT",
     });
     // A stamping step no site has stamped.
     expect(step("fleet-smoke.yml").lastFinished).toBe("no site stamped yet");
@@ -706,7 +1001,7 @@ describe("review round 1: the counts behind every shown number", () => {
       NOW,
     );
     expect(v.nightly.reliability).toBe(
-      "16 of 16 nightly steps ran to the end over the last 3 nights (1 night not recorded)",
+      "16 of 16 nightly steps ran to the end over the last 3 nights (the night of Oct 25 not recorded)",
     );
   });
 
@@ -832,6 +1127,23 @@ describe("review round 1: open vulnerabilities name the one wait that applies (O
     );
   });
 
+  // One vulnerability: the singular forms of the Watch wording (#1907).
+  it("a transitive one past its window, one vuln: on Watch, in the singular", () => {
+    expect(open({ ...deepSite(), securityVulnsHigh: 1 }, "2026-10-01")[0]!.text).toBe(
+      "has 1 critical or high vulnerability; Monday's weekly package refresh did not clear it by Oct 7, so it is on Watch; the weekly refresh keeps trying",
+    );
+  });
+
+  it("a transitive one with no first sighting, one vuln: on Watch, in the singular (#1907)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({ sites: [{ ...deepSite(), securityVulnsHigh: 1 }] }),
+      NOW,
+    );
+    expect(v.upkeep.open[0]!.text).toBe(
+      "has 1 critical or high vulnerability; we could not confirm when it was first seen, so it is on Watch",
+    );
+  });
+
   it("a transitive one with no first sighting to read: on Watch, and it says so", () => {
     const v = overviewFromSnapshot(snapshot({ sites: [deepSite()] }), NOW);
     expect(v.upkeep.open[0]!.text).toBe(
@@ -944,6 +1256,27 @@ describe("review round 1: the check proofs are numbered from the nightly (T3)", 
 });
 
 describe("review round 1: How we count", () => {
+  it("says the engaged visits include our own nightly (#2449)", () => {
+    const text = HOW_WE_COUNT.find((h) => h.term === "Engaged visits")!.text;
+    expect(text).toContain("Our own nightly's visits are included.");
+  });
+
+  it("says the per-site tables count all time (#1857)", () => {
+    const text = HOW_WE_COUNT.find((h) => h.term === "Submissions")!.text;
+    expect(text).toContain("The tables by site count all time.");
+    expect(text).toContain("This month counts from the 1st, Pacific time.");
+  });
+
+  it("names the leads' share and the schedule in plain words (#1854)", () => {
+    const terms = HOW_WE_COUNT.map((h) => h.term);
+    expect(terms).toContain("Site with the most submissions");
+    expect(terms).toContain("When the nightly runs");
+    expect(terms).not.toContain("Biggest share");
+    expect(terms).not.toContain("Times");
+    const biggest = HOW_WE_COUNT.find((h) => h.term === "Site with the most submissions")!;
+    expect(biggest.text).toContain("all submissions, all time");
+  });
+
   it("builds its freshness window from PRODUCTION_STALE_DAYS, not a typed 3", () => {
     const live = HOW_WE_COUNT.find((h) => h.term === "Live")!.text;
     expect(live).toContain(`more than ${PRODUCTION_STALE_DAYS} days old`);
@@ -1062,7 +1395,7 @@ describe("review round 2", () => {
     newest.counts.steps["fleet-db-backup.yml"] = { outcome: "running", runId: 2, conclusion: null };
     const v = overviewFromSnapshot(snapshot({ nights: [newest, older] }), NOW);
     expect(v.nightly.steps[stepNumber("fleet-db-backup.yml") - 1]!.lastFinished).toBe(
-      "on the night of Oct 25 (ran to the end)",
+      "on the night of Oct 25",
     );
   });
 
@@ -1073,7 +1406,7 @@ describe("review round 2", () => {
       n.counts.run!.startedAt = startedAt;
       const v = overviewFromSnapshot(snapshot({ nights: [n] }), NOW);
       expect(v.nightly.steps.find((s) => s.label.includes("Backup"))!.lastFinished).toBe(
-        "on the night of Oct 26 (ran to the end)",
+        "on the night of Oct 26",
       );
     },
   );
@@ -1141,20 +1474,20 @@ describe("review round 2", () => {
     );
   });
 
-  it("with no fleet_daily row, each step's reach and last finish say not yet collected (T3)", () => {
+  it("with no fleet_daily row, each step's reach and last finish are blank when no night is recorded (T3, #1855)", () => {
     const v = overviewFromSnapshot(
       snapshot({ sites: [healthy({ id: "recA", name: "Acme" })], nights: [] }),
       NOW,
     );
     expect(v.nightly.steps.map((s) => [s.sites, s.lastFinished])).toEqual([
-      ["the whole database, every site's records in one copy", NOT_YET],
-      [NOT_YET, "no site stamped yet"],
-      ["sites on Prismic, with a pull request only where something changed", NOT_YET],
-      [NOT_YET, "Oct 26, 11:30pm PT"],
-      [NOT_YET, "Oct 26, 11:30pm PT"],
-      [NOT_YET, "no site stamped yet"],
-      [NOT_YET, "Oct 26, 11:30pm PT"],
-      ["sites with a report due", NOT_YET],
+      ["the whole database, every site's records in one copy", ""],
+      ["", "no site stamped yet"],
+      ["sites on Prismic, with a pull request only where something changed", ""],
+      ["", "Oct 26, 11:30pm PT"],
+      ["", "Oct 26, 11:30pm PT"],
+      ["", "no site stamped yet"],
+      ["", "Oct 26, 11:30pm PT"],
+      ["sites with a report due", ""],
     ]);
   });
 
@@ -1226,8 +1559,9 @@ describe("review round 2", () => {
       }),
       NOW,
     );
-    // C has no score, so its older stamp is not behind any median.
-    expect(v.reports.lighthouseAsOf).toBe("Oct 19");
+    // C has no score, so its older stamp is not behind any median. B's audit is stale, so
+    // its score is not behind one either (#1844): the oldest fresh audit is A's.
+    expect(v.reports.lighthouseAsOf).toBe("Oct 26");
   });
 
   it("puts the URL probe's status in plain words (minor)", () => {
@@ -1249,7 +1583,7 @@ describe("review round 2", () => {
     // Review round 3 (O3): nothing for us to act on, since a vulnerability waiting
     // on an automatic update leaves a site at OK and is listed under Open now.
     expect(LADDER_LINES.at(-1)).toBe(
-      'OK: nothing for us to act on at the last checks. A vulnerability waiting on an automatic update is listed under Open now, and a cell that reads "not checked lately" says what we could not confirm.',
+      'OK: nothing for us to act on at the last checks. A vulnerability waiting on an automatic update is listed on the overview under Open now, and a cell that reads "not checked lately" says what we could not confirm.',
     );
   });
 });
@@ -1360,7 +1694,7 @@ describe("review round 3", () => {
     // not registered), so the level stays OK and the status line says nothing.
     expect(v.live[0]!.level).toEqual({ tier: "healthy", text: "OK" });
     expect(v.status.line).toBe(
-      "1 site in our care. It was live at the last check, Oct 26, 11:30pm PT. Nothing needs attention.",
+      "1 site in our care. It was live. Nothing needs attention. Checked Oct 26, 11:30pm PT.",
     );
     expect(HOW_WE_COUNT.find((h) => h.term === "Forms")!.text).toContain(
       "does not change the site's level",
@@ -1637,7 +1971,7 @@ describe("review round 5", () => {
   it("a failed reports read is said in the status line, never 'Nothing needs attention' (R5-3)", () => {
     const v = overviewFromSnapshot(snapshot({ reports: null, gaps: ["reports"] }), NOW);
     expect(v.status.line).toBe(
-      "2 sites in our care. All live at the last check, Oct 26, 11:30pm PT. Reports waiting for your yes: not readable.",
+      "2 sites in our care. All live. Reports waiting for your yes: not readable. Checked Oct 26, 11:30pm PT.",
     );
     expect(v.status.line).not.toContain("Nothing needs attention");
     // With the read there and nothing waiting, the line is unchanged.
@@ -1686,7 +2020,7 @@ describe("review round 5", () => {
       NOW,
     );
     expect(two.nightly.reliability).toBe(
-      `${NIGHTLIES.length} of ${NIGHTLIES.length} nightly steps ran to the end over the last 2 nights (1 night not recorded, none since the night of Oct 25)`,
+      `${NIGHTLIES.length} of ${NIGHTLIES.length} nightly steps ran to the end over the last 2 nights (the night of Oct 26 not recorded, none since the night of Oct 25)`,
     );
     // Steps written while still running are results: none had finished.
     const running = Object.fromEntries(
@@ -1787,7 +2121,12 @@ describe("review round 6 (on the round-5 fix)", () => {
     );
     expect(v.status.line).toContain("1 site broken.");
     expect(v.status.line).toContain("Reports waiting for your yes: not readable.");
-    expect(v.status.cls).toBe("broken");
+    // The class comes from the Broken site alone, so pin the line, which changes with the read (#1860).
+    const readOk = overviewFromSnapshot(
+      snapshot({ sites: [healthy({ id: "recB", name: "Bravo", reachableOk: "fail" })] }),
+      NOW,
+    );
+    expect(v.status.line).not.toBe(readOk.status.line);
     // Alone, the level is still worked out from the sites read, which are all fine.
     expect(overviewFromSnapshot(snapshot({ reports: null }), NOW).status.cls).toBe("ok");
   });
@@ -1861,6 +2200,11 @@ describe("review round 7 (on the round-6 fix)", () => {
       `${all} over the last 2 nights (1 night still running when written)`,
     ],
     [
+      "a missing night and a still-running one are both said, joined (#1862)",
+      [night("2026-10-26", { steps: running }), night("2026-10-24")],
+      `${all} over the last 3 nights (the night of Oct 25 not recorded; 1 night still running when written)`,
+    ],
+    [
       "two stepless nights beside a full one, plural (R7 minor)",
       [night("2026-10-26", { steps: {} }), night("2026-10-25", { steps: {} }), night("2026-10-24")],
       `${all} over the last 3 nights (2 nights not recorded, none since the night of Oct 24)`,
@@ -1901,6 +2245,37 @@ describe("review round 7 (on the round-6 fix)", () => {
       NOW,
     );
     expect(one.status.broken[0]!.age).toBe("first flagged 1 day ago");
+  });
+
+  it("counts a Broken site's age in Pacific days, a bare date as stored (#1850)", () => {
+    // Flagged at 10am Pacific on Oct 26; at 5:30pm Pacific that same day it is today,
+    // not "1 day ago" as a UTC count (the new UTC day starts at 5pm Pacific) would say.
+    const evening = new Date("2026-10-27T00:30:00.000Z");
+    const flaggedToday = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recB", name: "Bravo", reachableOk: "fail" })],
+        digest: { "uptime:recB": { metric: 1, firstFlaggedAt: "2026-10-26T17:00:00.000Z" } },
+      }),
+      evening,
+    );
+    expect(flaggedToday.status.broken[0]!.age).toBe("first flagged today");
+    const bareDate = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recB", name: "Bravo", reachableOk: "fail" })],
+        digest: { "uptime:recB": { metric: 1, firstFlaggedAt: "2026-10-25" } },
+      }),
+      NOW,
+    );
+    expect(bareDate.status.broken[0]!.age).toBe("first flagged 2 days ago");
+    // A stamp after today reads as today, never a negative count.
+    const future = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recB", name: "Bravo", reachableOk: "fail" })],
+        digest: { "uptime:recB": { metric: 1, firstFlaggedAt: "2026-10-28" } },
+      }),
+      NOW,
+    );
+    expect(future.status.broken[0]!.age).toBe("first flagged today");
   });
 
   it("the deploy gate holds at exactly its window (R7 minor)", () => {
@@ -2640,12 +3015,12 @@ describe("review round 3: each unknown kind is named on its own check (group C, 
 describe("review round 3: the words the first screen prints are defined (group G, H)", () => {
   const terms = () => new Set(HOW_WE_COUNT.map((h) => h.term));
 
-  it("pluralises an off-care note by its count (H)", () => {
-    expect(launchingNote([{ level: "watch", count: 2, kind: "other" }])).toBe(
-      "plus 2 sites not marked maintained at Watch",
+  it("pluralises an off-care clause by its count (H)", () => {
+    expect(launchingClauses([{ level: "watch", count: 2, kind: "other" }])[0]!.text).toBe(
+      "2 sites not marked maintained at Watch",
     );
-    expect(launchingNote([{ level: "watch", count: 1, kind: "other" }])).toBe(
-      "plus 1 site not marked maintained at Watch",
+    expect(launchingClauses([{ level: "watch", count: 1, kind: "other" }])[0]!.text).toBe(
+      "1 site not marked maintained at Watch",
     );
   });
 
@@ -2683,7 +3058,6 @@ describe("review round 3: the words the first screen prints are defined (group G
     expect(seen).toContain("Waiting for your yes");
     expect(seen).toContain("Live");
     expect(seen).toContain("Sites in our care");
-    expect(seen).toContain("Waiting for your yes");
   });
 
   it("defines the check words and the note under the bar", () => {
@@ -2905,18 +3279,19 @@ describe("review round 2: the launching note names what it counts (group D)", ()
     );
     // An unrecognised status is surfaced as Watch (HOW_WE_COUNT), and the bar does not count it.
     expect(H.health.launching).toEqual([{ level: "watch", count: 1, kind: "other" }]);
-    expect(launchingNote(H.health.launching)).toBe("plus 1 site not marked maintained at Watch");
-    expect(launchingNote(H.health.launching)).not.toContain("launching");
+    const clauses = launchingClauses(H.health.launching).map((c) => c.text);
+    expect(clauses).toEqual(["1 site not marked maintained at Watch"]);
+    expect(clauses[0]).not.toContain("launching");
   });
 
-  it("joins the levels with 'and' and pluralises each count", () => {
+  it("gives each level its own clause and pluralises each count", () => {
     expect(
-      launchingNote([
+      launchingClauses([
         { level: "broken", count: 2, kind: "launching" },
         { level: "attention", count: 1, kind: "launching" },
-      ]),
-    ).toBe("plus 2 launching sites at Broken and 1 launching site at Attention");
-    expect(launchingNote([])).toBeNull();
+      ]).map((c) => c.text),
+    ).toEqual(["2 launching sites at Broken", "1 launching site at Attention"]);
+    expect(launchingClauses([])).toEqual([]);
   });
 });
 
@@ -3371,6 +3746,8 @@ describe("the Lately feed (P1-87 PR 4)", () => {
     expect(v.lately).toEqual({
       lines: [],
       unreadable: ["events", "reports", "leads", "the nightly"],
+      // The events read failed, so no rehearsal can be said missing: the unreadable line says so.
+      backupNote: null,
     });
   });
 
@@ -3386,11 +3763,16 @@ describe("the Lately feed (P1-87 PR 4)", () => {
     expect(v.lately).toEqual({
       lines: [expect.objectContaining({ text: "Dependency update merged" })],
       unreadable: ["reports"],
+      backupNote: "No backup rehearsal recorded in the last 7 days.",
     });
   });
 
   it("reads 'Nothing recorded' only when every source read and none has a line", () => {
-    expect(overviewFromSnapshot(snapshot(), NOW).lately).toEqual({ lines: [], unreadable: [] });
+    expect(overviewFromSnapshot(snapshot(), NOW).lately).toEqual({
+      lines: [],
+      unreadable: [],
+      backupNote: "No backup rehearsal recorded in the last 7 days.",
+    });
   });
 
   it("keeps the three reports and the event of a clean night beside its one nightly line", () => {
@@ -3717,7 +4099,7 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
       key: "visits",
       value: "1,674",
       label: "engaged visits, last 30 days",
-      context: "up 9% on the 30 days before · 16 sites",
+      context: "up 9% on the 30 days before · 16 sites · our nightly included",
       measured: true,
       spark: null,
     });
@@ -3760,10 +4142,14 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
           }),
         ],
       ]).visits.context;
-    expect(cmp(1674, 1542)).toBe("down 8% on the 30 days before · 16 sites");
-    expect(cmp(1000, 1004)).toBe("about the same as the 30 days before · 16 sites");
-    expect(cmp(0, 12)).toBe("none in the 30 days before · 16 sites");
-    expect(cmp(1674, 1542, 1)).toBe("down 8% on the 30 days before · 1 site");
+    expect(cmp(1674, 1542)).toBe("down 8% on the 30 days before · 16 sites · our nightly included");
+    expect(cmp(1000, 1004)).toBe(
+      "about the same as the 30 days before · 16 sites · our nightly included",
+    );
+    expect(cmp(0, 12)).toBe("none in the 30 days before · 16 sites · our nightly included");
+    expect(cmp(1674, 1542, 1)).toBe(
+      "down 8% on the 30 days before · 1 site · our nightly included",
+    );
   });
 
   it("a half-way percentage rounds up: 1,832 against 1,600 is up 15%, 17 against 40 is down 58%", () => {
@@ -3781,8 +4167,8 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
           }),
         ],
       ]).visits.context;
-    expect(cmp(1600, 1832)).toBe("up 15% on the 30 days before · 16 sites");
-    expect(cmp(40, 17)).toBe("down 58% on the 30 days before · 16 sites");
+    expect(cmp(1600, 1832)).toBe("up 15% on the 30 days before · 16 sites · our nightly included");
+    expect(cmp(40, 17)).toBe("down 58% on the 30 days before · 16 sites · our nightly included");
   });
 
   it("a large percentage is grouped the way the other numbers are: 123,446,600%", () => {
@@ -3799,7 +4185,9 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
       ],
     ]).visits;
     expect(N.value).toBe("1,234,467");
-    expect(N.context).toBe("up 123,446,600% on the 30 days before · 16 sites");
+    expect(N.context).toBe(
+      "up 123,446,600% on the 30 days before · 16 sites · our nightly included",
+    );
   });
 
   it("the wrong window is caught: a previous window shifted a day later would read up 8%", () => {
@@ -3813,11 +4201,13 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
       [OCT26, unmeasured(OCT26, "traffic: timeout")],
       ["2026-10-25", block("2026-10-25")],
     ]).visits;
-    expect(stale.context).toBe("up 9% on the 30 days before · 16 sites; as of the night of Oct 25");
+    expect(stale.context).toBe(
+      "up 9% on the 30 days before · 16 sites; as of the night of Oct 25 · our nightly included",
+    );
     expect(stale.value).toBe("1,674");
     // 11:00Z on Oct 27 is 4am Pacific: the expected night is Oct 25, and Oct 26 is newer.
     const early = tiles([[OCT26, block(OCT26)]], new Date("2026-10-27T11:00:00.000Z")).visits;
-    expect(early.context).toBe("up 9% on the 30 days before · 16 sites");
+    expect(early.context).toBe("up 9% on the 30 days before · 16 sites · our nightly included");
   });
 
   // PR 7a review round 1, group C (f2-f4): the "as of" clause, at the 6am Pacific edge and on
@@ -3830,11 +4220,13 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
     ];
     const at13 = tiles(rows, new Date("2026-10-27T13:00:00.000Z"));
     expect(at13.visits.context).toBe(
-      "up 9% on the 30 days before · 16 sites; as of the night of Oct 25",
+      "up 9% on the 30 days before · 16 sites; as of the night of Oct 25 · our nightly included",
     );
     expect(at13.search.context).toBe("623 clicks through · 16 sites; as of the night of Oct 25");
     const at1259 = tiles(rows, new Date("2026-10-27T12:59:00.000Z"));
-    expect(at1259.visits.context).toBe("up 9% on the 30 days before · 16 sites");
+    expect(at1259.visits.context).toBe(
+      "up 9% on the 30 days before · 16 sites · our nightly included",
+    );
     expect(at1259.search.context).toBe("623 clicks through · 16 sites");
   });
 
@@ -3853,7 +4245,7 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
       ["2026-10-25", unmeasured("2026-10-25", "traffic: timeout")],
       ["2026-10-24", unmeasured("2026-10-24", "traffic: timeout")],
     ]);
-    expect(t.visits.context).toBe("up 9% on the 30 days before · 16 sites");
+    expect(t.visits.context).toBe("up 9% on the 30 days before · 16 sites · our nightly included");
     expect(t.search.context).toBe("623 clicks through · 16 sites");
   });
 
@@ -4290,5 +4682,284 @@ describe("section 1: two Broken namesakes get two keys (#2178)", () => {
     const keys = v.status.broken.map((b) => b.key);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys.sort()).toEqual(["recCO", "recDASH"]);
+  });
+});
+
+/** The first-screen cleanup of P1-87 minors (sidecar first-screen-cleanup.mutations.json). */
+describe("the first screen's cleanup (P1-87 minors)", () => {
+  it("closes the status strip with the check time, muted, and drops it when no site is stamped (#2061)", () => {
+    const v = overviewFromSnapshot(snapshot(), NOW);
+    const last = v.status.parts.at(-1)!;
+    expect(last).toEqual({
+      text: "Checked Oct 26, 11:30pm PT.",
+      term: "Live",
+      muted: true,
+    });
+    // Only the closing part is muted: the Live part before it says the count, not the time.
+    expect(v.status.parts.filter((p) => p.muted)).toEqual([last]);
+    expect(v.status.parts.find((p) => p.text === "All live.")).toBeDefined();
+    const none = overviewFromSnapshot(
+      snapshot({ sites: [healthy({ id: "recA", name: "Acme", urlCheckedAt: null })] }),
+      NOW,
+    );
+    expect(none.status.parts.some((p) => p.muted)).toBe(false);
+  });
+
+  it("draws a dot at the last night of a flat sparkline, and none on a varied one (#2062)", () => {
+    // Width 120, four nights: step 40. A flat line sits at mid-height (12) with a dot at its end.
+    const flat = sparkGeometry([3, 3, 3, 3]);
+    expect(flat.lines).toHaveLength(1);
+    expect(flat.dots).toEqual([{ x: 120, y: 12 }]);
+    // A varied line has no dot at its end.
+    expect(sparkGeometry([1, 2, 3, 4]).dots).toEqual([]);
+    // A lone point is one dot, not two.
+    expect(sparkGeometry([5]).dots).toEqual([{ x: 0, y: 12 }]);
+    // A gap after the last point: the dot sits at the last night that has a value.
+    expect(sparkGeometry([2, 2, null]).dots).toEqual([{ x: 60, y: 12 }]);
+  });
+
+  it("suffixes a Lately stamp in the repeated hour with its zone, and no other (#2072)", () => {
+    // The night the clocks went back, 1 Nov 2026: 1:30am PDT at 08:30Z, 1:30am PST at 09:30Z.
+    const at = new Date("2026-11-01T12:00:00.000Z");
+    const v = overviewFromSnapshot(
+      snapshot({
+        feedEvents: [
+          event({ id: "r1", ts: "2026-11-01T08:30:00.000Z", type: "pr_automerged" }),
+          event({ id: "r2", ts: "2026-11-01T09:30:00.000Z", type: "pr_automerged" }),
+          event({ id: "r3", ts: "2026-11-01T14:30:00.000Z", type: "pr_automerged" }),
+        ],
+      }),
+      at,
+    );
+    expect(v.lately.lines.map((l) => l.when)).toEqual([
+      "Sun 6:30am",
+      "Sun 1:30am PST",
+      "Sun 1:30am PDT",
+    ]);
+  });
+
+  it("names a report sent with an override when its event is not in the feed (#2075)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        reports: [
+          report({
+            id: "rOv",
+            reportId: "REP-9",
+            siteId: "recA",
+            sentAt: "2026-10-27T10:00:00.000Z",
+            sendOverride: true,
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.lately.lines.map((l) => l.text)).toEqual(["Maintenance report sent with an override"]);
+  });
+
+  it("a report sent with an override that bounced says both, with or without its event (#1852, #2075)", () => {
+    const lines = (feedEvents: ReturnType<typeof event>[]) =>
+      overviewFromSnapshot(
+        snapshot({
+          reports: [
+            report({
+              id: "rOvB",
+              reportId: "REP-9",
+              siteId: "recA",
+              sentAt: "2026-10-27T10:00:00.000Z",
+              sendOverride: true,
+              deliveryStatus: "bounced",
+            }),
+          ],
+          feedEvents,
+        }),
+        NOW,
+      ).lately.lines.map((l) => l.text);
+    expect(lines([])).toEqual(["Maintenance report sent with an override, then bounced"]);
+    expect(
+      lines([
+        event({
+          id: "ovB",
+          type: "report_sent_with_override",
+          ts: "2026-10-27T10:00:00.000Z",
+          siteName: "Acme",
+          data: { reportId: "REP-9" },
+        }),
+      ]),
+    ).toEqual(["Report sent with an override, then bounced"]);
+  });
+
+  it("falls back to 'A site no longer listed' for a blank current name (#2079)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: "   " })],
+        reports: [
+          report({
+            id: "rBl",
+            reportId: "REP-8",
+            siteId: "recA",
+            sentAt: "2026-10-27T10:00:00.000Z",
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.lately.lines.map((l) => l.site)).toEqual(["A site no longer listed"]);
+  });
+
+  it("keeps the backup counts' plurals and thousands separators (#2199)", () => {
+    const text = (tables: number, rows: number) =>
+      overviewFromSnapshot(
+        snapshot({
+          feedEvents: [
+            event({
+              id: "b",
+              type: "backup_verified",
+              siteId: null,
+              siteName: null,
+              data: { tables, rows },
+            }),
+          ],
+        }),
+        NOW,
+      ).lately.lines[0]!.text;
+    expect(text(1, 1)).toBe("Backup restored in rehearsal: 1 table, 1 row");
+    expect(text(1500, 2)).toBe("Backup restored in rehearsal: 1,500 tables, 2 rows");
+  });
+
+  it("dates a backup rehearsal by its night, so a real one is not stale a night early (#2205)", () => {
+    // At 10am PT on Dec 26 the expected night is Dec 25; a night before Dec 23 is stale.
+    const noteFor = (ts: string) =>
+      overviewFromSnapshot(
+        snapshot({
+          feedEvents: [
+            event({
+              id: "b",
+              type: "backup_verified",
+              ts,
+              siteId: null,
+              siteName: null,
+              data: { tables: 1, rows: 1 },
+            }),
+          ],
+        }),
+        new Date("2026-12-26T18:00:00.000Z"),
+      ).lately.backupNote;
+    // 06:11Z is 10:11pm PT the evening before, so this one is night Dec 23: two nights back, not stale.
+    expect(noteFor("2026-12-24T06:11:00.000Z")).toBeNull();
+    // Night Dec 22 is three nights back.
+    expect(noteFor("2026-12-23T06:11:00.000Z")).toBe("No backup rehearsal recorded since Dec 22.");
+    // A time that cannot be read is no rehearsal recorded.
+    expect(noteFor("not a time")).toBe("No backup rehearsal recorded in the last 7 days.");
+    // A panel with no rehearsal in the window says so in words.
+    const stale = overviewFromSnapshot(snapshot(), NOW);
+    expect(stale.lately.backupNote).toBe("No backup rehearsal recorded in the last 7 days.");
+    const fresh = overviewFromSnapshot(
+      snapshot({
+        feedEvents: [
+          event({
+            id: "b2",
+            type: "backup_verified",
+            ts: "2026-10-26T12:00:00.000Z",
+            siteId: null,
+            siteName: null,
+            data: { tables: 1, rows: 1 },
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(fresh.lately.backupNote).toBeNull();
+  });
+
+  it("falls back to 'A site no longer listed' for a blank name in Lately and the leads panel (#2079)", () => {
+    const blankLeads = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: " " })],
+        submissions: [
+          makeSubmissionRow({
+            siteId: "recA",
+            formType: "contact",
+            status: "new",
+            notifyStatus: "sent",
+            submittedAt: FRESH,
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(blankLeads.leads.perSite.map((x) => x.siteName)).toEqual(["A site no longer listed"]);
+    // latelyView alone: a name of spaces from its caller is no name either.
+    const direct = latelyView(
+      snapshot({
+        reports: [
+          report({
+            id: "rB2",
+            reportId: "REP-7",
+            siteId: "recA",
+            sentAt: "2026-10-27T10:00:00.000Z",
+          }),
+        ],
+      }),
+      () => "  ",
+      NOW,
+    );
+    expect(direct.lines.map((l) => l.site)).toEqual(["A site no longer listed"]);
+    // A feed event of a site whose stored name is blank and whose current name is spaces.
+    const feed = latelyView(
+      snapshot({
+        feedEvents: [event({ id: "bl", type: "pr_automerged", siteId: "recA", siteName: null })],
+      }),
+      () => "  ",
+      NOW,
+    );
+    expect(feed.lines.map((l) => l.site)).toEqual(["A site no longer listed"]);
+  });
+
+  it("gives an unmeasured leads count the whole en-US format, with its breaks in the tile (#2111)", () => {
+    const v = overviewFromSnapshot(snapshot(), NOW);
+    const model = numbersView(
+      snapshot(),
+      { ...v.leads, leadsSent: { thisMonth: 12345678, allTime: 1234, since: null } } as never,
+      { ...v.reports, sent: { real: 1234, approvedFirst: 1000, aroundGate: 234 } } as never,
+      NOW,
+    );
+    expect(model.find((n) => n.key === "leads")!.value).toBe("12,345,678");
+    expect(model.find((n) => n.key === "leads")!.context).toBe("1,234 all time");
+    expect(model.find((n) => n.key === "reports")!.value).toBe("1,234");
+    expect(model.find((n) => n.key === "reports")!.context).toBe(
+      "1,000 approved by one of us first",
+    );
+  });
+
+  it("writes a spam, checks or screened figure of 1,000 or more with the en-US separators (#2111)", () => {
+    // The newest night (Oct 26 is expected at NOW): 12,345,678 spam stopped, and checks summed to 1,000,000.
+    const big = night("2026-10-26", {
+      screenouts: { value: { honeypot: 12000000, tooFast: 345678 } },
+      coverage: { value: { a: { value: 600000 }, b: { value: 400000 } } },
+    });
+    // Two nights of checks, so the checks context names a total: 1,000,000 + 1,500 over two nights.
+    const before = night("2026-10-25", { coverage: { value: { a: { value: 1500 } } } });
+    const nights = [big, before];
+    const v = overviewFromSnapshot(snapshot({ nights }), NOW);
+    const screened = { ...v.leads, allTime: { ...v.leads.allTime!, screened: 1234567 } };
+    const model = numbersView(snapshot({ nights }), screened as never, v.reports, NOW);
+    const tile = (key: string) => model.find((n) => n.key === key)!;
+    expect(tile("spam").value).toBe("12,345,678");
+    expect(tile("spam").context).toBe("as of Oct 26; 1,234,567 more screened after arriving");
+    expect(tile("checks").value).toBe("1,000,000");
+    expect(tile("checks").context).toBe("1,001,500 over the last 2 nights");
+    // With no count for the expected night, the newest counted night's figure is said in full.
+    const late = numbersView(snapshot({ nights: [before] }), v.leads, v.reports, NOW).find(
+      (n) => n.key === "checks",
+    )!;
+    expect(late.context).toBe("1,500 on the night of Oct 25");
+  });
+
+  it("names an unmeasured Lighthouse median as not measured, so the page can set it small (#2077)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({ sites: [healthy({ id: "recA", name: "Acme" })] }),
+      NOW,
+    );
+    expect(v.reports.lighthouse.every((l) => l.measured === (l.median !== NOT_YET))).toBe(true);
   });
 });

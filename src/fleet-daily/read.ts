@@ -8,7 +8,7 @@
 import { sql } from "kysely";
 import type { Db } from "../db/client.js";
 import type { FleetDailyCounts, Measured, TrafficCounts } from "./types.js";
-import { MALFORMED_HALF, OVERVIEW_NIGHTS } from "./types.js";
+import { MALFORMED_HALF, NO_GA_PROPERTY, NO_SEARCH_PROPERTY, OVERVIEW_NIGHTS } from "./types.js";
 import type { DepsReading, StoredRow } from "./core.js";
 import type { LatestDeps } from "../alerts/production-signals.js";
 
@@ -104,9 +104,32 @@ const MALFORMED = { value: null, reason: MALFORMED_HALF } as const;
 /** A block as the reader hands it on: one that is not an object holding `value`
  *  (missing, or hand-written as `{}`) is unmeasured, never passed through to throw
  *  on the page (P1-78h review round 2). */
-function measured<T extends { value: unknown }>(b: T | null | undefined): T | typeof NOT_IN_ROW {
-  return b !== null && typeof b === "object" && "value" in b ? b : NOT_IN_ROW;
+function measured<T extends { value: unknown }>(
+  b: T | null | undefined,
+): T | typeof NOT_IN_ROW | { value: null; reason: string } {
+  if (b === null || typeof b !== "object" || !("value" in b)) return NOT_IN_ROW;
+  // A null block with no string reason (review of #2105): the page's reason is never missing.
+  if (b.value === null) {
+    const reason = (b as { reason?: unknown }).reason;
+    return { value: null, reason: typeof reason === "string" ? reason : "not readable" };
+  }
+  return b;
 }
+
+/** The reasons the traffic block stores that the page may see (#2113). Any other stored string
+ *  is a Google error's text, which stays in the stored row and never reaches the browser. */
+const TRAFFIC_REASONS: ReadonlySet<string> = new Set([
+  "not in this row",
+  "GA not configured",
+  "no site read",
+  NO_GA_PROPERTY,
+  NO_SEARCH_PROPERTY,
+  MALFORMED_HALF,
+]);
+
+/** A traffic reason passed through only when it is one of the fixed set. */
+const fixedReason = (reason: unknown): string =>
+  typeof reason === "string" && TRAFFIC_REASONS.has(reason) ? reason : "not readable";
 
 /** The overview's nights, newest first: `OVERVIEW_NIGHTS` rows by primary key, so it
  *  stays cheap on the request path, as `readLatestDeps` does. Every block the overview
@@ -125,7 +148,7 @@ const isHalf = (h: unknown): h is Record<string, unknown> => isPlain(h) && "valu
 /** A failed half, with its stored reason when it is a string. */
 const unmeasuredHalf = (h: Record<string, unknown>): { value: null; reason: string } => ({
   value: null,
-  reason: typeof h.reason === "string" ? h.reason : "not readable",
+  reason: fixedReason(h.reason),
 });
 
 /** The visits half, normalised: its exact keys as stored, and `daily` only when `keepDaily`
@@ -235,7 +258,7 @@ function overviewTraffic(
   keep: { visits: boolean; search: boolean; sites: boolean },
 ): OverviewTraffic {
   const m = measured(block as Measured<TrafficCounts> | undefined);
-  if (m.value === null) return m as OverviewTraffic;
+  if (m.value === null) return { value: null, reason: fixedReason(m.reason) } as OverviewTraffic;
   if (!isPlain(m.value)) return NOT_IN_ROW;
   const v = m.value;
   return {
@@ -336,6 +359,13 @@ export async function readLeads(db: Db): Promise<NonNullable<FleetDailyCounts["l
     .where("status", "in", ["new", "read", "archived"])
     .where("notify_status", "=", "sent")
     .executeTakeFirstOrThrow();
+  // Every lead whose notify_status is `sent` now, whatever its status: no path deletes a submission,
+  // but a bounce flips a sent lead to `bounced`, so this can fall (#1865).
+  const everSent = await db
+    .selectFrom("submissions")
+    .select(sql<number>`count(*)`.as("n"))
+    .where("notify_status", "=", "sent")
+    .executeTakeFirstOrThrow();
   return {
     new: by("new"),
     read: by("read"),
@@ -343,6 +373,7 @@ export async function readLeads(db: Db): Promise<NonNullable<FleetDailyCounts["l
     spamAuto: by("spam_auto"),
     spam: by("spam"),
     notified: Number(notified.n),
+    notifiedEver: Number(everSent.n),
   };
 }
 

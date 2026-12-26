@@ -245,7 +245,18 @@ async function seed(url: string): Promise<void> {
           ),
           prsMerged: { value: merged },
           events: { value: { pr_automerged: merged / 6, vuln_cleared: 3 } },
-          ...(night === newest ? newestTraffic : {}),
+          // The newest night carries its levels, so the level chart draws a dot for each series and
+          // the 390px check can read their contrast. The night before has none, so these are lone
+          // dots, not a line's end: that rule (#1867) is pinned in trends.ssr.test.ts.
+          ...(night === newest
+            ? {
+                ...newestTraffic,
+                ladderVersion: 2,
+                sites: {
+                  value: { cards: 3, tiers: { broken: 1, attention: 1 }, preLaunch: 0, setup: 0 },
+                },
+              }
+            : {}),
         }),
         written_at: new Date().toISOString(),
       })
@@ -661,6 +672,37 @@ describe("cockpit navigation, in a browser, against the built app", () => {
         return s.scrollWidth > s.clientWidth + 1;
       });
       expect(barOverflows, `at ${width}px`).toBe(false);
+    }
+  });
+
+  // P1-87 PR 5a, review round 3 (#2094): a screen reader's accessible names read "Backup: <words>"
+  // and "Next run, <time>", with no space before the colon or comma, and no name read twice. The
+  // ARIA snapshot is the name a screen reader is given, so it is pinned, not the DOM text.
+  it("the nightly audit's accessible names have no space before a colon or comma, at 1280px (#2094)", async () => {
+    const page = await signedIn();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${origin}/`);
+    await expect.poll(() => page.locator(".ov-cycle-seg").count()).toBe(9);
+    // The countdown shows once the page has read its clock.
+    await page.locator(".ov-cycle-until").waitFor();
+    const snapshot = await page.locator(".ov-cycle-track").ariaSnapshot();
+    // The snapshot quotes a name that has a colon in it.
+    const names = [...snapshot.matchAll(/listitem: (.+)$/gm)].map((m) =>
+      m[1]!.trim().replace(/^"(.*)"$/, "$1"),
+    );
+    expect(names, snapshot).toHaveLength(9);
+    expect(names[0], snapshot).toMatch(
+      /^Backup: (ran to the end|did not run|not recorded|running now|not started yet|finished at \d{1,2}:\d{2}[ap]m PT)/,
+    );
+    expect(names[8], snapshot).toMatch(
+      /^Next run, \d{1,2}:\d{2}[ap]m PT( in \d+ (hours?|minutes?)| starting now)$/,
+    );
+    for (const name of names) {
+      expect(name, snapshot).not.toMatch(/\s[:,]/);
+      expect(
+        names.filter((n) => n === name),
+        snapshot,
+      ).toHaveLength(1);
     }
   });
 
@@ -1196,6 +1238,138 @@ describe("cockpit navigation, in a browser, against the built app", () => {
       expect(row.width).toBeGreaterThanOrEqual(100);
       expect(row.below).toBe(true);
     }
+  });
+
+  // P1-87 minors, #2076: a copied Lately line keeps the ", " before its site. The separator's
+  // trailing space survives a real selection, so the copy reads "merged, Acme".
+  it("a copied Lately line reads 'merged, <site>', comma and space kept (#2076)", async () => {
+    const page = await signedIn();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${origin}/`);
+    await expect.poll(() => page.locator(".ov-lately li").count()).toBeGreaterThan(0);
+    const copied = await page.evaluate(() => {
+      const line = Array.from(document.querySelectorAll(".ov-lately li")).find((li) =>
+        (li.textContent ?? "").includes("Dependency update merged"),
+      )!;
+      const range = document.createRange();
+      range.selectNodeContents(line.querySelector(":scope > span")!);
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return selection.toString();
+    });
+    expect(copied).toContain("merged, Acme");
+  });
+
+  // P1-87 minors, #2112: a long figure is written as one text node per group, its comma on it, so
+  // a reader and a copy get "12,", "345,", "678" and not a run of nodes around each comma.
+  it("a long figure is three text nodes, each group with its comma (#2112)", async () => {
+    const saved = await newestCounts();
+    try {
+      const counts = JSON.parse(saved);
+      counts.screenouts = { value: { honeypot: 12_000_000, tooFast: 345_678 } };
+      await putNewestCounts(JSON.stringify(counts));
+      const page = await signedIn();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(`${origin}/`);
+      await figuresSettled(page);
+      const nodes = await page
+        .locator(".ov-tile .ov-num.long .ov-num-final > span")
+        .first()
+        .evaluate((span) =>
+          Array.from(span.childNodes)
+            .filter((n) => n.nodeType === Node.TEXT_NODE)
+            .map((n) => n.textContent),
+        );
+      expect(nodes).toEqual(["12,", "345,", "678"]);
+    } finally {
+      await putNewestCounts(saved);
+    }
+  });
+
+  // P1-87 minors, #2061: under forced colours the status bullet keeps its 0.6em size and shows.
+  // Forced colours drop its disc background, so it is drawn with a solid border instead.
+  it("under forced colours the status bullet is drawn with a border, at its rest size (#2061)", async () => {
+    const page = await signedIn("op", { forcedColors: "active" });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${origin}/`);
+    const bullet = await page.locator(".ov-status-mark").evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return {
+        width: r.width,
+        height: r.height,
+        fontSize: parseFloat(cs.fontSize),
+        borderWidth: parseFloat(cs.borderTopWidth),
+        borderStyle: cs.borderTopStyle,
+      };
+    });
+    expect(bullet.borderStyle, JSON.stringify(bullet)).toBe("solid");
+    expect(bullet.borderWidth, JSON.stringify(bullet)).toBeGreaterThan(0);
+    expect(Math.abs(bullet.width - bullet.height), JSON.stringify(bullet)).toBeLessThanOrEqual(0.5);
+    expect(bullet.width, JSON.stringify(bullet)).toBeCloseTo(0.6 * bullet.fontSize, 0);
+  });
+
+  // P1-87 minors, #2064: under forced colours the broken segment's outline sits 2px inside its 2px
+  // border, so the two read as two lines and not one thick one.
+  it("under forced colours the broken segment's outline sits 2px inside its border (#2064)", async () => {
+    const page = await signedIn("op", { forcedColors: "active" });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${origin}/`);
+    const broken = await page
+      .locator(".ov-seg.broken")
+      .first()
+      .evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          border: parseFloat(cs.borderTopWidth),
+          outline: parseFloat(cs.outlineWidth),
+          offset: parseFloat(cs.outlineOffset),
+        };
+      });
+    expect(broken.border).toBe(2);
+    expect(broken.outline).toBe(2);
+    expect(broken.offset, JSON.stringify(broken)).toBe(-6);
+  });
+
+  // P1-87 minors, #2062: the sparkline's end dot is a round-capped stroke that does not stretch, so
+  // a chart drawn into a wider box still has a round dot of the same size.
+  it("the sparkline's end dot is a round-capped non-scaling stroke, not a circle (#2062)", async () => {
+    const page = await signedIn();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${origin}/`);
+    await figuresSettled(page);
+    const dot = page.locator(".ov-spark .ov-spark-end").first();
+    expect(await page.locator(".ov-spark .ov-spark-end").count()).toBeGreaterThan(0);
+    const style = await dot.evaluate(async (el) => {
+      // The dot grows in by its width, so read it once that has ended, not on the way.
+      await Promise.all(el.getAnimations().map((x) => x.finished));
+      const cs = getComputedStyle(el);
+      return {
+        tag: el.tagName,
+        cap: cs.strokeLinecap,
+        vector: cs.vectorEffect,
+        width: cs.strokeWidth,
+      };
+    });
+    expect(style.tag).toBe("path");
+    expect(style.cap).toBe("round");
+    expect(style.vector).toBe("non-scaling-stroke");
+    expect(style.width).toBe("3px");
+  });
+
+  // First-screen review item 11: the status line's right padding matches its left, so a long
+  // sentence stops short of the panel's edge.
+  it("the status line has as much padding on its right as on its left, at 1280px (review item 11)", async () => {
+    const page = await signedIn();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${origin}/`);
+    const pad = await page.locator(".ov-status").evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { left: cs.paddingLeft, right: cs.paddingRight };
+    });
+    expect(parseFloat(pad.right), JSON.stringify(pad)).toBeGreaterThan(0);
+    expect(pad.right).toBe(pad.left);
   });
 
   // P1-87 PR 1, review round 2: on a small laptop (1000px) each flow stays one row,
