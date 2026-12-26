@@ -26,6 +26,7 @@ import {
   missingAfterDrop,
   waitForCommits,
   recordCommit,
+  uploadBatch,
 } from "../../scripts/dropbox-file-request-upload.mjs";
 
 const SCRIPT = join(__dirname, "../../scripts/dropbox-file-request-upload.mjs");
@@ -307,7 +308,7 @@ describe("waitForCommits", () => {
   it("returns at once when every file already has a complete commit", async () => {
     const c = clock([]);
     c.committed.set("a.pdf", done);
-    await waitForCommits(c.committed, ["a.pdf"], 10_000, c.sleep, c.now);
+    await waitForCommits(c.committed, ["a.pdf"], 10_000, c.sleep, c.now, new Map());
     expect(c.sleeps()).toBe(0);
   });
 
@@ -318,14 +319,14 @@ describe("waitForCommits", () => {
       () => {},
       (m) => m.set("b.pdf", done),
     ]);
-    await waitForCommits(c.committed, ["a.pdf", "b.pdf"], 10_000, c.sleep, c.now);
+    await waitForCommits(c.committed, ["a.pdf", "b.pdf"], 10_000, c.sleep, c.now, new Map());
     expect(c.sleeps()).toBe(4);
     expect(c.committed.get("b.pdf")).toEqual(done);
   });
 
   it("stops at the deadline when a commit never gets a final answer", async () => {
     const c = clock([(m) => m.set("a.pdf", { status: 503, text: "" })]);
-    await waitForCommits(c.committed, ["a.pdf"], 2_000, c.sleep, c.now);
+    await waitForCommits(c.committed, ["a.pdf"], 2_000, c.sleep, c.now, new Map());
     expect(c.sleeps()).toBe(4);
   });
 
@@ -336,7 +337,7 @@ describe("waitForCommits", () => {
       (m) => m.set("a.pdf", { status: 200, text: '{"status": "error"}' }),
       (m) => m.set("b.pdf", { status: 403, text: '{"error":"closed"}' }),
     ]);
-    await waitForCommits(c.committed, ["a.pdf", "b.pdf"], 10_000, c.sleep, c.now);
+    await waitForCommits(c.committed, ["a.pdf", "b.pdf"], 10_000, c.sleep, c.now, new Map());
     expect(c.sleeps()).toBe(2);
   });
 });
@@ -571,5 +572,68 @@ describe("the command", () => {
     const r = run(["--dry-run", URL_OK, "R", "/nonexistent/x.pdf"]);
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("/nonexistent/x.pdf");
+  });
+});
+
+describe("uploadBatch, with a fake page (#2016)", () => {
+  it("a 403 whose body arrives first does not end the wait while the earlier 200 complete is still being read", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wf-upload-"));
+    const file = join(dir, "a.pdf");
+    writeFileSync(file, "pdf-bytes");
+    const rows = plan([file], "Uploader");
+    const url = (name: string) =>
+      `https://www.dropbox.com/drops/commit_file_request_by_token?name=${name}`;
+    const answer = (name: string, status: number, text: Promise<string>) => ({
+      url: () => url(name),
+      status: () => status,
+      text: () => text,
+    });
+    let releaseComplete!: (text: string) => void;
+    const complete = new Promise<string>((r) => (releaseComplete = r));
+    let handler: (res: unknown) => unknown = () => {};
+    let sleeps = 0;
+    const page = {
+      on: (_event: string, h: (res: unknown) => unknown) => {
+        handler = h;
+      },
+      goto: async () => {},
+      click: async () => {},
+      waitForSelector: async (sel: string) =>
+        sel === "#browse-target"
+          ? { evaluateHandle: async () => ({ dispatchEvent: async () => {} }) }
+          : {},
+      evaluateHandle: async () => ({
+        setInputFiles: async () => {},
+        evaluateHandle: async () => ({}),
+      }),
+      innerText: async () => "a.pdf",
+      fill: async () => {},
+      getByRole: () => ({
+        click: async () => {
+          void handler(answer("a.pdf", 200, complete));
+          void handler(answer("a.pdf", 403, Promise.resolve('{"error": "closed"}')));
+          await new Promise((r) => setTimeout(r, 0));
+        },
+      }),
+      waitForTimeout: async () => {
+        sleeps += 1;
+        releaseComplete('{"status": "complete"}');
+        await new Promise((r) => setTimeout(r, 0));
+      },
+    };
+    const ctx = { newPage: async () => page, close: async () => {} };
+    const browser = { newContext: async () => ctx };
+    const got = await uploadBatch(
+      browser as never,
+      "https://www.dropbox.com/request/abc",
+      "Uploader",
+      "u@example.com",
+      rows,
+      {
+        deadlineMs: 10_000,
+      },
+    );
+    expect(got.map((g) => g.ok)).toEqual([true]);
+    expect(sleeps).toBeGreaterThan(0);
   });
 });

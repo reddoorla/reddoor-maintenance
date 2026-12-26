@@ -60,7 +60,7 @@ export function waitForCommits(
   until: number,
   sleep: (ms: number) => Promise<unknown>,
   now?: () => number,
-  reading?: Map<string, number>,
+  reading: Map<string, number>,
 ): Promise<void>;
 
 /** The part of a Playwright `Browser` that `uploadBatch` uses. */

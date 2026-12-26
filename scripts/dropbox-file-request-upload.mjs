@@ -195,14 +195,7 @@ export function commitFinal(status) {
   return status === 200 || status === 403;
 }
 
-export async function waitForCommits(
-  committed,
-  names,
-  until,
-  sleep,
-  now = Date.now,
-  reading = new Map(),
-) {
+export async function waitForCommits(committed, names, until, sleep, now = Date.now, reading) {
   const final = (n) => {
     const c = committed.get(n);
     return Boolean(c) && commitFinal(c.status) && !(reading.get(n) > 0);
