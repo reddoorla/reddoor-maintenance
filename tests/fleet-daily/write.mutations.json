@@ -544,5 +544,18 @@
     ],
     "test": "tests/fleet-daily/write.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "17-merge-pr-no-web-flow",
+    "why": "review r1 item 7: a Merge pull request commit counts whoever committed it",
+    "edits": [
+      {
+        "file": "scripts/fleet-daily.mts",
+        "find": "    const merge = c.committer === \"web-flow\" && /^Merge pull request #\\d+/.test(subject);",
+        "replace": "    const merge = /^Merge pull request #\\d+/.test(subject);"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
   }
 ]

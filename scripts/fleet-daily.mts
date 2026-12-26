@@ -99,8 +99,8 @@ export type FirstParentCommit = {
 };
 
 /** Walk first parents from `head` through the commits fetched, counting the ones a PR
- *  landed up to `untilIso`: a squash `… (#123)` that GitHub's web-flow committed, or a
- *  `Merge pull request #123` (merge commit). A direct push that cites a PR is not one. */
+ *  landed up to `untilIso`: a squash `… (#123)` or a `Merge pull request #123`, each only
+ *  when GitHub's web-flow committed it. A direct push, or a merge a person made, is not one. */
 export function countFirstParentMerges(
   head: string | null,
   bySha: ReadonlyMap<string, FirstParentCommit>,
@@ -115,7 +115,7 @@ export function countFirstParentMerges(
     const c = bySha.get(at)!;
     const subject = c.message.split("\n")[0] ?? "";
     const squash = c.committer === "web-flow" && /\(#\d+\)\s*$/.test(subject);
-    const merge = /^Merge pull request #\d+/.test(subject);
+    const merge = c.committer === "web-flow" && /^Merge pull request #\d+/.test(subject);
     if ((squash || merge) && Date.parse(c.committedAt) <= until) n++;
     at = c.parents[0] ?? null;
   }

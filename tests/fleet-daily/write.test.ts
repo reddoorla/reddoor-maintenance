@@ -1053,7 +1053,7 @@ describe("first-parent merges", () => {
     expect(countFirstParentMerges(null, c, UNTIL)).toBe(0);
   });
 
-  it("counts a squash only when GitHub's web-flow committed it, never a direct push citing a PR", () => {
+  it("counts a squash or a merge commit only when GitHub's web-flow committed it, never a direct push or a person's merge", () => {
     const c = new Map([
       [
         "h",
@@ -1078,7 +1078,8 @@ describe("first-parent merges", () => {
         },
       ],
     ]);
-    expect(countFirstParentMerges("h", c, UNTIL)).toBe(2);
+    // g is web-flow's squash; f is a merge commit a person made, so it does not count.
+    expect(countFirstParentMerges("h", c, UNTIL)).toBe(1);
   });
 
   it("counts only commits committed by the cut-off, and walks past newer ones to reach them", () => {
