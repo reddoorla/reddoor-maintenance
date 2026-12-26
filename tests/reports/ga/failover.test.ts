@@ -100,8 +100,24 @@ describe("withSubjectFailover", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const msg = warn.mock.calls[0]![0] as string;
     expect(msg).toContain("GA subject failover");
-    expect(msg).toContain("dead@x.com");
-    expect(msg).toContain("live@x.com");
+    expect(msg).toContain("subject 1 of 2 (403 PERMISSION_DENIED)");
+    expect(msg).toContain("succeeded via subject 2 of 2");
+  });
+
+  it("puts no address in the warning, not even one the error itself quotes (#2096)", async () => {
+    for (const first of [
+      authError("7 PERMISSION_DENIED: dead@x.com cannot read this"),
+      Object.assign(quotaError(), { message: "User Rate Limit Exceeded for dead@x.com" }),
+    ]) {
+      warn.mockClear();
+      const attempt = vi.fn().mockRejectedValueOnce(first).mockResolvedValueOnce(7);
+      await withSubjectFailover(["dead@x.com", "live@x.com"], "GA", attempt);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const msg = warn.mock.calls[0]![0] as string;
+      expect(msg).toContain("<account>");
+      expect(msg).toContain("succeeded via subject 2 of 2");
+      expect(msg).not.toContain("@");
+    }
   });
 
   it("throws the LAST error when every subject fails auth (callers soft-fail as before)", async () => {

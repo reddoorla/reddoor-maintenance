@@ -85,12 +85,19 @@ export function isForbidden(e: unknown): boolean {
   );
 }
 
+/** `text` with every address masked. This repo's Actions logs are public, and GitHub masks
+ *  only the whole `GA_SUBJECT` secret, not each address in it (#2096). */
+export function maskAddresses(text: string): string {
+  return text.replace(/\S+@\S+/g, "<account>");
+}
+
 /**
  * Run `attempt` with each subject in order until one succeeds. Auth-shaped failures fall
  * through to the next subject; anything else throws immediately. When all subjects fail,
  * the LAST error is thrown — callers keep their existing catch-and-soft-fail behavior.
  * When an earlier subject failed but a later one succeeded, emit ONE console.warn so a
- * dying primary is visible in the cron log before it becomes a total outage.
+ * dying primary is visible in the cron log before it becomes a total outage. It names each
+ * subject by its position in `GA_SUBJECT`, never by address.
  */
 export async function withSubjectFailover<T>(
   subjects: readonly string[],
@@ -109,15 +116,16 @@ export async function withSubjectFailover<T>(
   // Stays true only while every failure so far is a transient quota/rate-limit — a lost
   // grant or a sentinel flips it, escalating the warning from "transient" to the runbook.
   let allQuota = true;
-  for (const subject of subjects) {
+  for (const [i, subject] of subjects.entries()) {
+    const name = `subject ${i + 1} of ${subjects.length}`;
     try {
       const result = await attempt(subject);
       if (failed.length > 0) {
         console.warn(
           allQuota
-            ? `⚠ ${label} subject failover: ${failed.join("; ")} — succeeded via ${subject} ` +
+            ? `⚠ ${label} subject failover: ${failed.join("; ")} — succeeded via ${name} ` +
                 `(transient quota/rate-limit, not an access loss).`
-            : `⚠ ${label} subject failover: ${failed.join("; ")} — succeeded via ${subject}. ` +
+            : `⚠ ${label} subject failover: ${failed.join("; ")} — succeeded via ${name}. ` +
                 `Restore the failing subject's access or drop it from GA_SUBJECT ` +
                 `(docs/runbooks/ga-search-role-account-cutover.md).`,
         );
@@ -125,7 +133,7 @@ export async function withSubjectFailover<T>(
       return result;
     } catch (e) {
       if (!isAuthShapedError(e)) throw e;
-      failed.push(`${subject} (${e instanceof Error ? e.message : String(e)})`);
+      failed.push(`${name} (${maskAddresses(e instanceof Error ? e.message : String(e))})`);
       if (isFailoverSentinel(e)) {
         lastSentinel = e;
         allQuota = false;
