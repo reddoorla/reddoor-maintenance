@@ -27,6 +27,7 @@ vi.mock("@playwright/test", () => {
     addLocatorHandler: async () => {},
     addInitScript: async () => {},
     goto: async () => ({ ok: () => true }),
+    url: () => "https://fixture.test/contact",
     locator: (selector: string) => ({
       count: async () => (selector === ".cf-turnstile" ? 0 : 1),
       first: () => first,

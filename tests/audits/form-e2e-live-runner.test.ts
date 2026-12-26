@@ -4,7 +4,9 @@ import type { AddressInfo } from "node:net";
 import { chromium } from "@playwright/test";
 import {
   declaredFormMissingDetail,
+  leftSiteDetail,
   offSiteRedirectDetail,
+  otherDeclaredFormMissingDetail,
   defaultFormRunner,
   formE2eAudit,
   FORM_E2E_TESTMODE_UNDECLARED_SUMMARY,
@@ -377,6 +379,17 @@ type Fixture = {
   pagesDown?: boolean;
   /** `/` answers this status with a page carrying no form (200: a formless home page). */
   rootPlain?: number;
+  /** Formless pages by path: the status each answers, or "hang" for no answer. */
+  plain?: Record<string, number | "hang">;
+  /** movedTo answers 503 this many times before it serves the form (#1999). */
+  movedFails?: number;
+  /** This path serves the contact form too, beside /contact (#2002). */
+  alsoFormAt?: string;
+  /** /contact's page moves itself to the same path on localhost, another host,
+   *  this many ms after load (#2001). */
+  leaveAfterMs?: number;
+  /** /contact serves this body instead. */
+  body?: string;
 };
 
 let server: Server;
@@ -385,9 +398,25 @@ let fixture: Fixture;
 let posts: Posted[];
 let healthReads = 0;
 let contactLoads = 0;
+let movedLoads = 0;
 
 beforeAll(async () => {
   server = createServer((req, res) => {
+    const plain = req.method === "GET" ? fixture.plain?.[req.url ?? ""] : undefined;
+    if (plain === "hang") return;
+    if (plain !== undefined) {
+      res.writeHead(plain, { "content-type": "text/html; charset=utf-8" });
+      res.end("<!doctype html><p>About us.</p>");
+      return;
+    }
+    if (req.method === "GET" && fixture.movedTo && req.url === fixture.movedTo) {
+      movedLoads++;
+      if (movedLoads <= (fixture.movedFails ?? 0)) {
+        res.writeHead(503);
+        res.end();
+        return;
+      }
+    }
     if (req.method === "GET" && req.url === "/sitemap.xml" && fixture.sitemap) {
       res.writeHead(200, { "content-type": "application/xml" });
       res.end(
@@ -414,7 +443,7 @@ beforeAll(async () => {
       res.end('<!doctype html><p>Call us.</p><a href="mailto:info@example.com">Email</a>');
       return;
     }
-    if (req.method === "GET" && fixture.movedTo && req.url === fixture.movedTo)
+    if (req.method === "GET" && req.url && [fixture.movedTo, fixture.alsoFormAt].includes(req.url))
       req.url = "/contact";
     if (req.method === "GET" && req.url === "/health") {
       healthReads++;
@@ -450,6 +479,14 @@ beforeAll(async () => {
         return;
       }
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      if (fixture.body) {
+        res.end(fixture.body);
+        return;
+      }
+      if (fixture.leaveAfterMs !== undefined && req.headers.host?.startsWith("127.0.0.1"))
+        res.write(
+          `<script>setTimeout(() => (location = location.href.replace("127.0.0.1", "localhost")), ${fixture.leaveAfterMs})</script>`,
+        );
       if (fixture.hydration) {
         res.end(hydratingPage(fixture.hydration, fixture.banner));
         return;
@@ -561,6 +598,7 @@ async function submit(f: Fixture, opts: RunnerOpts = FAST) {
   fixture = f;
   posts = [];
   contactLoads = 0;
+  movedLoads = 0;
   runner = await defaultFormRunner(opts);
   return runner.submit({ baseUrl: base, testMode: true, testSitekey: "1x00000000000000000000AA" });
 }
@@ -943,6 +981,25 @@ describe("form-e2e live runner — a site that declares no form (forms.none)", (
     const out = await submit({ health: NONE, banner: true, contactAbsent: true, rootForm: true });
     expect(out).toEqual({ testModeUndeclared: true, declaredNone: { formAt: base } });
     expect(posts).toHaveLength(0);
+  }, 90_000);
+
+  it("a /contact answering 410 is gone, like a 404: the look goes on and earns n/a (#1991)", async () => {
+    const out = await submit({ health: NONE, banner: true, plain: { "/contact": 410, "/": 200 } });
+    expect(out).toMatchObject({ formPresent: false, discoveredLooked: 0 });
+  }, 90_000);
+
+  it("a sitemap none of whose routes load is unverified, not n/a (#1997)", async () => {
+    const out = await submit({
+      health: NONE,
+      banner: true,
+      contactAbsent: true,
+      sitemap: ["/", "/join"],
+      plain: { "/": 200, "/join": 503 },
+    });
+    expect(out).toEqual({
+      testModeUndeclared: true,
+      declaredNone: { unverified: "/join did not load" },
+    });
   }, 90_000);
 
   it("/contact gone and / answering 503 is unverified, not n/a", async () => {
@@ -1381,6 +1438,7 @@ describe("form-e2e live runner — a form off /contact: submitted when declared,
       banner: true,
       movedTo: "/join-the-team",
       sitemap: ["/", "/contact", "/about"],
+      plain: { "/about": 200 },
     });
     expect(out).toEqual({
       formPresent: false,
@@ -1388,6 +1446,148 @@ describe("form-e2e live runner — a form off /contact: submitted when declared,
       discoveredLooked: 1,
     });
     expect(posts).toHaveLength(0);
+  }, 90_000);
+
+  it("counts only the discovered routes that loaded, and says how many there were (#1997)", async () => {
+    const out = await submit({
+      health: DECLARED,
+      banner: true,
+      movedTo: "/elsewhere",
+      sitemap: ["/about", "/gone", "/slow"],
+      plain: { "/about": 200, "/": 200, "/slow": 503 },
+    });
+    expect(out).toMatchObject({ formPresent: false, discoveredLooked: 1, discoveredTotal: 3 });
+  }, 90_000);
+
+  it("a sitemap of only stale entries (404) is still n/a", async () => {
+    const out = await submit({
+      health: DECLARED,
+      banner: true,
+      movedTo: "/elsewhere",
+      sitemap: ["/gone"],
+      plain: { "/": 200 },
+    });
+    expect(out).toMatchObject({ formPresent: false, discoveredLooked: 0, discoveredTotal: 1 });
+  }, 90_000);
+
+  it("a contact route or a whole sitemap that did not load is no n/a: it names them (#1997)", async () => {
+    const plain = { "/": 200 } as const;
+    expect(
+      await submit({ health: DECLARED, banner: true, plain: { ...plain, "/contact": 503 } }),
+    ).toEqual({ routesUnread: ["/contact"] });
+    expect(
+      await submit({
+        health: DECLARED,
+        banner: true,
+        contactAbsent: true,
+        sitemap: ["/join"],
+        plain: { ...plain, "/join": 500 },
+      }),
+    ).toEqual({ routesUnread: ["/join"] });
+  }, 90_000);
+
+  it("stops discovery at its time budget, and calls what it did not reach unread (#2005)", async () => {
+    const started = Date.now();
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        contactAbsent: true,
+        sitemap: ["/a", "/b", "/c"],
+        plain: { "/": 200, "/a": "hang", "/b": "hang", "/c": "hang" },
+      },
+      { ...FAST, discoveryBudgetMs: 1500 },
+    );
+    expect(out).toEqual({ routesUnread: ["/a", "/b", "/c"] });
+    expect(Date.now() - started).toBeLessThan(20_000);
+  }, 90_000);
+
+  it("looks at a declared route once more before it calls the form lost (#1999)", async () => {
+    const out = await submit({ health: PATHS, banner: true, ...MOVED, movedFails: 1 });
+    expect(out).toMatchObject({ formPresent: true, success: true, formAt: "/join-the-team" });
+    expect(posts).toHaveLength(1);
+  }, 90_000);
+
+  it("submits a form whose email field is spelled Email with no type (#2000)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        body: `<!doctype html><form><input name="Email" required><button type="submit">Send</button></form>
+        <p role="status" hidden>Thanks</p><script>
+        document.forms[0].addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await fetch("/contact", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+          document.querySelector("[role=status]").hidden = false;
+        });</script>`,
+      },
+      { ...FAST, fillTimeoutMs: 300 },
+    );
+    expect(out).toMatchObject({ formPresent: true, success: true });
+    expect(posts[0]).toMatchObject({ Email: "monitor+e2e@reddoorla.com", testMode: "true" });
+  }, 90_000);
+
+  it("fills the field spelled email, not an EMAIL newsletter box above it (#2000)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        body: `<!doctype html><form><input name="EMAIL"><input name="email"><button type="submit">Send</button></form>
+        <p role="status" hidden>Thanks</p><script>
+        document.forms[0].addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await fetch("/contact", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+          document.querySelector("[role=status]").hidden = false;
+        });</script>`,
+      },
+      { ...FAST, fillTimeoutMs: 300 },
+    );
+    expect(out).toMatchObject({ success: true });
+    expect(posts[0]).toMatchObject({ EMAIL: "", email: "monitor+e2e@reddoorla.com" });
+  }, 90_000);
+
+  it("says a declared route's form has no email field, not that there is no form (#2000)", async () => {
+    const out = await submit({
+      health: { ok: true, forms: { ...PATHS.forms, paths: ["/contact"] } },
+      banner: true,
+      body: "<!doctype html><form><input name=q></form>",
+    });
+    expect(out).toMatchObject({ success: false });
+    expect("detail" in out && out.detail).toBe(
+      declaredFormMissingDetail(["/contact"], ["/contact"]),
+    );
+    expect("detail" in out && out.detail).toMatch(/no email field/);
+  }, 90_000);
+
+  // localhost serves the known-good form too, so a probe that stayed on the page
+  // would fill and post it there.
+  it.each([
+    ["before the fills", 150, FAST],
+    ["during the settle", 1500, { ...FAST, settleMs: 2500 }],
+  ])(
+    "does not click on a page that moved to another host %s (#2001)",
+    async (_l, ms, opts) => {
+      const out = await submit({ health: DECLARED, banner: true, leaveAfterMs: ms }, opts);
+      expect(out).toMatchObject({ formPresent: true, success: false });
+      expect("detail" in out && out.detail).toBe(leftSiteDetail(`localhost:${new URL(base).port}`));
+      expect(posts).toHaveLength(0);
+    },
+    90_000,
+  );
+
+  it("loads the other declared routes when /contact has a form, and submits only /contact (#2002)", async () => {
+    const out = await submit({ health: PATHS, banner: true, alsoFormAt: "/join-the-team" });
+    expect(out).toMatchObject({ success: true, declaredSeen: ["/join-the-team"] });
+    expect(posts).toHaveLength(1);
+  }, 90_000);
+
+  it("fails when /contact works and another declared route lost its form (#2002)", async () => {
+    const out = await submit({ health: PATHS, banner: true });
+    expect(out).toMatchObject({ formPresent: true, success: false });
+    expect("detail" in out && out.detail).toBe(
+      otherDeclaredFormMissingDetail("/contact", ["/join-the-team"]),
+    );
+    expect(posts).toHaveLength(1);
   }, 90_000);
 
   it("fails, sending nothing, when the declared route has no form (here a 404)", async () => {

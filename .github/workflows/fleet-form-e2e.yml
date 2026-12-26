@@ -76,7 +76,9 @@ jobs:
       - name: Fleet form-e2e + write-back
         # Checkout-free and preflight-gated: undeclared sites cost one /health
         # fetch each, declared sites one browser session — far lighter than
-        # fleet-smoke. 30 min is generous headroom.
+        # fleet-smoke. A site with no form at its contact or declared routes also
+        # looks along its sitemap, capped at 90 s a site (FORM_DISCOVERY_BUDGET_MS,
+        # #2005), so a hanging one costs about 3 min. 30 min leaves headroom.
         timeout-minutes: 30
         env:
           REDDOOR_FORM_E2E_LIVE: "1"
@@ -170,13 +172,25 @@ jobs:
               out = out (out == "" ? "" : ", ") f[3] " (" g[3] ")"
             } { prev = $0 } END { print out }' "$out")
           echo "FLEET_FORM_E2E undeclared_form=$undeclaredform"
-          uncovered=$(grep -B1 -E "does not declare forms.testMode|site /health could not be read|is not declared in /health forms.paths" "$out" | grep -E "^form-e2e +skip " | awk '{print $3}' | paste -sd, - || true)
+          # No form found, but a route that may hold one did not load (#1997): not
+          # n/a, and nothing was written.
+          unreadroutes=$(grep -cE "^  no form found, but .* did not load" "$out" || true)
+          unreadat=$(awk '/^  no form found, but .* did not load/ && prev ~ /^form-e2e +skip / {
+              split(prev, f, " "); r = $0
+              sub(/^  no form found, but /, "", r); sub(/ did not load.*/, "", r)
+              out = out (out == "" ? "" : "; ") f[3] " (" r ")"
+            } { prev = $0 } END { print out }' "$out")
+          echo "FLEET_FORM_E2E unread_routes=$unreadroutes"
+          uncovered=$(grep -B1 -E "does not declare forms.testMode|site /health could not be read|is not declared in /health forms.paths|no form found, but .* did not load" "$out" | grep -E "^form-e2e +skip " | awk '{print $3}' | paste -sd, - || true)
           echo "FLEET_FORM_E2E_UNCOVERED sites=${uncovered:-none}"
           if [ "$selfskipped" -gt 0 ]; then
             echo "::warning::fleet form-e2e: $selfskipped of $total site(s) self-skipped (no forms.testMode declaration, or a forms.none no-form claim the look found false or could not check; each site's log line says which) — those sites had NO end-to-end coverage tonight: $(annot "${undeclared:-unnamed}")."
           fi
           if [ "$undeclaredform" -gt 0 ]; then
             echo "::warning::fleet form-e2e: $undeclaredform of $total site(s) have a form off /contact and / that /health does not declare in forms.paths, so it was not submitted — NO end-to-end coverage tonight: $(annot "${formsat:-unnamed}")."
+          fi
+          if [ "$unreadroutes" -gt 0 ]; then
+            echo "::warning::fleet form-e2e: $unreadroutes of $total site(s) showed no form, but a route that may hold one did not load — NO end-to-end coverage tonight: $(annot "${unreadat:-unnamed}")."
           fi
           if [ "$unreadable" -gt 0 ]; then
             echo "::warning::fleet form-e2e: $unreadable of $total site(s) not probed because their /health could not be read, twice — NO end-to-end coverage tonight: $(annot "${unread:-unnamed}")."

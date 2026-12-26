@@ -6,6 +6,7 @@ import {
   formE2eHealthUnreadableSummary,
   findFormPath,
   formDiscoveryPaths,
+  formE2eRoutesUnreadSummary,
   formE2eUndeclaredFormSummary,
   FORM_DISCOVERY_ROUTE_CAP,
   isSameSitePost,
@@ -488,6 +489,54 @@ describe("audits/form-e2e route discovery", () => {
       formRunner: runner({ submit: async () => ({ formPresent: false, discoveredLooked: 0 }) }),
     });
     expect(zero.summary).toContain("nor on 0 discovered route(s)");
+    const some = await formE2eAudit({
+      site,
+      now: NOW,
+      formRunner: runner({
+        submit: async () => ({ formPresent: false, discoveredLooked: 6, discoveredTotal: 8 }),
+      }),
+    });
+    expect(some.summary).toContain("nor on 6 of 8 discovered route(s) (the others did not load)");
+  });
+
+  it("skips and writes nothing when a route that may hold the form did not load (#1997)", async () => {
+    const r = await formE2eAudit({
+      site,
+      now: NOW,
+      formRunner: runner({ submit: async () => ({ routesUnread: ["/contact"] }) }),
+    });
+    expect(r).toMatchObject({ status: "skip", summary: formE2eRoutesUnreadSummary(["/contact"]) });
+    expect(r.notApplicable).toBeUndefined();
+    expect(r.details).toEqual({ checkedAt: NOW.toISOString() });
+  });
+
+  it("names the declared routes it loaded without submitting (#2002)", async () => {
+    const r = await formE2eAudit({
+      site,
+      now: NOW,
+      formRunner: runner({
+        submit: async () => ({ formPresent: true, success: true, declaredSeen: ["/careers"] }),
+      }),
+    });
+    expect(r.summary).toContain("the form(s) declared at /careers also rendered, not submitted");
+  });
+
+  it("keeps the widget fail on a testMode site that also claims no form (#1991)", async () => {
+    const widget = async (testMode: boolean) => {
+      const r = await formE2eAudit({
+        site,
+        now: NOW,
+        formRunner: runner({
+          submit: async () => ({
+            formPresent: false,
+            formsHealth: { testMode, turnstile: false, none: true },
+          }),
+        }),
+      });
+      return (r.details as { turnstileWidget?: unknown }).turnstileWidget;
+    };
+    expect(await widget(true)).toBe("fail");
+    expect(await widget(false)).toBeNull();
   });
 });
 
