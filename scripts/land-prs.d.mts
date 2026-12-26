@@ -42,6 +42,7 @@ export interface LandOptions {
   cleanup?: boolean;
   checksTimeoutMin?: number;
   base?: string;
+  baseTip?: string | undefined;
   run?: Runner;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -89,6 +90,7 @@ export function parseArgs(argv: string[]): {
   cleanup: boolean;
   checksTimeoutMin: number;
   base: string;
+  baseTip: string | undefined;
 };
 export const realRunner: Runner;
 export function realSleep(ms: number): Promise<void>;

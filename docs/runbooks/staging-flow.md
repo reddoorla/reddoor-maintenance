@@ -62,6 +62,7 @@ that fails on every read, the gate can run about five minutes before it fails.
 | `main-gate` as a required check on `main`                                  | the `jq` edit below                                                                                                         | the operator, **after** the first promotion                              |
 | Renovate preset                                                            | `renovate-staging-flow.json` in `reddoorla/.github` ([the patch](../patches/2026-10-12-github-renovate-staging-flow.patch)) | the operator, once, for the whole fleet                                  |
 | `extends` in the repo's `renovate.json`                                    | `"extends": ["github>reddoorla/.github:renovate-config", "github>reddoorla/.github:renovate-staging-flow"]`                 | a worker, by PR into `staging`, **after** the preset exists              |
+| `staging-sync` workflow (one trial site so far)                            | [`staging-flow/staging-sync.yml`](staging-flow/staging-sync.yml), copied to `.github/workflows/staging-sync.yml`            | a worker, by PR into `staging`; it runs from the next promotion on       |
 
 `sync-configs` can carry the workflow file but not the rulesets, the Netlify
 setting or the order below, so this is a runbook rather than a template there.
@@ -219,8 +220,9 @@ setting or the order below, so this is a runbook rather than a template there.
   merge commit (before watching any check, or before the merge if a push made
   the head one). It never squashes or rebases one. Any PR into `staging` whose
   head carries such a commit is merged this way, a feature branch cut from
-  `main` included. It
-  does not check `staging`'s live tip for you: read it as above first.
+  `main` included. Add
+  `--base-tip <the staging sha the script printed>` and it reads `staging`'s
+  live tip just before the merge, and stops if it has moved.
 - **Open the promotion PR at once** (head `staging`, base `main`); the
   operator merges it. Say what it carries since the last promotion and what
   was checked on the staging URL. `main` requires an up-to-date branch, so if
@@ -229,6 +231,59 @@ setting or the order below, so this is a runbook rather than a template there.
   `staging`, which only takes PRs. Whenever `main` is no longer an ancestor of
   `staging`, run the script again and land its new bring-main PR the same way,
   closing any earlier bring-main PR it supersedes.
+
+## The sync job
+
+A site with `.github/workflows/staging-sync.yml` does the bring-main steps above
+by itself. As of 2026-12-26 that is alamo-anatomy alone, on trial; the rest of
+the fleet waits for the operator.
+
+- **When.** On every push to `main` (a Renovate merge, a promotion), and by hand
+  from the site's Actions tab.
+- **What.** It runs `staging-bring-main.mjs`, opens a PR into `staging` from a
+  `staging-sync/…` branch, waits for `ci / ci`, and merges it as a merge commit
+  through `land-prs.mjs --base-tip`. When `main` is already in `staging` it does
+  nothing, so its own merge starts nothing. An open promotion PR follows,
+  because its head is `staging`.
+- **As whom.** The `reddoor-renovate` app, with a token for that one repo, minted
+  only after the site's pnpm has run.
+- **If `staging` moves while CI runs**, it closes its PR and starts again from
+  the new tip, three tries in all.
+- **When it cannot finish**, the run is red and one issue in the site's repo,
+  "Staging sync: main is not reaching staging", is assigned to the operator.
+  Later runs rewrite that issue and comment only when the reason changes. The
+  first run that finds `staging` level with `main` closes it.
+
+A person acts when that issue is open:
+
+- **A conflict**, or a lockfile that went backwards: follow "Promotion, each
+  time" by hand.
+- **Its PR did not merge**: read the reason (usually a red `ci / ci`). Fix it on
+  that PR and land it with
+  `land-prs.mjs <n> --repo reddoorla/<repo> --base staging`. The job leaves a PR
+  alone once someone else has pushed to it; an untouched one is replaced on the
+  next push to `main`.
+- **Another bring-main PR is open**: the job never opens a second. Land or close
+  that one.
+- **It failed before that**: run it again from the Actions tab.
+
+After fixing it by hand, run the workflow once from the Actions tab to close the
+issue, or leave it for the next push to `main`.
+
+**Adding it to a site** (after the operator's yes for that site): copy the file,
+and add this to the site's `renovate.json`. It calls the shared workflow at
+`@main` so that a fix here needs no PR per site, and Renovate would otherwise pin
+it to a commit:
+
+```json
+"packageRules": [
+  {
+    "matchManagers": ["github-actions"],
+    "matchPackageNames": ["reddoorla/reddoor-maintenance"],
+    "enabled": false
+  }
+]
+```
 
 ## What the first live Renovate run does
 

@@ -1,0 +1,145 @@
+[
+  {
+    "id": "M1-squash",
+    "why": "brief 1: the bring-main PR merges by squash",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "chooseMergeMethod(base.repo, base.rules, [\"merge\"])",
+        "replace": "chooseMergeMethod(base.repo, base.rules)"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M2-staging-moved",
+    "why": "brief 2: merge although staging moved after the script ran",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "    baseTip: staging,\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M3-no-ci-wait",
+    "why": "brief 3: merge without waiting for ci / ci on the head",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "const passed = await waitForChecks(ctx, n, began, required);",
+        "replace": "const passed = true;"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M4a-conflict-exits-0",
+    "why": "brief 4: exit 2 becomes success for the step",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "s.outcome === \"conflict\" ? 2 :",
+        "replace": "s.outcome === \"conflict\" ? 0 :"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M4b-conflict-not-flagged",
+    "why": "brief 4: report treats a conflict as landed",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "if (outcome === \"synced\" || outcome === \"landed\") {",
+        "replace": "if (outcome === \"synced\" || outcome === \"landed\" || outcome === \"conflict\") {"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M5-second-pr",
+    "why": "brief 5: an open bring-main PR is not looked for",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "await openItems(ctx, \"pulls?base=staging\")",
+        "replace": "[]"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M6-already-in-staging",
+    "why": "brief 6: main already an ancestor of staging does not stop the script",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "return { status: \"up-to-date\" };",
+        "replace": "void 0;"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M7-token-in-pnpm-step",
+    "why": "brief 7: the app token is in the environment of the step that runs the site's pnpm",
+    "edits": [
+      {
+        "file": ".github/workflows/staging-sync.yml",
+        "find": "        env:\n          GIT_AUTHOR_NAME:",
+        "replace": "        env:\n          GH_TOKEN: ${{ steps.app-token.outputs.token }}\n          GIT_AUTHOR_NAME:"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M8-issue-per-push",
+    "why": "the flag is a new issue on every push",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "const [issue] = open;",
+        "replace": "const issue = undefined;"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M9-retry-forever",
+    "why": "a staging that keeps moving is retried without end",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "outcome === \"moved\" && tries < MAX_TRIES",
+        "replace": "outcome === \"moved\""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M10-replace-a-fix",
+    "why": "a PR of the job's that somebody pushed a fix to is closed as superseded",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "ours && (await api(ctx, `commits/${pr.head.sha}`)).author?.login === APP",
+        "replace": "ours"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  }
+]

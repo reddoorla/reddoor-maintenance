@@ -1,0 +1,99 @@
+name: staging-sync
+# Brings a staging-flow site's `main` into its `staging`. Called by the site's own
+# .github/workflows/staging-sync.yml (docs/runbooks/staging-flow/staging-sync.yml is the copy to
+# take); docs/runbooks/staging-flow.md "The sync job" says what it does and when a person acts.
+#
+# In a called workflow `github.*` and `vars.*` are the site's, and `job.workflow_sha` is this
+# file's own commit, so the scripts always match the workflow that runs them.
+on:
+  workflow_call:
+    inputs:
+      tries:
+        description: Which try this is. The job raises it when `staging` moved while CI ran.
+        type: string
+        default: "1"
+    secrets:
+      RENOVATE_APP_PRIVATE_KEY:
+        required: true
+
+permissions: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      issues: write # the one flag issue
+      actions: write # dispatches the next try
+    # One run per site at a time. A push to main during a run waits, and brings what is new.
+    concurrency:
+      group: staging-sync-${{ github.repository }}
+      cancel-in-progress: false
+    env:
+      STATE: ${{ github.workspace }}/staging-sync.json
+    steps:
+      - name: Check out the site
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: site
+          fetch-depth: 0 # the merge needs the merge base, and origin/staging
+          persist-credentials: false
+
+      - name: Check out the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: maintenance
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "24"
+
+      - name: Install the scripts' dependencies
+        working-directory: maintenance
+        run: corepack enable && pnpm install --frozen-lockfile --ignore-scripts --prod
+
+      # Runs the site's pnpm, so it holds no token, and the app's does not exist yet.
+      - name: Merge main into staging, locally
+        id: prepare
+        env:
+          GIT_AUTHOR_NAME: "reddoor-renovate[bot]"
+          GIT_AUTHOR_EMAIL: "312185038+reddoor-renovate[bot]@users.noreply.github.com"
+          GIT_COMMITTER_NAME: "reddoor-renovate[bot]"
+          GIT_COMMITTER_EMAIL: "312185038+reddoor-renovate[bot]@users.noreply.github.com"
+        run: >-
+          node maintenance/scripts/staging-sync.mjs prepare --dir site --state "$STATE"
+          --branch "staging-sync/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      # The Renovate app's key, because a PR opened with GITHUB_TOKEN starts no CI. The token is
+      # scoped to the site's repo alone, and to what this job does with it.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app-token
+        if: steps.prepare.outputs.outcome == 'made'
+        with:
+          app-id: ${{ vars.RENOVATE_APP_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          permission-checks: read
+          permission-statuses: read
+
+      - name: Open the PR and merge it once CI passes
+        if: steps.prepare.outputs.outcome == 'made'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: >-
+          node maintenance/scripts/staging-sync.mjs land --dir site --state "$STATE"
+          --repo "$GITHUB_REPOSITORY"
+
+      - name: Flag it, clear the flag, or try again
+        if: always()
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIES: ${{ inputs.tries }}
+        run: node maintenance/scripts/staging-sync.mjs report --state "$STATE" --repo "$GITHUB_REPOSITORY"
