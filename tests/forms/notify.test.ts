@@ -9,6 +9,8 @@ import {
   isVerifiedSenderAddress,
 } from "../../src/forms/notify.js";
 import type { NotifyRouting } from "../../src/fleet/site-row.js";
+import { openDb } from "../../src/db/client.js";
+import { getSiteBySlug, mirrorSiteInsert } from "../../src/db/fleet-state.js";
 import { makeWebsiteRow } from "../_helpers/website-row.js";
 import { makeSubmissionRow } from "../_helpers/submission-row.js";
 
@@ -355,12 +357,28 @@ describe("notifySubmission", () => {
     expect(out.status).toBe("failed");
   });
 
-  it("returns skipped when there is no POC", async () => {
+  it("returns failed when the site has nobody to email: nobody was told (#1626)", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const send = vi.fn().mockResolvedValue({ messageId: "x" });
     const site = makeWebsiteRow({ pointOfContact: null, reportRecipientsTo: null });
     const out = await notifySubmission({ send }, site, makeSubmissionRow({ email: "l@x.com" }));
-    expect(out.status).toBe("skipped");
+    expect(out).toEqual({ status: "failed", messageId: null });
     expect(send).toHaveBeenCalledTimes(1); // autoresponder only
+    expect(log.mock.calls.flat().join(" ")).toMatch(/Acme Co has no recipient/);
+    log.mockRestore();
+  });
+
+  it.each(["spam", "spam_auto"] as const)("returns skipped for a %s row", async (status) => {
+    const send = vi.fn();
+    for (const pointOfContact of ["owner@acme.com", null]) {
+      const out = await notifySubmission(
+        { send },
+        makeWebsiteRow({ pointOfContact }),
+        makeSubmissionRow({ email: "l@x.com", status }),
+      );
+      expect(out).toEqual({ status: "skipped", messageId: null });
+    }
+    expect(send).not.toHaveBeenCalled();
   });
 });
 
@@ -636,6 +654,38 @@ describe("per-site From address (sites.forms_from)", () => {
     const outcome = await notify(roalson({ formsFrom: "forms@roalson.com" }), lead());
     expect(outcome.status).toBe("sent");
     expect(sent.map((s) => s.from)).toEqual([
+      "Roalson Interests Forms <forms@roalson.com>",
+      "Roalson Interests <forms@roalson.com>",
+    ]);
+  });
+
+  it("a stored sites.forms_from reaches the sent From, row to email (#2378)", async () => {
+    const db = await openDb({ url: ":memory:" });
+    await mirrorSiteInsert(
+      db,
+      {
+        id: "recROA",
+        fields: {
+          Name: "Roalson Interests",
+          Status: "maintained",
+          url: "https://roalson.com",
+          "point of contact": "mhoward@roalson.com",
+        },
+      },
+      "2026-12-26T17:00:00.000Z",
+    );
+    await db
+      .updateTable("sites")
+      .set({ forms_from: "forms@roalson.com" })
+      .where("id", "=", "recROA")
+      .execute();
+    const site = await getSiteBySlug(db, "roalson-interests");
+    const sent: string[] = [];
+    await makeNotify(async (input) => {
+      sent.push(input.from);
+      return { messageId: "m" };
+    })(site!, lead());
+    expect(sent).toEqual([
       "Roalson Interests Forms <forms@roalson.com>",
       "Roalson Interests <forms@roalson.com>",
     ]);
