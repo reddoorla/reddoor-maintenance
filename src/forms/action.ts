@@ -1,5 +1,7 @@
 import { fail, redirect, type ActionFailure, type RequestEvent } from "@sveltejs/kit";
 import {
+  ingestFailureLog,
+  RATE_LIMITED_MESSAGE,
   submitToIngest,
   screenSubmission,
   submitScreenOut,
@@ -39,6 +41,8 @@ export type CreateIngestActionOptions = {
   unavailableMessage?: string;
   /** fail(502) copy when the ingest endpoint rejects/errors. */
   errorMessage?: string;
+  /** fail(429) copy when ingest's rate limit refused it. Default RATE_LIMITED_MESSAGE. */
+  rateLimitedMessage?: string;
   /** Injectable clock for tests. Default Date.now. */
   now?: () => number;
   /** If set, a successful OR bot-screened submission throws redirect(303, redirectTo)
@@ -124,7 +128,9 @@ export function createIngestAction(
       payload,
     });
     if (!result.ok) {
-      console.error(`[forms-ingest] ${opts.formType} → ${result.status}: ${result.error}`);
+      console.error(ingestFailureLog(opts.formType, result));
+      if (result.status === 429)
+        return fail(429, { error: opts.rateLimitedMessage ?? RATE_LIMITED_MESSAGE });
       return fail(502, { error: failed });
     }
     markLead(event, opts.formType, result.id);
