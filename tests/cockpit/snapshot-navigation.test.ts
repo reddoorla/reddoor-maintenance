@@ -1263,6 +1263,21 @@ describe("cockpit navigation, in a browser, against the built app", () => {
                 .map((e) => `${e.textContent!.trim()}: ${(right(e) - edge).toFixed(1)}px past`);
             }),
             sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            // The space above each row of tiles but the first, in rem.
+            between: (() => {
+              const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+              const boxes = [...document.querySelectorAll(".ov-tile")].map((t) =>
+                t.getBoundingClientRect(),
+              );
+              return boxes
+                .filter((b) => b.top > boxes[0]!.top + 1)
+                .map(
+                  (b) =>
+                    (b.top -
+                      Math.max(...boxes.filter((o) => o.top < b.top - 1).map((o) => o.bottom))) /
+                    rem,
+                );
+            })(),
             // Each context's distance from its own label (review round 1).
             gaps: [...document.querySelectorAll(".ov-tile .ov-context")].map((c) =>
               Math.round(
@@ -1278,6 +1293,9 @@ describe("cockpit navigation, in a browser, against the built app", () => {
           8,
         );
         expect(seen.sideways, `${state}: the page's sideways scroll`).toBeLessThanOrEqual(0);
+        expect(seen.between.length, `${state}: rows after the first`).toBeGreaterThanOrEqual(6);
+        for (const gap of seen.between)
+          expect(gap, `${state}: the space between rows, in rem`).toBeCloseTo(1, 1);
       }
     },
   );
@@ -1358,7 +1376,7 @@ describe("cockpit navigation, in a browser, against the built app", () => {
     expect(fit).toEqual({ sideways: 0, past: [] });
   });
 
-  // #1847: the page's words can be read in both themes: every table cell, every muted word and the
+  // #1847: the page's words can be read in both themes: every table cell, the muted words listed below and the
   // status line in each of its four states has 4.5:1 on the ground it is drawn on, and the status
   // line's edge 3:1.
   it.each(["light", "dark"] as const)(
@@ -1420,6 +1438,7 @@ describe("cockpit navigation, in a browser, against the built app", () => {
             ".ov-context",
             ".ov-lately time",
             ".ov-check-count",
+            ".ov-ticker-fact",
           ].map((sel) => [sel, worst(sel)]),
         );
         const status = document.querySelector<HTMLElement>(".ov-status")!;
@@ -2736,6 +2755,11 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
       "the page's sideways scroll at 390px",
+    ).toBeLessThanOrEqual(0);
+    // The window clips what is too wide for it, so the page alone would not show a cut line.
+    expect(
+      await page.locator(".ov-ticker-window").evaluate((el) => el.scrollWidth - el.clientWidth),
+      "nothing is cut off at the window's edge",
     ).toBeLessThanOrEqual(0);
   });
 
@@ -4720,6 +4744,40 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
           ).toBe(true);
         }
       }
+    }
+  });
+
+  // #2133: a mouse that rests on the row through a reload is not over it until it moves, so a focus
+  // from outside the row stands it still.
+  it("a mouse resting on the row through a reload does not hold it moving under the focus (#2133)", async () => {
+    for (const width of [1280, 390]) {
+      const page = await signedIn();
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`${origin}/`);
+      await tickerReady(page);
+      const row = page.locator(".ov-ticker-window");
+      await row.scrollIntoViewIfNeeded();
+      const box = (await row.boundingBox())!;
+      const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+      await page.mouse.move(...at);
+      await page.reload();
+      await tickerReady(page);
+      // The scroll comes back after the reload, and the row with it.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              ([x, y]) => document.elementFromPoint(x, y)?.closest(".ov-ticker-window") != null,
+              at,
+            ),
+          { message: `the row is under the mouse at ${width}px` },
+        )
+        .toBe(true);
+      await page
+        .locator(".ov-ticker-list:not(.copy) a")
+        .first()
+        .evaluate((a) => (a as HTMLElement).focus({ preventScroll: true }));
+      await expect.poll(() => dataStill(page), { timeout: 1_600 }).toBe(true);
     }
   });
 

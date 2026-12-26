@@ -1569,7 +1569,7 @@
   },
   {
     "id": "122-dark-muted-ink-too-dim",
-    "why": "#1847: the muted ink in the dark theme falls under 4.5:1",
+    "why": "#1847: a table's 'not known' cell in the dark theme falls under 4.5:1",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
@@ -1604,6 +1604,45 @@
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "125-no-space-between-rows",
+    "why": "(review round 1) the lower tiles' margin is gone, so a sparkline touches the figure below",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": ".ov-tile:nth-child(n + 3) {\n  margin-top: 1rem;",
+        "replace": ".ov-tile:nth-child(n + 3) {\n  margin-top: 0;"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "126-no-space-between-stacked-tiles",
+    "why": "(review round 1) in one column the second tile has no space above it",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "  .ov-tile:nth-child(n + 2) {\n    margin-top: 1rem;",
+        "replace": "  .ov-tile:nth-child(n + 2) {\n    margin-top: 0;"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "127-wordy-without-test-failed",
+    "why": "(review round 1) a day whose only long count is 'test failed, not yet a verdict' leaves it beside its bar (#2063)",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "c.testFailed + c.noVerdict + c.notChecked > 0",
+        "replace": "c.noVerdict + c.notChecked > 0"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
     "expect": "red"
   }
 ]

@@ -1552,12 +1552,22 @@ describe("the first screen's layout and tones, pinned in the stylesheet (review 
     ]);
     expect(text(quiet)).toContain("1 failing");
     expect(quiet.classList.contains("wordy")).toBe(false);
-    const wordy = listOf([
-      healthy({ id: "a", ...audited }),
-      healthy({ id: "b", ...audited, formE2eCheckedAt: null }),
-    ]);
-    expect(text(wordy)).toContain("not checked");
-    expect(wordy.classList.contains("wordy")).toBe(true);
+    // Each of the three alone.
+    for (const [words, field] of [
+      ["not checked", { formE2eCheckedAt: null }],
+      ["test failed, not yet a verdict", { formE2eCheckedAt: FRESH, formE2eOk: "fail" }],
+      ["no verdict", { smokeOk: null }],
+    ] as const) {
+      const wordy = listOf([
+        healthy({ id: "a", ...audited }),
+        healthy({ id: "b", ...audited, ...field }),
+      ]);
+      const said = ["not checked", "test failed", "no verdict"].filter((w) =>
+        text(wordy).includes(w),
+      );
+      expect(said, words).toEqual([words.split(",")[0]]);
+      expect(wordy.classList.contains("wordy"), words).toBe(true);
+    }
   });
 
   it("lays the Lighthouse medians two by two on a phone, all four in a row above 30rem (I, nit 8)", () => {
@@ -2462,7 +2472,7 @@ describe("a long figure is sized, and breaks only after a comma (review round 3,
       s!.split(",").map((x) => x.trim()),
     );
     expect(selectors.length).toBeGreaterThan(100);
-    expect(selectors.filter((s) => /\.ov-(num|tile)\S*.*[\s>]span\b/.test(s))).toEqual([]);
+    expect(selectors.filter((s) => /\.ov-(num|tile)\S*.*[\s>](span\b|\*)/.test(s))).toEqual([]);
   });
 });
 

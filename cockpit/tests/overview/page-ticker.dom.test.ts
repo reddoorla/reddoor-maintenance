@@ -229,6 +229,16 @@ describe("the ticker's still layout, event by event", () => {
     },
   );
 
+  it("a drag dropped off the page is over the row no longer, even in a browser that sent no leave", async () => {
+    await mountTicker();
+    pressed();
+    fire(link, "dragstart");
+    fire(link, "pointercancel", { pointerType: "mouse" });
+    drop("offPage");
+    key();
+    expect(isStill()).toBe(true);
+  });
+
   it("a tap after a mouse's drag does not take the drag over: the mouse's next move still settles it", async () => {
     await mountTicker();
     pressed();

@@ -889,7 +889,7 @@
   },
   {
     "id": "70-dragend-does-not-settle",
-    "why": "r8 C.3: dragend does not settle the flag from the drop point, so a drag released outside keeps the flag it had from the leave suppressed during the drag. Red: the drag released outside (B.2), which presses Shift before Chromium's hover update Retargeted for #2132: red on the touch drag and the drops inside, in the DOM.",
+    "why": "r8 C.3, retargeted for #2132: dragend does not settle the entry from the drop point. Red in the DOM on the touch drag and on the drops inside",
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
@@ -902,7 +902,7 @@
   },
   {
     "id": "71-dragend-settles-true",
-    "why": "r8 C.3: dragend settles the flag true wherever the drop lands. Red: the drag released outside and a Shift at once (r10 B.3, the count test: 0 of 10 still at each width, against the threshold of at least 5) Since #2134 the browser test wants 10 of 10.",
+    "why": "r8 C.3, retargeted for #2134: dragend settles the entry true wherever the drop lands. Red in the DOM on the drops outside",
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
@@ -1284,17 +1284,12 @@
   },
   {
     "id": "104-still-list-does-not-wrap",
-    "why": "#2119: under reduced motion the list stays on one line and its window does not clip it, so it pushes a 390px page wide",
+    "why": "#2119: under reduced motion the list stays on one line, and its window cuts the rest off",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
         "find": "    white-space: normal;\n    min-width: 0;\n    overflow-wrap: anywhere;\n  }\n  .ov-ticker-list.copy {\n    display: none;\n  }\n  .ov-ticker-pause {",
         "replace": "    min-width: 0;\n  }\n  .ov-ticker-list.copy {\n    display: none;\n  }\n  .ov-ticker-pause {"
-      },
-      {
-        "file": "cockpit/src/lib/overview/overview.css",
-        "find": ".ov-ticker-window {\n  overflow: hidden;\n",
-        "replace": ".ov-ticker-window {\n"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
@@ -1337,6 +1332,19 @@
       }
     ],
     "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "109-offset-day-as-written",
+    "why": "#2122: the time as written is dated, not its instant: 10:00+09:00 on Oct 21 is Oct 20 Pacific",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/ticker.ts",
+        "find": "value.slice(0, 10) ? new Date(ms) : null",
+        "replace": "value.slice(0, 10) ? local : null"
+      }
+    ],
+    "test": ["cockpit/tests/overview/ticker.ssr.test.ts"],
     "expect": "red"
   }
 ]

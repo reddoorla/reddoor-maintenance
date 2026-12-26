@@ -164,6 +164,7 @@ describe("the ticker's facts, by tier", () => {
     ["2026-10-20T20:00:00-08:00", "Oct 20"], // 04:00 UTC on Oct 21
     ["2026-10-21T03:00:00+09:00", "Oct 20"], // 18:00 UTC on Oct 20
     ["2026-10-20T18:00Z", "Oct 20"],
+    ["2026-10-21T10:00:00+09:00", "Oct 20"], // 01:00 UTC on Oct 21: read as written, Oct 21
   ])("dates a deploy written with an offset by its own instant (%j, #2122)", (at, day) => {
     const s = snapshot({
       sites: [healthy({ id: "recO", name: "Offset", pScore: null, lastDeployAt: at })],
