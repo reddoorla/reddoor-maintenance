@@ -2705,16 +2705,32 @@ const SITE_NM: SiteConfig = {
 };
 
 /** Its first route hydrates only after the wait's 5 s cap, as a cold first load
- *  can (#1932); the rest hydrate late but inside it. */
+ *  can (#1932): once axe is in the page, which is always after the wait. The rest
+ *  hydrate late but inside it. */
 const SITE_COLD: SiteConfig = {
   pages: {
     ...SITE_HY.pages,
-    "/dev/a11y-fixtures": hydratingPage("Fixtures", 5200).replaceAll('class="faint"', ""),
+    "/dev/a11y-fixtures": sitePage(
+      "Fixtures",
+      `<p>${T}</p><script>const t = setInterval(() => { if (!window.axe) return; clearInterval(t); document.documentElement.setAttribute("data-hydrated", ""); }, 20);</script>`,
+    ),
   },
   a11yRoutes: ["/hydrates-late"],
 };
 
-type HydrationWait = { route: string; wait: string; ms: number; late?: true };
+/** Its first route cannot be asked for the marker at all: reading it throws. */
+const SITE_REFUSED: SiteConfig = {
+  pages: {
+    ...SITE_HY.pages,
+    "/dev/a11y-fixtures": sitePage(
+      "Fixtures",
+      `<p>${T}</p><script>const has = Element.prototype.hasAttribute; Element.prototype.hasAttribute = function (name) { if (name === "data-hydrated") throw new Error("not here"); return has.call(this, name); };</script>`,
+    ),
+  },
+  a11yRoutes: ["/hydrates-late"],
+};
+
+type HydrationWait = { route: string; wait: string; ms: number; late?: true; error?: string };
 const waitsOf = (r: AuditResult | undefined) =>
   (r?.details as { hydration?: HydrationWait[] } | undefined)?.hydration ?? [];
 
@@ -2733,6 +2749,7 @@ describe("audits/a11y — the scan waits for html[data-hydrated] (#948's residua
   const runs: AuditResult[] = [];
   let markerless: AuditResult | undefined;
   let coldFirst: AuditResult | undefined;
+  let refusedFirst: AuditResult | undefined;
 
   beforeAll(async () => {
     // Each run is its own build, preview server and browser: cold, as #948's were.
@@ -2747,6 +2764,9 @@ describe("audits/a11y — the scan waits for html[data-hydrated] (#948's residua
     const cold = await makeFixtureSite(SITE_COLD);
     sites.push(cold);
     coldFirst = await a11yAudit({ site: { path: cold }, spawn: livePlaywright });
+    const refused = await makeFixtureSite(SITE_REFUSED);
+    sites.push(refused);
+    refusedFirst = await a11yAudit({ site: { path: refused }, spawn: livePlaywright });
   }, 300_000);
 
   afterAll(async () => {
@@ -2805,5 +2825,15 @@ describe("audits/a11y — the scan waits for html[data-hydrated] (#948's residua
     expect(coldFirst?.summary).toMatch(
       /; 1 route may have been scanned before hydrating: a11y fixtures \(not hydrated after 5\d{3} ms\)$/,
     );
+  });
+
+  it("a route that cannot be asked neither stops the run nor turns the wait off (#1932)", () => {
+    const ms = expect.any(Number);
+    expect(waitsOf(refusedFirst)).toEqual([
+      { route: "a11y fixtures", wait: "refused", ms, error: expect.stringContaining("not here") },
+      { route: "animate-in demo", wait: "marker", ms },
+      { route: "/hydrates-late", wait: "marker", ms },
+    ]);
+    expect(contrastNodesByRoute(refusedFirst)).toEqual({ "/hydrates-late": ["#stays-faint"] });
   });
 });
