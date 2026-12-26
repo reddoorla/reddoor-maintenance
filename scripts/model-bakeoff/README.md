@@ -706,11 +706,19 @@ source's total on its own.
   each with the same tokens and agent. **Output is not.** Every event holds the stream-start usage
   (`stop_reason` null), and one session read 4,945 output tokens from its events against 307,142 in
   `modelUsage`. So `assistantEventRows` counts every request as unfinished, and its cost is a
-  lower bound. A row is keyed by `agent_id` (else `parent_tool_use_id`, else `main`), with the
-  agent's type from `subagent_type`. The server's `agent_id` is bare (`ac417f72a17e384bf`), where a
-  `transcript` row's agent is its file's name (`agent-ac417f72a17e384bf`), so join the two only
-  after stripping `agent-`. Nothing calls it yet: feeding it into `ingest` needs a stored
-  union of events, as `results.jsonl` is for results.
+  lower bound. A row is keyed by agent, with the agent's type from `subagent_type`. The server's
+  `agent_id` is bare (`ac417f72a17e384bf`), where a `transcript` row's agent is its file's name
+  (`agent-ac417f72a17e384bf`), so the ledger writes the server's ID as `agent-<id>`, the same name
+  a transcript row carries. A message with only `parent_tool_use_id` takes the agent that another
+  event with that ID names, else keeps the tool call's ID, which no transcript can match. A
+  message with no agent is `main`. The rows come from `usage/events.jsonl`, below. A message a
+  transcript holds is counted by its `transcript` row, whose output is the true count, so the
+  event row is dropped for it; a session partly covered by a transcript has rows of both sources.
+
+**Harvesting events.** Ask `list_events` for `kinds: ["assistant","result"]` with `limit: 100`, and
+page backwards with `before_id` (the previous page's `first_id`) until `has_more` is false. A page
+of `["result"]` alone gives the results and no agent rows; the per-agent split needs the
+`assistant` kind, and a session's history is `complete` only when that chain is read whole.
 
 `mcp` reads the remote-sessions MCP results already in transcripts: every `list_sessions`,
 `get_session` and `list_events` call that this session or its subagents made, including results
@@ -745,6 +753,12 @@ Around that:
 - `sessions.csv` takes listing fields (title, status, `updated_at`) from the newer listing or
   `get_session`, and `get_session` figures from the newer `get_session` reading. An empty field
   never blanks a stored one. A session's `history` is `complete` while no stored result is newer than its newest complete read (`complete_through`), and the fullest `coverage` sticks. A reading that lacks a group of fields (no title, or no `get_session` cost) leaves that group, and its clock, as stored, so readings give the same table in any order.
+- `usage/events.jsonl` does the same for the `assistant-events` rows: one record per assistant
+  message (`message_id`, session, agent, type, model, time, usage, thinking and search counts; no
+  text). A harvest adds to it as a union by `message_id`, and where two readings of a message
+  differ the one with the larger output wins, since a stream-start count only grows. A tie keeps
+  the stored reading. Both rules hold in any order of harvests. The file is written only when it
+  has rows, so a store without it works.
 - `usage/messages.jsonl` does for transcripts what `results.jsonl` does for the server: it holds
   every transcript message read (`message.id`, its session, agent, model, effort and usage), and a
   harvest adds to it as a union by `message.id`. A stored message keeps its session and agent, so
@@ -766,9 +780,12 @@ prints, after one summary line with its times in Pacific:
   `transcript` rows inside them.
 - **The top 5 sessions by spend**: the sum of their runs in the window, with the title from
   `sessions.csv` and the hours from its `created_at` to the newest row's `as_of`.
-- **Main thread against subagents** by model, from `transcript` rows, and Opus's share of the
-  subagent spend. Those rows include laptop sessions, which hold no cloud usage, so this split
-  covers a different set of sessions from the cloud figures.
+- **Main thread against subagents** by model, from `transcript` rows and `assistant-events` rows,
+  and Opus's share of the subagent spend. Those rows include laptop sessions, which hold no cloud
+  usage, so this split covers a different set of sessions from the cloud figures. The event rows
+  are the requests no transcript holds, and their output is a floor: when there are any, the
+  heading says so, and a line prints their cost and request count as a lower bound. No estimate
+  is printed for the rest.
 - **Unpriced rows**: a transcript row on a model with no card in `PRICES` costs $0 above. The first
   line says how many there are and on which models, and a line under the subagent table gives each
   model's rows and requests. A row that used no tokens (`<synthetic>`) is not counted.

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,7 @@ import {
   COLUMNS,
   SESSION_COLUMNS,
   formatReport,
+  parseCsv,
   toCsv,
   weeklyReport,
 } from "../../scripts/model-bakeoff/lib/usage.mjs";
@@ -58,6 +59,7 @@ const row = (
 });
 
 const OPUS = "claude-opus-5-5";
+const HAIKU = "claude-haiku-5-5";
 const rows: LedgerRow[] = [
   // sA: two runs of its counter, $12 and $4 in all; the newest run alone is $4.
   row("sA", "modelUsage", OPUS, 10, "2026-01-10T06:00:00Z", {
@@ -396,5 +398,147 @@ describe("usage-ledger.mjs report", () => {
     const p = run("--since", until, "--until", since);
     expect(p.status).toBe(2);
     expect(p.stderr).toContain("before");
+  });
+});
+
+describe("weeklyReport: assistant-event floor", () => {
+  const events: LedgerRow = {
+    session_id: "sC",
+    session_created_at: "2026-01-12T00:00:00Z",
+    environment: "anthropic_cloud",
+    source: "assistant-events",
+    agent_id: "agent-ac41",
+    agent_type: "Explore",
+    effort: "",
+    model: OPUS,
+    requests: 2,
+    cost_usd: 4,
+    as_of: "2026-01-14T06:00:00Z",
+  };
+  const plain = weeklyReport({ rows, sessions }, { since, until });
+  const withEvents = weeklyReport({ rows: [...rows, events], sessions }, { since, until });
+
+  it("adds event rows to the split, and counts them apart as a floor", () => {
+    expect(withEvents.agents.floor).toEqual({ cost_usd: 4, requests: 2 });
+    expect(withEvents.agents.subagentTotal).toBeCloseTo(plain.agents.subagentTotal + 4, 9);
+    expect(withEvents.cloud.total).toBe(plain.cloud.total);
+  });
+
+  it("labels the floor in the text, and prints none of it without event rows", () => {
+    const text = formatReport(withEvents);
+    expect(text).toContain(
+      "Assistant-event floor: $4.00 over 2 requests from server events, a lower bound.",
+    );
+    expect(text).toContain("from transcript rows and assistant-event rows");
+    expect(formatReport(plain)).not.toMatch(/floor|lower bound/);
+  });
+});
+
+describe("usage-ledger.mjs mcp over assistant-event pages with no transcript", () => {
+  const script = fileURLToPath(
+    new URL("../../scripts/model-bakeoff/usage-ledger.mjs", import.meta.url),
+  );
+  const base = mkdtempSync(join(tmpdir(), "usage-events-"));
+  afterAll(() => rmSync(base, { recursive: true, force: true }));
+  const sid = "session_ev0001";
+  const ev = (id: string, model: string, out: number, at: string, agent: object = {}) => ({
+    created_at: at,
+    assistant: {
+      internal_anthropic_catchall: {
+        ...agent,
+        message: {
+          id,
+          model,
+          role: "assistant",
+          stop_reason: null,
+          content: [],
+          usage: { input_tokens: 1, output_tokens: out, cache_read_input_tokens: 0 },
+        },
+      },
+    },
+  });
+  // One list_events call and its result, as a transcript holds them.
+  const page = (id: string, data: object[]) =>
+    [
+      JSON.stringify({
+        type: "assistant",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id,
+              name: "mcp__claude-code-remote__list_events",
+              input: { session_id: sid, kinds: ["assistant", "result"], limit: 100 },
+            },
+          ],
+        },
+      }),
+      JSON.stringify({
+        type: "user",
+        message: {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: id,
+              content: JSON.stringify({ ccr: { data, has_more: false } }),
+            },
+          ],
+        },
+      }),
+    ].join("\n");
+  const tree = (name: string, lines: string[]) => {
+    const root = join(base, name);
+    mkdirSync(join(root, "proj"), { recursive: true });
+    writeFileSync(join(root, "proj", "main.jsonl"), lines.join("\n") + "\n");
+    return root;
+  };
+  const a = tree("a", [
+    page("t1", [
+      ev("m1", OPUS, 4, "2026-01-02T05:00:00Z", { agent_id: "ac41", subagent_type: "Explore" }),
+      ev("m2", HAIKU, 9, "2026-01-02T05:10:00Z", { agent_id: "ac42", subagent_type: "Plan" }),
+    ]),
+  ]);
+  const b = tree("b", [
+    page("t2", [
+      ev("m1", OPUS, 50, "2026-01-02T05:00:00Z", { agent_id: "ac41", subagent_type: "Explore" }),
+      ev("m3", OPUS, 2, "2026-01-02T05:20:00Z", { agent_id: "ac41", subagent_type: "Explore" }),
+      ev("m4", OPUS, 6, "2026-01-02T05:30:00Z"),
+    ]),
+  ]);
+  const cli = (...args: string[]) => spawnSync("node", [script, ...args], { encoding: "utf8" });
+  const files = (out: string) =>
+    ["ledger.csv", "sessions.csv", "events.jsonl"].map((f) => readFileSync(join(out, f), "utf8"));
+
+  it("writes per-agent rows, the same in either order of harvests, and reports the floor", () => {
+    const x = join(base, "x");
+    const y = join(base, "y");
+    for (const [root, out] of [
+      [a, x],
+      [b, x],
+      [b, y],
+      [a, y],
+    ] as const)
+      expect(cli("mcp", "--root", root, "--out", out).status).toBe(0);
+    expect(files(x)).toEqual(files(y));
+    const rows = parseCsv(readFileSync(join(x, "ledger.csv"), "utf8")).filter(
+      (r) => r.source === "assistant-events",
+    );
+    expect(rows.map((r) => [r.agent_id, r.model, r.requests, r.output_tokens])).toEqual([
+      ["agent-ac41", OPUS, 2, 52],
+      ["agent-ac42", HAIKU, 1, 9],
+      ["main", OPUS, 1, 6],
+    ]);
+    const text = cli(
+      "report",
+      "--out",
+      x,
+      "--since",
+      "2026-01-01T00:00:00Z",
+      "--until",
+      "2026-01-03T00:00:00Z",
+    ).stdout;
+    expect(text).toContain("Assistant-event floor:");
   });
 });

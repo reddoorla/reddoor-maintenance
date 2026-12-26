@@ -371,45 +371,118 @@ export function transcriptRows(session, t, as_of = "", seen = new Set()) {
   return messageRows(mine).map((r) => (as_of && !r.as_of ? { ...r, as_of } : r));
 }
 
+/** The ledger's agent ID: a transcript file's basename, `agent-<id>`. The server's ID is bare. */
+const agentId = (id) => (id === "main" || id.startsWith("agent-") ? id : `agent-${id}`);
+
 /**
- * Rows per agent and model from a session's server `assistant` events. Since at least 2026-10-27
- * every subagent request arrives as one of these, carrying `agent_id`, `subagent_type`,
+ * One record per assistant message in a session's server `assistant` events: its agent, type,
+ * model, time, usage and thinking and search counts, with no message text. Since at least
+ * 2026-10-27 every subagent request arrives as one of these, carrying `agent_id`, `subagent_type`,
  * `task_description` and `parent_tool_use_id` beside its message (P1-83e, which overturned probe
- * (a)). A message with `agent_id` belongs to that agent; one with only `parent_tool_use_id`, to
- * the agent that tool call started; any other, to the main thread. Input and cache tokens match
- * the transcript exactly, but every event holds the stream-start usage (`stop_reason` null), so
- * output is a floor: every request is counted as unfinished, and the cost is a lower bound.
+ * (a)). A message with `agent_id` belongs to that agent. One with only `parent_tool_use_id`
+ * belongs to the agent that another event with the same `parent_tool_use_id` names, else to the
+ * tool call's own ID, which no transcript can match. Any other is the main thread. Every event
+ * holds the stream-start usage, so its output is a floor (`eventRows`).
  */
-export function assistantEventRows(session, events) {
-  const lines = [];
-  const owner = new Map();
-  let as_of = "";
+export function eventMessages(events) {
+  const parsed = [];
   for (const ev of events ?? []) {
     const body = ev?.assistant?.internal_anthropic_catchall ?? ev?.assistant;
-    const m = body?.message;
-    if (!m?.id || !m.usage) continue;
-    owner.set(m.id, {
-      agent: body.agent_id || body.parent_tool_use_id || "main",
-      type: body.agent_id || body.parent_tool_use_id ? (body.subagent_type ?? "(unknown)") : "main",
-    });
-    if (ev.created_at > as_of) as_of = ev.created_at;
-    lines.push(JSON.stringify({ message: m }));
+    if (!body?.message?.id || !body.message.usage) continue;
+    const [r] = records(JSON.stringify({ message: body.message }));
+    if (!r || r.model === "<synthetic>") continue;
+    parsed.push({ ev, body, r });
   }
+  const agentOfTool = new Map();
+  const typeOf = new Map();
+  for (const { body } of parsed) {
+    if (body.agent_id) typeOf.set(agentId(body.agent_id), body.subagent_type ?? "(unknown)");
+    if (body.agent_id && body.parent_tool_use_id)
+      agentOfTool.set(body.parent_tool_use_id, agentId(body.agent_id));
+  }
+  return parsed.map(({ ev, body, r }) => {
+    const agent_id = body.agent_id
+      ? agentId(body.agent_id)
+      : body.parent_tool_use_id
+        ? (agentOfTool.get(body.parent_tool_use_id) ?? body.parent_tool_use_id)
+        : "main";
+    return {
+      message_id: r.id,
+      agent_id,
+      agent_type: agent_id === "main" ? "main" : (typeOf.get(agent_id) ?? "(unknown)"),
+      model: r.model,
+      timestamp: ev.created_at ?? "",
+      usage: r.usage,
+      thinking: r.thinking,
+      webSearch: r.webSearch,
+    };
+  });
+}
+
+/**
+ * One session's event records, one per assistant message: the pages of its list_events calls,
+ * read together so a tool call's agent is named by whichever page holds it.
+ */
+export function eventRecords(calls) {
+  const bySession = new Map();
+  for (const c of calls) {
+    if (c.tool !== "list_events" || !c.input.session_id || !c.payload || c.payload.error) continue;
+    if (!bySession.has(c.input.session_id)) bySession.set(c.input.session_id, []);
+    const events = bySession.get(c.input.session_id);
+    for (const ev of c.payload.data ?? []) events.push(ev);
+  }
+  const out = [];
+  for (const [session_id, events] of bySession)
+    for (const m of eventMessages(events)) out.push({ session_id, ...m });
+  return mergeEvents([], out);
+}
+
+/**
+ * The union of stored and incoming event records, one per `message.id`. A stream-start output
+ * only grows as the request streams, so the reading with the larger output wins, in any order of
+ * harvests; a tie keeps the stored reading.
+ */
+export function mergeEvents(stored, incoming) {
+  const by = new Map();
+  for (const m of [...stored, ...incoming]) {
+    const old = by.get(m.message_id);
+    if (!old || m.usage.out > old.usage.out) by.set(m.message_id, m);
+  }
+  return [...by.values()].sort(
+    (a, b) => cmpTime(a.timestamp, b.timestamp) || (a.message_id < b.message_id ? -1 : 1),
+  );
+}
+
+/**
+ * Rows per session, agent and model from event records. Every request counts as unfinished,
+ * since the server holds only the stream-start usage, so output is a floor and the cost a lower
+ * bound. Input and cache tokens are exact.
+ */
+export function eventRows(events, sessions) {
+  const meta = new Map(sessions.map((s) => [s.session_id, s]));
   const rows = new Map();
-  for (const r of records(lines.join("\n"))) {
-    const { agent, type } = owner.get(r.id);
+  for (const e of events) {
+    const m = meta.get(e.session_id) ?? {};
+    const session = { id: e.session_id, created_at: m.created_at, environment: m.environment };
     groupInto(
       rows,
-      `${agent}\u0000${r.model}`,
+      `${e.session_id}\u0000${e.agent_id}\u0000${e.model}`,
       () => ({
-        ...agentRow(session, "assistant-events", agent, type, "", r.model, as_of),
+        ...agentRow(session, "assistant-events", e.agent_id, e.agent_type, "", e.model, ""),
         cost_basis: `list-computed (${PRICE_SOURCE}); output is the stream-start count, a lower bound`,
       }),
-      // The server sends only the stream-start usage, whatever its stop_reason says.
-      { ...r, unfinished: true },
+      { ...e, id: e.message_id, unfinished: true },
     );
   }
   return [...rows.values()];
+}
+
+/** Rows per agent and model from one session's server `assistant` events (`eventRows`). */
+export function assistantEventRows(session, events) {
+  const mine = eventMessages(events).map((e) => ({ session_id: session.id, ...e }));
+  return eventRows(mergeEvents([], mine), [
+    { session_id: session.id, created_at: session.created_at, environment: session.environment },
+  ]);
 }
 
 /** Reads one session's transcript tree: `<dir>/<id>.jsonl` and `<dir>/<id>/subagents/**`. */
@@ -902,12 +975,23 @@ export function finalize(rows, sessions, results) {
  */
 export function ingest(store, { calls = [], messages = [], local = [] } = {}) {
   const results = mergeResults(store.results ?? [], resultRecords(calls));
+  const events = mergeEvents(store.events ?? [], eventRecords(calls));
   const stored = mergeMessages(store.messages ?? [], messages);
   const sessions = mergeSessions(store.sessions ?? [], harvestSessions(calls));
+  // A message a transcript holds is counted by its transcript row, whose output is the true count.
+  const transcribed = new Set(stored.map((m) => m.message_id));
   const rows = [
     ...serverRows(results, sessions),
     ...messageRows(stored),
-    ...mergeRows(store.rows ?? [], local),
+    ...eventRows(
+      events.filter((e) => !transcribed.has(e.message_id)),
+      sessions,
+    ),
+    // Event rows are rebuilt from the stored events each time, so a stored one is not kept too.
+    ...mergeRows(
+      (store.rows ?? []).filter((r) => r.source !== "assistant-events"),
+      local,
+    ),
   ];
   const done = finalize(rows, sessions, results);
   const SOURCE = { modelUsage: 0, "get_session-residual": 1, transcript: 2, "assistant-events": 3 };
@@ -922,7 +1006,7 @@ export function ingest(store, { calls = [], messages = [], local = [] } = {}) {
       r.effort,
     ].join("\u0000");
   done.rows.sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0));
-  return { results, messages: stored, rows: done.rows, sessions: done.sessions };
+  return { results, events, messages: stored, rows: done.rows, sessions: done.sessions };
 }
 
 /**
@@ -978,6 +1062,9 @@ export function staleSessions(listed, stored) {
 // ---- The weekly report ----
 
 const CLOUD_SOURCES = new Set(["modelUsage", "get_session-residual"]);
+// The main-thread and subagent split: transcript rows, and the server's event rows for the
+// requests no transcript holds. Event output is a floor, so the split's event share is too.
+const SPLIT_SOURCES = new Set(["transcript", "assistant-events"]);
 const isOpus = (model) => String(model).startsWith("claude-opus");
 const TOKEN_COLUMNS = [
   "input_tokens",
@@ -1039,9 +1126,9 @@ export function weeklyReport({ rows, sessions }, opts = {}) {
     .sort((a, b) => b.cost_usd - a.cost_usd || (a.session_id < b.session_id ? -1 : 1))
     .slice(0, 5);
 
-  const transcript = inWindow.filter((r) => r.source === "transcript");
+  const split = inWindow.filter((r) => SPLIT_SOURCES.has(r.source));
   const isMain = (r) => r.agent_id === "main";
-  const agentsByModel = [...groupBy(transcript, (r) => r.model)]
+  const agentsByModel = [...groupBy(split, (r) => r.model)]
     .map(([model, rs]) => ({
       model,
       main: rs.filter(isMain).reduce((n, r) => n + Number(r.cost_usd), 0),
@@ -1049,11 +1136,16 @@ export function weeklyReport({ rows, sessions }, opts = {}) {
     }))
     .filter((m) => m.main || m.subagent)
     .sort((a, b) => b.main + b.subagent - (a.main + a.subagent) || (a.model < b.model ? -1 : 1));
-  const subagents = transcript.filter((r) => !isMain(r));
+  const subagents = split.filter((r) => !isMain(r));
   const subagentTotal = subagents.reduce((n, r) => n + Number(r.cost_usd), 0);
   const opusSubagent = subagents
     .filter((r) => isOpus(r.model))
     .reduce((n, r) => n + Number(r.cost_usd), 0);
+  const events = split.filter((r) => r.source === "assistant-events");
+  const floor = {
+    cost_usd: events.reduce((n, r) => n + Number(r.cost_usd), 0),
+    requests: events.reduce((n, r) => n + Number(r.requests || 0), 0),
+  };
 
   // A model with no card in PRICES costs $0 here, which reads as a cheap week (O04-03). Claude
   // Code's own `<synthetic>` messages use no tokens, so they are not a gap.
@@ -1125,6 +1217,7 @@ export function weeklyReport({ rows, sessions }, opts = {}) {
       subagentTotal,
       opusSubagent,
       opusSubagentShare: subagentTotal ? opusSubagent / subagentTotal : 0,
+      floor,
     },
     opusTokens,
     unpriced,
@@ -1190,7 +1283,9 @@ export function formatReport(r) {
         `| ${s.session_id} | ${cellText(s.title)} | ${s.hours === null ? "?" : s.hours.toFixed(1)} | ${usd(s.cost_usd)} |`,
     ),
     "",
-    "Main thread against subagents, from transcript rows (laptop sessions included, so not a split of the cloud total):",
+    r.agents.floor.requests
+      ? "Main thread against subagents, from transcript rows and assistant-event rows (laptop sessions included, so not a split of the cloud total). Assistant-event output is a floor, so those figures are lower bounds:"
+      : "Main thread against subagents, from transcript rows (laptop sessions included, so not a split of the cloud total):",
     "",
     "| model | main | subagent |",
     "|---|---|---|",
@@ -1200,6 +1295,12 @@ export function formatReport(r) {
       ? `Opus share of subagent spend: ${pct(r.agents.opusSubagentShare)} (${usd(r.agents.opusSubagent)} of ${usd(r.agents.subagentTotal)}).`
       : "Opus share of subagent spend: no subagent rows.",
     "",
+    ...(r.agents.floor.requests
+      ? [
+          `Assistant-event floor: ${usd(r.agents.floor.cost_usd)} over ${count(r.agents.floor.requests, "request")} from server events, a lower bound.`,
+          "",
+        ]
+      : []),
     ...(r.unpriced.length
       ? [
           `UNPRICED, counted at $0 above: ${r.unpriced
