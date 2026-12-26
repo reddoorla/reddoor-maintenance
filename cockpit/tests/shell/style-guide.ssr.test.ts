@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { runInNewContext } from "node:vm";
 import { canonical, renderPage } from "../_helpers/parity.js";
 import HomePage from "../../src/routes/triage/+page.svelte";
@@ -21,6 +21,7 @@ import { CASES as SITE_CASES } from "../site/fixtures.js";
 import { model as submissionsModel } from "../submissions/fixtures.js";
 import { AUDITS, NOW as AUDITS_NOW } from "../audits/fixtures.js";
 import { healthy, snapshot, NOW as HOW_NOW } from "../overview/fixtures.js";
+import { renderLoginPageHtml } from "../../../src/dashboard/auth/render.js";
 
 /**
  * P1-78e: the Reddoor style guide across the cockpit (workspace
@@ -277,14 +278,68 @@ function declarations(block: string): Record<string, string> {
 }
 
 function blockAfter(css: string, selector: string): string {
-  // At the start of a line, so "body {" never matches inside "tbody {" (round 4).
-  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const m = new RegExp(`(^|\\n)[ \\t]*${esc}`).exec(css);
-  if (!m) return "";
-  const at = m.index + m[0].length - selector.length;
-  const open = css.indexOf("{", at);
-  return css.slice(open + 1, css.indexOf("}", open));
+  // A block is found by its selector list, however the list is written: a rewrite over
+  // several lines ("  :root,\n  :root[data-theme=\"light\"] {") still names :root (#1835).
+  const want = selector.replace(/\{\s*$/, "").trim();
+  const hit = rules(css).find(([sel]) => sel.split(",").some((x) => x.trim() === want));
+  return hit?.[1] ?? "";
 }
+
+// #1835: each over-broad or under-broad check, pinned on a known input, so a change to
+// the check shows here before it shows on the cockpit's own sheets.
+describe("the gate's own cases (#1835)", () => {
+  it("a text-free ink bar, rule line or track needs no text colour", () => {
+    expect(
+      partnerOffences([["x.css", ".rf-meter { height: 4px; background: var(--ink); }"]]),
+    ).toEqual([]);
+  });
+
+  it("an ink fill that carries text still needs its text partner", () => {
+    expect(
+      partnerOffences([["x.css", ".chip { padding: 2px 6px; background: var(--ink); }"]]),
+    ).toHaveLength(1);
+  });
+
+  it("a bar that sets a font is held to the partner, since it may carry text", () => {
+    expect(
+      partnerOffences([["x.css", ".bar { height: 1rem; font: inherit; background: var(--ink); }"]]),
+    ).toHaveLength(1);
+  });
+
+  it("reads a token block whose selector list is written over several lines", () => {
+    const css = ':root,\n:root[data-theme="light"] {\n  --ink: #000000;\n}\n';
+    expect(declarations(blockAfter(css, ":root {"))["--ink"]).toBe("#000000");
+  });
+
+  it("a descendant of an ink-filled control may set --on-ink", () => {
+    expect(
+      layOffences([
+        ["a.css", '.seg button[aria-pressed="true"] { background: var(--ink); }'],
+        ["b.css", '.seg button[aria-pressed="true"] .count { color: var(--on-ink); }'],
+      ]),
+    ).toEqual([]);
+  });
+
+  it("a descendant of no ink-filled control may not set --on-ink", () => {
+    expect(layOffences([["b.css", ".seg .count { color: var(--on-ink); }"]])).toHaveLength(1);
+  });
+
+  it("a more specific .verdict.broken rule overrides a coloured class on the band", () => {
+    expect(
+      verdictOffences(
+        ".verdict.broken a { color: var(--on-broken); }\n.rf-row a { color: var(--ink-dark); }",
+      ),
+    ).toEqual([]);
+  });
+
+  it("a .verdict.broken rule for another element does not override it", () => {
+    expect(
+      verdictOffences(
+        ".verdict.broken span { color: var(--on-broken); }\n.rf-row a { color: var(--ink-dark); }",
+      ),
+    ).toEqual([".rf-row a"]);
+  });
+});
 
 describe("dark mode", () => {
   const tokens = stripComments(read(TOKENS));
@@ -376,6 +431,154 @@ describe("contrast, measured on the page ground (paper in light), in both themes
 function rules(css: string): Array<[string, string]> {
   const flat = stripComments(css).replace(/@media[^{]+\{([\s\S]*?\})\s*\}/g, "$1");
   return [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1]!.trim(), m[2]!]);
+}
+
+/** A rule that lays a fill sets that fill's tested text partner as its text colour. */
+const PARTNER: Record<string, string> = { "--broken-fill": "--on-broken", "--ink": "--on-ink" };
+const FILL_OF = /(?:^|;|\s)background(?:-color)?\s*:\s*var\((--[\w-]+)\)/;
+const TEXT_OF = /(?:^|;|\s)color\s*:\s*var\((--[\w-]+)\)/;
+
+/** A rule with no text: a bar, rule line or track (it sets a height, and no font or
+ *  padding that a label would need). Such a rule fills with ink and has no text to tint. */
+const carriesText = (body: string) =>
+  !/(?:^|;|\s)height\s*:/.test(body) ||
+  /(?:^|;|\s)(?:font|font-[\w-]+|padding|padding-[\w-]+)\s*:/.test(body);
+
+function partnerOffences(sheets: Array<[string, string]>): string[] {
+  return sheets.flatMap(([file, css]) =>
+    rules(css).flatMap(([sel, body]) => {
+      const fill = FILL_OF.exec(body)?.[1];
+      if (!fill || !(fill in PARTNER)) return [];
+      // A dot carries no text.
+      if (sel.split(",").every((x) => /\.dot\b/.test(x))) return [];
+      if (!carriesText(body)) return [];
+      const text = TEXT_OF.exec(body)?.[1];
+      return text === PARTNER[fill]
+        ? []
+        : [`${file}: ${sel} (${fill} with ${text ?? "no colour"})`];
+    }),
+  );
+}
+
+/** A fill's text partner is set only where that fill is laid: by the rule itself, by a
+ *  rule that names broken inside the red band, or (for the ink partner) by a descendant
+ *  of a rule that lays the fill (#1835). */
+function layOffences(sheets: Array<[string, string]>): string[] {
+  const laysFill = (fill: string) => new RegExp(`background(?:-color)?\\s*:\\s*var\\(${fill}\\)`);
+  // The selectors, across every sheet, that lay the ink fill: an ink-filled control's
+  // descendants may carry its on-ink text (`.seg button[aria-pressed] .count`).
+  const inkLayers = sheets
+    .flatMap(([, css]) => rules(css))
+    .filter(([, body]) => laysFill("--ink").test(body))
+    .flatMap(([sel]) => sel.split(",").map((x) => x.trim()));
+  return sheets.flatMap(([file, css]) =>
+    rules(css).flatMap(([sel, body]) => {
+      const text = /(?:^|;|\s)color\s*:\s*var\((--on-(?:ink|broken))\)/.exec(body)?.[1];
+      if (!text) return [];
+      const fill = text === "--on-ink" ? "--ink" : "--broken-fill";
+      const lays = laysFill(fill).test(body);
+      const inBand = text === "--on-broken" && sel.split(",").every((x) => namesBroken(x));
+      const inside =
+        text === "--on-ink" &&
+        sel.split(",").every((x) => inkLayers.some((L) => x.trim().startsWith(`${L} `)));
+      return lays || inBand || inside ? [] : [`${file}: ${sel} sets ${text} without ${fill}`];
+    }),
+  );
+}
+
+/** The Broken verdict's overrides: a class drawn inside it that sets a colour lands on the
+ *  red band unless a `.verdict.broken` rule that sets --on-broken wins over it (#1835). */
+function verdictOffences(css: string): string[] {
+  const sheet = rules(css);
+  const overrides = sheet
+    .filter(([, b]) => /var\(--on-broken\)/.test(b))
+    .flatMap(([sel]) => sel.split(","))
+    .map((x) => x.trim())
+    .filter((x) => x.startsWith(".verdict.broken "));
+  const coloured = sheet
+    // A colour or a coloured border (round 6: the spinner is drawn by its border).
+    .filter(
+      ([sel, b]) =>
+        /(^|\s|\.)(rf-|verdict-)/.test(sel) &&
+        (/(?:^|;|\s)color\s*:/.test(b) || /border(-[a-z]+)?\s*:[^;]*var\(--/.test(b)),
+    )
+    .flatMap(([sel]) => sel.split(","))
+    .map((x) => x.trim())
+    .filter((x) => !x.startsWith(".verdict"));
+  // Overridden by the same selector, or by a verdict rule on the same element that wins on
+  // specificity: `.verdict.broken a` (0,2,1) beats `.rf-row a` (0,1,1) on the band.
+  const overridden = (c: string) =>
+    overrides.some(
+      (o) =>
+        o === `.verdict.broken ${c}` || (lastCompound(o) === lastCompound(c) && moreSpecific(o, c)),
+    );
+  return coloured.filter((c) => !overridden(c));
+}
+
+/** The last compound of a selector: `a` in `.verdict.broken a`. */
+const lastCompound = (sel: string): string =>
+  sel
+    .split(/\s+|>|\+|~/)
+    .filter(Boolean)
+    .at(-1) ?? "";
+
+/** Specificity as [ids, classes and attributes and pseudo-classes, types]. An approximation
+ *  that reads the selectors this sheet writes, not the full CSS grammar. */
+function specificity(sel: string): [number, number, number] {
+  const attrs = sel.match(/\[[^\]]*\]/g) ?? [];
+  const bare = sel.replace(/\[[^\]]*\]/g, " ");
+  const ids = (bare.match(/#[\w-]+/g) ?? []).length;
+  const classes =
+    (bare.match(/\.[\w-]+/g) ?? []).length +
+    (bare.match(/(?<!:):[\w-]+/g) ?? []).length +
+    attrs.length;
+  const types = (bare.match(/(^|[\s>+~])[a-zA-Z][\w-]*/g) ?? []).length;
+  return [ids, classes, types];
+}
+
+/** Whether `a` has the higher specificity than `b`, comparing ids, then classes, then types. */
+function moreSpecific(a: string, b: string): boolean {
+  const x = specificity(a);
+  const y = specificity(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! > y[i]!;
+  return false;
+}
+
+/** The source files the glyph scan reads, and their names for a failure. */
+const ROOT_SRC = new URL("../../../src/", import.meta.url).pathname;
+const GLYPH_SCAN: string[] = [
+  ...filesUnder(SRC, ".ts"),
+  ...filesUnder(SRC, ".svelte"),
+  ...filesUnder(join(ROOT_SRC, "alerts"), ".ts"),
+  ...filesUnder(join(ROOT_SRC, "dashboard"), ".ts"),
+];
+const shown = (p: string) => relative(join(ROOT_SRC, ".."), p);
+
+/** The glyph lines in some source, with comments cut out by their delimiters' offsets
+ *  (keeping newlines, so line numbers hold). */
+function glyphHits(files: Array<[string, string]>): string[] {
+  // CodeQL reads a regex over "<!--" as a sanitiser, so the cut is by offset.
+  const cut = (src: string, open: string, close: string): string => {
+    let out = "";
+    let at = 0;
+    for (;;) {
+      const start = src.indexOf(open, at);
+      if (start < 0) return out + src.slice(at);
+      const end = src.indexOf(close, start + open.length);
+      const stop = end < 0 ? src.length : end + close.length;
+      out += src.slice(at, start) + src.slice(start, stop).replace(/[^\n]/g, "");
+      at = stop;
+    }
+  };
+  // A line comment starts a line or follows code's punctuation; "//" inside a string
+  // (round 2: `preflight // ⚠`) is left for the scan.
+  const code = (src: string) =>
+    cut(cut(src, "<!--", "-->"), "/*", "*/").replace(/(^\s*|[;{}),]\s+)\/\/.*$/gm, "$1");
+  return files.flatMap(([file, src]) =>
+    code(src)
+      .split("\n")
+      .flatMap((line, i) => (GLYPH.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : [])),
+  );
 }
 
 describe("red marks Broken only", () => {
@@ -485,40 +688,14 @@ describe("red marks Broken only", () => {
   // Round 4: red text on the red fill, and ink on an ink fill, both passed. A
   // rule that lays a fill sets that fill's tested partner as its text colour.
   it("every filled rule sets its fill's tested text partner", () => {
-    const PARTNER: Record<string, string> = {
-      "--broken-fill": "--on-broken",
-      "--ink": "--on-ink",
-    };
-    const offenders = PAGE_SHEETS.flatMap((p) =>
-      rules(read(p)).flatMap(([sel, body]) => {
-        const fill = /(?:^|;|\s)background(?:-color)?\s*:\s*var\((--[\w-]+)\)/.exec(body)?.[1];
-        if (!fill || !(fill in PARTNER)) return [];
-        // A dot carries no text.
-        if (sel.split(",").every((x) => /\.dot\b/.test(x))) return [];
-        const text = /(?:^|;|\s)color\s*:\s*var\((--[\w-]+)\)/.exec(body)?.[1];
-        return text === PARTNER[fill]
-          ? []
-          : [`${rel(p)}: ${sel} (${fill} with ${text ?? "no colour"})`];
-      }),
-    );
-    expect(offenders).toEqual([]);
+    expect(partnerOffences(PAGE_SHEETS.map((p) => [rel(p), read(p)]))).toEqual([]);
   });
 
   // Round 5: the partner rule ran one way only. A rule that sets a fill's text
   // partner must lay that fill (or name broken, inside the red band), or the
   // white text lands on paper.
   it("a fill's text partner is only ever set where that fill is laid", () => {
-    const offenders = PAGE_SHEETS.flatMap((p) =>
-      rules(read(p)).flatMap(([sel, body]) => {
-        const text = /(?:^|;|\s)color\s*:\s*var\((--on-(?:ink|broken))\)/.exec(body)?.[1];
-        if (!text) return [];
-        const fill = text === "--on-ink" ? "--ink" : "--broken-fill";
-        const lays = new RegExp(`background(?:-color)?\\s*:\\s*var\\(${fill}\\)`).test(body);
-        const inBand = text === "--on-broken" && sel.split(",").every((x) => namesBroken(x));
-        return lays || inBand ? [] : [`${rel(p)}: ${sel} sets ${text} without ${fill}`];
-      }),
-    );
-    expect(offenders).toEqual([]);
+    expect(layOffences(PAGE_SHEETS.map((p) => [rel(p), read(p)]))).toEqual([]);
   });
 
   // Round 5: "--rule" (1.74:1) as text passed. Text takes a tested text token.
@@ -549,26 +726,7 @@ describe("red marks Broken only", () => {
   // Round 5: anything inside the Broken verdict that sets its own colour needs a
   // .verdict.broken override, or it lands on red (.rf-status in muted was 1.03:1).
   it("every class drawn inside the verdict that sets a colour is overridden on the red band", () => {
-    const sheet = rules(read(join(SRC, "routes/cockpit.css")));
-    const overridden = new Set(
-      sheet
-        .filter(([, b]) => /var\(--on-broken\)/.test(b))
-        .flatMap(([sel]) => sel.split(","))
-        .map((x) => x.trim())
-        .filter((x) => x.startsWith(".verdict.broken "))
-        .map((x) => x.slice(".verdict.broken ".length)),
-    );
-    const coloured = sheet
-      // A colour or a coloured border (round 6: the spinner is drawn by its border).
-      .filter(
-        ([sel, b]) =>
-          /(^|\s|\.)(rf-|verdict-)/.test(sel) &&
-          (/(?:^|;|\s)color\s*:/.test(b) || /border(-[a-z]+)?\s*:[^;]*var\(--/.test(b)),
-      )
-      .flatMap(([sel]) => sel.split(","))
-      .map((x) => x.trim())
-      .filter((x) => !x.startsWith(".verdict"));
-    expect(coloured.filter((c) => !overridden.has(c))).toEqual([]);
+    expect(verdictOffences(read(join(SRC, "routes/cockpit.css")))).toEqual([]);
   });
 
   it("the red focus ring appears only on a focus selector", () => {
@@ -635,30 +793,20 @@ describe("no emoji in the cockpit's code, outside comments", () => {
   // A backstop for strings no fixture renders (review round 1: a warn-only
   // preflight chip). Comments may name the old glyphs; code may not.
   it("no glyph in any .ts or .svelte under cockpit/src, once comments are removed", () => {
-    // Cut each block comment out by its delimiters' offsets, keeping its newlines
-    // so line numbers hold (CodeQL reads a regex over "<!--" as a sanitiser).
-    const cut = (src: string, open: string, close: string): string => {
-      let out = "";
-      let at = 0;
-      for (;;) {
-        const start = src.indexOf(open, at);
-        if (start < 0) return out + src.slice(at);
-        const end = src.indexOf(close, start + open.length);
-        const stop = end < 0 ? src.length : end + close.length;
-        out += src.slice(at, start) + src.slice(start, stop).replace(/[^\n]/g, "");
-        at = stop;
-      }
-    };
-    const code = (src: string) =>
-      // A line comment starts a line or follows code's punctuation; "//" inside a
-      // string (round 2: `preflight // ⚠`) is left for the scan.
-      cut(cut(src, "<!--", "-->"), "/*", "*/").replace(/(^\s*|[;{}),]\s+)\/\/.*$/gm, "$1");
-    const hits = [...filesUnder(SRC, ".ts"), ...filesUnder(SRC, ".svelte")].flatMap((p) =>
-      code(read(p))
-        .split("\n")
-        .flatMap((line, i) => (GLYPH.test(line) ? [`${rel(p)}:${i + 1}: ${line.trim()}`] : [])),
-    );
-    expect(hits).toEqual([]);
+    expect(glyphHits(GLYPH_SCAN.map((p) => [shown(p), read(p)]))).toEqual([]);
+  });
+
+  // #1835: a collector's title is the Attention chip's text, and the dashboard modules
+  // render on the cockpit too, so the scan reaches them.
+  it("the glyph scan reaches the alerts and dashboard modules the cockpit renders", () => {
+    const files = GLYPH_SCAN.map(shown);
+    expect(files).toContain("src/alerts/digest-collectors.ts");
+    expect(files.some((f) => f.startsWith("src/dashboard/"))).toBe(true);
+  });
+
+  it("finds a glyph in code and not in a comment (the scan's positive control)", () => {
+    expect(glyphHits([["x.ts", "const title = '\u26A0 Stuck';"]])).toHaveLength(1);
+    expect(glyphHits([["x.ts", "// \u26A0 once named here"]])).toEqual([]);
   });
 });
 
@@ -1057,5 +1205,85 @@ describe("a chip is red by its ladder level, never its severity", () => {
     );
     // A hand-built item with no level set takes the ladder's: deploy is Broken.
     expect(chipClass(item({ kind: "deploy", severity: "warning" }))).toBe("chip broken");
+  });
+});
+
+// #1829: the sign-in page is rendered outside the app's shell, so the gate reads its
+// markup too: the same tokens, the stored theme, the same fonts as app.html.
+describe("the sign-in page follows the tokens and the stored theme (#1829)", () => {
+  const TOKENS_CSS = read(TOKENS);
+  const APP_HTML = read(join(SRC, "app.html"));
+  const squash = (x: string) => x.replace(/\s+/g, " ");
+  const page = (tokensCss: string) =>
+    renderLoginPageHtml({
+      tokensCss,
+      returnTo: "/",
+      basicFallbackAvailable: true,
+      denied: true,
+    });
+  /** The page's own rules, with the token sheet left out. */
+  const pageRules = () =>
+    [...page("").matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]!).join("\n");
+  const COLOUR_DECL =
+    /(^|-)(color|background|border(?!-(radius|collapse|spacing|width|style)))(-|$)/;
+  const TOKEN_OR_KEYWORD =
+    /^(var\(--[\w-]+\)|transparent|currentcolor|inherit|initial|unset|none|0|solid|auto|[\d.]+(px|rem|em|%)?|400|300|700|600|normal|bold|underline|pointer)$/i;
+
+  it("its own rules carry no raw colour", () => {
+    const hits = stripComments(pageRules())
+      .split("\n")
+      .filter((line) => RAW_COLOUR.test(line));
+    expect(hits).toEqual([]);
+  });
+
+  it("every colour its rules declare is a token", () => {
+    const hits = [...stripComments(pageRules()).matchAll(/([a-z-]+)\s*:\s*([^;{}]+);/g)]
+      .filter((m) => COLOUR_DECL.test(m[1]!))
+      .filter((m) =>
+        m[2]!
+          .split(/\s+/)
+          .filter(Boolean)
+          .some((w) => !TOKEN_OR_KEYWORD.test(w.replace(/[,/]$/, ""))),
+      )
+      .map((m) => `${m[1]}: ${m[2]!.trim()}`);
+    expect(hits).toEqual([]);
+  });
+
+  it("has no prefers-color-scheme block of its own, which a stored 'light' could not override", () => {
+    expect(pageRules()).not.toMatch(/prefers-color-scheme/);
+  });
+
+  it("inlines the token sheet ahead of its own rules, so every token is defined when they apply", () => {
+    const html = page(TOKENS_CSS);
+    expect(html).toContain(TOKENS_CSS);
+    expect(html.indexOf(TOKENS_CSS)).toBeLessThan(html.indexOf("body {"));
+  });
+
+  it("runs the stored theme script before any stylesheet, the one app.html runs", () => {
+    const html = squash(page(TOKENS_CSS));
+    const first =
+      'try { var t = localStorage.getItem("cockpit-theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}';
+    expect(html).toContain(first);
+    expect(squash(APP_HTML)).toContain(first);
+    expect(html.indexOf("<script>")).toBeLessThan(html.indexOf("<style>"));
+  });
+
+  it("loads the same two font families as app.html", () => {
+    const html = page(TOKENS_CSS);
+    for (const href of [
+      "https://use.typekit.net/noj4tji.css",
+      "https://fonts.googleapis.com/css2?family=Besley:wght@400&display=swap",
+    ]) {
+      expect(html).toContain(href);
+      expect(APP_HTML).toContain(href);
+    }
+  });
+
+  it("sets its text in the tokens' sans and serif, on the paper ground and in ink", () => {
+    const rules = pageRules();
+    expect(rules).toContain("var(--font-sans)");
+    expect(rules).toContain("var(--font-serif)");
+    expect(rules).toContain("background: var(--ground)");
+    expect(rules).toContain("color: var(--ink)");
   });
 });

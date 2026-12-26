@@ -1,0 +1,80 @@
+[
+  {
+    "id": "1-no-theme-script",
+    "why": "The sign-in page drops the stored-theme script",
+    "edits": [
+      {
+        "file": "src/dashboard/auth/render.ts",
+        "find": "<script>${THEME_SCRIPT}</script>",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-no-token-sheet",
+    "why": "The sign-in page does not inline the token sheet",
+    "edits": [
+      {
+        "file": "src/dashboard/auth/render.ts",
+        "find": "<style>${input.tokensCss}${STYLES}</style>",
+        "replace": "<style>${STYLES}</style>"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-no-font-links",
+    "why": "The sign-in page loads neither font family",
+    "edits": [
+      {
+        "file": "src/dashboard/auth/render.ts",
+        "find": "${FONT_LINKS}",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4-raw-colour-in-page-rule",
+    "why": "A page rule names a raw hex instead of a token",
+    "edits": [
+      {
+        "file": "src/dashboard/auth/render.ts",
+        "find": "color: var(--ink-muted); text-align: center;",
+        "replace": "color: #6e6f72; text-align: center;"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-page-media-block",
+    "why": "The page adds its own prefers-color-scheme block",
+    "edits": [
+      {
+        "file": "src/dashboard/auth/render.ts",
+        "find": ".notice-denied { font-weight: var(--weight-bold); }",
+        "replace": ".notice-denied { font-weight: var(--weight-bold); } @media (prefers-color-scheme: dark) { body { color: #e8e8e8; } }"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-theme-script-drifts",
+    "why": "The page's theme script ignores a stored dark choice, unlike app.html",
+    "edits": [
+      {
+        "file": "src/dashboard/auth/render.ts",
+        "find": "if (t === \"light\" || t === \"dark\") document.documentElement.setAttribute(\"data-theme\", t);",
+        "replace": "if (t === \"light\") document.documentElement.setAttribute(\"data-theme\", t);"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  }
+]

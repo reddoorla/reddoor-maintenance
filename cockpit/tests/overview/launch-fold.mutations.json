@@ -1,0 +1,80 @@
+[
+  {
+    "id": "1-fold-by-utc-day",
+    "why": "A launch and a report on one UTC day but two Pacific days fold (#2071: the day is Pacific)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "pacificYmd(new Date(r.sentAt!)) === pacificYmd(new Date(e.ts))",
+        "replace": "r.sentAt!.slice(0, 10) === e.ts.slice(0, 10)"
+      }
+    ],
+    "test": "cockpit/tests/overview/launch-fold.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-fold-ignores-site",
+    "why": "A launch folds with a Launch report for another site",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "r.siteId === e.siteId &&",
+        "replace": "true &&"
+      }
+    ],
+    "test": "cockpit/tests/overview/launch-fold.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-fold-earlier-time",
+    "why": "The folded line carries the event's time even when the report is later",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "Date.parse(launch.sentAt!) > Date.parse(e.ts) ? launch.sentAt! : e.ts",
+        "replace": "e.ts"
+      }
+    ],
+    "test": "cockpit/tests/overview/launch-fold.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4-fold-any-report-type",
+    "why": "A Maintenance report folds into a launch",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "r.reportType === \"Launch\" &&",
+        "replace": "true &&"
+      }
+    ],
+    "test": "cockpit/tests/overview/launch-fold.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-fold-drops-override-words",
+    "why": "A launch report sent with an override folds without saying so",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const how = r.sendOverride ? \"sent with an override\" : \"sent\";",
+        "replace": "const how = \"sent\";"
+      }
+    ],
+    "test": "cockpit/tests/overview/launch-fold.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-fold-withdrawn-report",
+    "why": "A withdrawn Launch report still folds",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "r.withdrawnAt === null &&",
+        "replace": "true &&"
+      }
+    ],
+    "test": "cockpit/tests/overview/launch-fold.ssr.test.ts",
+    "expect": "red"
+  }
+]

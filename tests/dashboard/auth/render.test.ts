@@ -24,7 +24,7 @@ describe("loginErrorMessage", () => {
 });
 
 describe("renderLoginPageHtml", () => {
-  const base = { returnTo: "/audits", basicFallbackAvailable: false };
+  const base = { tokensCss: "", returnTo: "/audits", basicFallbackAvailable: false };
 
   it("offers Google sign-in and carries the returnTo through", () => {
     const html = renderLoginPageHtml(base);
