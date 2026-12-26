@@ -223,7 +223,7 @@
                 <!-- The card's own markup for what the table's columns do not
                      already show (#672 step 3). -->
                 <span class="setup" title={c.setupTitle}>
-                  Setup: <strong>{c.setupScore}</strong>
+                  Onboarding: <strong>{c.setupScore}</strong>
                 </span>
                 <span class="cluster health">
                   <span class="metric-label">a11y</span> <span class="metric a11y">{c.a11y}</span>

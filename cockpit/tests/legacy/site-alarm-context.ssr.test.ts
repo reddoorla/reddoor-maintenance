@@ -148,8 +148,8 @@ describe("renderSiteDashboardHtml — alarm strip", () => {
     expect(html).toContain('class="section alarm"');
     expect(html).toContain("Needs attention");
     // P1-78e: red comes from the ladder level, not the severity; a critical
-    // vulnerability is Attention, so its chip is a plain chip (was "chip critical").
-    expect(html).toMatch(/<span class="chip">(?:\s|<!--[^>]*-->)*\d+ critical\/high/);
+    // vulnerability is Attention, so its chip is the attention chip (was "chip critical").
+    expect(html).toMatch(/<span class="chip attention">(?:\s|<!--[^>]*-->)*\d+ critical\/high/);
     expect(html).not.toContain("chip broken");
   });
 

@@ -166,7 +166,7 @@ describe("the onboarding score never says complete beside an open gap", () => {
       data: { view: buildSiteView(GIT_ONLY, [], [], null, NOW, alarm) },
     });
     expect(html).toMatch(
-      /Setup 6\/6 — (<!--[^>]*-->)*<span class="setup-missing">1 roster gap open, below<\/span>/,
+      /Onboarding 6\/6 — (<!--[^>]*-->)*<span class="setup-missing">1 roster gap open, below<\/span>/,
     );
     expect(html).not.toContain('class="setup-ok"');
   });
@@ -181,7 +181,7 @@ describe("the onboarding score never says complete beside an open gap", () => {
 
   it("on a Sites row, the setup tooltip names the open gap rather than complete", () => {
     expect(sitesPage([GIT_ONLY])).toContain('title="1 roster gap open"');
-    expect(sitesPage([CLEAN])).toContain('title="Setup complete"');
+    expect(sitesPage([CLEAN])).toContain('title="Onboarding complete"');
   });
 
   it("on /s/:slug, the gaps still show when the site's alarm data failed to load", () => {

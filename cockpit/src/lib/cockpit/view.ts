@@ -24,6 +24,7 @@ import {
 import type { WebsiteRow } from "../../../../src/fleet/site-row.js";
 import { siteSlug } from "../../../../src/fleet/site-row.js";
 import { safeUrl } from "../../../../src/util/html.js";
+import { freshWithin, PRODUCTION_STALE_DAYS } from "../../../../src/alerts/production-signals.js";
 
 /**
  * The cockpit page (`/`) as render-ready data. Every string the page shows is
@@ -262,6 +263,13 @@ function securityDisplay(
 function deployView(site: WebsiteRow, now: Date): DeployView {
   const state = site.deployStatus;
   if (state === null) return { kind: "unknown" };
+  const url = site.deployLogUrl ? safeUrl(site.deployLogUrl) : "#";
+  const shown = (cls: string, label: string): DeployView =>
+    url !== "#" ? { kind: "link", cls, label, href: url } : { kind: "text", cls, label };
+  // The same freshness rule as the overview's Deploy cell: an old reading is not a verdict.
+  // It keeps its link, the one way from here to the deploy its alarm is about.
+  if (!freshWithin(site.deployCheckedAt, PRODUCTION_STALE_DAYS, now))
+    return shown("deploy unknown", "Not checked lately");
   const cls = isReadyDeployStatus(state)
     ? "deploy ready"
     : isFailedDeployStatus(state)
@@ -269,8 +277,7 @@ function deployView(site: WebsiteRow, now: Date): DeployView {
       : "deploy building";
   const when = relativeTimeFromNow(site.lastDeployAt, now);
   const label = `${state}${when !== DASH ? ` · ${when}` : ""}`;
-  const url = site.deployLogUrl ? safeUrl(site.deployLogUrl) : "#";
-  return url !== "#" ? { kind: "link", cls, label, href: url } : { kind: "text", cls, label };
+  return shown(cls, label);
 }
 
 const PILL_LABEL: Record<Tier, string> = {
@@ -288,9 +295,12 @@ const WATCH_CHIP_TITLE =
  *  ladder level, never its severity: a stuck vulnerability or an approved report's
  *  preflight is critical but Attention, and a failed deploy is Broken at warning. */
 export function chipClass(it: AttentionItem): string {
+  const level = itemLevel(it);
   return [
     "chip",
-    itemLevel(it) === "broken" ? "broken" : null,
+    level === "broken" ? "broken" : null,
+    level === "attention" ? "attention" : null,
+    level === "watch" ? "watch" : null,
     it.autoFixExhausted ? "stuck" : null,
   ]
     .filter(Boolean)
@@ -395,7 +405,7 @@ function setupTitle(missing: string[], gaps: number): string {
   const parts: string[] = [];
   if (missing.length > 0) parts.push(`Missing: ${missing.join(", ")}`);
   if (gaps > 0) parts.push(`${gaps} roster gap${gaps === 1 ? "" : "s"} open`);
-  return parts.length === 0 ? "Setup complete" : parts.join("; ");
+  return parts.length === 0 ? "Onboarding complete" : parts.join("; ");
 }
 
 function setupGaps(c: SiteCard): SetupGapView[] {

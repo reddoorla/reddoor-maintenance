@@ -48,7 +48,7 @@
     Lighthouse failing audits: <code>{v.failingAudits}</code>
   </div>{/if}
 <div class="setup-line">
-  Setup {v.setup.score}/{v.setup.total} — {#if v.setup.missing.length === 0 && v.setupGaps.length === 0}<span
+  Onboarding {v.setup.score}/{v.setup.total} — {#if v.setup.missing.length === 0 && v.setupGaps.length === 0}<span
       class="setup-ok"
     >
       complete
@@ -166,68 +166,71 @@
   {#if v.history.length === 0}
     <div class="empty">No reports yet.</div>
   {:else}
-    <table>
-      <thead>
-        <tr>
-          <th>Completed</th><th>Type</th><th>ID</th><th
-            title="Engaged visits once drafted or refreshed after P1-73, over the 30 days to two days before that (one day before, until Dec 26, 2026); users over the report period before P1-73. Reports drafted before the filter include our nightly's visits, and later ones do not."
-          >
-            GA visits
-          </th><th>Search</th><th>Report</th><th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each v.history as r (r.id)}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="reports-table-wrap" role="region" tabindex="0" aria-label="Reports">
+      <table>
+        <thead>
           <tr>
-            <td>{r.date}</td>
-            <td>{r.type}</td>
-            <td><code>{r.reportId}</code></td>
-            <td>
-              {#if r.ga === null}—{:else}{r.ga.current}{#if r.ga.delta !== null}{" "}<span
+            <th>Completed</th><th>Type</th><th>ID</th><th
+              title="Engaged visits once drafted or refreshed after P1-73, over the 30 days to two days before that (one day before, until Dec 26, 2026); users over the report period before P1-73. Reports drafted before the filter include our nightly's visits, and later ones do not."
+            >
+              GA visits
+            </th><th>Search</th><th>Report</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each v.history as r (r.id)}
+            <tr>
+              <td>{r.date}</td>
+              <td>{r.type}</td>
+              <td><code>{r.reportId}</code></td>
+              <td>
+                {#if r.ga === null}—{:else}{r.ga.current}{#if r.ga.delta !== null}{" "}<span
+                      class="muted"
+                    >
+                      ({r.ga.delta})
+                    </span>{/if}{/if}
+              </td>
+              <td>{r.search}</td>
+              <td>
+                {#if r.previewHref !== null}<a href={r.previewHref}>view</a>{:else}<span
                     class="muted"
                   >
-                    ({r.ga.delta})
-                  </span>{/if}{/if}
-            </td>
-            <td>{r.search}</td>
-            <td>
-              {#if r.previewHref !== null}<a href={r.previewHref}>view</a>{:else}<span
-                  class="muted"
-                >
-                  no attachment
-                </span>{/if}
-            </td>
-            <td>
-              {#if r.action.kind === "withdrawn"}<span class="muted withdrawn">
-                  Withdrawn {r.action.date}
-                </span>{:else if r.action.kind === "approve"}<ApproveButton
-                  approve={r.action.approve}
-                />{:else if r.action.kind === "approved"}{#if r.action.rerenderUrl !== null}<RerenderButton
-                    url={r.action.rerenderUrl}
-                  />{/if}
-                <UnapproveButton
-                  reportId={r.id}
-                  url={r.action.unapprove.url}
-                  confirmText={r.action.unapprove.confirm}
-                />{#if r.action.sendsOn !== null}<span class="muted sends-on">
-                    approved, sends {r.action.sendsOn}
-                  </span>{/if}{:else if r.action.kind === "sending"}<span class="muted sending">
-                  Send started {r.action.at}Z
-                </span>{/if}{#if r.approvedBy !== null}<span class="muted approved-by">
-                  approved by {r.approvedBy}
-                </span>{/if}
-            </td>
-          </tr>
-          {#if r.commentaryRow}
-            <tr class="commentary-row">
-              <td colspan="7">
-                {#if r.commentaryRow.editor}<CommentaryEditor c={r.commentaryRow.editor} />{/if}
+                    no attachment
+                  </span>{/if}
+              </td>
+              <td>
+                {#if r.action.kind === "withdrawn"}<span class="muted withdrawn">
+                    Withdrawn {r.action.date}
+                  </span>{:else if r.action.kind === "approve"}<ApproveButton
+                    approve={r.action.approve}
+                  />{:else if r.action.kind === "approved"}{#if r.action.rerenderUrl !== null}<RerenderButton
+                      url={r.action.rerenderUrl}
+                    />{/if}
+                  <UnapproveButton
+                    reportId={r.id}
+                    url={r.action.unapprove.url}
+                    confirmText={r.action.unapprove.confirm}
+                  />{#if r.action.sendsOn !== null}<span class="muted sends-on">
+                      approved, sends {r.action.sendsOn}
+                    </span>{/if}{:else if r.action.kind === "sending"}<span class="muted sending">
+                    Send started {r.action.at}Z
+                  </span>{/if}{#if r.approvedBy !== null}<span class="muted approved-by">
+                    approved by {r.approvedBy}
+                  </span>{/if}
               </td>
             </tr>
-          {/if}
-        {/each}
-      </tbody>
-    </table>
+            {#if r.commentaryRow}
+              <tr class="commentary-row">
+                <td colspan="7">
+                  {#if r.commentaryRow.editor}<CommentaryEditor c={r.commentaryRow.editor} />{/if}
+                </td>
+              </tr>
+            {/if}
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {/if}
 </div>
 
@@ -260,18 +263,21 @@
           · {l.change}{/if}
       </span>
     </div>
-    <table class="leads-months">
-      <thead>
-        <tr>
-          {#each l.months as m (m.label)}<th>{m.label}</th>{/each}
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          {#each l.months as m (m.label)}<td>{m.count}</td>{/each}
-        </tr>
-      </tbody>
-    </table>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="reports-table-wrap" role="region" tabindex="0" aria-label="Leads by month">
+      <table class="leads-months">
+        <thead>
+          <tr>
+            {#each l.months as m (m.label)}<th>{m.label}</th>{/each}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            {#each l.months as m (m.label)}<td>{m.count}</td>{/each}
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <div class="leads-kv"><span class="k">All time</span> <strong>{l.allTime}</strong></div>
   </div>
 {/if}{#if v.submissions}

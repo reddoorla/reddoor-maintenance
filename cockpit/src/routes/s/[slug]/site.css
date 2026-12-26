@@ -57,6 +57,17 @@ td {
   padding: 0.5rem;
   border-bottom: 1px solid var(--rule);
 }
+/* A wide table scrolls inside its own box, so the page does not overflow on a phone.
+   The box is a focusable region, and its scrollbar is styled rather than the browser's. */
+.reports-table-wrap {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-border) transparent;
+}
+.reports-table-wrap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
 .muted {
   color: var(--ink-muted);
 }
@@ -249,12 +260,14 @@ button.unapprove:disabled {
 }
 .pill.attention {
   background: transparent;
+  border: 1px solid transparent;
   color: inherit;
   box-shadow: inset 0 0 0 1.5px currentColor;
 }
 .pill.broken {
   background: var(--broken-fill);
   color: var(--on-broken);
+  border: 1px solid transparent;
 }
 .pill.blocks {
   background: transparent;
@@ -481,11 +494,27 @@ button.site-retest:disabled {
   padding: 0.1rem 0.5rem;
   background: var(--band);
 }
+/* Attention: a dark outline and a bold label, never a colour (the state is not colour alone).
+   It sits before .chip.stuck, so a stuck Attention chip keeps the stuck mark's border. */
+.chip.attention {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ink);
+  font-weight: var(--weight-bold);
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
 /* Red and bold: a Broken chip is never told from its neighbours by colour alone. */
 .chip.broken {
   background: var(--broken-fill);
   color: var(--on-broken);
   font-weight: var(--weight-bold);
+  border: 1px solid transparent;
+}
+/* Forced colours drop the fills, so Broken keeps a heavier box than Attention. */
+@media (forced-colors: active) {
+  .chip.broken {
+    border-width: 2px;
+  }
 }
 .chip.stuck {
   border: 1px solid var(--rule);

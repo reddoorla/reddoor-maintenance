@@ -7,6 +7,8 @@ import HomePage from "../../src/routes/triage/+page.svelte";
 import FleetPage from "../../src/routes/fleet/+page.svelte";
 import SitePage from "../../src/routes/s/[slug]/+page.svelte";
 import SubmissionsPage from "../../src/routes/submissions/+page.svelte";
+import HowPage from "../../src/routes/how/+page.svelte";
+import { howFromSnapshot } from "../../src/lib/how/view.js";
 import AuditsPage from "../../src/routes/audits/+page.svelte";
 import { buildCockpitView, buildSitesView, chipClass } from "../../src/lib/cockpit/view.js";
 import type { AttentionItem } from "../../../src/alerts/attention.js";
@@ -18,6 +20,7 @@ import { cases, NOW } from "../home/fixtures.js";
 import { CASES as SITE_CASES } from "../site/fixtures.js";
 import { model as submissionsModel } from "../submissions/fixtures.js";
 import { AUDITS, NOW as AUDITS_NOW } from "../audits/fixtures.js";
+import { healthy, snapshot, NOW as HOW_NOW } from "../overview/fixtures.js";
 
 /**
  * P1-78e: the Reddoor style guide across the cockpit (workspace
@@ -717,6 +720,11 @@ describe("no emoji in any rendered page", () => {
     }
   });
 
+  it("/how", () => {
+    const view = howFromSnapshot(snapshot({ sites: [healthy()] }), HOW_NOW);
+    expect(glyphs(canonical(renderPage(HowPage, { data: { view } })))).toEqual([]);
+  });
+
   it("/submissions and /audits", () => {
     expect(
       glyphs(
@@ -951,7 +959,21 @@ describe("a Broken item renders a red chip on the pages", () => {
     const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
     const html = renderPage(SitePage, { data: { view } });
     expect(html).toMatch(/<span class="chip broken">(?:\s|<!--[^>]*-->)*Site down/);
-    expect(html).toMatch(/<span class="chip">(?:\s|<!--[^>]*-->)*Critical vuln/);
+    expect(html).toMatch(/<span class="chip attention">(?:\s|<!--[^>]*-->)*Critical vuln/);
+  });
+
+  it("/s/:slug: an Attention chip is the attention class, a Watch item and a Watch reason stay plain", () => {
+    const [, i] = SITE_CASES.find(([n]) => n.startsWith("alarm: attention items"))!;
+    const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+    const html = renderPage(SitePage, { data: { view } });
+    expect(html).toMatch(/<span class="chip attention">(?:\s|<!--[^>]*-->)*Critical vuln/);
+    expect(html).toMatch(/<span class="chip watch stuck">(?:\s|<!--[^>]*-->)*Stuck PR/);
+    expect(html).toMatch(
+      /<span class="chip" title="[^"]*">(?:\s|<!--[^>]*-->)*on \*\.netlify\.app/,
+    );
+    expect(html).toMatch(
+      /<span class="chip waiting" title="[^"]*">(?:\s|<!--[^>]*-->)*waiting: Being fixed/,
+    );
   });
 
   it("/fleet: the Broken card's uptime item is a red chip", () => {
@@ -1004,8 +1026,29 @@ describe("a chip is red by its ladder level, never its severity", () => {
   });
 
   it("a critical Attention item, stuck or not, is not red", () => {
-    expect(chipClass(item({ level: "attention" }))).toBe("chip");
-    expect(chipClass(item({ level: "attention", autoFixExhausted: true }))).toBe("chip stuck");
+    expect(chipClass(item({ level: "attention" }))).toBe("chip attention");
+    expect(chipClass(item({ level: "attention", autoFixExhausted: true }))).toBe(
+      "chip attention stuck",
+    );
+  });
+
+  it("an Attention and a Watch item get different chip classes", () => {
+    expect(chipClass(item({ level: "watch" }))).toBe("chip watch");
+    expect(chipClass(item({ level: "attention" }))).not.toBe(chipClass(item({ level: "watch" })));
+  });
+
+  it("the sheets make an Attention chip bold and outlined, and a Watch chip neither", () => {
+    for (const path of [
+      join(SRC, "lib/cockpit/health.css"),
+      join(SRC, "routes/s/[slug]/site.css"),
+    ]) {
+      const rule = rules(read(path)).find(([sel]) => /(^|[\s,])\.chip\.attention\b/.test(sel));
+      expect(rule, `${rel(path)} has .chip.attention`).toBeDefined();
+      expect(rule![1]).toMatch(/font-weight\s*:\s*var\(--weight-bold\)/);
+      expect(rule![1]).toMatch(/box-shadow\s*:\s*inset\s+0\s+0\s+0\s+1\.5px\s+currentColor/);
+      const watch = rules(read(path)).filter(([sel]) => /\.chip\.watch\b/.test(sel));
+      expect(watch.some(([, b]) => /font-weight|box-shadow/.test(b))).toBe(false);
+    }
   });
 
   it("a Broken item is red whatever its severity", () => {

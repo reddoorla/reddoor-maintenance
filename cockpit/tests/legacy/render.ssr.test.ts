@@ -546,7 +546,7 @@ describe("renderSiteDashboardHtml — setup status", () => {
       }),
       [],
     );
-    expect(html).toMatch(/Setup 4\/6/);
+    expect(html).toMatch(/Onboarding 4\/6/);
     expect(html).toContain("First audit");
     expect(html).toContain("Report recipients");
     // The satisfied checks are not listed as missing.
@@ -563,7 +563,7 @@ describe("renderSiteDashboardHtml — setup status", () => {
       }),
       [],
     );
-    expect(html).toMatch(/Setup 6\/6/);
+    expect(html).toMatch(/Onboarding 6\/6/);
     expect(html).toMatch(/complete/i);
   });
 
@@ -575,10 +575,10 @@ describe("renderSiteDashboardHtml — setup status", () => {
       searchConsoleCheckedAt: "2026-09-20T09:00:00.000Z",
     });
     expect(renderSiteDashboardHtml(site, [], [], null, new Date("2026-09-29T12:00:00Z"))).toMatch(
-      /Setup 6\/6/,
+      /Onboarding 6\/6/,
     );
     const later = renderSiteDashboardHtml(site, [], [], null, new Date("2026-12-01T12:00:00Z"));
-    expect(later).toMatch(/Setup 5\/6/);
+    expect(later).toMatch(/Onboarding 5\/6/);
     expect(later).toContain("Search Console: last resolved lookup 2026-09-20, older than 45 days");
   });
 });

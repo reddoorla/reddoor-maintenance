@@ -30,6 +30,8 @@ export function siteRow(over: Partial<WebsiteRow> = {}): WebsiteRow {
     searchConsoleOutcome: "resolved",
     searchConsoleResolved: "sc-domain:acme.example.com",
     searchConsoleCheckedAt: NOW.toISOString(),
+    // A deploy reading is only a verdict beside a fresh check stamp (#2055).
+    deployCheckedAt: NOW.toISOString(),
     gitRepo: "reddoorla/acme",
     netlifyId: "11111111-2222-3333-4444-555555555555",
     headerImage: { url: "https://x/h.png", filename: "h.png", type: "image/png" },

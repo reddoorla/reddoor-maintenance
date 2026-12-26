@@ -1,0 +1,28 @@
+[
+  {
+    "id": "1-sites-score-back-to-setup",
+    "why": "The Sites row's score reads Setup again, the name the checklist keeps",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/fleet/+page.svelte",
+        "find": "Onboarding: <strong>{c.setupScore}</strong>",
+        "replace": "Setup: <strong>{c.setupScore}</strong>"
+      }
+    ],
+    "test": "cockpit/tests/home/onboarding-label.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-site-score-back-to-setup",
+    "why": "The site page's score reads Setup again, the name the checklist keeps",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/s/[slug]/+page.svelte",
+        "find": "Onboarding {v.setup.score}/{v.setup.total}",
+        "replace": "Setup {v.setup.score}/{v.setup.total}"
+      }
+    ],
+    "test": "cockpit/tests/home/onboarding-label.ssr.test.ts",
+    "expect": "red"
+  }
+]
