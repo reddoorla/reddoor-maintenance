@@ -102,9 +102,9 @@ describe("summarizeBrowser", () => {
     expect(s.brokenLinks).toBe(2);
   });
 
-  it("fail-safe: empty observations are NOT ok (prove, don't assume); links are not measured (P1-78c)", () => {
+  it("no route sampled is not measured: null everywhere, and never a pass (P1-78c, #1815)", () => {
     const s = summarizeBrowser([], [], {});
-    expect(s).toMatchObject({ desktopOk: false, mobileOk: false, linksOk: null });
+    expect(s).toMatchObject({ desktopOk: null, mobileOk: null, linksOk: null });
   });
 
   it("linksOk is null, not measured, when zero links were actually checked: never a pass, never a fail (P1-78c)", () => {
@@ -1935,7 +1935,12 @@ describe("probeDesktop — one retry for a navigation that threw (P1-107)", () =
     served["/nomain-once"] = 0;
     const w = watched();
     const r = await probeDesktop(w.spy, `${base}/nomain-once`, "firefox");
-    expect(r).toEqual({ ok: false, status: 200, threw: false });
+    expect(r).toEqual({
+      ok: false,
+      status: 200,
+      threw: false,
+      reason: "no visible <main>",
+    });
     expect(served["/nomain-once"]).toBe(1);
     expect(w.contexts).toHaveLength(1);
   }, 60_000);
