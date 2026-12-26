@@ -89,5 +89,31 @@
     ],
     "test": "tests/reports/report-data.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "headline-stamp-skipped",
+    "why": "the header is sent without its report-type headline; every type's header looks alike",
+    "edits": [
+      {
+        "file": "src/reports/send/render-from-row.ts",
+        "find": "  const withHeadline = await applyReportTypeHeadline(headerPlateBytes, reportType);",
+        "replace": "  const withHeadline = headerPlateBytes;"
+      }
+    ],
+    "test": "tests/reports/send/email-images.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "check-attachment-dropped",
+    "why": "a report whose email shows the check sends it without its inline image",
+    "edits": [
+      {
+        "file": "src/reports/send/render-email.ts",
+        "find": "    if (referencesCid(html, img.cid)) {",
+        "replace": "    if (img.cid === \"never\") {"
+      }
+    ],
+    "test": "tests/reports/send/email-images.test.ts",
+    "expect": "red"
   }
 ]
