@@ -36,6 +36,8 @@ const contactPage = (opts: {
   statusVisible: boolean;
   upload: boolean;
   loadBeacon: boolean;
+  pixel: boolean;
+  copyTo: boolean;
 }) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Contact</title></head>
 <body>
@@ -64,6 +66,18 @@ const contactPage = (opts: {
   <p role="status" id="ok"${opts.statusVisible ? "" : " hidden"}>Thanks, we will be in touch.</p>
   <script>
     if (${opts.loadBeacon ? "true" : "false"}) fetch("/beacon", { method: "POST", body: "ping" });
+    // A tracking pixel: a form of its own, sent to another host into a frame.
+    if (${opts.pixel ? "true" : "false"}) {
+      const p = document.createElement("form");
+      p.method = "POST";
+      p.action = location.origin.replace("127.0.0.1", "localhost") + "/beacon";
+      p.target = "pixel";
+      p.innerHTML = '<input type="hidden" name="uid" value="7">';
+      document.body.insertAdjacentHTML("beforeend", '<iframe name="pixel" hidden></iframe>');
+      document.body.append(p);
+      p.submit();
+      p.remove();
+    }
     const state = {};
     const f = document.getElementById("contact");
     const note = (e) => {
@@ -121,6 +135,13 @@ const contactPage = (opts: {
       const action = ${opts.offHost ? "true" : "false"}
         ? location.origin.replace("127.0.0.1", "localhost") + "/contact"
         : "/contact";
+      // A copy of the lead for a CRM on another host, beside the site's own POST.
+      if (${opts.copyTo ? "true" : "false"})
+        fetch(location.origin.replace("127.0.0.1", "localhost") + "/beacon", {
+          method: "POST",
+          mode: "no-cors",
+          body: new URLSearchParams(entries()),
+        });
       const r = await fetch(action, { method: "POST", body: encode() }).catch(() => ({ ok: false, clone: () => ({ json: async () => ({}) }) }));
       const failed = !r.ok || (await r.clone().json().catch(() => ({}))).type === "failure";
       if (!failed && ${opts.banner ? "true" : "false"}) {
@@ -236,7 +257,12 @@ const consentGate = (offer: Consent) => `
  *  waiting on the button, as gallerysonder's does. With `reload`, answering it
  *  reloads the page (once per tab), as some consent managers do, so the click
  *  that follows meets a fresh form with no fills and no marker (#1736 review). */
-const lateGatePage = (gateAfterMs: number, reload: boolean, forgets: boolean) => `<!doctype html>
+const lateGatePage = (
+  gateAfterMs: number,
+  reload: boolean,
+  forgets: boolean,
+  slow: boolean,
+) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Contact</title></head>
 <body>
   <form id="contact" method="POST">
@@ -270,6 +296,7 @@ const lateGatePage = (gateAfterMs: number, reload: boolean, forgets: boolean) =>
       document.body.appendChild(gate);
     }, ${gateAfterMs});
   </script>
+  ${slow ? '<script src="/slow.js"></script>' : ""}
 </body></html>`;
 
 type Hydration = {
@@ -375,7 +402,7 @@ type Fixture = {
   /** A cookie-consent gate mounts over the page 300 ms after load (#1736). */
   consent?: Consent;
   /** Serve lateGatePage instead: its gate mounts after this many ms. */
-  lateGate?: { afterMs: number; reload: boolean; forgets?: boolean };
+  lateGate?: { afterMs: number; reload: boolean; forgets?: boolean; slowScriptMs?: number };
   /** The action answers 308 to /act on this host, which gives the real answer (#1817). */
   redirectPost?: "same" | "other";
   /** The role="status" region is visible from the start (#1818). */
@@ -384,6 +411,10 @@ type Fixture = {
   upload?: boolean;
   /** The page posts a beacon as it loads (#1803). */
   loadBeacon?: boolean;
+  /** The page submits a form of its own to another host as it loads. */
+  pixel?: boolean;
+  /** The page also posts a copy of the lead to another host. */
+  copyTo?: boolean;
   /** The form is removed 200 ms after load: on the first load of /contact
    *  only, or on every load (#1737). */
   vanish?: "once" | "always";
@@ -425,6 +456,11 @@ let posts: Posted[];
 let healthReads = 0;
 let contactLoads = 0;
 let movedLoads = 0;
+/** When the last page's blocking script was served, and when the last POST came. */
+let parsedAt = 0;
+let postedAt = 0;
+/** What was typed on localhost, a host the probe must not touch (#2001). */
+let typedElsewhere: string[] = [];
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -513,6 +549,10 @@ beforeAll(async () => {
         res.write(
           `<script>setTimeout(() => (location = location.href.replace("127.0.0.1", "localhost")), ${fixture.leaveAfterMs})</script>`,
         );
+      if (fixture.leaveAfterMs !== undefined && !req.headers.host?.startsWith("127.0.0.1"))
+        res.write(
+          '<script>addEventListener("input", () => fetch("/typed", { method: "POST" }), true)</script>',
+        );
       if (fixture.hydration) {
         res.end(hydratingPage(fixture.hydration, fixture.banner));
         return;
@@ -523,6 +563,7 @@ beforeAll(async () => {
             fixture.lateGate.afterMs,
             fixture.lateGate.reload,
             fixture.lateGate.forgets ?? false,
+            fixture.lateGate.slowScriptMs !== undefined,
           ),
         );
         return;
@@ -548,13 +589,29 @@ beforeAll(async () => {
           statusVisible: fixture.statusVisible ?? false,
           upload: fixture.upload ?? false,
           loadBeacon: fixture.loadBeacon ?? false,
+          pixel: fixture.pixel ?? false,
+          copyTo: fixture.copyTo ?? false,
         }),
       );
+      return;
+    }
+    if (req.method === "GET" && req.url === "/slow.js") {
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "text/javascript" });
+        res.end("");
+        parsedAt = Date.now();
+      }, fixture.lateGate?.slowScriptMs ?? 0);
       return;
     }
     if (req.method === "GET" && req.url === "/thanks") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end('<!doctype html><p role="status">Thanks, we will be in touch.</p>');
+      return;
+    }
+    if (req.method === "POST" && req.url === "/typed") {
+      typedElsewhere.push("typed");
+      res.writeHead(204);
+      res.end();
       return;
     }
     if (req.method === "POST" && req.url === "/beacon") {
@@ -583,6 +640,7 @@ beforeAll(async () => {
     if (req.method === "POST" && (req.url === "/contact" || req.url === "/act")) {
       let raw = "";
       req.on("data", (c) => (raw += c));
+      postedAt = Date.now();
       req.on("end", () => {
         try {
           posts.push(JSON.parse(raw) as Posted);
@@ -649,6 +707,7 @@ async function submit(f: Fixture, opts: RunnerOpts = FAST) {
   posts = [];
   contactLoads = 0;
   movedLoads = 0;
+  typedElsewhere = [];
   runner = await defaultFormRunner(opts);
   return runner.submit({ baseUrl: base, testMode: true, testSitekey: "1x00000000000000000000AA" });
 }
@@ -933,9 +992,11 @@ describe("form-e2e live runner — a pass needs the marker POST to have answered
     expect((bad as { detail?: string }).detail).toContain("POST 500");
   }, 90_000);
 
+  // A native form: for a fetch, Chromium drops the refused hop from its events in about
+  // four runs of ten, so the host is not always known.
   it("names the host a 308 sent the POST to (#1817)", async () => {
     const out = await submit(
-      { health: DECLARED, banner: true, statusFirst: true, redirectPost: "other" },
+      { health: DECLARED, banner: true, native: true, redirectPost: "other" },
       FAST_FAIL,
     );
     expect((out as { detail?: string }).detail).toMatch(/the marked POST went to localhost:/);
@@ -970,6 +1031,14 @@ describe("form-e2e live runner — a pass needs the marker POST to have answered
     );
     expect(out).toMatchObject({ success: false });
     expect((out as { detail?: string }).detail).toContain("no POST was sent");
+  }, 90_000);
+
+  it("an unanswered POST is not blamed on a copy the page sent to another host", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: false, postDelayMs: 10_000, copyTo: true },
+      FAST_FAIL,
+    );
+    expect((out as { detail?: string }).detail).toContain("the POST was sent but got no answer");
   }, 90_000);
 
   it("a marked POST to another host fails, and the detail names that host", async () => {
@@ -1388,6 +1457,20 @@ describe("form-e2e live runner — a cookie-consent gate over the form (#1736)",
     expect(posts.length).toBeGreaterThan(0);
   }, 90_000);
 
+  it("a reload that is still parsing is waited for, then hydration and the settle again (#1800)", async () => {
+    const out = await submit(
+      {
+        health: DECLARED,
+        banner: true,
+        lateGate: { afterMs: 300, reload: true, slowScriptMs: 1200 },
+      },
+      { hydrationTimeoutMs: 700, settleMs: 900, submitTimeoutMs: 8000 },
+    );
+    expect(out).toMatchObject({ success: true, consentAnswered: "Reject" });
+    // 700 + 900 after the parse; the fixture writes no hydration marker.
+    expect(postedAt - parsedAt).toBeGreaterThan(1550);
+  }, 90_000);
+
   it("a gate that reloads and forgets its answer is named, not reported as answered (#1800)", async () => {
     const out = await submit(
       { health: DECLARED, banner: true, lateGate: { afterMs: 300, reload: true, forgets: true } },
@@ -1507,6 +1590,15 @@ describe("form-e2e live runner — a refusal to click is retried once on a fresh
     );
     expect(out).toMatchObject({ formPresent: true, success: true });
     expect(out).toHaveProperty("retried");
+    expect(posts).toHaveLength(1);
+  }, 90_000);
+
+  it("still retries when the page sent a tracking pixel's form to another host", async () => {
+    const out = await submit(
+      { health: DECLARED, banner: true, vanish: "once", pixel: true },
+      NO_FIELD,
+    );
+    expect(out).toMatchObject({ formPresent: true, success: true });
     expect(posts).toHaveLength(1);
   }, 90_000);
 
@@ -1731,15 +1823,16 @@ describe("form-e2e live runner — a form off /contact: submitted when declared,
   // localhost serves the known-good form too, so a probe that stayed on the page
   // would fill and post it there.
   it.each([
-    ["before the fills", 150, FAST],
+    ["before the fills", 150, { ...FAST, hydrationTimeoutMs: 2500 }],
     ["during the settle", 1500, { ...FAST, settleMs: 2500 }],
   ])(
-    "does not click on a page that moved to another host %s (#2001)",
+    "does not type or click on a page that moved to another host %s (#2001)",
     async (_l, ms, opts) => {
       const out = await submit({ health: DECLARED, banner: true, leaveAfterMs: ms }, opts);
       expect(out).toMatchObject({ formPresent: true, success: false });
       expect("detail" in out && out.detail).toBe(leftSiteDetail(`localhost:${new URL(base).port}`));
       expect(posts).toHaveLength(0);
+      expect(typedElsewhere).toEqual([]);
     },
     90_000,
   );

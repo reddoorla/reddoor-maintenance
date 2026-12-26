@@ -1162,6 +1162,8 @@ describe("audits/form-e2e — which requests sent the form (#1820, #1803, #1800)
     expect(may("POST", "https://acme.com/beacon")).toBe(false);
     expect(may("GET", "https://acme.com/contact")).toBe(false);
     expect(may("POST", "https://www.google-analytics.com/g/collect", "en=page_view")).toBe(false);
+    // A pixel's own form, which the guard marked.
+    expect(may("POST", "https://px.example.com/p", "uid=7&testMode=true")).toBe(false);
   });
 
   it("maySendForm: a self-submit has, by POST, by GET, or to another host", () => {
@@ -1176,7 +1178,11 @@ describe("audits/form-e2e — which requests sent the form (#1820, #1803, #1800)
       true,
     );
     expect(may("GET", "https://acme.com/thanks?name=x&testMode=true")).toBe(true);
-    expect(may("POST", "https://forms.example.com/x", MULTI)).toBe(true);
+    // A half-filled form saved as it is typed.
+    expect(may("POST", "https://acme.com/api/lead", '{"name":"Reddoor Monitor"}')).toBe(true);
+    expect(may("POST", "https://acme.com/api/lead", "phone=5555550123")).toBe(true);
+    expect(may("POST", "https://acme.com/api/lead", "message=Synthetic+end-to-end")).toBe(true);
+    expect(may("POST", "https://forms.example.com/x", `${MULTI} Reddoor Monitor`)).toBe(true);
   });
 
   it("lacksProbeEmail tells a consent form's body from the contact form's", () => {

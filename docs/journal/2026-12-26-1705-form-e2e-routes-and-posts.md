@@ -10,10 +10,16 @@ Landed in reddoorla/reddoor-maintenance (this PR), closing #1997, #1999, #2000, 
 
 **`form.submit()` fires no submit event**, so the marker guard never saw it. The guard now wraps the method as well.
 
-**The unreadable body.** Playwright cannot read a multipart body that holds a file, and any such POST used to count as the form's. It counts now only when the page's form has a file field. An upload beside a form that does have one is still taken for the action.
+**The unreadable body.** Playwright cannot read a multipart body that holds a file, and any such POST used to count as the form's. It counts now only when the page's form has a file field. An upload beside a form that does have one is still taken for the action. The null body could not be reached through the live runner, whose request interception makes multipart bodies readable, so only the unit test covers this.
 
 **Not fixed, on purpose**: the retry does not see a form the site sends to another host in an encoding that hides the field name. Only the site itself could send that twice.
 
 The live-runner test file grew from 84 cases to 108 and takes about four minutes, most of it in cases that must wait out a timeout.
+
+**What review round 1 changed.** One discovered route that loaded made up for every route the 90 s budget never reached, so a form on an untried route read as n/a: the defect #1997 names, through another door. A routes list cut off by the budget now holds the site uncovered. The dry run could end on the reloaded page before it had parsed, and the form then went out with no second settle, so the page is asked whether it is new and the parse is waited for. A tracking pixel's own form, marked by the guard, no longer stops the retry, and a half-filled form the page saves as it is typed does.
+
+**A test that failed 3 runs in 12, and what hid behind it.** "Names the host a 308 sent the POST to" used a fetch. For a fetch refused by CORS, Chromium leaves the second hop out of its events: 31 of 80 runs, against 0 of 80 for a native form. The test now posts natively. Until then its failures had also counted as kills for two mutants no test caught.
+
+**A check with no test was hiding a gap.** The mutant that removed the host check before the fills survived, because the later check reported the same thing. Once the test watched for typing on the other host, it failed on unmutated code: after a move during the settle, the refill typed the probe's details there. The host is now checked before the refill too.
 
 Usage: see ledger, session_013FT5PFzJppNh2bguATroLU

@@ -1440,6 +1440,13 @@ export function sendsMarkerField(postData: string | null): boolean {
 /** The mailbox name in the address the probe types, which every body encoding
  *  leaves readable. */
 const PROBE_MAILBOX = "monitor";
+const PROBE_PHONE = "5555550123";
+
+/** True when a body holds the name, address, phone number or message the probe types,
+ *  in any encoding. A site can save a half-filled form as it is typed. */
+function holdsProbeEntry(body: string | null): boolean {
+  return body !== null && (/monitor|synthetic/i.test(body) || body.includes(PROBE_PHONE));
+}
 
 /** True when a readable body has no trace of the address the probe typed, so it is
  *  not the contact form's: a cookie-consent form, say, which the marker guard marks
@@ -1466,11 +1473,14 @@ export function maySendForm(
   }
   if (url.searchParams.has("testMode")) return true;
   if (req.method !== "POST") return false;
-  if (!isSameSitePost(req.url, baseUrl)) return sendsMarkerField(req.body);
+  // The marker alone proves nothing on another host: the guard marks every form the
+  // page submits, a tracking pixel's included.
+  if (!isSameSitePost(req.url, baseUrl))
+    return sendsMarkerField(req.body) && holdsProbeEntry(req.body);
   return (
     url.pathname === formPath ||
     carriesProbeMarker(req.body, req.contentType) ||
-    (req.body?.includes(PROBE_MAILBOX) ?? false)
+    holdsProbeEntry(req.body)
   );
 }
 
@@ -1782,10 +1792,6 @@ export async function defaultFormRunner(
           // one is never retried (#1737 review).
           let formMaySent = false;
           let formPath = "";
-          let documents = 0;
-          page.on("domcontentloaded", () => {
-            documents++;
-          });
           page.on("request", (req) => {
             formMaySent ||= maySendForm(
               {
@@ -2014,8 +2020,8 @@ export async function defaultFormRunner(
           };
           // A route is checked for a move off the site when it loads. A script or
           // meta refresh can still move it later, and what follows would then act
-          // on another host's form (#2001). Asked before the fills and again
-          // just before the click.
+          // on another host's form (#2001). Asked before the fills, before a refill
+          // and just before the click.
           const leftSite = (): FormSubmitOutcome | null =>
             isSameSitePost(page.url(), baseUrl)
               ? null
@@ -2067,7 +2073,7 @@ export async function defaultFormRunner(
           const fills = [
             await field("name", "Reddoor Monitor"),
             await field("email", "monitor+e2e@reddoorla.com"),
-            await field("phone", "5555550123"),
+            await field("phone", PROBE_PHONE),
             await field("message", SYNTHETIC_TEXT),
           ];
           const fillStartedAt = Date.now();
@@ -2083,14 +2089,28 @@ export async function defaultFormRunner(
           // answer does it here, so the fresh form is filled below and not sent empty
           // (#1800). Its failure is the real click's to report.
           const submitButton = page.locator('button[type="submit"], input[type="submit"]').first();
-          const documentsBefore = documents;
+          await page.evaluate("window.__formE2eDocument = true").catch(() => {});
           if ((await submitButton.count().catch(() => 0)) > 0)
             await submitButton
               .click({ trial: true, timeout: Math.min(TRIAL_CLICK_MS, submitTimeoutMs) })
               .catch(() => {});
-          const reloaded = documents > documentsBefore;
-          if (reloaded && hydrationTimeoutMs > 0)
-            await waitForHydration(page, { timeoutMs: hydrationTimeoutMs });
+          // Asked of the document, not counted by its load event: the dry run can end on
+          // the new page before that page has finished parsing.
+          const reloaded =
+            (await page
+              .evaluate('window.__formE2eDocument ? "same" : "new"')
+              .catch(() => "new")) === "new";
+          if (reloaded) {
+            await page
+              .waitForLoadState("domcontentloaded", { timeout: TRIAL_CLICK_MS })
+              .catch(() => {});
+            if (hydrationTimeoutMs > 0)
+              await waitForHydration(page, { timeoutMs: hydrationTimeoutMs });
+          }
+
+          // Asked here too, or the refill below would type into the other host's form.
+          const leftBeforeRefill = leftSite();
+          if (leftBeforeRefill) return leftBeforeRefill;
 
           // Verify the fills survived the settle, and refill once if not. A client
           // re-render during the settle discards everything fillAll did — seen live
@@ -2244,7 +2264,13 @@ export async function defaultFormRunner(
           // must not then say nothing was sent (#1668 review). Only after the click:
           // a recorder's batch before it is not the form's.
           let offHostPost: string | undefined;
+          // Where a 307/308 sent the action's own POST. It explains the failure even
+          // though a same-site POST went first; a copy to another host does not.
+          let redirectedTo: string | undefined;
           page.on("request", (req) => {
+            const from = req.redirectedFrom();
+            if (from && isMarkerPost(from) && !isSameSitePost(req.url(), baseUrl))
+              redirectedTo ??= new URL(req.url()).host;
             if (isMarkerPost(req)) markerPostSent = true;
             else if (
               startedAt > 0 &&
@@ -2357,6 +2383,7 @@ export async function defaultFormRunner(
         `,
             )
             .catch(() => null)) as NoBannerFormState | null;
+          const wentTo = redirectedTo ?? (markerPostSent ? undefined : offHostPost);
           const post = actionResp
             ? {
                 status: actionResp.status(),
@@ -2382,10 +2409,8 @@ export async function defaultFormRunner(
               refilled,
               hydrationUnconfirmed,
               ...(bannerLied ? { bannerShown: true } : {}),
-              ...(actionResp === null && markerPostSent && !offHostPost
-                ? { postUnanswered: true }
-                : {}),
-              ...(actionResp === null && offHostPost ? { offHostPost } : {}),
+              ...(actionResp === null && markerPostSent && !wentTo ? { postUnanswered: true } : {}),
+              ...(actionResp === null && wentTo ? { offHostPost: wentTo } : {}),
               ...(bannerLied && postAfterStatus ? { postAfterStatus: true } : {}),
             }),
             turnstile: turnstileSeen(),
