@@ -90,18 +90,11 @@ const comment = (ctx, n, body) => api(ctx, `issues/${n}/comments`, ["-f", `body=
 /** Still the commit this job pushed: its PR's body names it. A fix, or an amend, moves the head. */
 const untouched = (pr) => pr.body?.includes(pr.head.sha);
 
-/** Close a PR of this job's and delete its branch, unless a commit arrived since `pr` was read. */
+/** Close a PR of this job's. Its branch stays: somebody may have pushed a fix there just now. */
 async function closePr(ctx, pr, why) {
   await comment(ctx, pr.number, why);
   await api(ctx, `pulls/${pr.number}`, ["--method", "PATCH", "-f", "state=closed"]);
   ctx.log(`closed #${pr.number}: ${why}`);
-  try {
-    if ((await api(ctx, `pulls/${pr.number}`)).head.sha !== pr.head.sha)
-      return ctx.log(`kept ${pr.head.ref}: somebody pushed to it`);
-    await api(ctx, `git/refs/heads/${pr.head.ref}`, ["--method", "DELETE"]);
-  } catch (e) {
-    ctx.log(`note: ${e.message}`);
-  }
 }
 
 // ── land ─────────────────────────────────────────────────────────────────────────────
@@ -206,9 +199,11 @@ const HEAD = {
 
 /** The reason in its code block, whole, so that part of a longer one never matches it. */
 const block = (detail) => `\`\`\`\n${detail}\n\`\`\``;
-/** A text without what differs on every run: PR numbers, shas, the script's temp folder. */
+/** A text without what differs on every run: PR and run numbers, shas, the script's temp folder. */
 const lasting = (text) =>
-  text.replace(/[#/]\d+\b|\b[0-9a-f]{7,40}\b/g, "").replace(/bring-main-\w+/g, "");
+  text
+    .replace(/(#|\bpulls\/|\bissues\/|\bstaging-sync\/)\d+|\b[0-9a-f]{7,40}\b/g, "")
+    .replace(/bring-main-\w+|\r/g, "");
 
 /** Ask for a retry, or keep exactly one open issue while `main` is not reaching `staging`. */
 export async function report({

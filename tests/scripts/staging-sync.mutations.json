@@ -291,21 +291,8 @@
     "edits": [
       {
         "file": "scripts/staging-sync.mjs",
-        "find": "[#/]\\d+\\b",
-        "replace": "#\\d+\\b"
-      }
-    ],
-    "test": "tests/scripts/staging-sync.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "M23-delete-over-a-fix",
-    "why": "round 2: a fix pushed while the PR is closed loses its branch",
-    "edits": [
-      {
-        "file": "scripts/staging-sync.mjs",
-        "find": ".head.sha !== pr.head.sha)",
-        "replace": ".head.sha === null)"
+        "find": "(#|\\bpulls\\/|\\bissues\\/|\\bstaging-sync\\/)\\d+",
+        "replace": "#\\d+"
       }
     ],
     "test": "tests/scripts/staging-sync.test.ts",
@@ -332,6 +319,32 @@
         "file": ".github/workflows/staging-sync.yml",
         "find": "          permission-workflows: write\n",
         "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M26-any-number-in-a-path",
+    "why": "round 3: a conflict in 2.jpg reads as the one in 1.jpg",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "\\bstaging-sync\\/)\\d+",
+        "replace": "\\bstaging-sync\\/|\\/)\\d+"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M27-tag-shadows-staging",
+    "why": "round 3: a tag named origin/staging is read as staging",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "\"refs/remotes/origin/staging\"",
+        "replace": "\"origin/staging\""
       }
     ],
     "test": "tests/scripts/staging-sync.test.ts",

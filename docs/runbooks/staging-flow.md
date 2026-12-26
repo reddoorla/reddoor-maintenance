@@ -246,7 +246,8 @@ operator.
   nothing. An open promotion PR follows, because its head is `staging`.
 - **As whom.** The `reddoor-renovate` app, with a token for that one repo, minted
   only after the site's pnpm has run.
-- **If `staging` moves while CI runs**, it closes its PR and starts again from
+- **If `staging` moves while CI runs**, it closes its PR (the branch stays, in
+  case somebody had just pushed a fix to it) and starts again from
   the new tip, three tries in all. It does the same when someone merges its PR
   as a squash, which leaves `main` out.
 - **When it cannot finish**, the run is red and one issue in the site's repo,

@@ -69,12 +69,9 @@ class GitHub {
   merges: Record<string, string>[] = [];
   dispatches: Record<string, string>[] = [];
   pushes: string[] = [];
-  deleted: string[] = [];
   /** the most bring-main PRs of this job's ever open at once */
   mostOpen = 0;
   calls: string[] = [];
-  /** Runs after each call, for what happens between two of them. */
-  after = (_line: string) => {};
   /** Calls that fail: the pattern, how often, and with what stderr. */
   fail: { re: RegExp; times: number; stderr: string }[] = [];
   #next = 100;
@@ -128,9 +125,7 @@ class GitHub {
       this.mostOpen,
       this.open().filter((p) => p.ref.startsWith("staging-sync/")).length,
     );
-    const stdout = out === null ? "" : JSON.stringify(out);
-    this.after(line);
-    return { code: 0, stdout, stderr: "" };
+    return { code: 0, stdout: out === null ? "" : JSON.stringify(out), stderr: "" };
   };
 
   #view = (p: FakePr) => ({
@@ -178,8 +173,9 @@ class GitHub {
       Object.assign(pr, { state: "closed", merged: true });
       return { merged: true };
     }
-    if ((m = /^DELETE git\/refs\/heads\/(.+)$/.exec(at))) {
-      this.deleted.push(m[1]!);
+    // land-prs.mjs, after a merge; the job itself never deletes a branch
+    if (/^DELETE git\/refs\/heads\//.test(at)) {
+      expect(this.prs.find((p) => at.endsWith(`/${p.ref}`))!.merged).toBe(true);
       return null;
     }
     if (/^GET compare\/main\.\.\./.test(at))
@@ -332,9 +328,11 @@ describe("staging-sync prepare", () => {
   });
 
   it("reads the branches, not a tag of the same short name", async () => {
-    const dir = site({ "a.txt": "main\n" }, {});
+    const dir = site({ "a.txt": "main\n" }, { "b.txt": "staging\n" });
+    const [main, staging] = ["main", "staging"].map((b) => git(dir, "rev-parse", b));
     git(dir, "tag", "origin/main", "staging");
-    expect(await prep(dir)).toMatchObject({ outcome: "made" });
+    git(dir, "tag", "origin/staging", "main");
+    expect(await prep(dir)).toMatchObject({ outcome: "made", main, staging });
   });
 
   it("a real conflict makes nothing, names the file, and exits 2 through the CLI", () => {
@@ -420,7 +418,6 @@ describe("staging-sync land", () => {
     expect(await landOn(gh)).toMatchObject({ outcome: "moved" });
     expect(gh.merges).toEqual([]);
     expect(gh.open()).toEqual([]);
-    expect(gh.deleted).toEqual(["staging-sync/7-1"]);
   });
 
   it("somebody's fix, pushed while CI ran, survives staging moving", async () => {
@@ -433,17 +430,6 @@ describe("staging-sync land", () => {
     expect(await landOn(gh)).toMatchObject({ outcome: "blocked", pr: 100 });
     expect(gh.merges).toEqual([]);
     expect(gh.open()).toHaveLength(1);
-    expect(gh.deleted).toEqual([]);
-  });
-
-  it("a fix pushed while the PR is being closed keeps its branch", async () => {
-    const gh = new GitHub();
-    gh.onChecks = () => void (gh.tip = MOVED);
-    gh.after = (line) => {
-      if (/state=closed/.test(line)) gh.prs[0]!.sha = "9".repeat(40);
-    };
-    expect(await landOn(gh)).toMatchObject({ outcome: "moved" });
-    expect(gh.deleted).toEqual([]);
   });
 
   it.each([
@@ -459,15 +445,6 @@ describe("staging-sync land", () => {
     };
     expect(await landOn(gh)).toMatchObject({ outcome });
     expect(gh.calls.filter((c) => /comments/.test(c))).toEqual([]);
-  });
-
-  it("a branch that is already gone does not stop the retry", async () => {
-    const gh = new GitHub();
-    gh.onChecks = () => void (gh.tip = MOVED);
-    gh.fail = [
-      { re: /--method DELETE/, times: 9, stderr: "gh: Reference does not exist (HTTP 422)" },
-    ];
-    expect(await landOn(gh)).toMatchObject({ outcome: "moved" });
   });
 
   it("a push GitHub refuses opens no PR", async () => {
@@ -542,14 +519,20 @@ describe("staging-sync report", () => {
     expect(gh.issues[0]!.body).toContain("#9 did not merge");
   });
 
-  it("a conflict that shrinks is a new reason; the same failing call on another PR is not", async () => {
+  it("a conflict in another file is a new reason; the same failing call on another PR is not", async () => {
     const gh = new GitHub();
     await reportOn(gh, { ...CONFLICT, detail: `${CONFLICT.detail}, z.txt` });
     await reportOn(gh, CONFLICT);
     expect(gh.issues[0]!.comments).toHaveLength(1);
+    for (const n of [1, 2])
+      await reportOn(gh, { ...CONFLICT, detail: `main and staging conflict in: static/${n}.jpg` });
+    expect(gh.issues[0]!.comments).toHaveLength(3);
     for (const n of [141, 142, 143])
       await reportOn(gh, { outcome: "error", detail: `gh api pulls/${n}: HTTP 500` });
-    expect(gh.issues[0]!.comments).toHaveLength(2);
+    // as GitHub's editor saves it
+    gh.issues[0]!.body = gh.issues[0]!.body.replaceAll("\n", "\r\n");
+    await reportOn(gh, { outcome: "error", detail: "gh api pulls/144: HTTP 500" });
+    expect(gh.issues[0]!.comments).toHaveLength(4);
   });
 
   it("the same red check on a new PR each time is one reason", async () => {
