@@ -149,8 +149,28 @@ describe("stripHtmlComments (#2413)", () => {
     ["a tag named inside a comment", "<!-- <script> -->a<!-- b -->c", "ac"],
     [
       "a tag named inside an attribute",
-      `<p title="<script>">a</p><!-- b -->c`,
-      `<p title="<script>">a</p>c`,
+      `<p title="> <script>">a</p><!-- b -->c`,
+      `<p title="> <script>">a</p>c`,
+    ],
+    [
+      "a comment after an svg's self-closed style",
+      "<svg><style/></svg><!-- b -->c",
+      "<svg><style/></svg>c",
+    ],
+    [
+      "a comment inside an svg's title",
+      "<svg><title><!-- b -->Logo</title></svg>",
+      "<svg><title>Logo</title></svg>",
+    ],
+    [
+      "a comment after a raw element that follows an svg",
+      "<svg></svg><script><!-- x</script><!-- b -->c",
+      "<svg></svg><script><!-- x</script>c",
+    ],
+    [
+      "a comment after a self-closed svg and a raw element",
+      "<svg/><script><!-- x</script><!-- b -->c<svg></svg>",
+      "<svg/><script><!-- x</script>c<svg></svg>",
     ],
     ["a stray quote in a tag", `<p title=it's>a<!-- it's b -->c`, `<p title=it's>ac`],
     ["an element whose name only starts like a raw one", "<scripty><!-- b -->c", "<scripty>c"],

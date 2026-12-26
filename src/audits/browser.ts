@@ -978,11 +978,13 @@ const COMMENT_OR_TAG = /<!--|(<[a-z][^\s/>]*)(?:=(?:\s*"[^"]*"|\s*'[^']*'|(?!\s*
  * The served HTML with its comments removed, as a browser's parser would end each one. A `<!--`
  * inside a script, style, textarea or title is that element's text, not a comment (#2413):
  * read as one, a never-closed `<script><!--` ran on to the next hydration comment's `-->` and
- * took a leaked placeholder with it.
+ * took a leaked placeholder with it. Inside an `<svg>` those names are ordinary elements, which
+ * hold comments and may close themselves.
  */
 export function stripHtmlComments(html: string): string {
   let kept = "";
   let at = 0;
+  let svgEnd = -1;
   const next = new RegExp(COMMENT_OR_TAG);
   for (;;) {
     next.lastIndex = at;
@@ -990,7 +992,10 @@ export function stripHtmlComments(html: string): string {
     if (!found) return kept + html.slice(at);
     const body = found.index + found[0].length;
     if (found[1] !== undefined) {
-      const raw = RAW_TEXT_ELEMENT.exec(found[1]);
+      if (/^<svg$/i.test(found[1]) && !found[0].endsWith("/>") && found.index > svgEnd) {
+        svgEnd = body + html.slice(body).search(/<\/svg[\s/>]/i);
+      }
+      const raw = found.index < svgEnd ? null : RAW_TEXT_ELEMENT.exec(found[1]);
       const end = raw ? html.slice(body).search(new RegExp(`</${raw[1]}[\\s/>]`, "i")) : 0;
       if (end === -1) return kept + html.slice(at);
       kept += html.slice(at, body + end);

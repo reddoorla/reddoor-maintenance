@@ -206,5 +206,44 @@
     ],
     "test": "tests/cli/audit-write-back-summary.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "17-svg-is-raw",
+    "why": "An svg's own style or title is read as raw text",
+    "edits": [
+      {
+        "file": "src/audits/browser.ts",
+        "find": "found.index < svgEnd ? null : RAW",
+        "replace": "found.index < 0 ? null : RAW"
+      }
+    ],
+    "test": "tests/audits/browser-reasons.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "18-svg-never-ends",
+    "why": "A script after an svg is no longer raw",
+    "edits": [
+      {
+        "file": "src/audits/browser.ts",
+        "find": "svgEnd = body + html.slice(body).search(/<\\/svg[\\s/>]/i);",
+        "replace": "svgEnd = html.length;"
+      }
+    ],
+    "test": "tests/audits/browser-reasons.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "19-self-closed-svg-opens",
+    "why": "A self-closed svg swallows what follows it",
+    "edits": [
+      {
+        "file": "src/audits/browser.ts",
+        "find": "!found[0].endsWith(\"/>\") && ",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/browser-reasons.test.ts",
+    "expect": "red"
   }
 ]
