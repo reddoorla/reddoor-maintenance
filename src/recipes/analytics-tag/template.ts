@@ -12,6 +12,9 @@ export const MEASUREMENT_ID_RE = /^G-[A-Z0-9]{10}$/;
 /**
  * The client hook that starts analytics.
  *
+ * `ClientInit` moved to `@sveltejs/kit/hooks` in SvelteKit 3, and is imported
+ * from `@sveltejs/kit` on kit 2 (and when the kit major is unknown, as before).
+ *
  * Uses SvelteKit's `init` export rather than a bare top-level side effect.
  * Both run — `write_client_manifest.js` namespace-imports this module, so its
  * top level executes either way — but `init` is the documented entry point and
@@ -23,8 +26,12 @@ export const MEASUREMENT_ID_RE = /^G-[A-Z0-9]{10}$/;
 export function hooksClientTemplate(opts: {
   measurementId: string;
   productionHost: string;
+  /** The site's `@sveltejs/kit` major, or null when it is not known. */
+  kitMajor: number | null;
 }): string {
-  return `import type { ClientInit } from "@sveltejs/kit";
+  const clientInitFrom =
+    opts.kitMajor !== null && opts.kitMajor >= 3 ? "@sveltejs/kit/hooks" : "@sveltejs/kit";
+  return `import type { ClientInit } from "${clientInitFrom}";
 import { initAnalytics } from "@reddoorla/maintenance/client";
 
 /**

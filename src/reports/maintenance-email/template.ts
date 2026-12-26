@@ -148,7 +148,9 @@ export function automatedTestingLabels(data: ReportData, copy: ResolvedCopy): st
  * blurred image was. Maintenance reports only. PURE.
  */
 export function aeoSeoSection(siteName: string, copy: ResolvedCopy): string {
-  const body = escapeXml(copy.aeoSeoBody).split("{site}").join(escapeXml(siteName));
+  // A blank name would read "How does  show up on Google": say "your site" instead.
+  const name = siteName.trim() ? siteName : "your site";
+  const body = escapeXml(copy.aeoSeoBody).split("{site}").join(escapeXml(name));
   const contact = escapeXml(copy.aeoSeoContact);
   return `
     <mj-section background-color="#F4F4F4">

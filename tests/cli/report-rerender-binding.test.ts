@@ -20,6 +20,7 @@ const REPORT = {
   reportType: "Testing",
   periodStart: "2026-08-31",
   periodEnd: "2026-09-30",
+  dueOn: "2026-10-02",
   sentAt: null,
   approvedToSend: false,
   checklist: { [GOOGLE]: false },
@@ -45,7 +46,7 @@ vi.mock("../../src/reports/send/render-from-row.js", () => ({
 vi.mock("../../src/db/fleet-state.js", () => ({
   getReportById: async () => REPORT,
   getSiteById: async () => SITE,
-  storeRenderedHtml: vi.fn(async () => {}),
+  storeRenderedHtml: vi.fn(async () => true),
   storeChecklistEvidence: vi.fn(async () => true),
   storeLighthouseScores: vi.fn(async () => true),
   storeGaVisits: vi.fn(async () => true),
@@ -94,6 +95,14 @@ describe("report --rerender stores the rendered header with the body (2026-12-16
     expect(call[1]).toBe("report_X");
     expect(call[2]).toBe("<html></html>");
     expect([...(call[3] as Uint8Array)]).toEqual([0xff, 0xd8, 7]);
+  });
+
+  it("stores only against the due date it rendered with, and fails the run when that moved (#2222)", async () => {
+    vi.mocked(storeRenderedHtml).mockResolvedValueOnce(false);
+    const out = await runReportCommand(undefined, { rerender: "report_X" });
+    expect(vi.mocked(storeRenderedHtml).mock.calls.at(-1)![4]).toEqual({ dueOn: "2026-10-02" });
+    expect(out.code).toBe(1);
+    expect(out.output).toContain("not-stored");
   });
 });
 

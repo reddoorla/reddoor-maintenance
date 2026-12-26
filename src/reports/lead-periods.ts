@@ -1,6 +1,6 @@
 import { isLeadFormType, type FormType } from "../forms/types.js";
 import { isLead } from "./lead-source.js";
-import { reportWindows, REPORT_WINDOW_DAYS, type GaDateRange } from "./ga/window.js";
+import { REPORT_WINDOW_DAYS, windowsEnding, type GaDateRange } from "./ga/window.js";
 
 /**
  * Leads by period (P1-127, Tim 2026-11-23: "filter leads by time vs. all time
@@ -8,9 +8,10 @@ import { reportWindows, REPORT_WINDOW_DAYS, type GaDateRange } from "./ga/window
  *
  * A lead is {@link isCountedLead}: a non-signup form, not bucketed as spam, sent
  * from the site's production host by a real sender. Days are Pacific, Reddoor's own, and
- * the 30-day windows are {@link reportWindows}: the 30 complete days that
- * ended yesterday and the 30 before. They are the same windows the report's
- * analytics block compares where the GA property reports in Pacific time; a
+ * the 30-day windows are the dashboard's unless the caller passes its own: the 30
+ * complete days that ended yesterday, and the 30 before. A report passes
+ * `reportWindows`, which ends a day earlier (#1724), so its leads and its analytics
+ * block compare the same days where the GA property reports in Pacific time; a
  * property in another time zone cuts its days a few hours apart from these.
  */
 export const LEADS_TIME_ZONE = "America/Los_Angeles";
@@ -87,10 +88,23 @@ function monthBefore(ym: string, back: number): string {
   return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
 }
 
+/** The dashboard's own windows, the lead panel's and the `/submissions` links': the `days`
+ *  complete Pacific days that ended yesterday, and the `days` before. */
+export function dashboardWindows(
+  now: Date,
+  days: number = REPORT_WINDOW_DAYS,
+): { current: GaDateRange; previous: GaDateRange } {
+  return windowsEnding(1, now, LEADS_TIME_ZONE, days);
+}
+
 /** Bucket lead timestamps (ISO instants, already filtered to leads). A value
  *  that is not a date is left out of every count. */
-export function leadPeriods(submittedAt: readonly string[], now: Date): LeadPeriods {
-  const { current, previous } = reportWindows(now, LEADS_TIME_ZONE, REPORT_WINDOW_DAYS);
+export function leadPeriods(
+  submittedAt: readonly string[],
+  now: Date,
+  windows: Pick<LeadPeriods, "current" | "previous"> = dashboardWindows(now),
+): LeadPeriods {
+  const { current, previous } = windows;
   const thisMonth = pacificDate.format(now).slice(0, 7);
   const months = Array.from({ length: LEAD_MONTHS }, (_, i) => ({
     month: monthBefore(thisMonth, LEAD_MONTHS - i),
