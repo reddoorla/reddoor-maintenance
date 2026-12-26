@@ -167,5 +167,18 @@
     ],
     "test": "tests/fleet-daily/start.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "87-job-start-not-stored",
+    "why": "The run's queued time is stored although the conduct job's start was read and printed",
+    "edits": [
+      {
+        "file": "scripts/nightly-start.mts",
+        "find": "recordNightlyStart(db, { startedAt, runId })",
+        "replace": "recordNightlyStart(db, { startedAt: runStartedAt, runId })"
+      }
+    ],
+    "test": "tests/fleet-daily/start.test.ts",
+    "expect": "red"
   }
 ]

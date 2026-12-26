@@ -46,7 +46,7 @@ export async function readNightlyStart(db: Db): Promise<NightlyStart | null> {
 }
 
 export type WatchDeps = {
-  /** The run's start, as the run record names it. */
+  /** When the run began: its conduct job's start, or the run's own when that is not known. */
   startedAt: string;
   /** The run's status: "completed" once it has ended. */
   runStatus: () => Promise<string>;

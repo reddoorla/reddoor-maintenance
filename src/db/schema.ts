@@ -356,7 +356,7 @@ export interface FleetDailyTable {
 export interface NightlyStartsTable {
   /** The Pacific date of the night the run belongs to (`nightOf`). */
   night: string;
-  /** The run's start, ISO UTC, as the run record names it. */
+  /** When the run began, ISO UTC (its conduct job's start). */
   started_at: string;
   run_id: number;
 }

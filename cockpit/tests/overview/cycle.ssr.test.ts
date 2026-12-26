@@ -658,7 +658,7 @@ describe("the bar at the exact start instant (P1-87 PR 5a, #2090)", () => {
 });
 
 /**
- * #2087: the run's real start. The cron is 06:07Z, but GitHub's 02:17Z fallback can start a
+ * #2087: the run's real start. The clock fires at 06:07Z, but GitHub's fallback can start a
  * run hours later. Winter dates, so the Pacific clock is PST (UTC-8).
  */
 describe("the run's real start, from its recorded start (#2087)", () => {

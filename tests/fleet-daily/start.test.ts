@@ -1,8 +1,8 @@
 /**
- * #2087: the nightly run's real start. The conductor's cron is 06:07Z, but GitHub's 02:17Z
- * fallback can start the run about 20 hours late, so the bar reads the run's start from a
+ * #2087: the nightly run's real start. The clock fires at 06:07Z, but on a night it misses,
+ * GitHub's fallback starts the run hours later, so the bar reads the run's start from a
  * row `fleet-nightly-start.yml` records (`nightly_starts`). These are the decisions in
- * src/fleet-daily/start.ts, over an in-memory Turso with the real migrations.
+ * src/fleet-daily/start.ts, over a local database with the real migrations.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -405,6 +405,13 @@ describe("recordStart: the script's decisions, over fake GitHub reads and a file
     expect(await run(ENV, job.reads)).toContain("started=2026-12-27T02:40:00.000Z");
     expect(job.asked).toContainEqual(["since", "2026-12-27T02:40:00Z"]);
     expect(asked).toEqual([[7, 1]]);
+    const db = await openDb({ url });
+    try {
+      // The row is what the bar reads, so the printed line alone does not prove it.
+      expect((await readNightlyStart(db))?.startedAt).toBe("2026-12-27T02:40:00.000Z");
+    } finally {
+      await db.destroy();
+    }
     const fallbacks = [
       fakeReads({ conductStartedAt: async () => null }),
       fakeReads({
