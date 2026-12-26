@@ -197,10 +197,15 @@ const LEVEL_LABEL: Record<Level, string> = {
   watch: "Watch",
 };
 
+/** The triage row's age (#1774): the day the item was FIRST flagged, not how long it has
+ *  been at this level. A risen Renovate PR reads its first flag day, as pm-cockpit's
+ *  "escalated" day is the rise. */
 function ageOf(since: string | null, now: Date): string | null {
   if (since === null) return null;
   const days = daysFlagged(since, now);
-  return days === 0 ? "since today" : `for ${days} day${days === 1 ? "" : "s"}`;
+  return days === 0
+    ? "first flagged today"
+    : `first flagged ${days} day${days === 1 ? "" : "s"} ago`;
 }
 
 function feedGroups(feed: NeedsYouItem[], now: Date): FeedGroupView[] {
