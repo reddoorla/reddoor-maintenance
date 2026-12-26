@@ -2,7 +2,7 @@
 // Land PRs one at a time, each merge pinned to the head SHA its checks passed on.
 //
 //   node scripts/land-prs.mjs <pr> [<pr> …] [--repo owner/repo] [--base branch] [--dry-run]
-//                             [--cleanup] [--checks-timeout-min N]
+//                             [--cleanup] [--checks-timeout-min N] [--base-tip <sha>]
 //
 // `main` is strict and platform auto-merge is off, so landing a PR is a manual loop: if
 // it is BEHIND, update the branch, wait for the checks on the NEW head, then merge pinned
@@ -52,6 +52,10 @@
 //      must be CLEAN (UNKNOWN/BLOCKED get a short settle first, because GitHub recomputes
 //      it lazily after the last check completes); any other state stops. Then the test
 //      changes are read and checked again, on this head and this body, which is what merges.
+//   4b. --base-tip <sha>: read the base's live tip (`GET branches/<base>`) and stop unless it
+//      is still that sha. `staging` does not require an up-to-date branch, so a bring-main PR
+//      made against an older `staging` would merge its lockfile as text. The merge call cannot
+//      pin the base, so a window of about a second remains.
 //   5. `PUT pulls/N/merge` with merge_method=<the picked method> and sha=<the gated head>,
 //      then verify
 //      MERGED from a fresh view: the view is the verdict, not the exit code. Then delete
@@ -141,7 +145,7 @@ const GIT_FETCH_TIMEOUT_MS = 60_000;
 const SETTLING = new Set(["UNKNOWN", "BLOCKED"]);
 
 const USAGE =
-  "usage: node scripts/land-prs.mjs <pr> [<pr> …] [--repo owner/repo] [--base branch] [--dry-run] [--cleanup] [--checks-timeout-min N]";
+  "usage: node scripts/land-prs.mjs <pr> [<pr> …] [--repo owner/repo] [--base branch] [--dry-run] [--cleanup] [--checks-timeout-min N] [--base-tip <sha>]";
 
 class Stop extends Error {
   constructor(reason) {
@@ -160,6 +164,7 @@ export function parseArgs(argv) {
     cleanup: false,
     checksTimeoutMin: 20,
     base: "main",
+    baseTip: undefined,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -173,6 +178,10 @@ export function parseArgs(argv) {
       const v = argv[++i];
       if (!v || !/^[\w][\w./-]*$/.test(v)) throw new Error(`--base needs a branch name`);
       o.base = v;
+    } else if (a === "--base-tip") {
+      const v = argv[++i];
+      if (!v || !/^[0-9a-f]{40}$/.test(v)) throw new Error(`--base-tip needs a full commit sha`);
+      o.baseTip = v;
     } else if (a === "--checks-timeout-min") {
       const v = Number(argv[++i]);
       if (!Number.isFinite(v) || v <= 0) throw new Error(`--checks-timeout-min needs a number > 0`);
@@ -182,6 +191,9 @@ export function parseArgs(argv) {
     } else throw new Error(`unknown argument: ${a}`);
   }
   if (o.prs.length === 0) throw new Error("no PR numbers given");
+  if (o.baseTip && o.prs.length > 1) {
+    throw new Error("--base-tip takes one PR: landing the first one moves the base");
+  }
   return o;
 }
 
@@ -548,7 +560,7 @@ export function isTransientReadFailure(r) {
 
 /** Run `call` again while it fails transiently, up to `t.readAttempts` times in all. The
  *  result carries `attempts` so a stop can say how many it took. `call` must be a read. */
-async function withReadRetries(call, sleep, t, onRetry = () => {}) {
+export async function withReadRetries(call, sleep, t, onRetry = () => {}) {
   for (let attempt = 1; ; attempt++) {
     const r = await call();
     // `!(a < b)`, not `a >= b`: a budget that is not a number ends the loop, never extends it.
@@ -2295,6 +2307,14 @@ async function cleanupWorktree(ctx, n, branch, mergedSha) {
 
 // ── one PR ───────────────────────────────────────────────────────────────────────────
 
+/** The base's live tip, not the PR's `base.sha`, which is a snapshot from its last push. */
+async function requireBaseTip(ctx, base) {
+  const live = (await apiJson(ctx, `branches/${refPath(base)}`)).commit?.sha;
+  if (live !== ctx.baseTip) {
+    throw new Stop(`${base} moved: its tip is ${short(live)}, not ${short(ctx.baseTip)}`);
+  }
+}
+
 async function landOne(ctx, n) {
   let pr = await settledFirstView(ctx, n);
   if (pr.state === "MERGED") {
@@ -2401,6 +2421,7 @@ async function landOne(ctx, n) {
   // The method was picked for the first head. One that moved (a push, or update-branch) may
   // have merged main in, or dropped it: pick again for the head that merges.
   if (sha !== methodHead) method = await methodFor(ctx, n, pr, base);
+  if (ctx.baseTip) await requireBaseTip(ctx, pr.baseRefName);
   const mergeCommit = await merge(ctx, n, pr, method);
   ctx.log(`LAND #${n} merged ${mergeCommit} head=${sha} method=${method}`);
   if (ctx.cleanup) await cleanupWorktree(ctx, n, pr.headRefName, sha);
@@ -2420,6 +2441,7 @@ export async function landPrs({
   cleanup = false,
   checksTimeoutMin = 20,
   base = "main",
+  baseTip = undefined,
   run = realRunner,
   sleep = realSleep,
   now = () => Date.now(),
@@ -2433,6 +2455,7 @@ export async function landPrs({
     cleanup,
     checksTimeoutMin,
     base,
+    baseTip,
     run,
     sleep,
     now,

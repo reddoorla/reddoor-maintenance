@@ -42,6 +42,7 @@ export interface LandOptions {
   cleanup?: boolean;
   checksTimeoutMin?: number;
   base?: string;
+  baseTip?: string | undefined;
   run?: Runner;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -89,6 +90,7 @@ export function parseArgs(argv: string[]): {
   cleanup: boolean;
   checksTimeoutMin: number;
   base: string;
+  baseTip: string | undefined;
 };
 export const realRunner: Runner;
 export function realSleep(ms: number): Promise<void>;
@@ -119,6 +121,14 @@ export function isTransientReadFailure(r: {
   stderr: string;
   timedOut?: boolean;
 }): boolean;
+
+/** Issue a read again, up to `readAttempts` times, while it fails in transport. */
+export function withReadRetries(
+  call: () => Promise<RunResult>,
+  sleep: (ms: number) => Promise<void>,
+  t: Pick<Timing, "readAttempts" | "readRetryMs">,
+  onRetry?: (r: RunResult, attempt: number) => void,
+): Promise<RunResult & { attempts: number }>;
 
 /** How many "no checks reported" rounds to tolerate, from the head's age. */
 export function noChecksRetriesFor(

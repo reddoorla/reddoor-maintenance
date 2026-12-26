@@ -272,6 +272,7 @@ async function land(
     cwd?: string;
     checksTimeoutMin?: number;
     base?: string;
+    baseTip?: string;
   } = {},
 ) {
   const { run, calls } = fakeRunner([...routes, ...methodRoutes]);
@@ -294,6 +295,7 @@ async function land(
     ...(extra.cleanup === undefined ? {} : { cleanup: extra.cleanup }),
     ...(extra.checksTimeoutMin === undefined ? {} : { checksTimeoutMin: extra.checksTimeoutMin }),
     ...(extra.base === undefined ? {} : { base: extra.base }),
+    ...(extra.baseTip === undefined ? {} : { baseTip: extra.baseTip }),
   });
   expect(
     calls.filter(
@@ -335,6 +337,12 @@ describe("land-prs: arguments", () => {
     expect(parseArgs(["1", "--base", "staging"]).base).toBe("staging");
     expect(() => parseArgs(["1", "--base"])).toThrow(/--base needs a branch name/);
     expect(() => parseArgs(["1", "--base", "--dry-run"])).toThrow(/--base needs a branch name/);
+  });
+
+  it("takes a full --base-tip, for one PR", () => {
+    expect(parseArgs(["1", "--base-tip", E]).baseTip).toBe(E);
+    expect(() => parseArgs(["1", "--base-tip", "abc1234"])).toThrow(/full commit sha/);
+    expect(() => parseArgs(["1", "2", "--base-tip", E])).toThrow(/one PR/);
   });
 });
 
@@ -1762,6 +1770,27 @@ describe("land-prs: bring-main PRs merge with a merge commit", () => {
     expect(r.code).toBe(0);
     expect(r.calls.filter((c) => MERGE_CMD(5).test(c))).toEqual([mergeCall("merge")]);
     expect(r.lines).toContain(`LAND #5 merged ${MERGE} head=${A} method=merge`);
+  });
+
+  it.each([
+    ["merges when staging is still at --base-tip", D, 0, 1],
+    ["stops when staging moved off --base-tip", B, 1, 0],
+  ])("%s", async (_, live, code, merges) => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [bringMain(), bringMain(), bringMain({ state: "MERGED" })]],
+        [RULES("staging"), [rules()]],
+        [BRANCH("staging"), [ok(JSON.stringify({ commit: { sha: live } }))]],
+        ...bringsMainRoutes(),
+        ...green,
+        ...landedAs(BRING),
+      ],
+      { ...staging, baseTip: D },
+    );
+    expect(r.code).toBe(code);
+    expect(r.calls.filter((c) => MERGE_CMD(5).test(c))).toHaveLength(merges);
+    if (code) expect(r.results[0]!.reason).toMatch(/staging moved/);
   });
 
   it("is told by structure: a bring-main under another name (data-dynamiq#115) merges too", async () => {
