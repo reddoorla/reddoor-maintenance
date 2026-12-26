@@ -7,7 +7,7 @@
  */
 import { sql } from "kysely";
 import type { Db } from "../db/client.js";
-import type { FleetDailyCounts, Measured, TrafficCounts } from "./types.js";
+import type { DepsSite, FleetDailyCounts, Measured, TrafficCounts } from "./types.js";
 import { MALFORMED_HALF, NO_GA_PROPERTY, NO_SEARCH_PROPERTY, OVERVIEW_NIGHTS } from "./types.js";
 import type { DepsReading, StoredRow } from "./core.js";
 import type { LatestDeps } from "../alerts/production-signals.js";
@@ -48,7 +48,18 @@ export async function readRecentRows(db: Db, limit = 7): Promise<StoredRow[]> {
  *  staleness. A week of rows by primary key, so it stays cheap on the request path. Null
  *  before the first reading. */
 export async function readLatestDeps(db: Db): Promise<LatestDeps | null> {
-  const rows = await readRecentRows(db, 7);
+  return latestDepsFrom(await readRecentRows(db, 7));
+}
+
+/** The dependency readings the deps alarm reads, from rows newest first: the newest row
+ *  that holds a reading, under the newest row's night. The writer calls this on tonight's
+ *  row before it is stored, so the cockpit counts what tomorrow's read will see. */
+export function latestDepsFrom(
+  rows: readonly {
+    night: string;
+    counts: { deps?: Measured<{ sites: Record<string, DepsSite> }> };
+  }[],
+): LatestDeps | null {
   const withReading = rows.find((r) => r.counts.deps?.value != null);
   const deps = withReading?.counts.deps?.value;
   return deps ? { night: rows[0]!.night, sites: deps.sites } : null;
