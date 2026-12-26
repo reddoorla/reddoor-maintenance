@@ -316,7 +316,6 @@ export function run(cwd, cmd, args, timeout = 15 * 60 * 1000, box) {
 // namespaces), the gates run unboxed and the result says so.
 const NO_DEPS_CHECK = {
   pnpm_config_verify_deps_before_run: "false",
-  npm_config_verify_deps_before_run: "false",
 };
 
 // Whether a whole box can be built here, probed once by running `true` in one: a host that makes
