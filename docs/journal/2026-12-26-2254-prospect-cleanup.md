@@ -1,14 +1,10 @@
-# 2026-12-26: 19 prospect-audit issues in one PR (issue cleanup 23)
+# 2026-12-26: 17 prospect-audit issues in one PR (issue cleanup 23)
 
-Landed in reddoorla/reddoor-maintenance. It closes #2267, #2271, #2274, #2276, #2277, #2283, #1474, #1960, #1961, #2263, #2264, #2265, #2268, #2270, #2278, #2279, #2280, #2259 and #2262.
+Landed in reddoorla/reddoor-maintenance. It closes #2267, #2271, #2274, #2283, #1474, #1960, #1961, #2263, #2264, #2265, #2268, #2270, #2278, #2279, #2280, #2259 and #2262.
 
 **Why one PR.** Most of the issues share `crawl.ts`, `goals.ts` and `site-checks.ts`, and the cleanup lead wants as few landings as possible.
 
-**The price rule was written twice, then cut twice.** #2277 is one penalty word cancelling a real price within 60 characters. The first version modelled which amount each penalty governs: how far it reaches back, what ends the reach, what negates it. It passed every sentence in both issues. On a reviewer's 112 sentences it fixed 21 of the old mistakes and made 16 new ones: "a $35 fee for late or missed appointments" was quoted as the price. The version that landed asks one question: do the words right before the amount state a price ("haircuts from $45"), with no charge word among them? If so it is a price. Everything else keeps the old rule.
-
-#2276's recited law got a second mechanism, which cancelled every amount for 300 characters after "penalties include". Review went back and forth on it for three rounds: with one exception it quoted penalties, without it a law firm lost "traffic ticket defense from $199". It was deleted. The issue's sentence needs only that "fines ranging from" and "no less than" mark a penalty once an offence word has come before them.
-
-Over the 387 sentences the reviewers wrote, no real price that the old rule found is lost. About ten penalties the old rule left out are now quoted, all in wordings that name the charge as something else ("After a no-show, … holds start at $50"). A longer word list would not end that.
+**The price rule went to its own PR.** #2276 and #2277 were in this one through five review rounds. Rounds 3, 4 and 5 each found one major, each caused by the fix before it, and all in that rule. Everything else was clean, so the rule was split off and `goals.ts` keeps `main`'s.
 
 **"Not measured" can turn into "missing".** #2271 asked for the home page to be found by address, because a home page robots.txt disallows leaves some other page first in the list. Applied everywhere, that made the contact-page check read no links at all, and call a form missing while the contact page had gone unread. That check wants the site's menu, which any page carries, so it still reads page one.
 
