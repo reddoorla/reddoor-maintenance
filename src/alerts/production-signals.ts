@@ -110,8 +110,8 @@ function item(
 }
 
 /** The plan's "site down" row: a fresh uptime fail (every sampled route must answer 2xx/3xx).
- *  One dead sitemap page fails it as surely as a dead homepage, and the row stores no URL, so
- *  the title says what was observed, never "site down". A run that sampled no route stores
+ *  One dead sitemap page fails it as surely as a dead homepage (kept Broken on purpose, #1816),
+ *  so the title names the pages, never "site down". A run that sampled no route stores
  *  null, so it never fires. Stamped by the browser audit. */
 export function collectUptimeAlerts(
   sites: WebsiteRow[],
@@ -124,7 +124,15 @@ export function collectUptimeAlerts(
         s.reachableOk === "fail" && freshWithin(s.browserCheckedAt, PRODUCTION_STALE_DAYS, now),
     )
     .map((s) =>
-      item(s, baseUrl, "uptime", "uptime", "a sampled page did not answer 2xx or 3xx", "critical"),
+      item(
+        s,
+        baseUrl,
+        "uptime",
+        "uptime",
+        "a sampled page did not answer 2xx or 3xx" +
+          (s.unreachablePages ? `: ${s.unreachablePages}` : ""),
+        "critical",
+      ),
     );
 }
 

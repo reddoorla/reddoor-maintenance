@@ -98,6 +98,23 @@ setting or the order below, so this is a runbook rather than a template there.
    ```
 
 3. **`main-gate.yml` into `staging`**, by PR, merged on green.
+
+   **First, the Actions event policy (operator).** Since 2026-12-02 GitHub
+   blocks `pull_request_target` on a public repo unless an Actions policy allows
+   the event
+   ([GitHub docs](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)),
+   and every reddoorla site repo is public. The policy is under the org's (or the
+   repo's) Settings → Actions → Policies; the cloud proxy refuses
+   `/actions/policies`, so a worker cannot read or set it. "Restrict events" is an
+   allowlist, so it must name every event the fleet's workflows use, not this one
+   alone. On 2026-12-05, across the 31 public repos, those were `push`,
+   `pull_request`, `workflow_dispatch`, `schedule`, `pull_request_target`,
+   `workflow_call` and `workflow_run`. A workflow that starts using another event,
+   such as `merge_group`, stops starting until the policy names it, so the policy
+   changes first. Without the policy, all 16 staging-flow repos ended every
+   `main-gate` run in `startup_failure` from 12-03, and 31 PRs into `main` waited
+   (reddoorla/reddoor-maintenance#2336).
+
 4. **Work lands on `staging`** (on vida, the kit 3 migration).
 5. **The promotion PR**, `staging` → `main`, opened by the worker, merged by the
    operator.
@@ -106,7 +123,18 @@ setting or the order below, so this is a runbook rather than a template there.
    of the workflow, so a PR cannot edit the gate that judges it. Until the file
    is on `main` the check never reports, so requiring it earlier would block
    the promotion that delivers it. It is pinned to the GitHub Actions app
-   (15368), so a commit status named `main-gate` cannot satisfy it:
+   (15368), so a commit status named `main-gate` cannot satisfy it.
+
+   **Before requiring it, open a PR into `main` and read the gate's newest run.**
+   Its conclusion must be `success`. A `startup_failure` posts no check at all, so
+   on the PR it reads as "not reported yet", and a required check that never
+   reports blocks every merge. The cause is usually the event policy in step 3.
+
+   ```sh
+   gh api "repos/reddoorla/<repo>/actions/workflows/main-gate.yml/runs?per_page=1" --jq '.workflow_runs[0] | {conclusion, head_branch, html_url}'
+   ```
+
+   Then:
 
    ```sh
    id=$(gh api repos/reddoorla/<repo>/rulesets --jq '.[] | select(.name=="main: reviewed changes only") | .id')

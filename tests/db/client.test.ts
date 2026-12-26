@@ -111,6 +111,7 @@ describe("openDb", () => {
       "0075_site_health_registration_checked_at",
       "0076_site_health_registration_domain",
       "0077_reports_work_done",
+      "0078_site_health_uptime_unreachable",
     ]);
     await db.destroy();
   });
