@@ -5,8 +5,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/cycle.ts",
-        "find": "  const nowMs = now.getTime();\n  const nextStart = nextDailyFiring(NIGHTLY_CRON, now);\n",
-        "replace": "  steps = [...steps].sort((a, b) => a.short.localeCompare(b.short));\n  const nowMs = now.getTime();\n  const nextStart = nextDailyFiring(NIGHTLY_CRON, now);\n"
+        "find": "  const nowMs = now.getTime();\n  const nextStart = nextStartAfter(now);\n",
+        "replace": "  steps = [...steps].sort((a, b) => a.short.localeCompare(b.short));\n  const nowMs = now.getTime();\n  const nextStart = nextStartAfter(now);\n"
       }
     ],
     "test": ["cockpit/tests/overview/cycle.ssr.test.ts"],
@@ -213,8 +213,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/cycle-clock.ts",
-        "find": "    if (lastStartedMs !== null && now - lastStartedMs < REREAD_MS - REREAD_JITTER_MS) return;",
-        "replace": "    if (false && lastStartedMs !== null && now - lastStartedMs < REREAD_MS - REREAD_JITTER_MS) return;"
+        "find": "    if (lastStartedMs !== null && now - lastStartedMs < gap) return;",
+        "replace": "    if (false && lastStartedMs !== null && now - lastStartedMs < gap) return;"
       }
     ],
     "test": ["cockpit/tests/overview/cycle-clock.ssr.test.ts"],
@@ -408,7 +408,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/cycle-clock.ts",
-        "find": "  const unlisten = deps.listenVisible(tick);",
+        "find": "  const unlisten = deps.listenVisible(() => tick(true));",
         "replace": "  const unlisten = deps.listenVisible(() => undefined);"
       }
     ],
@@ -421,8 +421,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "    offsetMs = Date.parse(v.cycle.nowIso) - Date.now();",
-        "replace": "    offsetMs = 0;"
+        "find": "  const pageNow = () => Date.now() + data.clockOffsetMs;",
+        "replace": "  const pageNow = () => Date.now();"
       }
     ],
     "test": ["cockpit/tests/overview/page-clock.dom.test.ts"],
@@ -577,8 +577,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/cycle-clock.ts",
-        "find": "  const { setInterval: every, clearInterval: cancel } = deps;\n  const timer = every(tick, TICK_MS);",
-        "replace": "  const { clearInterval: cancel } = deps;\n  const timer = deps.setInterval(tick, TICK_MS);"
+        "find": "  const { setInterval: every, clearInterval: cancel } = deps;\n  const timer = every(() => tick(false), TICK_MS);",
+        "replace": "  const { clearInterval: cancel } = deps;\n  const timer = deps.setInterval(() => tick(false), TICK_MS);"
       }
     ],
     "test": ["cockpit/tests/overview/page-clock.dom.test.ts"],
@@ -629,7 +629,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/cycle-clock.ts",
-        "find": "    if (lastStartedMs !== null && now - lastStartedMs < REREAD_MS - REREAD_JITTER_MS) return;",
+        "find": "    if (lastStartedMs !== null && now - lastStartedMs < gap) return;",
         "replace": "    if (lastStartedMs !== null && now - lastStartedMs < REREAD_MS) return;"
       }
     ],

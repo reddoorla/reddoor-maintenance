@@ -330,13 +330,13 @@
     "expect": "red"
   },
   {
-    "id": "2163-b-dot-transform-box-dropped",
-    "why": "#2163: the sparkline dot loses transform-box: fill-box, so it scales from the svg's origin",
+    "id": "2163-b-dot-scales-again",
+    "why": "#2163: the sparkline dot animates its scale, which its non-scaling stroke ignores, so it pops in",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "    transform-box: fill-box;\n    transform-origin: center;\n    animation: ov-spark-dot",
-        "replace": "    transform-origin: center;\n    animation: ov-spark-dot"
+        "find": "      stroke-width: 0;\n    }\n    to {\n      stroke-width: 3px;",
+        "replace": "      transform: scale(0);\n    }\n    to {\n      transform: scale(1);"
       }
     ],
     "test": "cockpit/tests/overview/motion.ssr.test.ts",

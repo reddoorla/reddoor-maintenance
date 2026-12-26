@@ -406,6 +406,17 @@ These are scanned **in addition to** the fixtures, and each violation is reporte
 against the route path so it is attributable. Junk entries are dropped; an absent
 or unusable key leaves the audit behaving exactly as before.
 
+The audit is always a first-time visitor. Where a first visit gets something else,
+like an intro, list the page a second time with what the site stores once it is seen:
+
+```jsonc
+"a11yRoutes": ["/", { "path": "/", "localStorage": { "intro-seen": "1" } }]
+```
+
+The values are stored before the page loads and taken out again before the next
+route. The entry reads as `/ (localStorage intro-seen=1)` in the results; one that
+reads as `/` alone had nothing to store, so check its spelling.
+
 It is opt-in rather than automatic on purpose. The shared CI workflow runs this
 audit with `--fail-on-violations`, and most of the fleet carries pre-existing
 accessibility debt — switching every site over centrally would red every repo at

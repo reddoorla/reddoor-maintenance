@@ -164,18 +164,17 @@ export function markerAt(view: Pick<CycleView, "next">, lastEndIso: string, nowM
   return Math.min(1, Math.max(0, (nowMs - from) / (to - from)));
 }
 
-/** Tonight's run, as the last start at or before `now`. The conductor's start is a daily UTC
+/** The next start strictly after `now`: at the start instant itself the run is the one
+ *  starting, so the next one is the following day's. The conductor's start is a daily UTC
  *  cron (the cron is UTC, so a day is exactly 24 hours). */
-function lastStartOf(now: Date, nextStart: Date): number {
-  const nowMs = now.getTime();
-  return nextStart.getTime() === nowMs ? nowMs : nextStart.getTime() - DAY_MS;
+function nextStartAfter(now: Date): Date {
+  return nextDailyFiring(NIGHTLY_CRON, new Date(now.getTime() + 1));
 }
 
 /** The Pacific calendar date of the night the bar shows at `now` (the night its run was
  *  started on): the row the bar reads for this run. */
 export function runNightOf(now: Date): string {
-  const nextStart = nextDailyFiring(NIGHTLY_CRON, now);
-  return pacificDate(new Date(lastStartOf(now, nextStart)));
+  return pacificDate(new Date(nextStartAfter(now).getTime() - DAY_MS));
 }
 
 /**
@@ -189,8 +188,8 @@ export function cycleView(
   outcomeText: (r: StepResult | null | undefined) => string,
 ): CycleView {
   const nowMs = now.getTime();
-  const nextStart = nextDailyFiring(NIGHTLY_CRON, now);
-  const lastStartMs = lastStartOf(now, nextStart);
+  const nextStart = nextStartAfter(now);
+  const lastStartMs = nextStart.getTime() - DAY_MS;
   const lastStart = new Date(lastStartMs);
   const windowEndMs = lastStartMs + RUN_WINDOW_MINUTES * 60_000;
   const runNight = pacificDate(lastStart);
