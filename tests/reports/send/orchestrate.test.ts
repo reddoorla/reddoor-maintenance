@@ -146,11 +146,13 @@ const PLATE = new Uint8Array([1, 2, 3]);
  */
 function harness(seed: Seed, plates: string[] = seed.Websites.map((w) => w.id)) {
   const stamps: Array<{ id: string; sentAt: Date; messageId: string | null }> = [];
+  const sentHeaders: Array<Uint8Array | null> = [];
   const siteWrites: Array<{ id: string; fields: Record<string, unknown> }> = [];
   const plateReads: string[] = [];
   return {
     seed,
     stamps,
+    sentHeaders,
     siteWrites,
     plateReads,
     io: {
@@ -161,8 +163,14 @@ function harness(seed: Seed, plates: string[] = seed.Websites.map((w) => w.id)) 
         plateReads.push(siteId);
         return plates.includes(siteId) ? PLATE : null;
       },
-      reportSentMirror: async (id: string, sentAt: Date, messageId: string | null) => {
+      reportSentMirror: async (
+        id: string,
+        sentAt: Date,
+        messageId: string | null,
+        header: Uint8Array | null,
+      ) => {
         stamps.push({ id, sentAt, messageId });
+        sentHeaders.push(header);
       },
       claimForSend: async () => true,
       releaseSendClaim: async () => {},
@@ -282,6 +290,11 @@ describe("sendApprovedReports", () => {
     expect(h.stamps).toEqual([
       { id: "rec_report_1", sentAt: expect.any(Date), messageId: "msg_1" },
     ]);
+    // The very image the email carried, for the sent report's preview (#2407).
+    const inline = captured[0]!.attachments![0]!;
+    expect(Buffer.from(h.sentHeaders[0]!).toString("base64")).toBe(
+      Buffer.isBuffer(inline.content) ? inline.content.toString("base64") : inline.content,
+    );
   });
 
   it("uses explicit Report recipients (To) over point-of-contact fallback", async () => {

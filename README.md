@@ -637,7 +637,7 @@ Nothing is written and nothing is sent.
    - **draft preview →** — the rendered HTML, served from Turso (`GET /api/reports/:id/preview`). It is the draft-time render; the send re-renders with the current commentary.
    - A **Commentary** box on Maintenance and Testing reports (`POST /api/reports/:id/commentary`, refused once the report is sent), and **refresh preview**, which re-renders the stored body in Actions (`report-rerender.yml`) so the preview shows the edit.
    - A preflight chip and the resolved recipients (To + CC).
-   - **Approve** — `POST /api/reports/:id/approve` sets `approved_to_send` and stamps who and when. It does not send. It refuses, with the reasons, a report whose send would fail (no resolvable recipient, no header plate, no scores) or whose health gate is not clear; a health-red report offers **Send anyway…** instead, which requires a written reason and is logged as an override.
+   - **Approve** — `POST /api/reports/:id/approve` sets `approved_to_send` and stamps who and when. It does not send. It refuses, with the reasons, a report whose send would fail (no resolvable recipient, no header plate, no scores) or whose health gate is not clear, and one whose numbers or date changed since the page was opened (reload and look again); a health-red report offers **Send anyway…** instead, which requires a written reason and is logged as an override.
 
    GA users and search figures are fetched at draft time, not typed in.
 

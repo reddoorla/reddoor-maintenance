@@ -3,6 +3,7 @@ import type { SetupGapView } from "../cockpit/view.js";
 import { SEVERITY_RANK, siteSlug } from "../../../../src/fleet/site-row.js";
 import type { ReportRow } from "../../../../src/reports/report-fields.js";
 import { isPendingApproval } from "../../../../src/reports/report-fields.js";
+import { reportVersion } from "../../../../src/reports/report-version.js";
 import type { EvidenceResult } from "../../../../src/reports/auto-tick.js";
 import type { SubmissionRow } from "../../../../src/reports/submission-row.js";
 import type { ScreenOutTotals } from "../../../../src/db/screenouts.js";
@@ -49,6 +50,9 @@ export type Tile = { label: string; display: string; sub: string | null };
 export type ApproveView = {
   reportId: string;
   url: string;
+  /** The version of the row this page shows. Both approvals send it back, and a row
+   *  that has changed since is refused (#1725, #2225). */
+  seen: string;
   blocked: boolean;
   /** Server-rendered disabled: the health gate is not clear, or a send blocker fails. */
   disabled: boolean;
@@ -77,7 +81,7 @@ export type PendingView = {
     }>;
   } | null;
   commentary: CommentaryView | null;
-  overrideUrl: string | null;
+  override: { url: string; seen: string } | null;
 };
 
 export type HistoryAction =
@@ -171,6 +175,7 @@ function approveView(r: ReportRow, blocked: boolean): ApproveView {
   return {
     reportId: r.id,
     url: `/api/reports/${encodeURIComponent(r.id)}/approve`,
+    seen: reportVersion(r),
     blocked,
     disabled: !(gateClear && !blocked),
   };
@@ -315,7 +320,12 @@ function pendingView(r: ReportRow, site: WebsiteRow, now: Date, reports: ReportR
         : `no click needed: sends on its own ${own}. A note keeps it waiting for you; withdraw skips it`,
     checklist: checklist(r),
     commentary: commentaryView(r),
-    overrideUrl: gateClear ? null : `/api/reports/${encodeURIComponent(r.id)}/approve?override=1`,
+    override: gateClear
+      ? null
+      : {
+          url: `/api/reports/${encodeURIComponent(r.id)}/approve?override=1`,
+          seen: reportVersion(r),
+        },
   };
 }
 

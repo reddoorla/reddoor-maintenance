@@ -233,10 +233,10 @@ export async function runReportCommand(
         // replay path has no message id, so the stamp omits it there. The row
         // count is handed through (#647): a stamp for a report row Turso never
         // held is `missed`, not a green no-op.
-        reportSentMirror: (reportId, sentAt, messageId) =>
+        reportSentMirror: (reportId, sentAt, messageId, sentHeader) =>
           mirrorWrite(`stamp-sent ${reportId}`, async () => {
             const db = await openDb(readDbConfig());
-            return stampReportSent(db, reportId, sentAt.toISOString(), messageId);
+            return stampReportSent(db, reportId, sentAt.toISOString(), messageId, sentHeader);
           }),
         claimForSend: async (reportId, approvedAt, at) =>
           claimReportForSend(await getFleetDb(), reportId, approvedAt, at),
@@ -401,6 +401,12 @@ async function runTestCommand(
  *  `--rerender` and the nightly's re-date (#2157), so both render as the send
  *  does. Rendering needs sharp, which is why neither runs in a function. */
 async function bindRerender(db: Db): Promise<RerenderDeps> {
+  const { atomicRerenderDeps } = await import("../../reports/send/rerender.js");
+  return atomicRerenderDeps(db, rerenderIo);
+}
+
+/** The writes and reads {@link bindRerender} makes in one transaction, each on `db`. */
+async function rerenderIo(db: Db): Promise<RerenderDeps> {
   const { renderReportFromRow } = await import("../../reports/send/render-from-row.js");
   const {
     getReportById,
@@ -418,7 +424,7 @@ async function bindRerender(db: Db): Promise<RerenderDeps> {
   return {
     getReport: (id) => getReportById(db, id),
     getSite: (id) => getSiteById(db, id),
-    loadHeaderPlate: async (id) => (await loadHeaderImage(db, id))?.bytes ?? null,
+    loadHeaderPlate: (id) => loadHeaderImage(db, id),
     render: (site, report, plate) => renderReportFromRow(site, report, plate),
     store: (id, html, previewHeader, dueOn) =>
       storeRenderedHtml(db, id, html, previewHeader, { dueOn }),
@@ -437,15 +443,16 @@ async function bindRerender(db: Db): Promise<RerenderDeps> {
 
 /** #2157: the nightly's re-date IO over Turso: the take-back is
  *  `unapproveReportIfUnsent` with the move's marker, and the re-render runs on
- *  `bindBase` (the send's own path, {@link bindRerender}) and stores through
+ *  `bindBase` (the send's own path, {@link rerenderIo}) and stores through
  *  `storeRedatedBody`. Exported for its test, which binds a fake renderer. */
 export async function bindRedateDeps(
   getDb: () => Promise<Db>,
-  bindBase: (db: Db) => Promise<RerenderDeps> = bindRerender,
+  bindBase: (db: Db) => Promise<RerenderDeps> = rerenderIo,
 ): Promise<RedateDeps> {
   const { unapproveReportIfUnsent, remarkRedatedReport, storeRedatedBody } =
     await import("../../db/fleet-state.js");
-  const { rerenderReport, redatedRerenderDeps } = await import("../../reports/send/rerender.js");
+  const { rerenderReport, redatedRerenderDeps, atomicRerenderDeps } =
+    await import("../../reports/send/rerender.js");
   return {
     now: () => new Date(),
     unapprove: async (id, at, by, dueOn) =>
@@ -453,11 +460,16 @@ export async function bindRedateDeps(
     remark: async (id, dueOn, was, now) => remarkRedatedReport(await getDb(), id, dueOn, was, now),
     rerender: async (id, move, mark) => {
       const db = await getDb();
-      const bound = redatedRerenderDeps(await bindBase(db), move.to, (rid, html, header) =>
-        storeRedatedBody(db, rid, move, html, mark, header),
+      const deps = await atomicRerenderDeps(db, async (d) =>
+        redatedRerenderDeps(await bindBase(d), move.to, (rid, html, header) =>
+          storeRedatedBody(d, rid, move, html, mark, header),
+        ),
       );
-      const result = await rerenderReport(bound.deps, id);
-      return { status: result.status, stored: bound.stored() };
+      const { status } = await rerenderReport(deps, id);
+      // The nightly has its own line for a body that rendered and was not stored.
+      return status === "not-stored"
+        ? { status: "rendered", stored: false }
+        : { status, stored: status === "rendered" };
     },
   };
 }
@@ -991,9 +1003,8 @@ async function redateHeldReports(
  *  preview is re-rendered with the new date, on the send's path (which
  *  refreshes the row's data first), and the body and the date are stored in one
  *  write conditioned on the row still being unapproved, so an approval given
- *  meanwhile keeps its date and body (the data refreshed before the render is
- *  not held back: `rerenderReport` writes it first, as `report --rerender`
- *  does). A failed render leaves the date and body as they were.
+ *  meanwhile keeps its date and body. The refreshed data is stored in the same
+ *  transaction, so a failed render leaves the data, date and body as they were.
  *
  *  An approval is taken back once per move (#2224, the operator, 2026-12-26). A row
  *  whose mark already names this move and that is approved was approved again after
@@ -1018,7 +1029,9 @@ async function redateReadyRow(
   }
   const by = redatedBy(from, to);
   const earlier = redatedMove(row) === null ? null : row.unapprovedBy;
-  if (row.approvedToSend && earlier === by) {
+  // Only a real take-back counts: a row nobody approved carries the mark with no
+  // `unapprovedAt` (#2225), and its first approval is not an approval given again.
+  if (row.approvedToSend && earlier === by && row.unapprovedAt !== null) {
     return `• ${moved} — left as it is: approved again after the nightly took the approval back for this move, so it sends on ${from}`;
   }
   let took: string | null = null;
@@ -1060,10 +1073,11 @@ async function redateReadyRow(
     const also = ours
       ? "or approved and unapproved again, or another run re-dated it"
       : "or another run took its approval back or re-dated it";
-    return `⚠ ${moved} — ${after}not re-dated: it was approved, claimed for a send, sent, withdrawn or superseded while this run worked, ${also}`;
+    return `⚠ ${moved} — ${after}not re-dated: it was approved, refreshed, claimed for a send, sent, withdrawn or superseded while this run worked, ${also}`;
   }
   row.dueOn = to;
   row.period = to.slice(0, 7);
+  row.unapprovedBy ??= by; // storeRedatedBody marked a row that had none
   return took
     ? `• ${moved} — ${took}, preview re-rendered; approve again`
     : `• ${moved} — preview re-rendered`;

@@ -103,11 +103,16 @@ function readySection(items: ReadyItem[]): string {
       const age = ageLabel(it.ageDays);
       const ageHtml = age ? ` <span style="color:${GREY}">(waiting ${esc(age)})</span>` : "";
       const m = it.dueMoved;
-      const moveText = m
-        ? m.finished
-          ? `due date moved ${m.from.slice(5)} → ${m.to.slice(5)}, so its approval was taken back`
-          : `its approval was taken back for a due-date move ${m.from.slice(5)} → ${m.to.slice(5)} that did not finish`
-        : null;
+      const move = m ? `${m.from.slice(5)} → ${m.to.slice(5)}` : "";
+      const moveText = !m
+        ? null
+        : m.neverApproved
+          ? m.finished
+            ? `due date moved ${move}`
+            : `a due-date move ${move} did not finish`
+          : m.finished
+            ? `due date moved ${move}, so its approval was taken back`
+            : `its approval was taken back for a due-date move ${move} that did not finish`;
       const movedHtml = moveText ? ` <span style="color:${GREY}">(${esc(moveText)})</span>` : "";
       const ownHtml = it.sendsOnItsOwn
         ? ` <span style="color:${GREY}">(no click needed: sends on its own ${esc(it.sendsOnItsOwn)})</span>`
@@ -914,7 +919,15 @@ export async function runDigest(
         reportType: r.reportType,
         period: r.period ?? "—",
         dashboardUrl: slug ? `${baseUrl}/s/${slug}` : `${baseUrl}${TRIAGE_PATH}`,
-        ...(move && moveEnd !== null ? { dueMoved: { ...move, finished: moveEnd } } : {}),
+        ...(move && moveEnd !== null
+          ? {
+              dueMoved: {
+                ...move,
+                finished: moveEnd,
+                ...(r.unapprovedAt === null ? { neverApproved: true as const } : {}),
+              },
+            }
+          : {}),
         ...(own !== null ? { sendsOnItsOwn: own } : {}),
         ...(own === null && !click ? { blockedOnly: true } : {}),
       });

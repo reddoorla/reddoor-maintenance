@@ -1,3 +1,4 @@
+import type { PreviewHeader } from "../../../src/db/fleet-state.js";
 import { describe, it, expect, vi } from "vitest";
 import type { WebsiteRow } from "../../../src/fleet/site-row.js";
 import type { ReportRow } from "../../../src/reports/report-fields.js";
@@ -246,7 +247,7 @@ describe("refresh preview (rerender through renderReportFromRow)", () => {
       {
         getReport: async () => report(),
         getSite: async () => noCms,
-        loadHeaderPlate: async () => PLATE,
+        loadHeaderPlate: async () => ({ bytes: PLATE, generatedAt: "2026-09-01T00:00:00.000Z" }),
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
         store: async (_id, html) => {
           stored.push(html);
@@ -265,12 +266,12 @@ describe("refresh preview (rerender through renderReportFromRow)", () => {
   });
 
   it("stores the attached header beside the body (2026-12-16)", async () => {
-    const headers: Array<Uint8Array | null> = [];
+    const headers: Array<PreviewHeader | null> = [];
     const r = await rerenderReport(
       {
         getReport: async () => report(),
         getSite: async () => site(),
-        loadHeaderPlate: async () => PLATE,
+        loadHeaderPlate: async () => ({ bytes: PLATE, generatedAt: "2026-09-01T00:00:00.000Z" }),
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
         store: async (_id, _html, header) => {
           headers.push(header);
@@ -284,7 +285,8 @@ describe("refresh preview (rerender through renderReportFromRow)", () => {
     );
     expect(r.status).toBe("rendered");
     expect(headers).toHaveLength(1);
-    expect([...(headers[0] ?? [])]).toEqual([255, 216, 255]);
+    expect([...headers[0]!.bytes]).toEqual([255, 216, 255]);
+    expect(headers[0]!.plateAt).toBe("2026-09-01T00:00:00.000Z");
   });
 });
 
@@ -302,7 +304,7 @@ describe("refresh preview takes the site row's current scores (P1-34)", () => {
             lighthouse: { performance: 98, accessibility: 100, bestPractices: 78, seo: 92 },
           }),
         getSite: async () => site(live),
-        loadHeaderPlate: async () => PLATE,
+        loadHeaderPlate: async () => ({ bytes: PLATE, generatedAt: "2026-09-01T00:00:00.000Z" }),
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
         store: async (_id, html) => stored.push(html) > 0,
         storeEvidence: async () => true,

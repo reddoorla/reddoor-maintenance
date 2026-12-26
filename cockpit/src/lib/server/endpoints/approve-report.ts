@@ -9,7 +9,7 @@ import { approveBlockers, formatBlockers } from "../../../../../src/reports/pref
 import { openDb, readDbConfig } from "../../../../../src/db/client.js";
 import { mirrorWrite } from "../../../../../src/db/mirror-write.js";
 import {
-  patchReportIfOpen,
+  approveReportAsSeen,
   getReportById,
   getSiteById,
 } from "../../../../../src/db/fleet-state.js";
@@ -88,12 +88,21 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
   // this route is invoked with a fixed method+path from the dashboard's inline
   // fetch) plus a JSON body carrying the required reason. Absent/invalid JSON
   // reads as an empty reason, which approveReport refuses outright (no bypass).
+  //
+  // Both carry `seen`, the version of the row the page showed. One without it (a
+  // tab opened before this check shipped) is refused like a changed row: reloading
+  // the page is the answer to both (#1725, #2225).
   const url = new URL(req.url);
-  let override: { reason: string } | undefined;
-  if (url.searchParams.get("override") === "1") {
-    const body = (await req.json().catch(() => ({}))) as { reason?: unknown };
-    override = { reason: typeof body.reason === "string" ? body.reason : "" };
-  }
+  const parsed: unknown = await req.json().catch(() => null);
+  const body = (parsed !== null && typeof parsed === "object" ? parsed : {}) as {
+    reason?: unknown;
+    seen?: unknown;
+  };
+  const seen = typeof body.seen === "string" ? body.seen : "";
+  const override =
+    url.searchParams.get("override") === "1"
+      ? { reason: typeof body.reason === "string" ? body.reason : "" }
+      : undefined;
 
   try {
     // Phase 2 (#539): the report + site READS come from Turso (hard dependency
@@ -105,17 +114,18 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
     // converges a lost write. The row
     // count is handed through (#647): an approve for a row Turso never held is
     // `missed`, not a green no-op.
-    // P1-28: conditioned on the row still being unsent and unwithdrawn, so a
-    // withdraw that lands after the read is not overwritten. A miss resolves
-    // false and approveReport names it from a re-read; a store failure throws.
+    // P1-28, #1725: conditioned on the row still being unsent, unwithdrawn and as
+    // the operator saw it, so a withdraw or a refresh that lands after the read is
+    // not overwritten. A miss resolves false and approveReport names it from a
+    // re-read; a store failure throws.
     const mirror = async (
       rid: string,
-      patch: Parameters<typeof patchReportIfOpen>[2],
+      patch: Parameters<typeof approveReportAsSeen>[2],
     ): Promise<boolean> => {
       let landed = false;
       await mirrorWrite(`approve-report ${rid}`, async () => {
         const db = await openDb(readDbConfig());
-        landed = await patchReportIfOpen(db, rid, patch, "approvable");
+        landed = await approveReportAsSeen(db, rid, patch, seen);
       });
       return landed;
     };
@@ -156,7 +166,7 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
     };
     // The approver is the session's signed-in email, never anything the request
     // body says (#672 step 4); null under the shared-password fallback.
-    const result = await approveReport(deps, id, override, auth.email);
+    const result = await approveReport(deps, id, override, auth.email, seen);
 
     if (result.status === "not-found") {
       return Response.json(result, { status: 404 });

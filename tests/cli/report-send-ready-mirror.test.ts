@@ -64,16 +64,22 @@ describe("report --send-ready: the sent-stamp mirror surfaces the row count", ()
     await runReportCommand(undefined, { sendReady: true });
     expect(captured?.reportSentMirror).toBeTypeOf("function");
 
-    await captured!.reportSentMirror("recHELD", new Date("2026-09-15T00:00:00Z"), "msg_1");
-    await captured!.reportSentMirror("recGHOST", new Date("2026-09-15T00:00:00Z"), null);
+    const at = new Date("2026-09-15T00:00:00Z");
+    await captured!.reportSentMirror("recHELD", at, "msg_1", new Uint8Array([6, 6]));
+    await captured!.reportSentMirror("recGHOST", at, null, null);
     expect(results).toEqual([true, false]);
 
     const stamped = await db
       .selectFrom("reports")
-      .select(["sent_at", "resend_message_id"])
+      .select(["sent_at", "resend_message_id", "preview_header"])
       .where("id", "=", "recHELD")
       .executeTakeFirst();
-    expect(stamped).toEqual({ sent_at: "2026-09-15T00:00:00.000Z", resend_message_id: "msg_1" });
+    expect(stamped).toMatchObject({
+      sent_at: "2026-09-15T00:00:00.000Z",
+      resend_message_id: "msg_1",
+    });
+    // The header the email carried is the one its preview keeps (#2407).
+    expect([...new Uint8Array(stamped!.preview_header!)]).toEqual([6, 6]);
   });
 
   it("the 409 replay keeps the original message id and its delivery status", async () => {
@@ -89,7 +95,7 @@ describe("report --send-ready: the sent-stamp mirror surfaces the row count", ()
     });
 
     await runReportCommand(undefined, { sendReady: true });
-    await captured!.reportSentMirror("recLANDED", new Date("2026-09-16T00:00:00Z"), null);
+    await captured!.reportSentMirror("recLANDED", new Date("2026-09-16T00:00:00Z"), null, null);
 
     const row = await db
       .selectFrom("reports")
@@ -118,7 +124,12 @@ describe("report --send-ready: a report sent again", () => {
     });
 
     await runReportCommand(undefined, { sendReady: true });
-    await captured!.reportSentMirror("recRESENT", new Date("2026-09-16T00:00:00Z"), "msg_second");
+    await captured!.reportSentMirror(
+      "recRESENT",
+      new Date("2026-09-16T00:00:00Z"),
+      "msg_second",
+      null,
+    );
 
     const row = await db
       .selectFrom("reports")

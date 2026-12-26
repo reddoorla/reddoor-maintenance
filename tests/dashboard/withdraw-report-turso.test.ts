@@ -17,6 +17,9 @@ import { join } from "node:path";
 import withdrawReportHandler from "../../cockpit/src/lib/server/endpoints/withdraw-report.js";
 import approveReportHandler from "../../cockpit/src/lib/server/endpoints/approve-report.js";
 import { openDb, type Db } from "../../src/db/client.js";
+import { reportVersion } from "../../src/reports/report-version.js";
+import { mintSession, SESSION_COOKIE } from "../../src/dashboard/auth/session.js";
+import { getReportById as readRow } from "../../src/db/fleet-state.js";
 import { gatingFields } from "../../src/reports/checklist.js";
 import { sql } from "kysely";
 
@@ -48,6 +51,9 @@ async function post(
   const action = opts.action ?? "withdraw";
   const req = new Request(`https://x/api/reports/${id}/${action}`, {
     method: "POST",
+    ...(action === "approve"
+      ? { body: JSON.stringify({ seen: reportVersion((await readRow(db, id))!) }) }
+      : {}),
     headers: {
       "content-type": "application/json",
       ...(opts.headers ?? { authorization: AUTH }),
@@ -126,6 +132,19 @@ afterEach(async () => {
 });
 
 describe("withdraw-report writes to Turso", () => {
+  it("a signed-in withdraw records the operator's email (#1584)", async () => {
+    const secret = "test-session-secret-0123456789abcdef";
+    process.env.DASHBOARD_SESSION_SECRET = secret;
+    process.env.DASHBOARD_ALLOWED_EMAILS = "op@example.com";
+    process.env.GOOGLE_OAUTH_CLIENT_ID = "id";
+    process.env.GOOGLE_OAUTH_CLIENT_SECRET = "secret";
+    const cookie = `${SESSION_COOKIE}=${encodeURIComponent(mintSession("op@example.com", secret, new Date()))}`;
+    await seedSite("recSiteE1");
+    await seedReport("recREPE", "recSiteE1");
+    expect((await post("recREPE", { headers: { cookie } })).status).toBe(200);
+    expect((await reportRow("recREPE"))?.withdrawn_by).toBe("op@example.com");
+  });
+
   it("withdraws a pending draft — 200, and the stamp lands in Turso", async () => {
     await seedSite("recSiteA");
     await seedReport("recREP1", "recSiteA");

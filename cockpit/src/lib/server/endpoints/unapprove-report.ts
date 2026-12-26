@@ -71,6 +71,7 @@ export default async (req: Request, ctx: Context): Promise<Response> => {
         now: () => new Date(),
       },
       id,
+      auth.email,
     );
 
     if (result.status === "not-found") {

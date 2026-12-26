@@ -106,9 +106,10 @@
                 </li>{/each}
             </ul>{/if}{#if p.commentary}<CommentaryEditor
               c={p.commentary}
-            />{/if}{#if p.overrideUrl !== null}<OverrideControl
+            />{/if}{#if p.override !== null}<OverrideControl
               reportId={p.id}
-              url={p.overrideUrl}
+              url={p.override.url}
+              seen={p.override.seen}
             />{/if}
         </li>
       {/each}

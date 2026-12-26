@@ -24,7 +24,13 @@ export type ReadyItem = {
   /** #2157: the nightly took this report's approval back to move its due date
    *  (both `YYYY-MM-DD`). `finished` is false while the row is still on the
    *  old date: the re-render or its write did not land. */
-  dueMoved?: { from: string; to: string; finished: boolean };
+  dueMoved?: {
+    from: string;
+    to: string;
+    finished: boolean;
+    /** #2225: nobody had approved it, so no approval was taken back. */
+    neverApproved?: true;
+  };
   /** R19: when it sends without a click (`sendsOnItsOwn`); absent when it waits for one. */
   sendsOnItsOwn?: string;
   /** R19: only a blocker holds it, so clearing that is the ask, not a yes. */

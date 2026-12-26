@@ -1,0 +1,106 @@
+[
+  {
+    "id": "1-written-before-render",
+    "why": "The numbers are written as they are measured, before the body renders.",
+    "edits": [
+      {
+        "file": "src/reports/send/rerender.ts",
+        "find": "    held.push(write);\n    return true;",
+        "replace": "    return (await write(deps)) ?? true;"
+      }
+    ],
+    "test": "tests/db/refresh-atomic.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-version-unchecked",
+    "why": "A refresh stores over one that finished while it rendered.",
+    "edits": [
+      {
+        "file": "src/reports/send/rerender.ts",
+        "find": "if (!read || !now || reportVersion(now) !== reportVersion(read)) {",
+        "replace": "if (!read || !now) {"
+      }
+    ],
+    "test": "tests/db/refresh-atomic.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-refused-write-ignored",
+    "why": "The body is stored though the row refused its numbers.",
+    "edits": [
+      {
+        "file": "src/reports/send/rerender.ts",
+        "find": "for (const write of held) if (!(await write(d))) throw new RefreshRefused();",
+        "replace": "for (const write of held) await write(d);"
+      }
+    ],
+    "test": "tests/db/refresh-atomic.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4-refused-body-commits",
+    "why": "The numbers stay though the body was refused.",
+    "edits": [
+      {
+        "file": "src/reports/send/rerender.ts",
+        "find": "if (!(await d.store(reportId, ...body))) throw new RefreshRefused();",
+        "replace": "await d.store(reportId, ...body);"
+      }
+    ],
+    "test": "tests/db/refresh-atomic.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-withdrawn-held",
+    "why": "A withdrawn report's refresh fails instead of keeping its numbers.",
+    "edits": [
+      {
+        "file": "src/reports/send/rerender.ts",
+        "find": "if (read === null || read.withdrawnAt !== null) return false;",
+        "replace": "if (read === null) return false;"
+      }
+    ],
+    "test": "tests/db/refresh-atomic.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-cli-not-atomic",
+    "why": "The CLI refresh writes the numbers first.",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "return atomicRerenderDeps(db, rerenderIo);",
+        "replace": "return rerenderIo(db);"
+      }
+    ],
+    "test": "tests/cli/report-rerender-binding.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "7-first-approval-counts-as-second",
+    "why": "A mark on a row nobody approved makes his first approval stand on the old date.",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": " && row.unapprovedAt !== null) {",
+        "replace": ") {"
+      }
+    ],
+    "test": "tests/cli/report-command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "8-not-stored-fails-the-run",
+    "why": "An approval given while the send run re-rendered the report turns the run red.",
+    "edits": [
+      {
+        "file": "src/reports/unattended.ts",
+        "find": "if (status === \"not-stored\") {",
+        "replace": "if (false) {"
+      }
+    ],
+    "test": "tests/reports/unattended.test.ts",
+    "expect": "red"
+  }
+]
