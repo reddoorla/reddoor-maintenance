@@ -1,6 +1,6 @@
 # 2026-12-26: the nightly conductor judges a night by its nightlies, not by a clock run
 
-Branch `claude/ic-conductor`, not yet pushed. Addresses #2347, #2348, #2349 and #2352, and item 1 of #2328 (the test that pins the 06:07:00.000Z bound).
+Branch `claude/ic-conductor`. Addresses #2347, #2348, #2349 and #2352, and item 1 of #2328 (the test that pins the 06:07:00.000Z bound).
 
 The look-back added in #2340 asked one question of a finished night: did a conductor run exist in it? A run that existed was taken as the clock, whatever it dispatched. That is wrong in both directions. A clock run whose eight dispatches all failed cleared its night (#2349a), and a person's `only=` run cleared it too (#2349b). A night that got five of its eight nightlies, because a fallback straddled 06:07Z, passed both checks (#2348). A second fallback in the same night repeated the report the first had already filed (#2347). And a night whose look-back check failed twice was never looked at again, because the next fallback only looked one night back (#2352).
 
@@ -36,4 +36,6 @@ The workflow's issue-body sentence for `clock-missed` said the clock did not fir
 - New tests cover the mutations the review found surviving, each shown red: unknown with no clock run, own-night missed and unknown lines, the own-night settled guard, log order, the look-back length, both bounds of the 24 h window, the `conductedIn` bound, the job name, and the self-run id.
 - Re-running the reviewer's healthy simulation over the fixed script gives 4213 scheduled runs, 0 false alarms, and 0 self-reads (it had reported a self-read on every run before this fix). The reviewer's case scripts behave as intended. Two cases repeat a report on a manual re-run of the same fallback, because the re-run replaces that run's own log and a new attempt cannot see the old one; a rerun of a fallback can repeat a miss it already printed.
 
-**Review round 2 and 3.** The checks-done line is printed only by a schedule run, last, after every check; a dispatch run never prints it. A failed listing or log read is not retried, so a night can go unjudged after three API failures, and the first run then stays red; this is left as the spec has it. The replay's 12-16 run dispatched eight nightlies; an earlier note said seven, which came from the replay script's own start time and not from the run.
+**Review round 2 (clean).** The checks-done line is printed only by a schedule run, last, after every check; a dispatch run never prints it. A failed listing or log read is not retried, so a night can go unjudged after three API failures, and the first run then stays red; this is left as the spec has it. The replay's 12-16 run dispatched eight nightlies; an earlier note said seven, which came from the replay script's own start time and not from the run.
+
+Usage: see ledger, session_013FT5PBnhxfAawUbij3fMTC

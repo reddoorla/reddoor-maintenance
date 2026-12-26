@@ -124,13 +124,13 @@ async function schedulesSince(api, since) {
   return body.workflow_runs;
 }
 
+// An API error on one line, so a multi-line body cannot split the log's line.
+const oneLine = (e) => String(e.message).replace(/\s+/g, " ").slice(0, 200);
+
 // Reads each fallback's conduct log, oldest first, so the newest result for a night wins.
 // A log that cannot be read settles nothing and is said so. A log covers the window it
 // looked back over only when it got to its last line (checks-done), or when it is from
 // before the plan line, when only the summary was printed, after the checks.
-// An API error on one line, so a multi-line body cannot split the log's line.
-const oneLine = (e) => String(e.message).replace(/\s+/g, " ").slice(0, 200);
-
 async function readSettled(api, runs, say) {
   const settled = new Map();
   const covered = [];
