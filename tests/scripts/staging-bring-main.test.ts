@@ -283,15 +283,40 @@ describe("lockfile regressions", () => {
     ).toEqual([]);
   });
 
-  it("the 2026-11-10 Alamo merge is caught, naming exactly the three packages put back", () => {
+  it("the 2026-11-10 Alamo merge is caught, naming every package put back, under rolldown 1.3.0 too", () => {
     const r = lockfileRegressions(alamo("merged"), {
       main: alamo("main"),
       staging: alamo("staging"),
     });
-    // rolldown's own @rolldown/binding-* 1.3.0 went with it; they hang off rolldown@1.3.0, which
-    // the merged lockfile no longer has, so rolldown's own edge names the regression
+    // rolldown's own edge names the regression; the @rolldown/binding-* 1.3.0 and @oxc-project/types
+    // 0.157.0 hang off rolldown@1.3.0, which the merged lockfile no longer has, so each is held to
+    // the merged rolldown@1.2.16 that replaced it (#2024)
+    const bindings = [
+      "android-arm-eabi",
+      "android-arm64",
+      "darwin-arm64",
+      "darwin-x64",
+      "freebsd-x64",
+      "linux-arm-gnueabihf",
+      "linux-arm64-gnu",
+      "linux-arm64-musl",
+      "linux-ppc64-gnu",
+      "linux-s390x-gnu",
+      "linux-x64-gnu",
+      "linux-x64-musl",
+      "openharmony-arm64",
+      "win32-arm64-msvc",
+      "win32-x64-msvc",
+    ].map((b) => ({
+      name: `@rolldown/binding-${b}`,
+      side: "staging",
+      had: "1.3.0",
+      merged: "1.2.16",
+    }));
     expect(r).toEqual([
       { name: "@netlify/types", side: "staging", had: "3.3.1", merged: "3.3.0" },
+      { name: "@oxc-project/types", side: "staging", had: "0.157.0", merged: "0.156.0" },
+      ...bindings,
       { name: "cookie", side: "staging", had: "2.0.2", merged: "2.0.1" },
       { name: "rolldown", side: "staging", had: "1.3.0", merged: "1.2.16" },
     ]);
@@ -518,7 +543,9 @@ describe("lockfile regressions", () => {
     // `version: @preact/compat@17.1.2` (pnpm 10.28, checked 2026-12-26): the edge is @preact/compat's
     const spec = "npm:@preact/compat@^17.0.0";
     const compatSide = doc({ react: [spec, "'@preact/compat@17.1.2'"] }, ["@preact/compat@17.1.2"]);
-    const compatMerged = doc({ react: [spec, "'@preact/compat@17.0.0'"] }, ["@preact/compat@17.0.0"]);
+    const compatMerged = doc({ react: [spec, "'@preact/compat@17.0.0'"] }, [
+      "@preact/compat@17.0.0",
+    ]);
     expect(lockfileRegressions(compatMerged, { staging: compatSide })).toEqual([
       { name: "@preact/compat", side: "staging", had: "17.1.2", merged: "17.0.0" },
     ]);
@@ -616,6 +643,23 @@ describe("lockfile regressions", () => {
     expect(
       lockfileRegressions(side("3.17.2", "11.1.1"), { staging: side("3.11.2", "14.0.1") }),
     ).toEqual([]);
+  });
+
+  it("a dependent that was itself put back does not hide its dependency's put-back under it (2026-11-10 Alamo)", () => {
+    // staging's rolldown 1.3.0 wanted oxc-types 0.157.0; the merge put rolldown back to 1.2.16, whose
+    // own dependency is 0.156.0. 1.3.0 is gone from the merged lockfile, so its edge is held to 1.2.16.
+    const staging = doc({ rolldown: ["^1", "1.3.0"] }, ["rolldown@1.3.0", "oxc-types@0.157.0"], {
+      snaps: { "rolldown@1.3.0": { "oxc-types": "0.157.0" } },
+    });
+    const merged = doc({ rolldown: ["^1", "1.2.16"] }, ["rolldown@1.2.16", "oxc-types@0.156.0"], {
+      snaps: { "rolldown@1.2.16": { "oxc-types": "0.156.0" } },
+    });
+    expect(lockfileRegressions(merged, { staging })).toEqual([
+      { name: "oxc-types", side: "staging", had: "0.157.0", merged: "0.156.0" },
+      { name: "rolldown", side: "staging", had: "1.3.0", merged: "1.2.16" },
+    ]);
+    // a dependent that is gone with nothing that replaced it stays silent (x left the merge above)
+    expect(lockfileRegressions(doc({}, ["oxc-types@0.156.0"]), { staging })).toEqual([]);
   });
 
   it("a dependent that is not semver (a `file:` tarball) is not compared by line, and does not throw (round 8)", () => {
@@ -863,8 +907,8 @@ describe("staging-bring-main: what pnpm chose", () => {
       regressions: [{ name: "cookie", side: "staging", had: "2.0.2", merged: "2.0.1" }],
       seeds: [],
       skipped: [
-        { side: "staging", reason: expect.stringMatching(/not staging's/) },
-        { side: "main", reason: expect.stringMatching(/not main's/) },
+        { side: "staging", reason: "the merged package.json is not staging's" },
+        { side: "main", reason: "the merged package.json is not main's" },
       ],
     });
     expect(code(f.dir, "rev-parse", "--verify", "-q", "refs/heads/bring")).not.toBe(0);
@@ -949,7 +993,7 @@ describe("staging-bring-main: what pnpm chose", () => {
     expect(r).toMatchObject({
       status: "regressed",
       seeds: [{ side: "main", regressions: [{ name: "cookie", side: "staging" }] }],
-      skipped: [{ side: "staging", reason: expect.stringMatching(/not staging's/) }],
+      skipped: [{ side: "staging", reason: expect.stringContaining(file) }],
     });
   });
 

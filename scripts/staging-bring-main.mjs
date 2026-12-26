@@ -423,6 +423,8 @@ const lineOf = (v) => {
   return p ? (p.t[0] > 0 ? `${p.t[0]}` : `0.${p.t[1]}`) : undefined;
 };
 
+const majorOf = (v) => parseVersion(v).t[0];
+
 const newest = (vs) => vs.reduce((a, b) => (a && compareVersions(a, b) >= 0 ? a : b), undefined);
 const oldest = (vs) => vs.reduce((a, b) => (a && compareVersions(a, b) <= 0 ? a : b), undefined);
 
@@ -456,7 +458,7 @@ function byLine(pkgs) {
  * lockfile no longer has is gone. Versions that are not semver (`file:`, `link:`, a tarball)
  * are not compared.
  * @param {string} merged
- * @param {Record<string, string | undefined>} sides
+ * @param {{ main?: string, staging?: string }} sides
  */
 export function lockfileRegressions(merged, sides) {
   const now = byLine(lockfilePackages(merged));
@@ -504,7 +506,8 @@ export function lockfileRegressions(merged, sides) {
                 // that is not semver (a `file:` tarball, a git commit) has no line.
                 const [dep, depVersion] = splitKey(p.base);
                 if (!parseVersion(depVersion)) continue;
-                got = (m.copies.get(dep) ?? [])
+                const copies = m.copies.get(dep) ?? [];
+                got = copies
                   .filter(
                     (v) =>
                       parseVersion(v) &&
@@ -513,6 +516,22 @@ export function lockfileRegressions(merged, sides) {
                   )
                   .flatMap((v) => m.deps.get(`~${dep}@${v}`)?.get(at) ?? [])
                   .filter((v) => lineOf(v) === lineOf(had));
+                // the dependent was itself put back (rolldown 1.3.0 became 1.2.16 on 2026-11-10,
+                // with its own dependency one minor lower): the merged copy in its line that
+                // replaced it is what its dependency is held to, within the side's major
+                if (!got.length && !copies.includes(depVersion)) {
+                  const replaced = newest(
+                    copies.filter(
+                      (v) =>
+                        parseVersion(v) &&
+                        lineOf(v) === lineOf(depVersion) &&
+                        compareVersions(v, depVersion) < 0,
+                    ),
+                  );
+                  got = (m.deps.get(`~${dep}@${replaced}`)?.get(at) ?? []).filter(
+                    (v) => majorOf(v) === majorOf(had),
+                  );
+                }
                 if (!got.length) continue;
               }
               // the lowest: a variant that kept the side's version must not hide one that did not
@@ -666,12 +685,20 @@ export function bringMain(o) {
             skipped.push({ side, reason: `${side} has no ${LOCKFILE}` });
             continue;
           }
-          if (
-            git(wt, ["diff", "--cached", "--quiet", sha, "--", ...RESOLUTION_INPUTS]).code !== 0
-          ) {
+          const differ = mustGit(wt, [
+            "diff",
+            "--cached",
+            "--name-only",
+            sha,
+            "--",
+            ...RESOLUTION_INPUTS,
+          ])
+            .split("\n")
+            .filter(Boolean);
+          if (differ.length) {
             skipped.push({
               side,
-              reason: `the merged package.json files (or patches/, pnpm-workspace.yaml, .npmrc, .pnpmfile) are not ${side}'s`,
+              reason: `the merged ${differ.join(", ")} ${differ.length === 1 ? "is" : "are"} not ${side}'s`,
             });
             continue;
           }
