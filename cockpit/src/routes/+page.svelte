@@ -132,48 +132,67 @@
     // key re-check waits a frame. The pointer re-check (pointerleave) waits a frame only for
     // symmetry with the key one.
     let releaseTimer: ReturnType<typeof setTimeout> | undefined;
-    // A mouse or pen is over the ticker. Chromium keeps :hover on the element a touch tapped, and a
-    // mouse that rests fires no pointerover, so the flag is set only by the window's own pointer
-    // events (a touch never sets it) and cleared when a pointer leaves the window. A drag fires a
-    // cancel and a leave while the pointer stays over the window; dragend settles the flag from
-    // the drop point instead. After a drag Chromium sends the window no leave for the first move out,
-    // so the next mouse or pen event on the page settles the flag (onDocPointer). A move straight off
-    // the page after a drag sends no pointer event at all, but it does send a mouseout with no related
-    // target, so that clears the flag (onDocOut).
-    let finePointerOver = false;
-    const onFinePointer = (e: PointerEvent) => {
-      if (e.pointerType !== "touch") finePointerOver = true;
+    // Which of a mouse and a pen are over the ticker, one entry a type, so a pen that passes through
+    // and leaves does not clear a mouse that rests there (#2132). Chromium keeps :hover on the element
+    // a touch tapped, and a mouse that rests fires no pointerover, so an entry is set only by the
+    // window's own pointer events (a touch never sets one) and cleared when that pointer leaves the
+    // window. A mouse already over the row when the page loads is not over it until it moves (#2133).
+    // A drag fires a cancel and a leave while the pointer stays over the window; dragend settles the
+    // entry from the drop point instead. After a drag Chromium sends the window no leave for the first
+    // move out, so that pointer's next move on the page settles the entry (onDocMove). A move straight
+    // off the page after a drag sends no pointer event at all, but it does send a mouseout with no
+    // related target, so that clears the entry (onDocOut).
+    const over = new Set<string>();
+    const setOver = (type: string, isOver: boolean) => {
+      if (isOver && type !== "touch") over.add(type);
+      else over.delete(type);
     };
-    // Armed by a drag's end: the first mouse or pen pointerover or pointermove anywhere on the page
-    // says whether the pointer is over the window, then the listener disarms. A touch leaves it armed.
+    const onFinePointer = (e: PointerEvent) => {
+      // After a drag Chromium re-hovers the last point it saw before the drop, with a pointerover and
+      // no pointermove. Until the pointer really moves, that says nothing about where it is (#2134).
+      if (docArmed && e.pointerType === dragType && e.type !== "pointermove") return;
+      setOver(e.pointerType, true);
+    };
+    // The pointer that pressed in the window last: a drag's own events carry no pointerType (#2135).
+    let dragType = "";
+    // From dragstart until dragend, or until its pointer moves again: a drag sends no pointermove, so
+    // one means the drag is over, even when its link left the page and no dragend came (#2138).
+    let dragging = false;
+    // Armed by a drag: the dragging pointer's first pointermove anywhere on the page says whether it is
+    // over the window, then the listener disarms. Any other pointer leaves it armed (#2137).
     let docArmed = false;
-    const onDocPointer = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return;
-      finePointerOver = el !== undefined && el.contains(e.target as Node);
+    const onDocMove = (e: PointerEvent) => {
+      if (e.pointerType !== dragType) return;
+      dragging = false;
+      setOver(dragType, el !== undefined && el.contains(e.target as Node));
       disarmDoc();
       requestAnimationFrame(recheck);
     };
-    // While armed, a mouseout with no related target means the pointer has left the page: the flag clears.
+    // While armed, a mouseout with no related target means the pointer has left the page: its entry
+    // clears. A drag's start may send one too, with the pointer still in place, so not during a drag.
     const onDocOut = (e: MouseEvent) => {
-      if (e.relatedTarget !== null) return;
-      finePointerOver = false;
+      if (dragging || e.relatedTarget !== null) return;
+      setOver(dragType, false);
       disarmDoc();
       requestAnimationFrame(recheck);
     };
     const armDoc = () => {
       if (docArmed) return;
       docArmed = true;
-      document.addEventListener("pointerover", onDocPointer, true);
-      document.addEventListener("pointermove", onDocPointer, true);
+      document.addEventListener("pointermove", onDocMove, true);
       document.addEventListener("mouseout", onDocOut, true);
     };
     const disarmDoc = () => {
       docArmed = false;
-      document.removeEventListener("pointerover", onDocPointer, true);
-      document.removeEventListener("pointermove", onDocPointer, true);
+      document.removeEventListener("pointermove", onDocMove, true);
       document.removeEventListener("mouseout", onDocOut, true);
     };
+    const onDragStart = () => {
+      dragging = true;
+      armDoc();
+    };
     const onDragEnd = (e: DragEvent) => {
+      dragging = false;
       // A drop point outside the viewport, or at 0,0, is an unknown position: the flag stays as it is
       // there. Firefox reports a drop above the page at (0, -86), where elementFromPoint finds nothing
       // (#2136); Chromium was never seen reporting 0,0 (0 of 1021 logged), and that stays unknown too.
@@ -185,25 +204,31 @@
         e.clientY <= innerHeight;
       if (inView) {
         const drop = document.elementFromPoint(e.clientX, e.clientY);
-        finePointerOver = drop !== null && el !== undefined && el.contains(drop);
+        setOver(dragType, drop !== null && el !== undefined && el.contains(drop));
       }
       armDoc();
       requestAnimationFrame(recheck);
     };
     const recheck = () => {
-      if (!el || still || pressed()) return;
+      if (!el || still || dragging || pressed()) return;
       const a = document.activeElement;
       if (!a || !el.contains(a) || !a.matches(":focus-visible")) return;
-      // A mouse or pen over the ticker keeps it moving under the pointer (rounds 3 and 4).
-      if (finePointerOver) return;
+      // A mouse or pen over the ticker keeps it moving under the pointer (rounds 3 and 4). The focused
+      // link may then sit partly outside the window: accepted, because moving the row would shift what
+      // is under the pointer (the operator, 2026-12-26, #2131).
+      if (over.size > 0) return;
       still = true;
     };
     const onKey = () => {
       requestAnimationFrame(recheck);
     };
     const onFocusIn = (e: FocusEvent) => {
+      // Under a resting mouse the browser scrolls a Tab's link into the paused row, which shifts what
+      // is under the pointer: accepted as a mixed mouse-and-keyboard edge (the operator, 2026-12-26,
+      // #2130).
       const from = e.relatedTarget;
-      if (!(from instanceof Node) || !el?.contains(from)) still = !pressed();
+      // A press held on text in the still list keeps it still when a Tab brings focus back (#2126).
+      if (!(from instanceof Node) || !el?.contains(from)) still = still || !pressed();
     };
     const onFocusOut = (e: FocusEvent) => {
       const to = e.relatedTarget;
@@ -212,8 +237,10 @@
       if (pressing && !(to instanceof Node)) return;
       still = false;
     };
-    const onPress = () => {
+    const onPress = (e: PointerEvent) => {
       pressing = true;
+      dragging = false;
+      dragType = e.pointerType;
     };
     // Only a release whose press began in the window counts. A counted touch or pen release also
     // schedules a re-check for when its 1000 ms ends, so a focus taken during it is stood still then
@@ -239,9 +266,11 @@
       pressing = false;
     };
     // A touch leaves the window after its release, while a mouse may still rest over it: only a mouse
-    // or pen leaving clears the flag.
+    // or pen leaving clears its entry. The leave a drag's start sends is not one: the pointer is still
+    // over the row, and dragend says where it went (#2138).
     const onLeave = (e: PointerEvent) => {
-      if (e.pointerType !== "touch") finePointerOver = false;
+      if (dragging) return;
+      setOver(e.pointerType, false);
       requestAnimationFrame(recheck);
     };
     document.addEventListener("keydown", onKey);
@@ -254,6 +283,7 @@
     el?.addEventListener("pointerover", onFinePointer);
     el?.addEventListener("pointerenter", onFinePointer);
     el?.addEventListener("pointermove", onFinePointer);
+    el?.addEventListener("dragstart", onDragStart);
     el?.addEventListener("dragend", onDragEnd);
     el?.addEventListener("contextmenu", onAbandon);
     addEventListener("blur", onAbandon);
@@ -271,6 +301,7 @@
       el?.removeEventListener("pointerover", onFinePointer);
       el?.removeEventListener("pointerenter", onFinePointer);
       el?.removeEventListener("pointermove", onFinePointer);
+      el?.removeEventListener("dragstart", onDragStart);
       el?.removeEventListener("dragend", onDragEnd);
       el?.removeEventListener("contextmenu", onAbandon);
       removeEventListener("blur", onAbandon);
@@ -491,7 +522,10 @@
       </span>
     {/snippet}
     <ul
-      class="ov-checks-list"
+      class={[
+        "ov-checks-list",
+        { wordy: v.health.checks.some((c) => c.testFailed + c.noVerdict + c.notChecked > 0) },
+      ]}
       data-term="Sites passing each check"
       data-intro={intro ? "" : undefined}
       style="--bar-ms: {BAR_MS}ms; --bar-stagger: {BAR_STAGGER_MS}ms"
@@ -542,7 +576,10 @@
                and is hidden from readers while it does (P1-87 PR 8a, item 4). -->
           <p class="visually-hidden">{n.value}</p>
           <p
-            class="ov-num{n.measured ? '' : ' unknown'}{long ? ' long' : ''}"
+            class="ov-num{n.measured ? '' : ' unknown'}{long ? ' long' : ''}{long &&
+            n.value.length > 10
+              ? ' longer'
+              : ''}"
             aria-hidden="true"
             data-countable={n.measured && countable(n.value) ? "" : undefined}
             {@attach fromAction(countUp, () => ({ to: n.value, enabled: intro }))}

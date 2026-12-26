@@ -836,5 +836,44 @@
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "2146-a-outline-hidden-in-dark",
+    "why": "#2146: the outline of a part-counted night's bar is hidden by a rule the stylesheet pin does not read",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "/* P1-87 PR 5b: the site ticker, one row",
+        "replace": "@media (prefers-color-scheme: dark) {\n  .ov-bar.partial {\n    stroke: none;\n  }\n}\n/* P1-87 PR 5b: the site ticker, one row"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2146-b-outline-hidden-by-a-stronger-selector",
+    "why": "#2146: the outline of a part-counted night's bar is hidden by a rule the stylesheet pin does not read",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "/* P1-87 PR 5b: the site ticker, one row",
+        "replace": "svg .ov-bar.partial {\n  stroke: none;\n}\n/* P1-87 PR 5b: the site ticker, one row"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2146-c-outline-hidden-in-a-list",
+    "why": "#2146: the outline of a part-counted night's bar is hidden by a rule the stylesheet pin does not read",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "/* P1-87 PR 5b: the site ticker, one row",
+        "replace": ".ov-bar.partial,\n.ov-nothing {\n  stroke: none;\n}\n/* P1-87 PR 5b: the site ticker, one row"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
   }
 ]

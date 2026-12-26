@@ -410,7 +410,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "@media (max-width: 640px) {",
+        "find": "@media (max-width: 40rem) {",
         "replace": "@media (max-width: 1px) {"
       }
     ],
@@ -423,7 +423,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "@media (max-width: 640px) {",
+        "find": "@media (max-width: 40rem) {",
         "replace": "section { overflow-x: hidden; }\n@media (max-width: 1px) {"
       }
     ],
@@ -696,8 +696,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "    return `the latest deploy had failed when last checked (${site.deployCheckedAt ? pacificStamp(site.deployCheckedAt) : \"date not recorded\"}, no check since)`;",
-        "replace": "    return `the latest deploy had failed at the last check, ${site.deployCheckedAt ? pacificStamp(site.deployCheckedAt) : \"date not recorded\"}; not checked since`;"
+        "find": "    return `the latest deploy had failed when last checked (${isTime(site.deployCheckedAt) ? pacificStamp(site.deployCheckedAt) : \"date not recorded\"}, no check since)`;",
+        "replace": "    return `the latest deploy had failed at the last check, ${isTime(site.deployCheckedAt) ? pacificStamp(site.deployCheckedAt) : \"date not recorded\"}; not checked since`;"
       }
     ],
     "test": "cockpit/tests/overview/view.ssr.test.ts",

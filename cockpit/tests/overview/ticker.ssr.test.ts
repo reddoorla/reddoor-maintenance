@@ -148,6 +148,43 @@ describe("the ticker's facts, by tier", () => {
     },
   );
 
+  // #2122: a zone is required (without one the time is the server's own), and a year before Netlify is
+  // no deploy.
+  it.each(["2026-10-20T18:00", "2026-10-20T18:00:00", "0000-01-01T00:00Z", "2013-12-31T12:00:00Z"])(
+    "gives the fallback for a time with no zone, or from before Netlify (%j)",
+    (bad) => {
+      const s = snapshot({
+        sites: [healthy({ id: "recF", name: "Fake", pScore: null, lastDeployAt: bad })],
+      });
+      expect(byName("Fake", s).fact).toBe("no speed score or deploy recorded yet");
+    },
+  );
+
+  it.each([
+    ["2026-10-20T20:00:00-08:00", "Oct 20"], // 04:00 UTC on Oct 21
+    ["2026-10-21T03:00:00+09:00", "Oct 20"], // 18:00 UTC on Oct 20
+    ["2026-10-20T18:00Z", "Oct 20"],
+  ])("dates a deploy written with an offset by its own instant (%j, #2122)", (at, day) => {
+    const s = snapshot({
+      sites: [healthy({ id: "recO", name: "Offset", pScore: null, lastDeployAt: at })],
+    });
+    expect(byName("Offset", s).fact).toBe(`last deployed ${day}`);
+  });
+
+  it("still refuses a day that does not exist when it is written with an offset (#2122)", () => {
+    const s = snapshot({
+      sites: [
+        healthy({
+          id: "recF",
+          name: "Fake",
+          pScore: null,
+          lastDeployAt: "2026-02-30T12:00:00-08:00",
+        }),
+      ],
+    });
+    expect(byName("Fake", s).fact).toBe("no speed score or deploy recorded yet");
+  });
+
   it("dates a full timestamp, 18:00 UTC on Oct 20, as Oct 20", () => {
     const s = snapshot({
       sites: [
@@ -217,6 +254,21 @@ describe("the ticker's unit rules", () => {
     };
     const [t] = tickerView(modelOf(c), new Map(), NOW);
     expect(t!.fact).toBe("Renovate PR open 9 days, and 1 more");
+  });
+
+  it("counts a reason that an item and the watch reasons both give once (#2118)", () => {
+    const item = {
+      key: "lighthouse:recW",
+      kind: "lighthouse",
+      title: "Performance 78",
+      level: "watch",
+    } as unknown as AttentionItem;
+    const c: SiteCard = {
+      ...card({ id: "recW", name: "Watcher" }, "watch"),
+      items: [item],
+      watchReasons: ["Performance 78"],
+    };
+    expect(tickerView(modelOf(c), new Map(), NOW)[0]!.fact).toBe("Performance 78");
   });
 
   it("leaves out a site that is not maintained", () => {
@@ -304,13 +356,16 @@ describe("the ticker's link", () => {
     expect(byName("Nolink", s).href).toBeNull();
   });
 
-  it("names a site whose stored slug is empty without a link (r2 C)", () => {
-    const s = snapshot({
-      sites: [healthy({ id: "recE", name: "Blank", pScore: 90, lastLighthouseAuditAt: FRESH })],
-      slugById: new Map([["recE", ""]]),
-    });
-    expect(byName("Blank", s).href).toBeNull();
-  });
+  it.each(["", " ", "\t"])(
+    "names a site whose stored slug is empty or only spaces without a link (%j, r2 C, #2123)",
+    (slug) => {
+      const s = snapshot({
+        sites: [healthy({ id: "recE", name: "Blank", pScore: 90, lastLighthouseAuditAt: FRESH })],
+        slugById: new Map([["recE", slug]]),
+      });
+      expect(byName("Blank", s).href).toBeNull();
+    },
+  );
 });
 
 describe("the ticker and a lead's details", () => {

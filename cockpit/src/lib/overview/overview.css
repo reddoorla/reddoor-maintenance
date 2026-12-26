@@ -69,9 +69,15 @@ section {
 .ov-table td.unknown {
   color: var(--ink-muted);
 }
-/* A phone (390px): each table row becomes a small block, label beside value, so
-   nothing scrolls sideways. */
-@media (max-width: 640px) {
+/* A long site name breaks inside its cell rather than push the per-site table past the page: at
+   768px a 52-letter name did, by 30px (#2092). */
+.ov-leads-sites tbody th {
+  overflow-wrap: anywhere;
+}
+/* A phone (390px), or a wider screen at a large text size: each table row becomes a small block,
+   label beside value, so nothing scrolls sideways. In rem, so it follows the reader's text size:
+   at a 32px default the table was 1597px wide (#2109). */
+@media (max-width: 40rem) {
   .ov-table thead {
     position: absolute;
     width: 1px;
@@ -300,12 +306,25 @@ section {
 .ov-lately time > span + span {
   white-space: nowrap;
 }
+/* At a large text size on a phone the time goes above its line: beside it, the 6rem column leaves
+   the words 5px or none (#2109). */
+@media (max-width: 14rem) {
+  .ov-lately li {
+    flex-direction: column;
+    gap: 0;
+  }
+  .ov-lately time {
+    flex: none;
+  }
+}
 .ov-health,
 .ov-happening,
 .ov-lately,
 .ov-cycle {
   margin: 0;
-  padding: 1rem 1.25rem;
+  /* 1.25rem at every width from 320px at the default text size. At a large one the side padding
+     stops growing with the text, so a phone's panel keeps room for a word (#2109). */
+  padding: 1rem min(1.25rem, 6.25vw);
   background: var(--surface);
   min-width: 0;
 }
@@ -391,6 +410,22 @@ section {
   display: grid;
   grid-template-columns: minmax(6rem, 8.5rem) minmax(4rem, 1fr) fit-content(9rem);
   column-gap: 0.5rem;
+}
+/* Where a count is long ("1 test failed, not yet a verdict · 1 no verdict") and the panel is narrow,
+   as at 1000px and from 1200px, the counts go under their bars: beside them, the long one took the
+   bars from 268px to 140px (#2063). A day of short counts keeps them beside the bars. */
+.ov-health {
+  container: ov-health / inline-size;
+}
+@media (min-width: 30.01rem) {
+  @container ov-health (max-width: 30rem) {
+    .ov-checks-list.wordy {
+      grid-template-columns: minmax(6rem, 8.5rem) minmax(4rem, 1fr);
+    }
+    .ov-checks-list.wordy .ov-check-count {
+      grid-column: 2;
+    }
+  }
 }
 /* On a phone the count goes under the bar: a long count would otherwise take the whole row
    and leave every bar 0px wide. */
@@ -588,18 +623,60 @@ a.ov-check-link:focus-visible {
   font-weight: var(--weight-text);
   color: var(--ink-muted);
 }
-/* The number tiles: two columns of flat figures, the number, its label, its context. */
+/* The number tiles: two columns of flat figures, the number, its label, its context, its sparkline.
+   The two tiles of a row share those four tracks (subgrid), so a figure that wraps moves its
+   neighbour's label down with its own (#2110). The space between rows is the lower tiles' margin,
+   not a row gap, which a subgrid would put between a figure and its label too. */
 .ov-tiles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem 1.25rem;
+  column-gap: 1.25rem;
+}
+/* A long figure sizes to its tile in container units (P1-87 PR 7a, review round 2, B.1). The
+   container is the panel, not the tile: a container takes no part in its parent's tracks. So the
+   tile's width is worked out from the panel's: half of it, less half the column gap. */
+.ov-happening {
+  container: ov-happening / inline-size;
 }
 .ov-tile {
+  --ov-tile-w: calc((100cqi - 1.25rem) / 2);
   margin: 0;
   padding: 0;
   min-width: 0;
-  /* A long figure sizes to its tile in container units (P1-87 PR 7a, review round 2, B.1). */
-  container-type: inline-size;
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ov-tile:nth-child(n + 3) {
+  margin-top: 1rem;
+}
+.ov-tile > .ov-num {
+  grid-row: 1;
+  align-self: end;
+}
+.ov-tile > .ov-label {
+  grid-row: 2;
+}
+.ov-tile > .ov-context {
+  grid-row: 3;
+}
+.ov-tile > .ov-spark {
+  grid-row: 4;
+}
+/* At a large text size the tiles go one under another once half the panel is narrower than their
+   longest word (#2109): "maintenance" is 5.34rem wide in the shipped font, so two tiles and their gap
+   need 11.9rem. 390px at a 24px default is 12.2rem, and keeps its two columns. */
+@container ov-happening (max-width: 12rem) {
+  .ov-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ov-tile {
+    --ov-tile-w: 100cqi;
+  }
+  .ov-tile:nth-child(n + 2) {
+    margin-top: 1rem;
+  }
 }
 .ov-num {
   margin: 0;
@@ -609,24 +686,26 @@ a.ov-check-link:focus-visible {
 }
 /* A figure of eight or more characters (a seven-digit count with its commas) sizes to its tile
  *  so "1,234,567" never runs past it (P1-87 PR 7a, review rounds 1 and 3). Its size is
- *  clamp(1rem, 16.5cqi, 1.4rem) of its tile (`cqi` is 1% of the tile's inline size):
+ *  16.5% of its tile's width, held between 1rem and 1.4rem:
  *  - the 1.4rem ceiling is round 1's size, so a wide tile keeps it;
  *  - the 1rem floor is the body text, so the figure grows with the reader's text size and never
  *    falls below its own label (WCAG 1.4.4); where the floor is wider than the tile, the figure
  *    wraps only after a comma (the `<wbr>` the page renders after each one, `+page.svelte`);
- *  - 16.5cqi is N. The shipped font is Pragmatica 700 (Adobe kit noj4tji), where "12,345,678" is
+ *  - 16.5% is N. The shipped font is Pragmatica 700 (Adobe kit noj4tji), where "12,345,678" is
  *    5.84em wide in Chromium and WebKit and 5.965em in Firefox, the same at every size (measured
- *    in review round 5): 100/5.965 = 16.76cqi is the most that fits a tile in all three, and 16.5
+ *    in review round 5): 100/5.965 = 16.76% is the most that fits a tile in all three, and 16.5
  *    leaves about 1.6%. (The browser harness has no brand font; its Liberation Sans fallback is
  *    5.00em, so its test scales each figure by its own measured ratio to the shipped font.)
- *  At 320px with a 32px default the trailing comma of "345," hangs up to 7px past its tile. The
- *  search tile is the grid's right column, so the comma hangs past the grid's edge into the
- *  page's side margin, never over another tile (hanging punctuation, round 4: no CSS for it; the
- *  test asserts the page gains no sideways scroll).
+ *  A figure of nine digits ("123,456,789", 6.68em in Chromium at its widest, 6.82em with Firefox's
+ *  2%) gets 14.5%, so it stays on one line at the default text size too (#2110).
  *  The 1.4rem line before the clamp is the fallback for a browser without container units. */
 .ov-num.long {
   font-size: 1.4rem;
-  font-size: clamp(1rem, 16.5cqi, 1.4rem);
+  font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);
+}
+.ov-num.long.longer {
+  font-size: 1.4rem;
+  font-size: clamp(1rem, 0.145 * var(--ov-tile-w), 1.4rem);
 }
 /* An unmeasured figure and a long one share the row's height and its bottom edge, so a long
  *  figure beside a short one keeps both labels level (P1-87 PR 7a, review round 2, B.2). */
@@ -915,7 +994,8 @@ a.ov-check-link:focus-visible {
 /* P1-87 PR 5b: the site ticker, one row of every maintained site. The copy after the
    list is the loop's second half: hidden from readers and from the tab order, and gone
    under reduced motion, where the row wraps as plain text. A focus inside the window
-   gives the same still layout, so every focused link is in view. */
+   gives the same still layout, so every focused link is in view. That list is tall on a phone and
+   pushes the page below it down: accepted (the operator, 2026-12-26, #2121). */
 .ov-ticker-pause {
   font: inherit;
   color: var(--ink);

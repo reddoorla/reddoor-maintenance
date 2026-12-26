@@ -1,0 +1,98 @@
+[
+  {
+    "id": "1-directory-times-not-read",
+    "why": "#1744: only files' times count, so a deleted source leaves the old build fresh",
+    "edits": [
+      {
+        "file": "tests/_helpers/cockpit-build.ts",
+        "find": "    see(d);\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/cockpit/build-freshness.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2-no-lock",
+    "why": "#2129: a second run does not wait for the first",
+    "edits": [
+      {
+        "file": "tests/_helpers/cockpit-build.ts",
+        "find": "      writeFileSync(lock, String(process.pid), { flag: \"wx\" });",
+        "replace": "      writeFileSync(lock, String(process.pid));"
+      }
+    ],
+    "test": ["tests/cockpit/build-freshness.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "3-freshness-read-before-the-wait",
+    "why": "#2129: whether to build is decided before the lock is held, so the second run builds again",
+    "edits": [
+      {
+        "file": "tests/_helpers/cockpit-build.ts",
+        "find": "  const deadline = Date.now() + waitMs;",
+        "replace": "  const stale = !buildIsFresh(root);\n  const deadline = Date.now() + waitMs;"
+      },
+      {
+        "file": "tests/_helpers/cockpit-build.ts",
+        "find": "if (!buildIsFresh(root)) build();",
+        "replace": "if (stale) build();"
+      }
+    ],
+    "test": ["tests/cockpit/build-freshness.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "4-dead-holder-not-taken-over",
+    "why": "#2129: a lock left by a run that was killed blocks every later run",
+    "edits": [
+      {
+        "file": "tests/_helpers/cockpit-build.ts",
+        "find": "if (Number.isFinite(holder) && !alive(holder)) {",
+        "replace": "if (Number.isFinite(holder) && holder < 0) {"
+      }
+    ],
+    "test": ["tests/cockpit/build-freshness.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "5-failed-build-keeps-the-lock",
+    "why": "#2129: a build that throws leaves its lock behind",
+    "edits": [
+      {
+        "file": "tests/_helpers/cockpit-build.ts",
+        "find": "  } finally {\n    rmSync(lock, { force: true });\n  }",
+        "replace": "  } finally {\n    void lock;\n  }"
+      }
+    ],
+    "test": ["tests/cockpit/build-freshness.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "6-seed-not-restored",
+    "why": "#2115: a test's write outlives it. Red only in an order where a writer runs before a reader; the file's own order does not have one",
+    "edits": [
+      {
+        "file": "tests/cockpit/snapshot-navigation.test.ts",
+        "find": "  await restoreSeed();\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "survives"
+  },
+  {
+    "id": "7-drag-ends-below-the-window",
+    "why": "#2396: the bottom-edge drag ends 1 px below the window, so its drop is not inside",
+    "edits": [
+      {
+        "file": "tests/cockpit/snapshot-navigation.test.ts",
+        "find": "    let dy = y;\n    while (dy < bottom - 1) {\n      dy = Math.min(bottom - 1, dy + 3);\n      await page.mouse.move(dropX, dy);\n    }\n    await page.mouse.up();\n    await release();",
+        "replace": "    let dy = y;\n    while (dy < bottom + 1) {\n      dy = Math.min(bottom + 1, dy + 3);\n      await page.mouse.move(dropX, dy);\n    }\n    await page.mouse.up();\n    await release();"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  }
+]

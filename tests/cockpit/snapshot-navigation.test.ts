@@ -13,10 +13,12 @@ import {
   type BrowserContextOptions,
   type Page,
 } from "@playwright/test";
+import type { Client } from "@libsql/client";
 import { openDb } from "../../src/db/client.js";
 import { recordFleetEvent } from "../../src/db/fleet-events.js";
 import { NIGHTLIES } from "../../scripts/nightly-conductor.mjs";
 import { seededNights } from "../_helpers/bar-nights.js";
+import { ensureBuilt } from "../_helpers/cockpit-build.js";
 import { expectedNight, HEALTH_CHECK_NAMES } from "../../cockpit/src/lib/overview/view.js";
 import {
   BAR_MS,
@@ -60,33 +62,6 @@ const TYPES: Record<string, string> = {
   ".json": "application/json",
   ".svg": "image/svg+xml",
 };
-
-/** The build is CI's (`pnpm cockpit:build` runs before the tests); elsewhere
- *  (`pnpm test` alone, the time-travel and release runs), build it when it is
- *  missing or older than the sources it is built from. */
-function ensureBuilt(): void {
-  const entry = join(OUT, "server/index.js");
-  if (existsSync(entry) && statSync(entry).mtimeMs >= newestSource()) return;
-  execFileSync("pnpm", ["cockpit:build"], { cwd: ROOT, stdio: "inherit" });
-}
-
-/** The newest file the cockpit build reads: its config, its own sources, the shared `src/` and the dependencies. */
-function newestSource(): number {
-  let newest = statSync(join(ROOT, "vite.cockpit.config.ts")).mtimeMs;
-  const walk = (d: string) => {
-    for (const e of readdirSync(d, { withFileTypes: true })) {
-      const p = join(d, e.name);
-      if (e.isDirectory()) walk(p);
-      else newest = Math.max(newest, statSync(p).mtimeMs);
-    }
-  };
-  walk(join(ROOT, "cockpit/src"));
-  walk(join(ROOT, "src"));
-  // A kit or adapter bump, or a tsconfig change, rebuilds too.
-  for (const f of ["package.json", "pnpm-lock.yaml", "cockpit/tsconfig.json"])
-    newest = Math.max(newest, statSync(join(ROOT, f)).mtimeMs);
-  return newest;
-}
 
 /** One word of 52 letters: nothing to wrap at, wider than a 390px screen. */
 const LONG_NAME = "Extraordinarilylongnamedbeachfrontvacationrentalsinc";
@@ -186,9 +161,9 @@ async function seed(url: string): Promise<void> {
   // Review round 5 (R5-8): two fleet_daily nights (three from 10pm to 6am Pacific, when
   // the bar's own run night is written too, P1-87 PR 5a), the newest expected one by now,
   // so fleet_daily reaches `/` through the real loader and the overview's windowed
-  // counts and reliability are figures, not "not yet collected". These are their
-  // short forms; the longer ones (a stopped nightly, nights not recorded) are pinned
-  // in the SSR tests, not laid out here. The newest night is taken at seed time, so a
+  // counts are figures, not "not yet collected". These are their short forms; the longest
+  // ones (a stopped nightly, a deploy not checked since) have a 390px test of their own
+  // (#1858). The newest night is taken at seed time, so a
   // run that crosses 6am Pacific between seeding and the check would read one night
   // behind.
   const newest = expectedNight(new Date());
@@ -313,11 +288,16 @@ async function seed(url: string): Promise<void> {
 }
 
 beforeAll(async () => {
-  ensureBuilt();
+  // The build is CI's (`pnpm cockpit:build` runs before the tests); elsewhere (`pnpm test` alone, the
+  // time-travel and release runs) it is built here when it is missing or older than its sources.
+  ensureBuilt(ROOT, () => {
+    execFileSync("pnpm", ["cockpit:build"], { cwd: ROOT, stdio: "inherit" });
+  });
   dir = mkdtempSync(join(tmpdir(), "cockpit-nav-"));
   const url = `file:${join(dir, "fleet.db")}`;
   dbUrl = url;
   await seed(url);
+  await keepSeed();
   process.env.TURSO_DATABASE_URL = url;
   delete process.env.TURSO_AUTH_TOKEN;
   delete process.env.CONTEXT;
@@ -367,14 +347,18 @@ beforeAll(async () => {
 // #2147: a test's pages close when it ends. Left open until afterAll, every finished test kept a
 // page running its ticker and clock: renderers from 25 to 45 in four minutes and a load average of
 // 51 on 4 CPUs, in a local run of the ticker block at 4x, so the later tests ran on a starved machine.
+// #2115: and the store goes back to its seed, so a test reads what the seed wrote whatever ran
+// before it, in any order.
 afterEach(async () => {
   for (const c of contexts.splice(0)) await c.close();
+  await restoreSeed();
 });
 
 afterAll(async () => {
   for (const c of contexts) await c.close();
   await browser?.close();
-  await new Promise((r) => http?.close(r));
+  // A beforeAll that threw leaves no server: waiting on one would hide its error behind a timeout.
+  if (http) await new Promise((r) => http.close(r));
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -403,6 +387,66 @@ async function signedIn(user = "op", options: BrowserContextOptions = {}): Promi
 }
 
 const contexts: BrowserContext[] = [];
+
+/** Runs a write on the store. restoreSeed puts it back after the test. */
+async function onDb<T>(work: (db: Awaited<ReturnType<typeof openDb>>) => Promise<T>): Promise<T> {
+  const db = await openDb({ url: dbUrl });
+  try {
+    return await work(db);
+  } finally {
+    await db.destroy();
+  }
+}
+
+/** The mean of a colour's three channels, 0 to 255. */
+const lumaOf = (c: number[]) => (c[0]! + c[1]! + c[2]!) / 3;
+
+/** Runs a script on the store, outside the typed client: it has no ATTACH. */
+async function onStore<T>(work: (client: Client) => Promise<T>): Promise<T> {
+  const { createClient } = await import("@libsql/client");
+  const client = createClient({ url: dbUrl });
+  try {
+    await client.execute("PRAGMA busy_timeout = 10000");
+    return await work(client);
+  } finally {
+    client.close();
+  }
+}
+
+let seedTables: string[] = [];
+const seedFile = () => join(dir, "seed.db");
+
+/** Copies the seeded store aside, for restoreSeed. */
+async function keepSeed(): Promise<void> {
+  await onStore(async (client) => {
+    const { rows } = await client.execute(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    );
+    // The change counter only moves forward: a page's kept value must never meet it again (0048).
+    seedTables = rows.map((r) => String(r.name)).filter((n) => n !== "cockpit_version");
+    await client.execute(`VACUUM INTO '${seedFile()}'`);
+  });
+}
+
+/** Puts every table back as the seed left it. */
+async function restoreSeed(): Promise<void> {
+  if (seedTables.length === 0) return;
+  await onStore((client) =>
+    client.executeMultiple(
+      [
+        `ATTACH '${seedFile()}' AS seed`,
+        "PRAGMA foreign_keys = OFF",
+        "BEGIN IMMEDIATE",
+        ...seedTables.flatMap((t) => [
+          `DELETE FROM main."${t}"`,
+          `INSERT INTO main."${t}" SELECT * FROM seed."${t}"`,
+        ]),
+        "COMMIT",
+        "DETACH seed",
+      ].join(";\n"),
+    ),
+  );
+}
 
 /** The newest night's stored counts, as text, so a test can put them back. */
 async function newestCounts(): Promise<string> {
@@ -664,14 +708,19 @@ describe("cockpit navigation, in a browser, against the built app", () => {
           .map((e) => `${e.tagName.toLowerCase()}.${String(e.getAttribute("class"))}`),
       );
       expect(clipped, `at ${width}px`).toEqual([]);
-      // The page's own sideways scroll is not this bar's: at 768px the Leads sites table is
-      // wider than the page (a pre-existing overflow outside the bar, not in this PR). The
-      // bar's section must not overflow its own box.
+      // The bar's section must not overflow its own box, nor any part of the page the screen: at
+      // 768px the per-site leads table did, by 30px, with the seed's 52-letter name (#2092).
       const barOverflows = await page.evaluate(() => {
         const s = document.querySelector<HTMLElement>(".ov-cycle")!;
         return s.scrollWidth > s.clientWidth + 1;
       });
       expect(barOverflows, `at ${width}px`).toBe(false);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+        `the page's sideways scroll at ${width}px`,
+      ).toBeLessThanOrEqual(0);
     }
   });
 
@@ -961,78 +1010,41 @@ describe("cockpit navigation, in a browser, against the built app", () => {
   // long figure beside a three-digit one, in the same row. The visits tile holds 345 and the
   // search tile holds the figure (the newest night's traffic is re-seeded for it, and put back).
   // The harness has no brand font: it falls back to Liberation Sans, where "12,345,678" is 5.00em.
-  // The shipped Pragmatica 700 is wider, by a per-figure ratio that moves with the font size
-  // (measured in this page with the Adobe kit served, round 4): RATIO below. The figure's width
-  // in the shipped font is its fallback width times its ratio. A figure on one line must fit its
-  // tile at that width. A figure too wide for its tile breaks only after a comma: each line but
-  // the last ends with ",", and every line fits its tile, or only its trailing "," passes the
-  // edge by at most half the column gap (hanging punctuation). The search tile is the grid's right
-  // column, so that comma hangs past the grid's edge into the page's side margin, not into the
-  // gutter: half the gap only caps the overhang, and the no-sideways-scroll check is what guards it.
-  // At 320px with a 32px default that overhang is the one accepted case. The size is never below
-  // the body text (1rem) or the label's, so the reader's text size is kept.
-  // Level: a figure on one line has its text's bottom and its label's top level with 345's,
-  // within 1px. A wrapped figure is taller than 345, so only its fit is asserted there.
+  // The shipped Pragmatica 700 is wider, so the fit is judged at its width, worked out from its
+  // advances below (#2114: it was a hand-measured ratio per figure, which a single group beat). A
+  // figure on one line must fit its tile at that width. A figure too wide for its tile breaks only
+  // after a comma, and every line fits its tile whole, its trailing comma too. The size is never
+  // below the body text (1rem) or the label's, so the reader's text size is kept.
+  // Level: the two labels of a row are level within 1px, and so are the bottoms of its two figures,
+  // whether the figure wraps or not (#2110). Where the tiles go one under another (a large text
+  // size on a phone, #2109) there is no row to be level in.
   // The figure's text is the plain figure: no break character is spoken.
-  // Measured ratios (shipped / fallback character-box advance, Pragmatica 700 from the kit,
-  // in the harness's pages, 1280 to 320px, default fonts 16 to 32px, figure sizes 16 to 34px):
-  //   "12,345,678": 1.155 at 16px (1280, 1440), 1.146 at 16px (320), 1.1552 at 20px, 1.1739 at 32px (320, 390),
-  //     1.1895 at 24px (390, 1920); the widest measured, 1.1895, is rounded up to 1.19.
-  //   "1,234,567": 1.1774 at 16px, 1.1794 at 20px, 1.1871 at 32px, 1.2072 at 24px (390, 1920),
-  //     1.2085 at 20px (390); rounded up to 1.21.
-  //   "123,456,789": 1.1640 at 16px, 1.1617 at 20px, 1.1801 at 32px, 1.1978 at 24px (1920),
-  //     1.1965 at 20px (390); rounded up to 1.20.
-  // Fallback advances, for the same cases: "12,345,678" 101.30px at 16px (20.23px figure), 120.22px
-  // at 24px, 160.16px at 32px; "1,234,567" 90.03, 106.86, 142.36px; "123,456,789" 112.55, 133.58,
-  // 177.95px.
-  // The 1.15 this test used before round 4 was measured on the 12,345,678 case only, and it
-  // predicts 1,234,567 at 390/24 as one line where Pragmatica wraps it (round 4, tests major 1).
-  /** Shipped-font ratio per figure: its measured maximum over 16 to 34px, rounded up (see above). */
-  const RATIO: Record<string, number> = {
-    "12,345,678": 1.19,
-    "1,234,567": 1.21,
-    "123,456,789": 1.2,
-  };
-  /** Figures that wrap at the default font in the shipped font (a filed residual, round 4). */
-  const WRAPS_AT_DEFAULT = new Set(["123,456,789"]);
-  type Measured = {
-    groups: { text: string; width: number; comma: number }[];
-    tileWidth: number;
-    gap: number;
-  };
+  /** Pragmatica 700's advances in em, with the page's tabular figures: every digit is 0.65em, and a
+   *  comma at most 0.384em, at 16 to 56px. Measured in Chromium on 2026-12-26 with Adobe kit
+   *  noj4tji served. Nothing re-measures them: measure again if the kit or the font changes. */
+  const SHIPPED_EM = { digit: 0.65, comma: 0.384 };
+  const shippedWidth = (text: string, fontPx: number) =>
+    fontPx * [...text].reduce((em, c) => em + (c === "," ? SHIPPED_EM.comma : SHIPPED_EM.digit), 0);
   /**
-   * The shipped lines, estimated: comma groups packed greedily into lines at the shipped width
-   * (the fallback's width times the figure's ratio). A line fits if it is inside the tile, or if
-   * only its trailing comma passes the tile's edge and it overhangs by at most half the column gap
-   * (a cap only: the search tile is the right column, so the comma hangs past the grid's edge into
-   * the page margin, and the caller's scrollWidth check is the real guard).
-   * The fallback does not wrap where Pragmatica does (390px at 24px: 120px in a 126px tile), so
-   * the estimate, not the fallback's own lines, is what the shipped font's breaks are checked against.
+   * The shipped lines, estimated: comma groups packed greedily into lines at the shipped width. The
+   * fallback does not wrap where Pragmatica does (390px at 24px: 120px in a 126px tile), so the
+   * estimate, not the fallback's own lines, is what the shipped font's breaks are checked against.
    */
-  function shippedLines(m: Measured, ratio: number): { text: string; fits: boolean }[] {
-    const fits = (g: Measured["groups"]): boolean => {
-      const width = ratio * g.reduce((s, x) => s + x.width, 0);
-      if (width <= m.tileWidth) return true;
-      const last = g[g.length - 1]!;
-      if (!last.text.endsWith(",")) return false;
-      const withoutComma = width - ratio * last.comma;
-      return withoutComma <= m.tileWidth && width - m.tileWidth <= m.gap / 2;
-    };
-    const lines: { text: string; fits: boolean }[] = [];
-    let cur: Measured["groups"] = [];
-    for (const g of m.groups) {
-      if (cur.length > 0 && !fits([...cur, g])) {
-        lines.push({ text: cur.map((x) => x.text).join(""), fits: fits(cur) });
-        cur = [];
+  function shippedLines(figure: string, fontPx: number, tileWidth: number): string[] {
+    const lines: string[] = [];
+    let cur = "";
+    for (const group of figure.split(/(?<=,)/)) {
+      if (cur !== "" && shippedWidth(cur + group, fontPx) > tileWidth) {
+        lines.push(cur);
+        cur = "";
       }
-      cur.push(g);
+      cur += group;
     }
-    if (cur.length > 0) lines.push({ text: cur.map((x) => x.text).join(""), fits: fits(cur) });
-    return lines;
+    return [...lines, cur];
   }
 
   it.each(["1,234,567", "12,345,678", "123,456,789"])(
-    "the search tile's %s fits its tile at every width and font size, one line level with visits' 345 or broken only after a comma (review rounds 2 and 3)",
+    "the search tile's %s fits its tile at every width and font size, broken only after a comma, its row's labels level",
     async (figure) => {
       const saved = await seedTraffic(345, Number(figure.replace(/,/g, "")));
       try {
@@ -1044,13 +1056,8 @@ describe("cockpit navigation, in a browser, against the built app", () => {
             if (!num || !three) return null;
             const tile = num.closest(".ov-tile")!;
             const other = three.closest(".ov-tile")!;
-            // Each character's own box, grouped by its line (its top), in reading order; and each
-            // comma group (its digits and its comma) with its width, for the shipped estimate.
+            // Each character's own box, grouped by its line (its top), in reading order.
             const byTop = new Map<number, string>();
-            const groups: { text: string; width: number; comma: number }[] = [];
-            let groupText = "";
-            let groupWidth = 0;
-            let advance = 0; // the figure's width on one line: its characters' boxes, summed
             const walker = document.createTreeWalker(num, NodeFilter.SHOW_TEXT);
             for (let n = walker.nextNode(); n; n = walker.nextNode()) {
               const text = n.textContent ?? "";
@@ -1058,20 +1065,10 @@ describe("cockpit navigation, in a browser, against the built app", () => {
                 const r = document.createRange();
                 r.setStart(n, i);
                 r.setEnd(n, i + 1);
-                const box = r.getBoundingClientRect();
-                advance += box.width;
-                const top = Math.round(box.top);
+                const top = Math.round(r.getBoundingClientRect().top);
                 byTop.set(top, (byTop.get(top) ?? "") + text[i]);
-                groupText += text[i];
-                groupWidth += box.width;
-                if (text[i] === ",") {
-                  groups.push({ text: groupText, width: groupWidth, comma: box.width });
-                  groupText = "";
-                  groupWidth = 0;
-                }
               }
             }
-            if (groupText) groups.push({ text: groupText, width: groupWidth, comma: 0 });
             const textRects = (el: Element): DOMRect[] => {
               // The text boxes only: a flex item span is a box of its own, one pixel off the text.
               const out: DOMRect[] = [];
@@ -1085,6 +1082,7 @@ describe("cockpit navigation, in a browser, against the built app", () => {
             };
             const rects = textRects(num);
             const box = tile.getBoundingClientRect();
+            const otherBox = other.getBoundingClientRect();
             const label = (t: Element) => t.querySelector(".ov-label")!.getBoundingClientRect().top;
             const textBottom = (el: HTMLElement) => {
               return Math.max(...textRects(el).map((r) => r.bottom));
@@ -1092,20 +1090,19 @@ describe("cockpit navigation, in a browser, against the built app", () => {
             return {
               text: num.textContent ?? "",
               lines: [...byTop.entries()].sort((a, b) => a[0] - b[0]).map(([, s]) => s),
-              groups,
               left: Math.min(...rects.map((r) => r.left)),
               right: Math.max(...rects.map((r) => r.right)),
               tileLeft: box.left,
               tileRight: box.right,
               tileWidth: box.width,
-              gap: parseFloat(getComputedStyle(tile.parentElement!).columnGap),
+              sideBySide: box.left >= otherBox.right,
+              stacked: box.top >= otherBox.bottom,
               labelTops: [label(tile), label(other)],
               textBottoms: [textBottom(num), textBottom(three)],
               rootFont: getComputedStyle(document.documentElement).fontSize,
               figureFont: getComputedStyle(num).fontSize,
               labelFont: getComputedStyle(tile.querySelector(".ov-label")!).fontSize,
               wbrs: num.querySelectorAll("wbr").length,
-              advance,
               scrollWidth: document.documentElement.scrollWidth,
               innerWidth: window.innerWidth,
             };
@@ -1122,51 +1119,56 @@ describe("cockpit navigation, in a browser, against the built app", () => {
           await figuresSettled(page);
           return page;
         };
-        // The sideways-scroll check is kept to the three cases the round-2 test checked: at
-        // 768px and at 24px on a laptop the page is wider than the screen for reasons this figure
-        // does not cause (`table.ov-leads-sites`, pre-existing; see the PR body).
-        const cases: [number, number | undefined, boolean][] = [
-          [390, undefined, false],
-          [768, undefined, false],
-          [1280, undefined, false],
-          [1440, undefined, false],
-          [390, 24, true],
-          [1920, 24, true],
-          [390, 32, true],
-          [320, 32, false],
+        // The default font at every width, then a large text size. 390px at a 24px default is the
+        // case that wraps beside another tile, 320px at 40px the one that wraps alone.
+        const cases: [number, number | undefined][] = [
+          [320, undefined],
+          [390, undefined],
+          [768, undefined],
+          [1280, undefined],
+          [1440, undefined],
+          [390, 24],
+          [1920, 24],
+          [1280, 32],
+          [390, 32],
+          [320, 32],
+          [320, 40],
         ];
-        for (const [width, standard, sideways] of cases) {
+        const wrapped: string[] = [];
+        const fallbackWrapped: string[] = [];
+        const stacked: string[] = [];
+        for (const [width, standard] of cases) {
           const where = `${width}px${standard === undefined ? "" : ` at ${standard}px`}`;
           const m = await measure(await open(width, standard));
           expect(m, where).not.toBeNull();
           expect(m!.text, `${where} plain figure`).toBe(figure);
           expect(m!.rootFont, `${where} root`).toBe(`${standard ?? 16}px`);
           // The size floor: never below the body text, nor the label's.
-          expect(parseFloat(m!.figureFont), `${where} floor`).toBeGreaterThanOrEqual(
-            parseFloat(m!.rootFont),
-          );
-          expect(parseFloat(m!.figureFont), `${where} label floor`).toBeGreaterThanOrEqual(
+          const figureFont = parseFloat(m!.figureFont);
+          expect(figureFont, `${where} floor`).toBeGreaterThanOrEqual(parseFloat(m!.rootFont));
+          expect(figureFont, `${where} label floor`).toBeGreaterThanOrEqual(
             parseFloat(m!.labelFont),
           );
-          if (sideways)
-            expect(m!.scrollWidth, `${where} sideways`).toBeLessThanOrEqual(m!.innerWidth);
-          // The shipped width: the fallback's, times this figure's ratio.
-          const ratio = RATIO[figure]!;
-          const fits = m!.advance * ratio <= m!.tileWidth;
-          // At the default font the shipped figure is one line at every width tested (round 2,
-          // B.1), so the margin must hold there, and a size that wraps at the default font fails.
-          // 123,456,789 wraps at the default font at 1280 to 1920px in the shipped font (filed
-          // residual, round 4), so for it the default-font case is checked by the break rule below.
-          if (standard === undefined && !WRAPS_AT_DEFAULT.has(figure))
-            expect(m!.advance * ratio, `${where} margin at the default font`).toBeLessThanOrEqual(
-              m!.tileWidth,
-            );
-          if (fits) {
-            // One line: inside its tile at the shipped width, and level with 345.
-            expect(m!.lines.length, `${where} one line`).toBe(1);
-            expect(m!.advance * ratio, `${where} fits`).toBeLessThanOrEqual(m!.tileWidth);
-            expect(m!.left, `${where} left`).toBeGreaterThanOrEqual(m!.tileLeft);
-            expect(m!.right, `${where} right`).toBeLessThanOrEqual(m!.tileRight);
+          expect(m!.scrollWidth, `${where} sideways`).toBeLessThanOrEqual(m!.innerWidth);
+          expect(m!.left, `${where} left`).toBeGreaterThanOrEqual(m!.tileLeft);
+          expect(m!.right, `${where} right`).toBeLessThanOrEqual(m!.tileRight);
+          // The break points are the commas, and each shipped line fits its tile whole.
+          expect(m!.wbrs, `${where} a break after each comma`).toBe(figure.split(",").length - 1);
+          const lines = shippedLines(figure, figureFont, m!.tileWidth);
+          for (const line of lines)
+            expect(
+              shippedWidth(line, figureFont),
+              `${where} shipped line ${line} inside its tile`,
+            ).toBeLessThanOrEqual(m!.tileWidth);
+          for (const line of m!.lines.slice(0, -1))
+            expect(line.endsWith(","), `${where} fallback break after a comma: ${line}`).toBe(true);
+          // The fallback is the narrower font: it never needs more lines than the shipped one.
+          expect(m!.lines.length, `${where} fallback lines`).toBeLessThanOrEqual(lines.length);
+          // At the default font every figure is one line at every width (#2110).
+          if (standard === undefined) expect(lines, `${where} one line`).toHaveLength(1);
+          else if (lines.length > 1) wrapped.push(where);
+          if (m!.lines.length > 1) fallbackWrapped.push(where);
+          if (m!.sideBySide) {
             expect(
               Math.abs(m!.labelTops[0]! - m!.labelTops[1]!),
               `${where} label tops`,
@@ -1176,28 +1178,22 @@ describe("cockpit navigation, in a browser, against the built app", () => {
               `${where} text bottoms`,
             ).toBeLessThanOrEqual(1);
           } else {
-            // Wrapped: the break points are the commas, the figure never runs sideways, and each
-            // line of the shipped estimate fits its tile or hangs only its trailing comma.
-            expect(m!.wbrs, `${where} a break after each comma`).toBe(figure.split(",").length - 1);
-            const lines = shippedLines(m!, ratio);
-            expect(lines.length, `${where} wraps in the shipped estimate`).toBeGreaterThan(1);
-            lines.forEach((line, i) => {
-              if (i < lines.length - 1)
-                expect(line.text.endsWith(","), `${where} break after a comma: ${line.text}`).toBe(
-                  true,
-                );
-              expect(line.fits, `${where} shipped line ${line.text} inside its tile`).toBe(true);
-            });
-            m!.lines.slice(0, -1).forEach((line) => {
-              expect(line.endsWith(","), `${where} fallback break after a comma: ${line}`).toBe(
-                true,
-              );
-            });
-            expect(m!.left, `${where} left`).toBeGreaterThanOrEqual(m!.tileLeft);
-            expect(m!.right, `${where} right`).toBeLessThanOrEqual(m!.tileRight);
-            expect(m!.scrollWidth, `${where} sideways`).toBeLessThanOrEqual(m!.innerWidth);
+            expect(m!.stacked, `${where} one tile under the other`).toBe(true);
+            stacked.push(where);
           }
         }
+        // The premises: which cases go one under another, and that the wrapped ones are tested.
+        expect(stacked).toEqual([
+          "1920px at 24px",
+          "390px at 32px",
+          "320px at 32px",
+          "320px at 40px",
+        ]);
+        expect(wrapped).toEqual(
+          figure === "1,234,567" ? ["320px at 40px"] : ["390px at 24px", "320px at 40px"],
+        );
+        // The nine-digit figure wraps in the fallback font too, so there its row really is taller.
+        if (figure === "123,456,789") expect(fallbackWrapped).toContain("390px at 24px");
       } finally {
         await putNewestCounts(saved);
       }
@@ -1205,11 +1201,365 @@ describe("cockpit navigation, in a browser, against the built app", () => {
     120_000,
   );
 
-  // P1-87 PR 3, review round 3 (a11y m3, tests M2): with a long count on a row, the bars
-  // keep their width. The count column is 9rem wide, so 1000px keeps every bar at 140px or
-  // more; on a phone every bar is at least 100px wide, and its count sits under it.
-  it("a long count keeps every bar wide: 140px at 1000px, and under the bar at 390px", async () => {
+  // #2109: at a reader's large text size on a phone, every word and figure in a tile ends inside it,
+  // in each of the tiles' three states, and the page does not scroll sideways. Before, "collected"
+  // ran past its tile at a 32px default, and "345" past it at 36px.
+  it.each([
+    [390, 24],
+    [390, 32],
+    [320, 32],
+    [414, 36],
+    [320, 40],
+  ])(
+    "every tile's words stay inside it at %spx with a %spx default font (#2109)",
+    async (width, standard) => {
+      const { sql } = await import("kysely");
+      const newest = expectedNight(new Date());
+      const states: [string, string, () => Promise<unknown>][] = [
+        ["figures", "345", () => seedTraffic(345, 12_345_678)],
+        [
+          "no newest night",
+          "no count for last night",
+          () => onDb((db) => sql`delete from fleet_daily where night >= ${newest}`.execute(db)),
+        ],
+        [
+          "no nights",
+          "not yet collected",
+          () => onDb((db) => sql`delete from fleet_daily`.execute(db)),
+        ],
+      ];
+      for (const [state, words, write] of states) {
+        await write();
+        const page = await signedIn();
+        await page.setViewportSize({ width, height: 844 });
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Page.setFontSizes", { fontSizes: { standard } });
+        await page.goto(`${origin}/`);
+        await expect.poll(() => page.locator(".ov-tile").count()).toBe(8);
+        await figuresSettled(page);
+        const seen = await page.evaluate(() => {
+          // The right edge of the words drawn, node by node: a range over a wrapped line's
+          // neighbours counts boxes that draw nothing.
+          const right = (el: Element) => {
+            const rects: DOMRect[] = [];
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+              const r = document.createRange();
+              r.selectNodeContents(n);
+              rects.push(...[...r.getClientRects()].filter((b) => b.width > 0));
+            }
+            return Math.max(...rects.map((b) => b.right));
+          };
+          return {
+            text: document.querySelector(".ov-tiles")!.textContent ?? "",
+            past: [...document.querySelectorAll(".ov-tile")].flatMap((tile) => {
+              const edge = tile.getBoundingClientRect().right;
+              return [...tile.querySelectorAll(":scope > *:not(.ov-spark, .visually-hidden)")]
+                .filter((e) => right(e) > edge + 0.5)
+                .map((e) => `${e.textContent!.trim()}: ${(right(e) - edge).toFixed(1)}px past`);
+            }),
+            sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        });
+        expect(seen.text, `${state}: the words are on the page`).toContain(words);
+        expect(seen.past, state).toEqual([]);
+        expect(seen.sideways, `${state}: the page's sideways scroll`).toBeLessThanOrEqual(0);
+      }
+    },
+  );
+
+  // #2109: the tables follow the reader's text size, not the pixels: at a 32px default the per-site
+  // table was 1597px wide on a 768px screen.
+  it("no table is wider than the page at a 32px default font, at 768px and 1280px (#2109)", async () => {
+    for (const width of [768, 1280]) {
+      const page = await signedIn();
+      await page.setViewportSize({ width, height: 900 });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: 32 } });
+      await page.goto(`${origin}/`);
+      await expect.poll(() => page.locator(".ov-leads-sites").count()).toBe(1);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+        `at ${width}px`,
+      ).toBeLessThanOrEqual(0);
+    }
+  });
+
+  // #1858: the longest forms of the page's strings, laid out on a phone. Longname's failed deploy
+  // was last checked long ago, and the nightly stopped three nights back, so both say so at length.
+  it("the longest forms of its strings fit a 390px screen (#1858)", async () => {
+    const { sql } = await import("kysely");
+    const newest = expectedNight(new Date());
+    const from = new Date(Date.parse(`${newest}T00:00:00Z`) - 2 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const old = new Date(Date.now() - 40 * 86_400_000).toISOString();
+    await onDb(async (db) => {
+      await sql`update site_health set deploy_status = 'error', deploy_checked_at = ${old}
+        where site_id = 'recL'`.execute(db);
+      await sql`delete from fleet_daily where night >= ${from}`.execute(db);
+    });
     const page = await signedIn();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${origin}/`);
+    await expect.poll(() => page.locator(".ov-tile").count()).toBe(8);
+    await figuresSettled(page);
+    const words = await page.evaluate(() =>
+      document.querySelector("main")!.textContent!.replace(/\s+/g, " "),
+    );
+    expect(words).toMatch(
+      /the latest deploy had failed when last checked \([^)]+, no check since\)/,
+    );
+    expect(words).toMatch(/over the \d+ nights to [^;]+; no count in the 3 nights since/);
+    const fit = await page.evaluate(() => ({
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      past: [...document.querySelectorAll("main *")]
+        .filter((e) => e.closest(".visually-hidden, .ov-table thead, .ov-ticker-window") === null)
+        .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1)
+        .map((e) => `${e.tagName.toLowerCase()}.${String(e.getAttribute("class"))}`),
+    }));
+    expect(fit).toEqual({ sideways: 0, past: [] });
+  });
+
+  // #1847: the page's words can be read in both themes: every table cell, every muted word and the
+  // status line in each of its four states has 4.5:1 on the ground it is drawn on, and the status
+  // line's edge 3:1.
+  it.each(["light", "dark"] as const)(
+    "the tables, the muted words and the status line are readable in the %s theme (#1847)",
+    async (scheme) => {
+      const page = await signedIn();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(`${origin}/`);
+      await expect.poll(() => page.locator(".ov-tile").count()).toBe(8);
+      await figuresSettled(page);
+      await page.locator(".ov-trend-table summary").first().click();
+      const seen = await page.evaluate(() => {
+        // Any CSS colour as [r, g, b, a], through a canvas pixel.
+        const ctx = document.createElement("canvas").getContext("2d", {
+          willReadFrequently: true,
+        })!;
+        const rgba = (c: string): number[] => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = c;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+          return [r!, g!, b!, a! / 255];
+        };
+        const over = (top: number[], under: number[]) =>
+          [0, 1, 2].map((i) => top[i]! * top[3]! + under[i]! * (1 - top[3]!)).concat(1);
+        const ground = (el: Element | null): number[] =>
+          el === null
+            ? rgba("Canvas")
+            : over(rgba(getComputedStyle(el).backgroundColor), ground(el.parentElement));
+        const lum = (c: number[]) => {
+          const [r, g, b] = c.slice(0, 3).map((v) => {
+            const s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+        };
+        const ratio = (a: number[], b: number[]) => {
+          const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+          return (x! + 0.05) / (y! + 0.05);
+        };
+        const text = (el: Element) => {
+          const g = ground(el);
+          return ratio(over(rgba(getComputedStyle(el).color), g), g);
+        };
+        const worst = (sel: string) => {
+          const all = [...document.querySelectorAll(sel)].filter(
+            (e) => e.closest(".visually-hidden") === null && e.getClientRects().length > 0,
+          );
+          return { count: all.length, text: Math.min(...all.map(text)) };
+        };
+        const words = Object.fromEntries(
+          [
+            ".ov-table thead th",
+            ".ov-table tbody th",
+            ".ov-table td",
+            ".ov-table td.unknown",
+            ".ov-label",
+            ".ov-context",
+            ".ov-lately time",
+            ".ov-check-count",
+          ].map((sel) => [sel, worst(sel)]),
+        );
+        const status = document.querySelector<HTMLElement>(".ov-status")!;
+        const drawn = status.className;
+        const states = Object.fromEntries(
+          ["ok", "watch", "attention", "broken"].map((cls) => {
+            status.className = `ov-status ${cls}`;
+            const cs = getComputedStyle(status);
+            const outside = ground(status.parentElement);
+            return [
+              cls,
+              {
+                text: Math.min(...[status, ...status.querySelectorAll("p, a, strong")].map(text)),
+                edge: ratio(over(rgba(cs.borderLeftColor), outside), outside),
+                border: parseFloat(cs.borderLeftWidth),
+              },
+            ];
+          }),
+        );
+        status.className = drawn;
+        return { words, states, drawn, body: ground(document.body) };
+      });
+      // The theme took, and the class the page itself drew is one of the four measured.
+      expect(lumaOf(seen.body) < 80, `the ${scheme} ground`).toBe(scheme === "dark");
+      expect(seen.drawn).toBe("ov-status broken");
+      for (const [sel, w] of Object.entries(seen.words)) {
+        expect(w.count, `${sel} is on the page`).toBeGreaterThan(0);
+        expect(w.text, `${sel} contrast`).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const [cls, st] of Object.entries(seen.states)) {
+        expect(st.text, `${cls} status text`).toBeGreaterThanOrEqual(4.5);
+        expect(st.border, `${cls} status edge is drawn`).toBeGreaterThanOrEqual(2);
+        expect(st.edge, `${cls} status edge`).toBeGreaterThanOrEqual(3);
+      }
+    },
+  );
+
+  // #2065: one site in forty not OK, on a phone. Its share of the bar is 8px, so the floor is what
+  // keeps it seen: 20px, and the bar still ends at its own edge.
+  it("the tier bar's narrowest segments keep 20px at 390px, and the last ends at the bar's edge (#2065)", async () => {
+    const now = new Date().toISOString();
+    await onDb(async (db) => {
+      for (let i = 0; i < 37; i++) {
+        await db
+          .insertInto("sites")
+          .values({
+            id: `recT${i}`,
+            slug: `tier-${i}`,
+            name: `Tier ${i}`,
+            url: `https://tier-${i}.example.com`,
+            status: "maintained",
+          } as never)
+          .execute();
+        await db
+          .insertInto("site_health")
+          .values({
+            site_id: `recT${i}`,
+            uptime_reachable: "pass",
+            url_resolves: "pass",
+            browser_checked_at: now,
+            url_checked_at: now,
+            cert_days_remaining: 90,
+            domain_checked_at: now,
+          } as never)
+          .execute();
+      }
+    });
+    const page = await signedIn();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${origin}/`);
+    await expect.poll(() => page.locator(".ov-seg").count()).toBeGreaterThan(1);
+    const bar = await page.evaluate(() => {
+      const segs = [...document.querySelectorAll<HTMLElement>(".ov-seg")];
+      const box = segs[0]!.parentElement!.getBoundingClientRect();
+      const share = segs.map((e) => Number(e.style.flexGrow));
+      const total = share.reduce((a, b) => a + b, 0);
+      return {
+        right: box.right,
+        lastRight: segs.at(-1)!.getBoundingClientRect().right,
+        segs: segs.map((e, i) => ({
+          ok: e.classList.contains("ok"),
+          width: e.getBoundingClientRect().width,
+          byShare: (box.width * share[i]!) / total,
+        })),
+      };
+    });
+    const notOk = bar.segs.filter((x) => !x.ok);
+    // The precondition: a segment whose share alone is under the floor.
+    expect(Math.min(...notOk.map((x) => x.byShare))).toBeLessThan(15);
+    for (const x of notOk) expect(x.width).toBeGreaterThanOrEqual(19.9);
+    expect(Math.abs(bar.lastRight - bar.right)).toBeLessThanOrEqual(0.5);
+  });
+
+  // #2081: "Wed 10:00pm", the widest a Lately time gets, on one row of its column, in the fallback
+  // font. The column is one length for every line, so the words after it start at one x.
+  it("Lately's day and time share one row at 1280px and 390px, the widest time too (#2081)", async () => {
+    const page = await signedIn();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${origin}/`);
+      await expect.poll(() => page.locator(".ov-lately time").count()).toBeGreaterThan(0);
+      const rows = await page.locator(".ov-lately time").evaluateAll((times) => {
+        const [day, hour] = times[0]!.querySelectorAll("span");
+        day!.textContent = "Wed";
+        hour!.textContent = "10:00pm";
+        return times.map((t) => {
+          const [a, b] = [...t.querySelectorAll("span")].map((x) => x.getBoundingClientRect());
+          return Math.abs(a!.top - b!.top);
+        });
+      });
+      for (const apart of rows)
+        expect(apart, `day and time tops at ${width}px`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  // #2146: the outline of a bar whose night is part-counted, as the page draws it. A pin on the
+  // stylesheet's text sees only a rule with exactly that selector.
+  it.each(["light", "dark"] as const)(
+    "a part-counted night's bar keeps its outline in the %s theme (#2146)",
+    async (scheme) => {
+      await seedTraffic(345, 12_345_678);
+      const page = await signedIn();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(`${origin}/`);
+      await expect.poll(() => page.locator(".ov-bar.partial").count()).toBeGreaterThan(0);
+      const drawn = await page.locator(".ov-bar.partial").evaluateAll((bars) =>
+        bars.map((b) => {
+          const cs = getComputedStyle(b);
+          const probe = document.createElement("i");
+          probe.style.color = "var(--ink-muted)";
+          document.body.append(probe);
+          const ink = getComputedStyle(probe).color;
+          probe.remove();
+          return {
+            ink: cs.stroke === ink,
+            width: parseFloat(cs.strokeWidth) > 0,
+            seen: Number(cs.strokeOpacity) * Number(cs.opacity) === 1,
+          };
+        }),
+      );
+      for (const d of drawn) expect(d).toEqual({ ink: true, width: true, seen: true });
+    },
+  );
+
+  // P1-87 PR 3, review round 3 (a11y m3, tests M2): with a long count on a row, the bars keep their
+  // width. Beside a 9rem count a bar was 140px at 1000px; since #2063 the counts of such a day go
+  // under their bars wherever the panel is narrow, so the bars are as wide as on a quiet day.
+  it("a long count goes under its bar and leaves it 260px or more at 1000px and 1280px, and under the bar at 390px (#2063)", async () => {
+    const page = await signedIn();
+    const rowsAt = () =>
+      page.locator(".ov-check").evaluateAll((rows) =>
+        rows.map((row) => {
+          const bar = row.querySelector(".ov-check-bar")!.getBoundingClientRect();
+          const count = row.querySelector(".ov-check-count")!.getBoundingClientRect();
+          return { width: bar.width, below: count.top >= bar.bottom - 0.5 };
+        }),
+      );
+    for (const width of [1000, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${origin}/`);
+      await expect.poll(() => page.locator(".ov-check-bar").count()).toBe(7);
+      for (const row of await rowsAt()) {
+        expect(row.width, `at ${width}px`).toBeGreaterThanOrEqual(260);
+        expect(row.below, `at ${width}px`).toBe(true);
+      }
+    }
+    // Wide enough for both: at 900px the panel spans the page, and the counts are beside the bars.
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.goto(`${origin}/`);
+    await expect.poll(() => page.locator(".ov-check-bar").count()).toBe(7);
+    for (const row of await rowsAt()) {
+      expect(row.width, "at 900px").toBeGreaterThanOrEqual(260);
+      expect(row.below, "at 900px").toBe(false);
+    }
     await page.setViewportSize({ width: 1000, height: 800 });
     await page.goto(`${origin}/`);
     await expect.poll(() => page.locator(".ov-check-bar").count()).toBe(7);
@@ -1218,21 +1568,11 @@ describe("cockpit navigation, in a browser, against the built app", () => {
       .locator(".ov-check-count")
       .textContent();
     expect(long).toContain("1 test failed, not yet a verdict · 1 no verdict · 1 not checked");
-    const wide = await page
-      .locator(".ov-check-bar")
-      .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
-    for (const w of wide) expect(w).toBeGreaterThanOrEqual(140);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${origin}/`);
     await expect.poll(() => page.locator(".ov-check-bar").count()).toBe(7);
-    const phone = await page.locator(".ov-check").evaluateAll((rows) =>
-      rows.map((row) => {
-        const bar = row.querySelector(".ov-check-bar")!.getBoundingClientRect();
-        const count = row.querySelector(".ov-check-count")!.getBoundingClientRect();
-        return { width: bar.width, below: count.top >= bar.bottom - 0.5 };
-      }),
-    );
+    const phone = await rowsAt();
     expect(phone).toHaveLength(7);
     for (const row of phone) {
       expect(row.width).toBeGreaterThanOrEqual(100);
@@ -2208,6 +2548,37 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     await figuresSettled(page);
   };
 
+  /** #2127: the times of the next release and of the first focus on a ticker link after it, in the
+   *  page's own clock. A clock in this process starts when Playwright's call returns, which on a
+   *  loaded machine is well after the page saw the event. */
+  const watchTimes = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as Window & { __up?: number; __in?: number; __still?: number };
+      const win = document.querySelector(".ov-ticker-window")!;
+      document.addEventListener("pointerup", () => (w.__up = performance.now()), {
+        capture: true,
+        once: true,
+      });
+      document.addEventListener(
+        "focusin",
+        (e) => {
+          if (w.__in === undefined && (e.target as Element).closest(".ov-ticker-list:not(.copy)"))
+            w.__in = performance.now();
+        },
+        { capture: true },
+      );
+      new MutationObserver(() => {
+        if (win.hasAttribute("data-still")) w.__still ??= performance.now();
+      }).observe(win, { attributes: true, attributeFilter: ["data-still"] });
+    });
+  /** How long after the release the link took the focus, and the row stood still (null: not yet). */
+  const sinceRelease = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as Window & { __up?: number; __in?: number; __still?: number };
+      const at = (t?: number) => (t === undefined || w.__up === undefined ? null : t - w.__up);
+      return { focus: at(w.__in), still: at(w.__still) };
+    });
+
   /** #2152 round 1: a looping test closes the previous run's pages before opening the next, so one
    *  run's page is alive at a time (a run that leaves 20 pages animating starves the later runs). */
   const nextRun = async (user?: string, options?: BrowserContextOptions) => {
@@ -2323,6 +2694,14 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     const all = (await names(page)).join(" | ");
     expect(all).toContain("Acme");
     expect(all).toContain("Beta");
+    // The still list wraps on a phone rather than push the page wider than the screen (#2119).
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+      "the page's sideways scroll at 390px",
+    ).toBeLessThanOrEqual(0);
   });
 
   // P1-87 PR 5b review r3 D: under forced colours the pressed pause button's thicker border must
@@ -3248,16 +3627,17 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       await heading.scrollIntoViewIfNeeded();
       const h = (await heading.boundingBox())!;
       expect(h, `the heading is on screen at ${width}px`).not.toBeNull();
+      await watchTimes(page);
       await page.touchscreen.tap(h.x + h.width / 2, h.y + h.height / 2);
-      const tapped = Date.now();
       // Tab until a ticker link has focus. Each press is a keyboard focus after the tap.
       for (let i = 0; i < 6 && !(await inMovingList(page)); i++) {
         await page.keyboard.press("Tab");
       }
-      expect(
-        Date.now() - tapped,
-        `a link has focus within 300 ms of the tap at ${width}px`,
-      ).toBeLessThan(300);
+      const times = await sinceRelease(page);
+      expect(times.focus, `a link has focus after the tap at ${width}px`).not.toBeNull();
+      expect(times.focus!, `a link has focus within 300 ms of the tap at ${width}px`).toBeLessThan(
+        300,
+      );
       expect(await inMovingList(page), `a ticker link has focus at ${width}px`).toBe(true);
       expect(
         await page.evaluate(() => document.activeElement!.matches(":focus-visible")),
@@ -3272,9 +3652,9 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
         await stillSet(page),
         `the row stands still within 300 ms of the focus, at ${width}px`,
       ).toBe(true);
-      expect(Date.now() - tapped, `the still list is up within 300 ms at ${width}px`).toBeLessThan(
-        300,
-      );
+      const { still } = await sinceRelease(page);
+      expect(still, `the row stood still after the tap at ${width}px`).not.toBeNull();
+      expect(still!, `the still list is up within 300 ms at ${width}px`).toBeLessThan(300);
       await page.waitForTimeout(2_000);
       expect(await stillSet(page), `the row is still 2 s on at ${width}px`).toBe(true);
       expect(await inWindow(page), `the focused link is in the window 2 s on at ${width}px`).toBe(
@@ -3332,13 +3712,12 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
           { capture: true, once: true },
         );
       });
+      await watchTimes(page);
       await page.touchscreen.tap(target!.x, target!.y);
-      const released = Date.now();
       await page.keyboard.press("Tab");
-      expect(
-        Date.now() - released,
-        `the Tab follows the release within 200 ms at ${width}px`,
-      ).toBeLessThan(200);
+      const { focus } = await sinceRelease(page);
+      expect(focus, `a link has focus after the release at ${width}px`).not.toBeNull();
+      expect(focus!, `the Tab follows the release within 200 ms at ${width}px`).toBeLessThan(200);
       expect(
         await page.evaluate(() => {
           const a = document.activeElement;
@@ -3621,9 +4000,9 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       });
       const cdp = await page.context().newCDPSession(page);
       const h = await headingPoint(page);
+      await watchTimes(page);
       await pointer(cdp, "mousePressed", h.x, h.y, "pen");
       await pointer(cdp, "mouseReleased", h.x, h.y, "pen");
-      const tapped = Date.now();
       expect(
         await page.evaluate(() => (window as Window & { __pen?: string[] }).__pen),
         `the tap arrived as a pen at ${width}px`,
@@ -3639,10 +4018,11 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       ) {
         await page.keyboard.press("Tab");
       }
-      expect(
-        Date.now() - tapped,
-        `a link has focus within 300 ms of the tap at ${width}px`,
-      ).toBeLessThan(300);
+      const times = await sinceRelease(page);
+      expect(times.focus, `a link has focus after the tap at ${width}px`).not.toBeNull();
+      expect(times.focus!, `a link has focus within 300 ms of the tap at ${width}px`).toBeLessThan(
+        300,
+      );
       expect(
         await page.evaluate(() => {
           const a = document.activeElement!;
@@ -4082,9 +4462,8 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
         [px, py] as const,
       );
     expect(await dragStarted(page), `a drag started on the window at ${width}px`).toBe(true);
-    expect(await inside(dropX, bottom - 1), `the drop is inside the window at ${width}px`).toBe(
-      true,
-    );
+    // The point the drag reached, not the one it aimed for (#2396).
+    expect(await inside(dropX, dy), `the drop is inside the window at ${width}px`).toBe(true);
     const leaveY = variant === "step-off" ? bottom - 1 + 3 : 900 + 30;
     await page.mouse.move(dropX, leaveY);
     expect(
@@ -4257,8 +4636,9 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
               [px, py] as const,
             );
           expect(await dragStarted(page), `a drag started on the window at ${width}px`).toBe(true);
+          // The point the drag reached, not the one it aimed for (#2396).
           expect(
-            await inside(dropX, bottom - 1),
+            await inside(dropX, dy),
             `the drop is inside the window at ${width}px, run ${run}`,
           ).toBe(true);
           await page.waitForTimeout(150);
@@ -4309,13 +4689,11 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
   });
 
   // P1-87 PR 5b review r10 B.3 (F2, mutant 71): a drag out of the window, released outside, then a
-  // Shift at once with no further move. Ten runs at each of 1280px and 390px, and the count is the
-  // assertion: at least 5 of 10 runs must stand the row still within 1.6 s of the Shift, and every
-  // still run must hold link 1 focused inside the window. The threshold is not "every run" on purpose.
-  // After an outside drop, Chromium's stale pointerover from the window sometimes lands before the key
-  // frame and sets the flag again, so the row stays moving. That is a pre-existing minor, filed
-  // separately, and it happens 1 to 3 runs in 10 on this page. Mutant 71 (dragend settles the flag true
-  // wherever the drop lands) makes it 0 of 10, so a bar of 5 pins 71 and leaves the stale hover room.
+  // Shift at once with no further move. Ten runs at each of 1280px and 390px, and every one must stand
+  // the row still within 1.6 s of the Shift, with link 1 focused inside the window. After an outside
+  // drop Chromium sends a stale pointerover from the window, 6 to 170 ms later, and it sometimes lands
+  // before the key frame: until #2134 it set the flag again and kept 1 to 3 runs in 10 moving, so the
+  // bar was 5 of 10. The page now waits for a real move before it believes the pointer is back.
   const stillWithin = async (page: Page, ms: number) => {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) {
@@ -4324,7 +4702,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     }
     return false;
   };
-  it("a drag out of the window released outside, then a Shift at once, stands the row still with link 1 in the window, at least 5 of 10 runs at 1280px and at 390px", async () => {
+  it("a drag out of the window released outside, then a Shift at once, stands the row still with link 1 in the window, in all 10 runs at 1280px and at 390px (#2134)", async () => {
     for (const width of [1280, 390]) {
       let stillRuns = 0;
       for (let run = 1; run <= 10; run++) {
@@ -4370,8 +4748,117 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       }
       expect(
         stillRuns,
-        `at least 5 of 10 runs stand still within 1.6 s of a Shift at once after a drag out (${width}px)`,
-      ).toBeGreaterThanOrEqual(5);
+        `every run stands still within 1.6 s of a Shift at once after a drag out (${width}px)`,
+      ).toBe(10);
+    }
+  });
+
+  it("a mouse held on text in the still list, then a Tab, keeps the row still, through the release too (#2126)", async () => {
+    const page = await signedIn();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${origin}/`);
+    await tickerReady(page);
+    await page.locator(".ov-ticker-pause").focus();
+    await page.keyboard.press("Tab");
+    await expect.poll(() => dataStill(page)).toBe(true);
+    const fact = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(2) .ov-ticker-fact");
+    const box = (await fact.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    expect(await dataStill(page), "the press holds the still layout").toBe(true);
+    await page.keyboard.press("Tab");
+    expect(
+      await page.evaluate(
+        () => document.activeElement!.closest(".ov-ticker-list:not(.copy)") !== null,
+      ),
+      "the Tab put the focus on a ticker link",
+    ).toBe(true);
+    const held = await watchRow(page, 600);
+    expect(
+      held.every((x) => x.still),
+      "the row stays still under the held mouse",
+    ).toBe(true);
+    await page.mouse.up();
+    const after = await watchRow(page, 600);
+    expect(
+      after.every((x) => x.still),
+      "and once it is released, with the link still focused",
+    ).toBe(true);
+  });
+
+  it("a link with a focus ring dragged a few pixels keeps the row moving through the drag (#2138)", async () => {
+    for (const width of [1280, 390]) {
+      const page = await nextRun();
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${origin}/`);
+      await tickerReady(page);
+      const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
+      await page.locator(".ov-ticker-window").hover();
+      await settledPaused(page);
+      const box = (await link.boundingBox())!;
+      const win = (await page.locator(".ov-ticker-window").boundingBox())!;
+      const x = (Math.max(box.x, win.x) + Math.min(box.x + box.width, win.x + win.width)) / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      // A right press focuses the link, and a key shows its ring; the row keeps moving under the mouse.
+      await page.mouse.down({ button: "right" });
+      await page.mouse.up({ button: "right" });
+      await page.keyboard.press("Escape");
+      expect(
+        await link.evaluate((a) => a.matches(":focus-visible")),
+        `link 1 has a ring at ${width}px`,
+      ).toBe(true);
+      await page.waitForTimeout(100);
+      expect(await dataStill(page), `the row moves before the press at ${width}px`).toBe(false);
+      await page.evaluate(() => {
+        const log: string[] = ((window as Window & { __drag?: string[] }).__drag = []);
+        document
+          .querySelector(".ov-ticker-window")!
+          .addEventListener("dragstart", () => log.push("dragstart"));
+      });
+      await page.mouse.down();
+      for (let i = 1; i <= 4; i++) await page.mouse.move(x + 3 * i, y);
+      expect(await dragStarted(page), `a drag started at ${width}px`).toBe(true);
+      const during = await watchRow(page, 600);
+      expect(
+        during.some((d) => d.still),
+        `the row never stands still during the drag at ${width}px`,
+      ).toBe(false);
+      await page.mouse.up();
+    }
+  });
+
+  it("a drag dropped inside, a touch tap outside, then the mouse moved off the row and a Shift stands the row still (#2137)", async () => {
+    for (const width of [1280, 390]) {
+      const page = await nextRun("op", { hasTouch: true });
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${origin}/`);
+      await tickerReady(page);
+      const drop = await dragLink1(page, width, "inside");
+      expect(await dragStarted(page), `a drag started at ${width}px`).toBe(true);
+      const heading = await headingPoint(page);
+      await page.touchscreen.tap(heading.x, heading.y);
+      // The tap says nothing of the mouse, which still rests on the row; its own move does.
+      const below = await page.evaluate(() => {
+        const b = document.querySelector(".ov-ticker-window")!.getBoundingClientRect().bottom;
+        for (let y = b + 2; y < b + 300; y += 2) {
+          const e = document.elementFromPoint(window.innerWidth / 2, y);
+          if (!e || e.closest(".ov-ticker-window") === null) return y;
+        }
+        return -1;
+      });
+      expect(below).toBeGreaterThan(0);
+      await page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a").evaluate((a) => {
+        (a as HTMLElement).focus({ preventScroll: true });
+      });
+      await page.mouse.move(drop.x, below);
+      await page.keyboard.press("Shift");
+      await expect
+        .poll(() => dataStill(page), {
+          message: `the row stands still once the mouse has left at ${width}px`,
+          timeout: 1_600,
+        })
+        .toBe(true);
     }
   });
 
