@@ -1693,10 +1693,9 @@ describe("round seven, check: a recorded refusal is an observation, and an HTML 
 
 describe("a comment that names initAnalytics is not a call", () => {
   // The recipe refuses to install over an existing reference, and a JSDoc line
-  // that names `initAnalytics(` in prose used to count as one. The fix only
-  // drops whole comment lines from the INIT_ANALYTICS test, so a real call
-  // beside a comment still counts and a comment that hides code still fails
-  // closed.
+  // that names `initAnalytics(` in prose used to count as one. The fix
+  // drops comment lines, and a comment at a line's start, from the
+  // INIT_ANALYTICS test, so a real call beside a comment still counts.
   async function checkout(files: Record<string, string>): Promise<string> {
     const dir = await mkdtemp(join(tmpdir(), "rd-r19-"));
     for (const [rel, body] of Object.entries(files)) {
@@ -1726,6 +1725,9 @@ describe("a comment that names initAnalytics is not a call", () => {
     expect(withoutCommentLines("foo(); // initAnalytics(")).toBe("foo(); // initAnalytics(");
     expect(withoutCommentLines("/* note */ initAnalytics({})")).toBe(" initAnalytics({})");
     expect(withoutCommentLines(" * doc */ initAnalytics({})")).toBe(" initAnalytics({})");
+    expect(withoutCommentLines("/* a */ initAnalytics({}); /* b */")).toBe(
+      " initAnalytics({}); /* b */",
+    );
     // Prose inside a block comment with no leading `*` still counts: the
     // helper cannot tell it from code, so it must not hide it.
     expect(withoutCommentLines("/*\ninitAnalytics({})\n*/")).toBe("\ninitAnalytics({})\n");

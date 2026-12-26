@@ -102,8 +102,9 @@ import the same object with a bare `node`. The fleet follows the starter.
   first.
 - **`analytics-tag` installs on a kit 3 site but does not edit its CSP** (since
   2026-12-26, #2401; it refused such a site before). It writes the hook with kit
-  3's `ClientInit` import, and prints the hosts to add to `csp.directives` in
-  `sveltekit.config.js` by hand. Until they are added, the CSP blocks the tag.
+  3's `ClientInit` import, and prints the CSP edit to make by hand:
+  `csp: { analytics: true }` in a `createKitConfig` config, otherwise the hosts for
+  `csp.directives`. Until it is made, the CSP blocks the tag.
 - **Not changed, deliberately:** `baseline-versions.ts` stays on kit `^2.61.1`
   and adapter `^6.0.4`. Moving it is the fleet roll-out: the deps audit would
   flag every kit 2 site, and `onboard` would install adapter 7 beside a kit 2
@@ -159,8 +160,8 @@ gate each site copies.
 - **The origin pieces as a shared helper.** `productionOrigin`, the `define`
   and `siteOrigin` are about 30 lines that each starter-shaped site copies; a
   `@reddoorla/maintenance` export would keep them from drifting.
-- **`analytics-tag` on kit 3**: find the config through `vite.config.ts`, and
-  accept `createKitConfig(` as the factory.
+- **`analytics-tag` editing a kit 3 CSP.** It names the edit and leaves it to a
+  person.
 - **A kit 3 migration recipe** (`reddoor-maint kit-3 <site>`), if step 3 shows
   the same diff three times. Not before: the env declarations need a human to
   read what each site actually reads.

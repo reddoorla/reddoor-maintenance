@@ -44,7 +44,7 @@
     "edits": [
       {
         "file": "src/audits/analytics.ts",
-        "find": "        return close >= from ? line.slice(close + 2) : \"\";",
+        "find": "        return close >= 0 ? t.slice(close + 2) : \"\";",
         "replace": "        return \"\";"
       }
     ],
@@ -83,8 +83,8 @@
     "edits": [
       {
         "file": "src/recipes/analytics-tag/index.ts",
-        "find": "  const names = kit3 ? [SVELTE_CONFIG_RELATIVE, ...KIT3_CONFIG_FILES] : [SVELTE_CONFIG_RELATIVE];",
-        "replace": "  const names = [SVELTE_CONFIG_RELATIVE];"
+        "find": "kit3 ? KIT3_CONFIG_FILES : [SVELTE_CONFIG_RELATIVE]",
+        "replace": "[SVELTE_CONFIG_RELATIVE]"
       }
     ],
     "test": "tests/recipes/analytics-tag.test.ts",
@@ -98,6 +98,58 @@
         "file": "src/recipes/analytics-tag/index.ts",
         "find": "        ? kit3CspPlan(configs)",
         "replace": "        ? ({ kind: \"none\" } as CspEditPlan)"
+      }
+    ],
+    "test": "tests/recipes/analytics-tag.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "helper-cuts-at-last-close",
+    "why": "a call between two comments on one line is dropped",
+    "edits": [
+      {
+        "file": "src/audits/analytics.ts",
+        "find": "t.indexOf(\"*/\", t.startsWith(\"/*\") ? 2 : 0)",
+        "replace": "t.lastIndexOf(\"*/\")"
+      }
+    ],
+    "test": "tests/audits/analytics.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "kit3-factory-gets-hosts",
+    "why": "a createKitConfig site is told to write out a directive, which drops the baseline",
+    "edits": [
+      {
+        "file": "src/recipes/analytics-tag/index.ts",
+        "find": "handAdd: factory",
+        "replace": "handAdd: false"
+      }
+    ],
+    "test": "tests/recipes/analytics-tag.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "kit3-csp-substring",
+    "why": "a cspNonce, or csp: false, reads as a policy",
+    "edits": [
+      {
+        "file": "src/recipes/analytics-tag/index.ts",
+        "find": "/\\bcsp\\b(?!\\s*:\\s*(?:false|undefined)\\b)/",
+        "replace": "/csp/"
+      }
+    ],
+    "test": "tests/recipes/analytics-tag.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "kit3-listed-ignored",
+    "why": "a policy that already names the hosts is reported as refusing the tag",
+    "edits": [
+      {
+        "file": "src/recipes/analytics-tag/index.ts",
+        "find": "if (found && hosts.every(",
+        "replace": "if (false && hosts.every("
       }
     ],
     "test": "tests/recipes/analytics-tag.test.ts",

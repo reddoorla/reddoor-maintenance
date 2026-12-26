@@ -22,6 +22,8 @@ export type CspEditPlan =
   | { kind: "none" }
   /** `analytics` is already on. */
   | { kind: "already" }
+  /** A kit 3 config that already names every analytics host. */
+  | { kind: "listed"; file: string }
   /** The rewritten file. */
   | { kind: "edit"; next: string }
   /**

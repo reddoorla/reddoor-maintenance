@@ -9,6 +9,7 @@ import {
   hooksClientTemplate,
 } from "../../src/recipes/analytics-tag/template.js";
 import { HAND_ADD_HOSTS } from "../../src/recipes/analytics-tag/csp-edit.js";
+import { ANALYTICS_CSP } from "../../src/configs/svelte.js";
 import { PRETTIER_FLAG_NOTE } from "../../src/recipes/_prettier.js";
 import { RESTORED_NOTE } from "../../src/recipes/_head-guard.js";
 import { runAnalyticsTagCommand } from "../../src/cli/commands/analytics-tag.js";
@@ -487,12 +488,18 @@ describe("reddoor-maint analytics-tag", () => {
 // kit 3 config: the CSP is a note, and the hook is checked the same way as kit 2.
 describe("recipes/analytics-tag on a SvelteKit 3 site", () => {
   const KIT3 = { "@reddoorla/maintenance": "^0.102.0", "@sveltejs/kit": "^3.0.0" };
+  /** Kit 3 refuses to start beside the fixture's svelte.config.js. */
+  const kit3Site = async (files: Record<string, string>) => {
+    const cwd = await site(files, KIT3);
+    git(cwd, "rm", "-q", "svelte.config.js");
+    git(cwd, "commit", "-q", "-m", "kit 3");
+    return cwd;
+  };
 
   it("writes the hook from @sveltejs/kit/hooks, and never from @sveltejs/kit", async () => {
-    const cwd = await site(
-      { "sveltekit.config.js": "export default { csp: { directives: {} } };\n" },
-      KIT3,
-    );
+    const cwd = await kit3Site({
+      "sveltekit.config.js": "export default { csp: { directives: {} } };\n",
+    });
     const res = await run(cwd);
     expect(res.status).toBe("applied");
     const hook = await readFile(join(cwd, HOOKS_CLIENT_RELATIVE), "utf8");
@@ -504,10 +511,9 @@ describe("recipes/analytics-tag on a SvelteKit 3 site", () => {
   });
 
   it("notes every host to add by hand and names sveltekit.config.js where the CSP lives", async () => {
-    const cwd = await site(
-      { "sveltekit.config.js": "export default { csp: { directives: {} } };\n" },
-      KIT3,
-    );
+    const cwd = await kit3Site({
+      "sveltekit.config.js": "export default { csp: { directives: {} } };\n",
+    });
     const res = await run(cwd);
     expect(res.notes).toContain("CSP NOT CHANGED");
     expect(res.notes).toContain("sveltekit.config.js mentions csp");
@@ -516,7 +522,7 @@ describe("recipes/analytics-tag on a SvelteKit 3 site", () => {
   });
 
   it("says 'possible' and names every candidate file when no config mentions csp", async () => {
-    const cwd = await site({ "vite.config.ts": "export default {};\n" }, KIT3);
+    const cwd = await kit3Site({ "vite.config.ts": "export default {};\n" });
     const res = await run(cwd);
     expect(res.status).toBe("applied");
     expect(res.notes).toContain(
@@ -531,7 +537,7 @@ describe("recipes/analytics-tag on a SvelteKit 3 site", () => {
       "sveltekit.config.js": "export default { csp: { directives: {} } };\n",
       "vite.config.ts": "export default { plugins: [] };\n",
     };
-    const cwd = await site(files, KIT3);
+    const cwd = await kit3Site(files);
     const res = await run(cwd);
     expect(res.status).toBe("applied");
     for (const [rel, body] of Object.entries(files)) {
@@ -540,37 +546,78 @@ describe("recipes/analytics-tag on a SvelteKit 3 site", () => {
     expect(headFiles(cwd)).toEqual([HOOKS_CLIENT_RELATIVE]);
   });
 
-  it("refuses a custom kit.files.routes or hooks.client in a kit 3 config, and names the file", async () => {
+  it("refuses a custom files.routes or hooks.client in a kit 3 config, and names the file", async () => {
     const cases: Array<[string, string, RegExp]> = [
       [
         "sveltekit.config.js",
-        'export default { kit: { files: { routes: "src/pages" } } };\n',
-        /kit\.files\.routes/,
+        'export default { files: { routes: "src/pages" } };\n',
+        /sets files\.routes/,
       ],
       [
         "vite.config.ts",
-        'export default { kit: { files: { routes: "src/pages" } } };\n',
-        /kit\.files\.routes/,
+        'export default { files: { routes: "src/pages" } };\n',
+        /sets files\.routes/,
       ],
       [
         "sveltekit.config.js",
-        'export default { kit: { files: { hooks: { client: "src/h.ts" } } } };\n',
-        /kit\.files\.hooks\.client/,
+        'export default { files: { hooks: { client: "src/h.ts" } } };\n',
+        /sets files\.hooks\.client/,
       ],
       [
         "vite.config.ts",
-        'export default { kit: { files: { hooks: { client: "src/h.ts" } } } };\n',
-        /kit\.files\.hooks\.client/,
+        'export default { files: { hooks: { client: "src/h.ts" } } };\n',
+        /sets files\.hooks\.client/,
       ],
     ];
     for (const [file, body, want] of cases) {
-      const cwd = await site({ [file]: body }, KIT3);
+      const cwd = await kit3Site({ [file]: body });
       const res = await run(cwd);
       expect(res.status, file).toBe("failed");
       expect(res.notes, file).toMatch(want);
       expect(res.notes, file).toContain(file);
       expect(await exists(join(cwd, HOOKS_CLIENT_RELATIVE)), file).toBe(false);
     }
+  });
+
+  it.each([
+    ["a nonce is not a policy", 'export default { html: { cspNonce: "x" } };\n'],
+    ["a policy switched off", "export default createKitConfig({ adapter, csp: false });\n"],
+  ])("never says the browser refuses the tag over %s", async (_name, body) => {
+    const res = await run(await kit3Site({ "vite.config.ts": body }));
+    expect(res.status).toBe("applied");
+    expect(res.notes).toContain("sets a Content-Security-Policy, the browser refuses");
+    expect(res.notes).not.toContain("mentions csp");
+  });
+
+  it("asks for `analytics: true`, not the hosts, where createKitConfig builds the policy", async () => {
+    // A `script-src` written out there replaces the baseline's own sources.
+    const res = await run(
+      await kit3Site({
+        "sveltekit.config.js":
+          "export default createKitConfig({ adapter: adapter(), csp: true });\n",
+      }),
+    );
+    expect(res.status).toBe("applied");
+    expect(res.notes).toContain("CSP NOT CHANGED");
+    expect(res.notes).toContain("`csp: { analytics: true }` in the options of createKitConfig");
+    expect(res.notes).not.toContain(HAND_ADD_HOSTS);
+  });
+
+  it("does not ask for what a kit 3 policy already has", async () => {
+    const on = await run(
+      await kit3Site({
+        "sveltekit.config.js": "export default createKitConfig({ csp: { analytics: true } });\n",
+      }),
+    );
+    expect(on.notes).toContain("CSP: already had `analytics: true`.");
+    const directives = JSON.stringify(ANALYTICS_CSP);
+    const listed = await run(
+      await kit3Site({
+        "sveltekit.config.js": `export default { csp: { directives: ${directives} } };\n`,
+      }),
+    );
+    expect(listed.notes).toContain("sveltekit.config.js already names every analytics host");
+    expect(listed.notes).not.toContain("CSP NOT CHANGED");
   });
 
   it("still reads as done on a kit 3 site that already runs the same tag", async () => {

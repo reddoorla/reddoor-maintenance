@@ -918,17 +918,16 @@ export function stripComments(src: string): string {
 
 /**
  * Drop the lines that are only a comment, for the INIT_ANALYTICS test. Not a
- * parser, and built to fail closed: only a line whose trimmed start is a line
- * comment marker, or a block comment's start or body, is touched. A line-comment
- * line goes whole. A block line loses everything up to and including its last
- * block-comment close, so a close followed by code keeps the code. With no close
- * it goes whole. Anything else, including prose inside a block comment that has
- * no leading star, still counts as a reference.
+ * parser. Only a line whose trimmed start is a line comment marker, or a block
+ * comment's start or body, is touched. A line-comment line goes whole. A block
+ * line loses everything up to its first block-comment close, so code after it
+ * stays, and with no close it goes whole. Prose inside a block comment with no
+ * leading star still counts as a reference.
  *
- * A template literal can hold a line that starts like a comment, and this drops
- * that line too. Such text is string content, not a call, so a call is never
- * hidden by it. Markup files (.svelte, .html) must not go through this, because
- * their slashes are often text, not comments.
+ * It can drop a call only where a code line starts like a comment (`*run() {` in
+ * a class, or such a line in a template literal). The test matches the bare name,
+ * so the file's own `import { initAnalytics }` still counts there. Markup files
+ * (.svelte, .html) must not go through this: their slashes are often text.
  */
 export function withoutCommentLines(text: string): string {
   return text
@@ -937,9 +936,8 @@ export function withoutCommentLines(text: string): string {
       const t = line.trimStart();
       if (t.startsWith("//")) return "";
       if (t.startsWith("*") || t.startsWith("/*")) {
-        const from = line.length - t.length + (t.startsWith("/*") ? 2 : 0);
-        const close = line.lastIndexOf("*/");
-        return close >= from ? line.slice(close + 2) : "";
+        const close = t.indexOf("*/", t.startsWith("/*") ? 2 : 0);
+        return close >= 0 ? t.slice(close + 2) : "";
       }
       return line;
     })

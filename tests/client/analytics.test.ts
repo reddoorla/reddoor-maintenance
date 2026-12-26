@@ -248,7 +248,7 @@ describe("initAnalytics is idempotent", () => {
 
 describe("initAnalytics stays off the editor routes", () => {
   // The preview and slice-simulator routes render Prismic's editor chrome, and
-  // a visitor who opens one is not a visitor. The tag stays off there even on
+  // an editor who opens one is not a visitor. The tag stays off there even on
   // the production host, and only these two route trees are affected.
   it.each([
     "/preview",
