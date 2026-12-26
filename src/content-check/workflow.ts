@@ -73,20 +73,23 @@ jobs:
         with:
           node-version: "24"
 
-      # npm being down says nothing about this site (#2232). Three tries, then a
-      # warning and no check, except where the check can block: in fail mode, and on
-      # a pull request into main, which the privacy gate reads (never Renovate's).
+      # npm being down says nothing about this site (#2232). Three tries of at most
+      # two minutes, then a warning and no check, except where the check can block: in
+      # fail mode, and on a pull request into main (never Renovate's) of a site with
+      # the two files the privacy gate reads.
       - name: Fetch the check
         id: fetch
         run: |
           for wait in 10 30 0; do
-            if ${pkg} --version; then exit 0; fi
+            if timeout -k 5 120 ${pkg} --version; then exit 0; fi
             sleep "$wait"
           done
           why="npm could not supply @reddoorla/maintenance@${version}, so nothing was checked"
           case "$GITHUB_HEAD_REF" in renovate/*) gated=false ;; *) gated=true ;; esac
+          [ -f src/lib/site-config.json ] || gated=false
+          [ -n "$(find src/routes -path '*/privacy/+page*.svelte' 2>/dev/null)" ] || gated=false
           if { [ "$GITHUB_BASE_REF" = main ] && [ "$gated" = true ]; } ||
-            grep -Eiqs '"mode"[[:space:]]*:[[:space:]]*"[[:space:]]*fail[[:space:]]*"' content-check.json; then
+            cat content-check.json 2>/dev/null | tr '\\n' ' ' | grep -Eiq '"mode"[[:space:]]*:[[:space:]]*"[[:space:]]*fail[[:space:]]*"'; then
             echo "::error title=content-check did not run::$why; re-run this job"
             exit 1
           fi
@@ -95,6 +98,9 @@ jobs:
 
       - name: Check for new hard-coded content
         if: steps.fetch.outputs.skipped != 'true'
+        # Already fetched: without this npx asks the registry again, and waits on it.
+        env:
+          npm_config_offline: "true"
         run: ${pkg} content-check
 `;
 }

@@ -82,7 +82,7 @@ export async function runContentCheckCommand(
     if (!soft) throw err;
     const lines = [
       `::error title=${escapeProp("content-check did not run")}::${escapeData(err.message)}`,
-      `error ${err.message}; nothing was checked for hard-coded content. This site is in warn mode, so the step still passes.`,
+      `error ${err.message}; nothing was checked for hard-coded content. This site is in warn mode, so that alone does not fail the step.`,
     ];
     // Its own unreadable site-config.json is thrown from here, and still fails.
     const gateFailed = await runPrivacyGate(cwd, env, lines);

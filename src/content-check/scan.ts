@@ -1052,6 +1052,13 @@ export function scanParsed(parsed: Parsed, opts: ScanOptions = {}): FileScan {
           exported: chain[i - 3]?.node.type === "ExportNamedDeclaration",
         };
       }
+      // An enum is read as an object is: `doc.title || Defaults.title`.
+      if (parent.type === "TSEnumDeclaration") {
+        return {
+          name: (parent.id as Node).name as string,
+          exported: chain[i - 2]?.node.type === "ExportNamedDeclaration",
+        };
+      }
     }
     return undefined;
   }
@@ -1802,6 +1809,9 @@ export function scanParsed(parsed: Parsed, opts: ScanOptions = {}): FileScan {
     if (parent.type === "Property" && key === "key" && !parent.shorthand) return;
     if (parent.type === "MemberExpression" && key === "property" && !parent.computed) return;
     if (parent.type === "VariableDeclarator" && key === "id") return;
+    if ((parent.type === "TSEnumDeclaration" || parent.type === "TSEnumMember") && key === "id") {
+      return;
+    }
     if (isDevOnly(chain)) return;
     if (showsNothing(chain)) return;
     // `const fallback = DEFAULTS[key]`: this read of DEFAULTS is whatever
@@ -1987,6 +1997,9 @@ export function scanParsed(parsed: Parsed, opts: ScanOptions = {}): FileScan {
         break;
       case "AssignmentExpression":
         onAssignment(node, chain);
+        break;
+      case "TSEnumDeclaration":
+        if (node.declare) return; // a type: it names values made elsewhere
         break;
       case "Identifier":
         onIdentifier(node, chain);

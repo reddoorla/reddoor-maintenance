@@ -2653,8 +2653,8 @@
     "edits": [
       {
         "file": "src/cli/commands/content-check.ts",
-        "find": "      gateFailed = intoMain(env) && !renovate;\n",
-        "replace": "      gateFailed = intoMain(env) && !renovate && config.mode === \"fail\";\n"
+        "find": "    gateFailed = intoMain(env) && !renovate;\n",
+        "replace": "    gateFailed = intoMain(env) && !renovate && readConfig(cwd).mode === \"fail\";\n"
       }
     ],
     "test": ["tests/content-check/privacy-gate.test.ts"],
@@ -2752,7 +2752,6 @@
     "expect": "red",
     "why": "review round 2 nit: the Renovate warning says \"it\" for one field and \"them\" for several"
   },
-
   {
     "id": "config-error-red-in-warn",
     "edits": [
@@ -2849,8 +2848,8 @@
     "edits": [
       {
         "file": "src/content-check/check.ts",
-        "find": "mode.trim().toLowerCase() === \"fail\"",
-        "replace": "mode === \"fail\""
+        "find": "/\"mode\"\\s*:\\s*\"\\s*fail\\s*\"/i.test(",
+        "replace": "/\"mode\"\\s*:\\s*\"\\s*fail\\s*\"/.test("
       }
     ],
     "test": ["tests/content-check/command.test.ts"],
@@ -2901,8 +2900,8 @@
     "edits": [
       {
         "file": "src/content-check/workflow.ts",
-        "find": "grep -Eiqs '",
-        "replace": "false && grep -Eiqs '"
+        "find": "grep -Eiq '",
+        "replace": "grep -Eiq 'NEVER"
       }
     ],
     "test": ["tests/content-check/command.test.ts"],
@@ -2960,5 +2959,213 @@
     "test": ["tests/content-check/scan.test.ts"],
     "expect": "red",
     "why": "#2233: an enum value has no name, so its words are never copy"
+  },
+  {
+    "id": "fail-mode-any-word",
+    "why": "A mode that only holds the word fail counts as asking",
+    "edits": [
+      {
+        "file": "src/content-check/check.ts",
+        "find": "/\"mode\"\\s*:\\s*\"\\s*fail\\s*\"/i.test(",
+        "replace": "/\"mode\"\\s*:\\s*[^,]*fail/i.test("
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-down-grep-case",
+    "why": "The workflow misses \"Fail\"",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "grep -Eiq '",
+        "replace": "grep -Eq '"
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-down-grep-lines",
+    "why": "The workflow misses a mode across two lines",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "tr '\\\\n' ' ' | ",
+        "replace": ""
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-down-any-fail",
+    "why": "Any fail in the settings file reds the outage",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "\"mode\"[[:space:]]*:[[:space:]]*\"[[:space:]]*fail[[:space:]]*\"",
+        "replace": "fail"
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-down-renovate-prefix",
+    "why": "A branch only named like Renovate is let through",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "in renovate/*)",
+        "replace": "in renovate*)"
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-down-no-config-red",
+    "why": "A site with no site-config.json is red in an outage",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "          [ -f src/lib/site-config.json ] || gated=false\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-down-no-page-red",
+    "why": "A site with no privacy page is red in an outage",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "          [ -n \"$(find src/routes -path '*/privacy/+page*.svelte' 2>/dev/null)\" ] || gated=false\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-hangs",
+    "why": "A registry that never answers holds the job past its limit",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "timeout -k 5 120 ",
+        "replace": ""
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-no-wait",
+    "why": "The tries follow each other at once",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "            sleep \"$wait\"\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-fetch-latest",
+    "why": "The first step fetches another version than the check runs",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "120 ${pkg} --version",
+        "replace": "120 npx --yes --package=@reddoorla/maintenance -- reddoor-maint --version"
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "npm-second-step-online",
+    "why": "The check asks the registry again and hangs",
+    "edits": [
+      {
+        "file": "src/content-check/workflow.ts",
+        "find": "          npm_config_offline: \"true\"\n",
+        "replace": "          npm_config_offline: \"false\"\n"
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "config-error-any-error",
+    "why": "A bug passes as a settings file",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "err instanceof ContentCheckConfigError &&",
+        "replace": ""
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "config-error-unescaped",
+    "why": "A line break cuts the annotation short",
+    "edits": [
+      {
+        "file": "src/cli/commands/content-check.ts",
+        "find": "\"content-check did not run\")}::${escapeData(err.message)}",
+        "replace": "\"content-check did not run\")}::${err.message}"
+      }
+    ],
+    "test": "tests/content-check/command.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "enum-fallback-reported",
+    "why": "An enum used only as a fallback is reported",
+    "edits": [
+      {
+        "file": "src/content-check/scan.ts",
+        "find": "if (parent.type === \"TSEnumDeclaration\") {",
+        "replace": "if (false as boolean) {"
+      }
+    ],
+    "test": "tests/content-check/scan.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "enum-name-is-a-read",
+    "why": "An enum's own name counts as a plain read of it",
+    "edits": [
+      {
+        "file": "src/content-check/scan.ts",
+        "find": "if ((parent.type === \"TSEnumDeclaration\" || parent.type === \"TSEnumMember\") && key === \"id\") {",
+        "replace": "if (false as boolean) {"
+      }
+    ],
+    "test": "tests/content-check/scan.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "enum-declare",
+    "why": "A declared enum is reported",
+    "edits": [
+      {
+        "file": "src/content-check/scan.ts",
+        "find": "if (node.declare) return;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/content-check/scan.test.ts",
+    "expect": "red"
   }
 ]

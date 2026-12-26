@@ -215,17 +215,28 @@ describe("the workflow when npm is down", () => {
   const script = (() => {
     const steps = (
       parseYaml(contentCheckWorkflow("0.118.0")) as {
-        jobs: Record<string, { steps: Array<{ id?: string; if?: string; run?: string }> }>;
+        jobs: Record<
+          string,
+          { steps: Array<{ id?: string; if?: string; run?: string; env?: unknown }> }
+        >;
       }
     ).jobs["content-check"]!.steps;
     const fetch = steps.find((s) => s.id === "fetch")!;
     const check = steps.at(-1)!;
     expect(check.if).toBe("steps.fetch.outputs.skipped != 'true'");
     expect(check.run).toMatch(/ reddoor-maint content-check$/);
+    // npx asks the registry again even for a package it holds, and would hang there too.
+    expect(check.env).toEqual({ npm_config_offline: "true" });
     return fetch.run!;
   })();
 
-  function fetchStep(o: { down: number; env?: Record<string, string>; config?: string }) {
+  function fetchStep(o: {
+    down: number;
+    env?: Record<string, string>;
+    config?: string;
+    /** The files the privacy gate reads, unless a case leaves some out. */
+    files?: string[];
+  }) {
     const dir = mkdtempSync(join(tmpdir(), "content-check-fetch-"));
     temps.push(dir);
     const bin = join(dir, "bin");
@@ -234,10 +245,22 @@ describe("the workflow when npm is down", () => {
     writeFileSync(calls, "");
     writeFileSync(
       join(bin, "npx"),
-      `#!/bin/bash\necho x >> "${calls}"\n[ "$(wc -l < "${calls}")" -gt ${o.down} ]\n`,
+      `#!/bin/bash\necho "$*" >> "${calls}"\n[ "$(wc -l < "${calls}")" -gt ${o.down} ]\n`,
       { mode: 0o755 },
     );
-    writeFileSync(join(bin, "sleep"), "#!/bin/bash\n", { mode: 0o755 });
+    const waits = join(dir, "waits");
+    writeFileSync(join(bin, "sleep"), `#!/bin/bash\necho "$1" >> "${waits}"\n`, { mode: 0o755 });
+    // Records the limit it was given, and runs the command without it.
+    const limits = join(dir, "limits");
+    writeFileSync(
+      join(bin, "timeout"),
+      `#!/bin/bash\necho "$1 $2 $3" >> "${limits}"\nshift 3\nexec "$@"\n`,
+      { mode: 0o755 },
+    );
+    for (const f of o.files ?? GATE_FILES) {
+      mkdirSync(join(dir, f, ".."), { recursive: true });
+      writeFileSync(join(dir, f), "");
+    }
     if (o.config !== undefined) writeFileSync(join(dir, "content-check.json"), o.config);
     const out = join(dir, "output");
     writeFileSync(out, "");
@@ -256,9 +279,17 @@ describe("the workflow when npm is down", () => {
       code: r.status,
       stdout: r.stdout,
       tries: readFileSync(calls, "utf8").trim().split("\n").length,
+      asked: readFileSync(calls, "utf8").split("\n")[0],
+      limits: readFileSync(limits, "utf8").trim().split("\n"),
+      waits: existsSync(waits) ? readFileSync(waits, "utf8").trim().split("\n") : [],
       skipped: readFileSync(out, "utf8").includes("skipped=true"),
     };
   }
+  const GATE_FILES = [
+    "src/lib/site-config.json",
+    "src/routes/[[preview=preview]]/privacy/+page.svelte",
+  ];
+  const INTO_MAIN = { GITHUB_BASE_REF: "main", GITHUB_HEAD_REF: "staging" };
   const WARN = JSON.stringify({ mode: "warn" });
   const FAIL = JSON.stringify({ mode: "fail" }, null, 2);
 
@@ -267,7 +298,17 @@ describe("the workflow when npm is down", () => {
       code: 0,
       tries: 1,
       skipped: false,
+      // The version that is pinned, not the latest.
+      asked: "--yes --package=@reddoorla/maintenance@0.118.0 -- reddoor-maint --version",
     });
+  });
+
+  // A registry that accepts and never answers holds npm for 15 minutes a try, past the
+  // job's 10: the job would be cancelled, which is not green.
+  it("gives each try two minutes, and waits between them", () => {
+    const r = fetchStep({ down: 99, config: WARN });
+    expect(r.limits).toEqual(Array(3).fill("-k 5 120"));
+    expect(r.waits.slice(0, 2)).toEqual(["10", "30"]);
   });
 
   it("two failures, then an answer: the check runs", () => {
@@ -283,19 +324,30 @@ describe("the workflow when npm is down", () => {
     ["no settings file", {}, undefined],
     ["a pull request into staging", { GITHUB_BASE_REF: "staging", GITHUB_HEAD_REF: "fix/x" }, WARN],
     ["Renovate into main", { GITHUB_BASE_REF: "main", GITHUB_HEAD_REF: "renovate/vite-8.x" }, WARN],
+    ["a word that only holds fail", {}, JSON.stringify({ mode: "failsafe", ignore: ["fail"] })],
   ])("npm down in warn mode, %s: green, with a warning, and no check", (_l, env, config) => {
     const r = fetchStep({ down: 99, env, ...(config === undefined ? {} : { config }) });
     expect(r).toMatchObject({ code: 0, tries: 3, skipped: true });
     expect(r.stdout).toContain("::warning title=content-check did not run::");
   });
 
+  it.each(GATE_FILES)(
+    "npm down into main on a site without %s, which has no gate: green",
+    (gone) => {
+      const files = GATE_FILES.filter((f) => f !== gone);
+      expect(fetchStep({ down: 99, env: INTO_MAIN, config: WARN, files })).toMatchObject({
+        code: 0,
+        skipped: true,
+      });
+    },
+  );
+
   it.each([
     ["fail mode", {}, FAIL],
-    [
-      "a pull request into main, which the privacy gate reads",
-      { GITHUB_BASE_REF: "main", GITHUB_HEAD_REF: "staging" },
-      WARN,
-    ],
+    ["fail mode in another case and padded", {}, '{ "mode" : " Fail " }'],
+    ["fail mode across two lines, with a stray comma", {}, '{\n"mode":\n"fail",\n}'],
+    ["a branch only named like Renovate's", { ...INTO_MAIN, GITHUB_HEAD_REF: "renovated" }, WARN],
+    ["a pull request into main, which the privacy gate reads", INTO_MAIN, WARN],
   ])("npm down where the check can block (%s): red", (_l, env, config) => {
     const r = fetchStep({ down: 99, env, config });
     expect(r).toMatchObject({ code: 1, tries: 3, skipped: false });
@@ -337,8 +389,33 @@ describe("a broken settings or baseline file", () => {
     ["an unknown key beside fail", { mode: "fail", mdoe: 1 }, undefined],
     ["fail in another case", { mode: " Fail " }, undefined],
     ["a broken baseline", { mode: "fail" }, "{"],
+    ["a stray comma", '{ "mode": "fail", }', undefined],
+    ["a comment", '{ // strict\n "mode": "fail" }', undefined],
+    ["a byte-order mark and an unknown key", '\uFEFF{"mode":"fail","mdoe":1}', undefined],
   ])("a site that asked for fail mode still gets exit 2: %s", async (_l, config, baseline) => {
     await expect(run(broken(config, baseline), ACTIONS)).rejects.toMatchObject({ exitCode: 2 });
+  });
+
+  it("in Actions, anything else that goes wrong is still an error", async () => {
+    const dir = broken({ mode: "warn" });
+    let reads = 0;
+    const env = {
+      ...ACTIONS.env,
+      get GITHUB_BASE_REF(): string {
+        if (reads++ === 0) throw new Error("a bug, not a settings file");
+        return "";
+      },
+    };
+    mkdirSync(join(dir, "src/lib"), { recursive: true });
+    writeFileSync(join(dir, "src/lib/site-config.json"), "{}");
+    await expect(runContentCheckCommand({ cwd: dir, env })).rejects.toThrow(
+      "a bug, not a settings file",
+    );
+  });
+
+  it("escapes a line break in what it could not read", async () => {
+    const r = await run(broken({ "a\nb": 1 }), ACTIONS);
+    expect(r.output.split("\n")[0]).toContain('unknown key "a%0Ab"');
   });
 
   it.each(["init", "writeBaseline", "all"])("--%s still gets exit 2 in Actions", async (flag) => {
@@ -357,6 +434,7 @@ describe("a broken settings or baseline file", () => {
     const r = await run(dir, { env });
     expect(r.code).toBe(1);
     expect(r.output).toContain("title=Privacy policy placeholders");
+    expect(r.output).not.toContain("still passes");
     writeFileSync(join(dir, "src/lib/site-config.json"), "{");
     await expect(run(dir, { env })).rejects.toMatchObject({ exitCode: 2 });
   });
