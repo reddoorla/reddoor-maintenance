@@ -96,8 +96,8 @@
     "edits": [
       {
         "file": "src/reports/retick.ts",
-        "find": "if (!search && record.result !== \"n/a\") continue;",
-        "replace": "if (!search) continue;"
+        "find": "if (!search && record.result !== \"n/a\") {",
+        "replace": "if (!search) {"
       }
     ],
     "test": "tests/reports/retick.test.ts",
