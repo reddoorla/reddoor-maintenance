@@ -1,0 +1,28 @@
+[
+  {
+    "id": "18-helper-fallback-zero",
+    "why": "#2100: the helper's fallback timer is 0 ms, so a late reader loses its bytes",
+    "edits": [
+      {
+        "file": "scripts/lib/cli.mjs",
+        "find": "setTimeout(() => process.exit(process.exitCode ?? 0), fallbackMs).unref();",
+        "replace": "setTimeout(() => process.exit(process.exitCode ?? 0), 0).unref();"
+      }
+    ],
+    "test": "tests/scripts/cli-lib.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "19-call-site-fallback-zero",
+    "why": "#2100: fleet-daily's call site passes a 0 ms fallback",
+    "edits": [
+      {
+        "file": "scripts/fleet-daily.mts",
+        "find": "    fallbackMs: 10_000,",
+        "replace": "    fallbackMs: 0,"
+      }
+    ],
+    "test": "tests/scripts/cli-lib.test.ts",
+    "expect": "red"
+  }
+]

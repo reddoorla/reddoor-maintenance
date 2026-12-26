@@ -1,5 +1,6 @@
 import { describe, it, expect, afterAll } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -108,6 +109,44 @@ describe("exitWhenSettled", () => {
     const ms = Number(/EXIT 1 (\d+)/.exec(bad.stderr)?.[1]);
     expect(ms).toBeGreaterThanOrEqual(300);
     expect(ms).toBeLessThan(300 + 1000);
+  });
+});
+
+/** A child whose stderr is read two seconds late: the pipe holds 64 KB, so the rest waits in
+ *  the child, and an exit that comes first loses it. Resolves with the bytes the reader got. */
+function childWithLateReader(body: string): Promise<{ status: number | null; bytes: number }> {
+  const code = `import { exitWhenSettled } from ${JSON.stringify(libUrl)};\n${body}`;
+  const p = spawn(process.execPath, ["--input-type=module", "-e", code], {
+    stdio: ["ignore", "ignore", "pipe"],
+    env: { PATH: process.env.PATH ?? "" },
+  });
+  let bytes = 0;
+  p.stderr.on("data", (d: Buffer) => {
+    bytes += d.length;
+  });
+  p.stderr.pause();
+  setTimeout(() => p.stderr.resume(), 2000);
+  return new Promise((resolve) => {
+    p.on("close", (status) => resolve({ status, bytes }));
+  });
+}
+const FAILS_AFTER_200KB = `exitWhenSettled((async () => { process.stderr.write("x".repeat(200_000)); throw new Error("boom"); })(), { fallbackMs: FALLBACK, onError: (e) => process.stderr.write(e.message + "\\n") });`;
+
+describe("exitWhenSettled's fallback waits for a pipe still being read (#2100)", () => {
+  it("a 200 KB stderr write read two seconds late arrives whole, with the fallback at 10 s", async () => {
+    const r = await childWithLateReader(FAILS_AFTER_200KB.replace("FALLBACK", "10_000"));
+    expect(r.status).toBe(1);
+    expect(r.bytes).toBe(200_000 + "boom\n".length);
+  });
+
+  it("the same write with a 0 ms fallback is cut short, so the fallback must wait", async () => {
+    const r = await childWithLateReader(FAILS_AFTER_200KB.replace("FALLBACK", "0"));
+    expect(r.bytes).toBeLessThan(200_000 + "boom\n".length);
+  });
+
+  it("the script's call site uses the 10 s fallback, not a shorter one", () => {
+    const src = readFileSync(join(SCRIPTS, "fleet-daily.mts"), "utf-8");
+    expect(src).toMatch(/exitWhenSettled\(main\(\), \{\s*fallbackMs: 10_000,/);
   });
 });
 
