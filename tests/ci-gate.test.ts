@@ -100,13 +100,12 @@ const NAMED_VITEST_RUNS: Record<string, string> = {
 };
 
 /**
- * Whether one shell command runs the vitest suite: any `vitest` run (or bare `vitest`) that
- * is not one of NAMED_VITEST_RUNS whole, or a `pnpm` script that `suite` already holds.
+ * Whether one shell command runs the vitest suite: any command with the word `vitest` (or a
+ * path to it), whatever runner starts it, that is not one of NAMED_VITEST_RUNS whole, or a `pnpm` script that `suite` already holds.
  */
 function isSuiteCommand(cmd: string, suite: Set<string>): boolean {
   const c = unwrap(cmd).replace(/\s+/g, " ");
-  if (/^(?:pnpm\s+(?:exec\s+)?|npx\s+)?vitest(?=\s|$)/.test(c))
-    return !Object.keys(NAMED_VITEST_RUNS).includes(c);
+  if (/(?:^|[\s/])vitest(?=\s|$)/.test(c)) return !Object.keys(NAMED_VITEST_RUNS).includes(c);
   const script = /^pnpm\s+(?:-\S+\s+)*(?:run\s+)?([\w:.-]+)(?=\s|$)/.exec(c);
   return script !== null && suite.has(script[1]!);
 }
@@ -158,7 +157,8 @@ function unwrap(cmd: string): string {
  *
  * Not read, so not judged: a `case` arm; a pipe into a suite command (`yes | pnpm test`);
  * an assignment with quotes (`X="a b" pnpm test`); `pnpm -C .`; `env -u X`; `time -p`; a
- * redirect glued to a script (`pnpm test>o`); `bash -c` strings; command substitution;
+ * redirect glued to a script (`pnpm test>o`); `pnpm --filter . test`; `pnpm run --silent test`;
+ * `nohup pnpm test`; a comment ending in a backslash, which hides the line after it; `bash -c` strings; command substitution;
  * `npm`; a single `&`; heredocs; `timeout -k`. Some workflows use these: `timeout -k` in
  * fleet-db-backup.yml, `npm` in release.yml, `$(...)` in many. None of those runs the suite.
  */
@@ -561,6 +561,12 @@ describe("a workflow that runs the suite installs the browser it needs", () => {
         "pnpm exec vitest run | tee o.spec.ts",
         "pnpm vitest run --reporter json",
         "pnpm exec vitest",
+        "npx --yes vitest run",
+        "pnpm -s exec vitest run",
+        "pnpm exec -- vitest run",
+        "pnpm dlx vitest run",
+        "./node_modules/.bin/vitest run",
+        "nohup pnpm exec vitest run",
       ])
         expect(browserCheck(fixture({ test: [cmd] })), cmd).toEqual([
           { job: "test", missing: ALL },
