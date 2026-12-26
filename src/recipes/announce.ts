@@ -38,7 +38,7 @@ export type AnnounceSiteResult =
 export type AnnounceResult = { results: AnnounceSiteResult[] };
 
 /** The search lookback window (days) the announcement reports on. GA's window is
- *  `REPORT_WINDOW_DAYS`, the same 30 complete days every report counts (P1-73). */
+ *  `REPORT_WINDOW_DAYS`, the same 30 days every report counts (P1-73). */
 const SEARCH_WINDOW_DAYS = 30;
 
 export type AnnounceDeps = {
@@ -107,7 +107,7 @@ export async function announce(deps: AnnounceDeps): Promise<AnnounceResult> {
         await refreshHeaderUnlessHeld(w, writer, deps.refreshHeader ?? {});
       }
 
-      // Traffic + search snapshot: engaged visits over the last 30 complete days in the
+      // Traffic + search snapshot: engaged visits over the report's 30 days in the
       // property's timezone against the 30 before (fetchGaVisits), search over ~30 days to now. Reuses the report pipeline's
       // soft-failing enrichment: GA/search unconfigured or an API error leaves the numbers
       // null and the email simply omits the traffic section — it never blocks the draft.

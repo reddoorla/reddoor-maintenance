@@ -20,9 +20,8 @@ const REPORT_ENDS_DAYS_AGO = 2;
 export function reportWindows(
   now: Date,
   timeZone: string,
-  days: number = REPORT_WINDOW_DAYS,
 ): { current: GaDateRange; previous: GaDateRange } {
-  return windowsEnding(REPORT_ENDS_DAYS_AGO, now, timeZone, days);
+  return windowsEnding(REPORT_ENDS_DAYS_AGO, now, timeZone, REPORT_WINDOW_DAYS);
 }
 
 /**

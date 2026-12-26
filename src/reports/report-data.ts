@@ -34,7 +34,7 @@ export function scoresFromRow(site: WebsiteRow): LighthouseScores | null {
  * Assemble the `ReportData` for a report email from a Websites row, for a given report type. Used
  * by the `selftest` command to preview any report type without a Reports row. Reuses the
  * same enrichment helpers as the real drafts (`fetchGaVisits`/`fetchSearch`, `resolveCopy`,
- * `announcementSiteExtras`). GA counts the same fixed 30 complete days as every report (P1-73);
+ * `announcementSiteExtras`). GA counts the same fixed 30 days as every report (P1-73);
  * the search window is 30 days to now (a no-write preview can't read the real recurrence anchor). `Launch` skips GA entirely — the launch email shows no analytics.
  */
 export async function buildReportDataForSite(

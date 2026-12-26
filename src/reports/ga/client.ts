@@ -75,7 +75,7 @@ const allOf = (expressions: GaFilter[]): GaFilter => ({ andGroup: { expressions 
  *
  * Until every site carries the release that stops audits sending hits
  * (reddoorla/reddoor-maintenance#2432). Remove it once a report's comparison
- * window, 60 days back, starts after that.
+ * window, 61 days back, starts after that.
  */
 function exceptMonitors(range: GaDateRange, timeZone: string): GaFilter {
   return {

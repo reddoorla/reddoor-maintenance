@@ -52,8 +52,8 @@ export type RerenderDeps = {
   /** Writes the #943 lookup cells to the site's `site_health` row, as the draft
    *  does (P1-36). Returns whether a row matched. */
   storeLookup?: (siteId: string, fields: Record<string, unknown>) => Promise<boolean>;
-  /** The draft's own GA fetch (`fetchGaVisits`): engaged visits over the last 30
-   *  complete days before `now`, and the 30 before. Never throws; null when GA is
+  /** The draft's own GA fetch (`fetchGaVisits`): engaged visits over the report's
+   *  30 days before `now`, and the 30 before. Never throws; null when GA is
    *  not configured, the site has no property, or the API soft-failed (P1-73). */
   measureVisits?: (site: WebsiteRow, now: Date) => Promise<{ value: GaVisits | null }>;
   /** Conditional on the row still being unsent and unapproved, like `storeScores`. */
@@ -295,7 +295,7 @@ async function refreshScores(
 }
 
 /** An unsent, unapproved report takes the analytics line a draft made now would
- *  carry (P1-73): the draft's own fetch, over the last 30 complete days. A draft
+ *  carry (P1-73): the draft's own fetch, over the report's 30 days. A draft
  *  made before P1-73 holds `activeUsers` over its own period, and this is how it
  *  picks up engaged visits without a hand-written write. An approved one keeps
  *  what was approved; a fetch that comes back empty keeps what is stored. */

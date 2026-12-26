@@ -6,8 +6,11 @@ GA can take 24 to 48 hours to finish a day. In winter the nightly drafts around 
 2026-12-26). A report drafted on Jan 10 counts to Jan 8.
 
 The lead count used the same function as the dashboard's lead panel. The report's leads move with its
-analytics, so both cover the same days; the panel keeps ending yesterday, so its window is now the
-default of `leadPeriods` and the report passes its own.
+analytics, so both cover the same days; the panel keeps ending yesterday, on `dashboardWindows`.
+
+Two reviewers caught a third user: the "Since" links on `/submissions` called the report's function
+directly and moved a day off the panel. The test that pins them never ran, because its file name
+matched no vitest project. It is renamed `period-href.ssr.test.ts`.
 
 **#2097.** The traffic block gave a site 30 seconds, then freed its slot while the abandoned read went
 on to the next account. The timeout now fires a signal that both reads check before each account,

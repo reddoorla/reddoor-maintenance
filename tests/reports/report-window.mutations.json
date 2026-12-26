@@ -31,8 +31,8 @@
     "edits": [
       {
         "file": "src/reports/lead-periods.ts",
-        "find": "> = windowsEnding(\n    1,",
-        "replace": "> = windowsEnding(\n    2,"
+        "find": "windowsEnding(1, now,",
+        "replace": "windowsEnding(2, now,"
       }
     ],
     "test": "tests/reports/lead-periods.test.ts",
@@ -127,6 +127,19 @@
       }
     ],
     "test": "tests/fleet-daily/traffic-wiring.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "window-links-move",
+    "why": "the /submissions links start a day before the lead panel's window",
+    "edits": [
+      {
+        "file": "src/reports/lead-periods.ts",
+        "find": "windowsEnding(1, now,",
+        "replace": "windowsEnding(2, now,"
+      }
+    ],
+    "test": "cockpit/tests/submissions/period-href.ssr.test.ts",
     "expect": "red"
   }
 ]

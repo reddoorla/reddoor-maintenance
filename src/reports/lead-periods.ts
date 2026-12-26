@@ -88,17 +88,21 @@ function monthBefore(ym: string, back: number): string {
   return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
 }
 
+/** The dashboard's own windows, the lead panel's and the `/submissions` links': the `days`
+ *  complete Pacific days that ended yesterday, and the `days` before. */
+export function dashboardWindows(
+  now: Date,
+  days: number = REPORT_WINDOW_DAYS,
+): { current: GaDateRange; previous: GaDateRange } {
+  return windowsEnding(1, now, LEADS_TIME_ZONE, days);
+}
+
 /** Bucket lead timestamps (ISO instants, already filtered to leads). A value
  *  that is not a date is left out of every count. */
 export function leadPeriods(
   submittedAt: readonly string[],
   now: Date,
-  windows: Pick<LeadPeriods, "current" | "previous"> = windowsEnding(
-    1,
-    now,
-    LEADS_TIME_ZONE,
-    REPORT_WINDOW_DAYS,
-  ),
+  windows: Pick<LeadPeriods, "current" | "previous"> = dashboardWindows(now),
 ): LeadPeriods {
   const { current, previous } = windows;
   const thisMonth = pacificDate.format(now).slice(0, 7);

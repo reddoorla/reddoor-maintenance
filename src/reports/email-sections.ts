@@ -146,7 +146,7 @@ export function analyticsTrendLine(
 export const LEADS_LABEL = "Leads";
 
 /**
- * The "LEADS" block (P1-127): the client's form leads over the last 30 complete
+ * The "LEADS" block (P1-127): the client's form leads over the report's 30
  * days in big red, then the same trend line the analytics block draws against
  * the 30 before. A lead is a form submission that is not spam and not a
  * newsletter or RSVP signup. A real 0 renders (the operator chose to show

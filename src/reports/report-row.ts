@@ -39,7 +39,7 @@ export type ReportRow = {
   lighthouse: LighthouseScores | null;
   gaUsersCurrent: number | null;
   gaUsersPrevious: number | null;
-  /** P1-127: leads in the last 30 complete Pacific days, and the 30 before. */
+  /** P1-127: leads in the report's 30 Pacific days, and the 30 before. */
   leadsCurrent: number | null;
   leadsPrevious: number | null;
   /** R22: work done in the period, counted at draft. Absent or null renders no block. */

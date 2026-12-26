@@ -252,7 +252,7 @@ describe("reportWindows (P1-73)", () => {
     });
   });
 
-  it("never includes the day still in progress, nor the one GA may still be counting: 07:16Z is 12:16am PT", () => {
+  it("never includes the day still in progress, nor the one that ended minutes ago: 07:16Z is 12:16am PT", () => {
     // The 12:16am PT 10-25 draft queried endDate 2026-10-25, a 16-minute-old day.
     const w = reportWindows(new Date("2026-10-25T07:16:00Z"), LA);
     expect(w.current.endDate).toBe("2026-10-23");
@@ -653,13 +653,13 @@ describe("fetchReportVisits leaves Reddoor's own monitoring out (R21)", () => {
     );
     expect([current!.length, current![0], current!.at(-1)]).toEqual([
       60,
-      "2026112422",
-      "2026122323",
+      "2026112322",
+      "2026122223",
     ]);
     expect([previous!.length, previous![0], previous!.at(-1)]).toEqual([
       60,
-      "2026102522",
-      "2026112323",
+      "2026102422",
+      "2026112223",
     ]);
   });
 });
