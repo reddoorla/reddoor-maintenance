@@ -153,8 +153,12 @@
       if (docArmed && e.pointerType === dragType && e.type !== "pointermove") return;
       setOver(e.pointerType, true);
     };
-    // The pointer that pressed in the window last: a drag's own events carry no pointerType (#2135).
+    // The pointer that pressed in the window last, and the one whose drag armed the page listener: a
+    // drag's own events carry no pointerType (#2135), and a later press by another pointer must not
+    // take the drag over.
+    let pressType = "";
     let dragType = "";
+    let dragSource: Node | null = null;
     // From dragstart until dragend, or until its pointer moves again: a drag sends no pointermove, so
     // one means the drag is over, even when its link left the page and no dragend came (#2138).
     let dragging = false;
@@ -187,25 +191,28 @@
       document.removeEventListener("pointermove", onDocMove, true);
       document.removeEventListener("mouseout", onDocOut, true);
     };
-    const onDragStart = () => {
+    const onDragStart = (e: DragEvent) => {
       dragging = true;
+      dragType = pressType;
+      dragSource = e.target as Node;
       armDoc();
     };
     const onDragEnd = (e: DragEvent) => {
       dragging = false;
-      // A drop point outside the viewport, or at 0,0, is an unknown position: the flag stays as it is
-      // there. Firefox reports a drop above the page at (0, -86), where elementFromPoint finds nothing
-      // (#2136); Chromium was never seen reporting 0,0 (0 of 1021 logged), and that stays unknown too.
+      // A drop point outside the viewport is not over the row, and the pointer that dropped there sends
+      // nothing more, so its entry clears: a link dropped on another window left the row moving under
+      // the focus. One at 0,0 is an unknown position and clears it too; the pointer's next move over the
+      // row sets it again. Neither is looked up: Firefox reports a drop above the page at (0, -86),
+      // where elementFromPoint finds nothing (#2136); Chromium was never seen reporting 0,0 (0 of 1021
+      // logged).
       const inView =
         (e.clientX !== 0 || e.clientY !== 0) &&
         e.clientX >= 0 &&
         e.clientY >= 0 &&
         e.clientX <= innerWidth &&
         e.clientY <= innerHeight;
-      if (inView) {
-        const drop = document.elementFromPoint(e.clientX, e.clientY);
-        setOver(dragType, drop !== null && el !== undefined && el.contains(drop));
-      }
+      const drop = inView ? document.elementFromPoint(e.clientX, e.clientY) : null;
+      setOver(dragType, drop !== null && el !== undefined && el.contains(drop));
       armDoc();
       requestAnimationFrame(recheck);
     };
@@ -220,6 +227,12 @@
       still = true;
     };
     const onKey = () => {
+      // A refresh that took the dragged link away took its dragend too. A browser sends no key during a
+      // drag, so one that arrives says it is over; where the pointer went is unknown.
+      if (dragging && !dragSource?.isConnected) {
+        dragging = false;
+        setOver(dragType, false);
+      }
       requestAnimationFrame(recheck);
     };
     const onFocusIn = (e: FocusEvent) => {
@@ -239,8 +252,8 @@
     };
     const onPress = (e: PointerEvent) => {
       pressing = true;
-      dragging = false;
-      dragType = e.pointerType;
+      pressType = e.pointerType;
+      if (e.pointerType === dragType) dragging = false;
     };
     // Only a release whose press began in the window counts. A counted touch or pen release also
     // schedules a re-check for when its 1000 ms ends, so a focus taken during it is stood still then
@@ -269,7 +282,7 @@
     // or pen leaving clears its entry. The leave a drag's start sends is not one: the pointer is still
     // over the row, and dragend says where it went (#2138).
     const onLeave = (e: PointerEvent) => {
-      if (dragging) return;
+      if (dragging && e.pointerType === dragType) return;
       setOver(e.pointerType, false);
       requestAnimationFrame(recheck);
     };
@@ -598,26 +611,28 @@
               {/if}
             </span><span class="ov-num-count"></span>
           </p>
-          <p class="ov-label" id="ov-tile-{n.key}-label">{n.label}</p>
-          {#if n.context}<p class="muted ov-context">{n.context}</p>{/if}
-          {#if n.spark}
-            {const g = $derived(sparkGeometry(n.spark))}
-            <svg
-              class="ov-spark"
-              viewBox="0 0 120 24"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              {#each g.lines as l, li (li)}<polyline
-                  points={l}
-                  pathLength="1"
-                />{/each}{#each g.dots as d, di (di)}<path
-                  class="ov-spark-end"
-                  stroke-linecap="round"
-                  d={`M${d.x} ${d.y}h0`}
-                />{/each}
-            </svg>
-          {/if}
+          <div class="ov-tile-words">
+            <p class="ov-label" id="ov-tile-{n.key}-label">{n.label}</p>
+            {#if n.context}<p class="muted ov-context">{n.context}</p>{/if}
+            {#if n.spark}
+              {const g = $derived(sparkGeometry(n.spark))}
+              <svg
+                class="ov-spark"
+                viewBox="0 0 120 24"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                {#each g.lines as l, li (li)}<polyline
+                    points={l}
+                    pathLength="1"
+                  />{/each}{#each g.dots as d, di (di)}<path
+                    class="ov-spark-end"
+                    stroke-linecap="round"
+                    d={`M${d.x} ${d.y}h0`}
+                  />{/each}
+              </svg>
+            {/if}
+          </div>
         </div>
       {/each}
     </div>

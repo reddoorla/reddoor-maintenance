@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildIsFresh, ensureBuilt } from "../_helpers/cockpit-build.js";
@@ -9,6 +17,7 @@ import { buildIsFresh, ensureBuilt } from "../_helpers/cockpit-build.js";
 describe("the cockpit test build", () => {
   let root: string;
   const ENTRY = "cockpit/.svelte-kit/output/server/index.js";
+  const MANIFEST = "cockpit/.svelte-kit/output/server/manifest.js";
   const LOCK = "cockpit/.svelte-kit/tests-build.lock";
   const at = (rel: string, seconds: number) => utimesSync(join(root, rel), seconds, seconds);
   const put = (rel: string) => {
@@ -28,11 +37,13 @@ describe("the cockpit test build", () => {
       "cockpit/src/routes/+page.svelte",
       "src/a.ts",
       ENTRY,
+      MANIFEST,
     ])
       put(f);
     for (const d of ["src", "cockpit/src/routes/gone", "cockpit/src/routes", "cockpit/src"])
       at(d, 1_000);
     at(ENTRY, 2_000);
+    at(MANIFEST, 2_000);
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -70,6 +81,11 @@ describe("the cockpit test build", () => {
     expect(existsSync(join(root, LOCK))).toBe(false);
   });
 
+  it("a build killed before its manifest was written is not a build", () => {
+    rmSync(join(root, MANIFEST));
+    expect(buildIsFresh(root)).toBe(false);
+  });
+
   it("a second run waits for the first, and does not build again (#2129)", async () => {
     rmSync(join(root, ENTRY));
     // The first run: another process holds the lock, writes the build 600 ms later, then lets go.
@@ -98,6 +114,43 @@ describe("the cockpit test build", () => {
     ensureBuilt(root, build, 2_000);
     expect(build).toHaveBeenCalledOnce();
   });
+
+  it("several runs that find a dead run's lock at once build one at a time", async () => {
+    const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+    const helper = join(import.meta.dirname, "../_helpers/cockpit-build.ts");
+    const log = join(root, "log");
+    // Each run's build holds a marker of its own, so a second build at the same time is seen.
+    const run = `
+      const { ensureBuilt } = await import(${JSON.stringify(helper)});
+      const fs = await import("node:fs");
+      const busy = ${JSON.stringify(join(root, "busy"))};
+      while (Date.now() < Number(process.argv[1])) {}
+      ensureBuilt(${JSON.stringify(root)}, () => {
+        let mine = true;
+        try { fs.writeFileSync(busy, "", { flag: "wx" }); } catch { mine = false; }
+        fs.appendFileSync(${JSON.stringify(log)}, mine ? "alone\\n" : "TOGETHER\\n");
+        const end = Date.now() + 40;
+        while (Date.now() < end) {}
+        if (mine) fs.rmSync(busy);
+      });`;
+    for (let trial = 0; trial < 8; trial++) {
+      rmSync(join(root, ENTRY), { force: true });
+      writeFileSync(join(root, LOCK), String(gone));
+      const start = String(Date.now() + 700);
+      const codes = await Promise.all(
+        [1, 2, 3].map(
+          () =>
+            new Promise((done) =>
+              spawn(process.execPath, ["--input-type=module", "-e", run, start], {
+                stdio: ["ignore", "ignore", "inherit"],
+              }).once("exit", done),
+            ),
+        ),
+      );
+      expect(codes).toEqual([0, 0, 0]);
+    }
+    expect(readFileSync(log, "utf8").trim().split("\n")).toEqual(Array(24).fill("alone"));
+  }, 60_000);
 
   it("a lock held past the wait fails with its holder named, and is left in place", () => {
     writeFileSync(join(root, LOCK), String(process.pid));

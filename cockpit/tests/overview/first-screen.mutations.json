@@ -1275,8 +1275,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "  font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);",
-        "replace": "  font-size: 1.4rem;"
+        "find": "    font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);",
+        "replace": "    font-size: 1.4rem;"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
@@ -1327,8 +1327,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "  font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);",
-        "replace": "  font-size: min(1.4rem, 0.165 * var(--ov-tile-w));"
+        "find": "    font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);",
+        "replace": "    font-size: min(1.4rem, 0.165 * var(--ov-tile-w));"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
@@ -1340,8 +1340,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "  font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);",
-        "replace": "  font-size: clamp(1rem, 0.19 * var(--ov-tile-w), 1.4rem);"
+        "find": "    font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);",
+        "replace": "    font-size: clamp(1rem, 0.19 * var(--ov-tile-w), 1.4rem);"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
@@ -1393,13 +1393,13 @@
     "expect": "red"
   },
   {
-    "id": "108-long-fallback-line-removed",
-    "why": "(review round 3, B.4) the 1.4rem fallback line before the clamp removed: a browser without container units would drop the declaration and fall to the inherited size; the SSR CSS pin goes red",
+    "id": "108-long-clamp-outside-supports",
+    "why": "(review round 3, B.4; again in round 1 of #2110's PR) the clamp is not held to browsers with container units: one without them accepts it for its variable, then falls to the inherited size",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "  font-size: 1.4rem;\n  font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);",
-        "replace": "  font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);"
+        "find": "@supports (width: 1cqi) {",
+        "replace": "@media all {"
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
@@ -1440,8 +1440,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "  font-size: clamp(1rem, 0.145 * var(--ov-tile-w), 1.4rem);",
-        "replace": "  font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);"
+        "find": "    font-size: clamp(1rem, 0.145 * var(--ov-tile-w), 1.4rem);",
+        "replace": "    font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);"
       }
     ],
     "test": [
@@ -1470,7 +1470,7 @@
       {
         "file": "cockpit/src/lib/overview/overview.css",
         "find": "  grid-template-rows: subgrid;\n",
-        "replace": "  grid-template-rows: repeat(4, auto);\n"
+        "replace": "  grid-template-rows: repeat(2, auto);\n"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
@@ -1560,8 +1560,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": ".ov-num.long.longer {",
-        "replace": ".ov-num.long .ov-num-final > span {\n  display: inline-flex;\n}\n.ov-num.long.longer {"
+        "find": "@supports (width: 1cqi) {",
+        "replace": ".ov-num.long .ov-num-final > span {\n  display: inline-flex;\n}\n@supports (width: 1cqi) {"
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
@@ -1575,6 +1575,32 @@
         "file": "cockpit/src/lib/overview/overview.css",
         "find": ".ov-table td.unknown {\n  color: var(--ink-muted);",
         "replace": ".ov-table td.unknown {\n  color: light-dark(var(--ink-muted), #555);"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "123-label-row-shared-too",
+    "why": "(review round 1) a short label beside a long one stands away from its own context, as when all four rows were shared",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": ".ov-tile > .ov-num {\n",
+        "replace": ".ov-tile-words {\n  display: flex;\n  flex-direction: column;\n  justify-content: space-between;\n}\n.ov-tile > .ov-num {\n"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "124-name-column-has-no-floor",
+    "why": "(review round 1) on a wide screen at a 40px default, \"Roalson Interests\" breaks into six pieces",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "    min-width: 8rem;\n",
+        "replace": "    min-width: 0;\n"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],

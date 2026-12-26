@@ -69,10 +69,21 @@ section {
 .ov-table td.unknown {
   color: var(--ink-muted);
 }
+/* At a 36px default font and over, "Overview" is wider than a 320px page: it breaks (#2109). */
+h1 {
+  overflow-wrap: anywhere;
+}
 /* A long site name breaks inside its cell rather than push the per-site table past the page: at
    768px a 52-letter name did, by 30px (#2092). */
 .ov-leads-sites tbody th {
   overflow-wrap: anywhere;
+}
+/* Its column still keeps room for a word: without a floor, "Roalson Interests" broke into six pieces
+   at a 40px default font on a wide screen. */
+@media (min-width: 40.01rem) {
+  .ov-leads-sites th:first-child {
+    min-width: 8rem;
+  }
 }
 /* A phone (390px), or a wider screen at a large text size: each table row becomes a small block,
    label beside value, so nothing scrolls sideways. In rem, so it follows the reader's text size:
@@ -306,9 +317,12 @@ section {
 .ov-lately time > span + span {
   white-space: nowrap;
 }
-/* At a large text size on a phone the time goes above its line: beside it, the 6rem column leaves
-   the words 5px or none (#2109). */
-@media (max-width: 14rem) {
+/* At a large text size the time goes above its line: beside it, the 6rem column leaves the words 5px
+   or none (#2109), on a phone and in the narrow third column of a wide screen. */
+.ov-lately {
+  container: ov-lately / inline-size;
+}
+@container ov-lately (max-width: 12rem) {
   .ov-lately li {
     flex-direction: column;
     gap: 0;
@@ -623,10 +637,11 @@ a.ov-check-link:focus-visible {
   font-weight: var(--weight-text);
   color: var(--ink-muted);
 }
-/* The number tiles: two columns of flat figures, the number, its label, its context, its sparkline.
-   The two tiles of a row share those four tracks (subgrid), so a figure that wraps moves its
-   neighbour's label down with its own (#2110). The space between rows is the lower tiles' margin,
-   not a row gap, which a subgrid would put between a figure and its label too. */
+/* The number tiles: two columns of flat figures, the number, then its label, context and sparkline.
+   The two tiles of a row share the figure's track (subgrid), so a figure that wraps moves its
+   neighbour's label down with its own (#2110). Only that one: with the label's track shared too, a
+   short label beside a long one stood blank lines away from its own context. The space between rows
+   is the lower tiles' margin, not a row gap, which a subgrid would put under the figure too. */
 .ov-tiles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -644,7 +659,7 @@ a.ov-check-link:focus-visible {
   padding: 0;
   min-width: 0;
   display: grid;
-  grid-row: span 4;
+  grid-row: span 2;
   grid-template-rows: subgrid;
   grid-template-columns: minmax(0, 1fr);
 }
@@ -652,17 +667,7 @@ a.ov-check-link:focus-visible {
   margin-top: 1rem;
 }
 .ov-tile > .ov-num {
-  grid-row: 1;
   align-self: end;
-}
-.ov-tile > .ov-label {
-  grid-row: 2;
-}
-.ov-tile > .ov-context {
-  grid-row: 3;
-}
-.ov-tile > .ov-spark {
-  grid-row: 4;
 }
 /* At a large text size the tiles go one under another once half the panel is narrower than their
    longest word (#2109): "maintenance" is 5.34rem wide in the shipped font, so two tiles and their gap
@@ -698,14 +703,18 @@ a.ov-check-link:focus-visible {
  *    5.00em, so its test scales each figure by its own measured ratio to the shipped font.)
  *  A figure of nine digits ("123,456,789", 6.68em in Chromium at its widest, 6.82em with Firefox's
  *  2%) gets 14.5%, so it stays on one line at the default text size too (#2110).
- *  The 1.4rem line before the clamp is the fallback for a browser without container units. */
+ *  A browser without container units keeps 1.4rem: it would accept the clamp, whose variable it
+ *  cannot read, and fall to the inherited size, so the clamp is asked for only where they exist. */
 .ov-num.long {
   font-size: 1.4rem;
-  font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);
 }
-.ov-num.long.longer {
-  font-size: 1.4rem;
-  font-size: clamp(1rem, 0.145 * var(--ov-tile-w), 1.4rem);
+@supports (width: 1cqi) {
+  .ov-num.long {
+    font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);
+  }
+  .ov-num.long.longer {
+    font-size: clamp(1rem, 0.145 * var(--ov-tile-w), 1.4rem);
+  }
 }
 /* An unmeasured figure and a long one share the row's height and its bottom edge, so a long
  *  figure beside a short one keeps both labels level (P1-87 PR 7a, review round 2, B.2). */

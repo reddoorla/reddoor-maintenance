@@ -1205,10 +1205,14 @@ describe("cockpit navigation, in a browser, against the built app", () => {
   // in each of the tiles' three states, and the page does not scroll sideways. Before, "collected"
   // ran past its tile at a 32px default, and "345" past it at 36px.
   it.each([
+    [1280, 16],
+    [390, 16],
     [390, 24],
+    [1920, 24],
     [390, 32],
     [320, 32],
     [414, 36],
+    [320, 36],
     [320, 40],
   ])(
     "every tile's words stay inside it at %spx with a %spx default font (#2109)",
@@ -1254,15 +1258,25 @@ describe("cockpit navigation, in a browser, against the built app", () => {
             text: document.querySelector(".ov-tiles")!.textContent ?? "",
             past: [...document.querySelectorAll(".ov-tile")].flatMap((tile) => {
               const edge = tile.getBoundingClientRect().right;
-              return [...tile.querySelectorAll(":scope > *:not(.ov-spark, .visually-hidden)")]
+              return [...tile.querySelectorAll(".ov-num, .ov-label, .ov-context")]
                 .filter((e) => right(e) > edge + 0.5)
                 .map((e) => `${e.textContent!.trim()}: ${(right(e) - edge).toFixed(1)}px past`);
             }),
             sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            // Each context's distance from its own label (review round 1).
+            gaps: [...document.querySelectorAll(".ov-tile .ov-context")].map((c) =>
+              Math.round(
+                c.getBoundingClientRect().top -
+                  c.parentElement!.querySelector(".ov-label")!.getBoundingClientRect().bottom,
+              ),
+            ),
           };
         });
         expect(seen.text, `${state}: the words are on the page`).toContain(words);
         expect(seen.past, state).toEqual([]);
+        expect(Math.max(...seen.gaps), `${state}: a context under its label`).toBeLessThanOrEqual(
+          8,
+        );
         expect(seen.sideways, `${state}: the page's sideways scroll`).toBeLessThanOrEqual(0);
       }
     },
@@ -1285,6 +1299,27 @@ describe("cockpit navigation, in a browser, against the built app", () => {
         `at ${width}px`,
       ).toBeLessThanOrEqual(0);
     }
+  });
+
+  // Review round 1: a wide screen at a 40px default does not stack its tables, and the page's column is
+  // 27.5rem wide. A name breaks only when it is longer than its cell, so the cell keeps 8rem.
+  it("the per-site table's names keep 8rem at 2560px with a 40px default font", async () => {
+    const page = await signedIn();
+    await page.setViewportSize({ width: 2560, height: 900 });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 40 } });
+    await page.goto(`${origin}/`);
+    const names = page.locator(".ov-leads-sites tbody th");
+    await expect.poll(() => names.count()).toBeGreaterThan(0);
+    for (const w of await names.evaluateAll((all) =>
+      all.map((e) => e.getBoundingClientRect().width),
+    ))
+      expect(w).toBeGreaterThanOrEqual(8 * 40);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
   });
 
   // #1858: the longest forms of the page's strings, laid out on a phone. Longname's failed deploy

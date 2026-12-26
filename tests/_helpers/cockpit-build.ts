@@ -1,4 +1,13 @@
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 
 /** The cockpit build's own sources, relative to the repo root: every file under the directories,
@@ -10,7 +19,9 @@ const SOURCE_FILES = [
   "pnpm-lock.yaml",
   "cockpit/tsconfig.json",
 ];
-const ENTRY = "cockpit/.svelte-kit/output/server/index.js";
+/** Both, because a build writes the manifest seconds after the entry: one killed in between has a
+ *  new entry and no manifest, and is not a build. */
+const BUILT = ["index.js", "manifest.js"].map((f) => `cockpit/.svelte-kit/output/server/${f}`);
 const LOCK = "cockpit/.svelte-kit/tests-build.lock";
 
 /** The newest change to anything the cockpit build reads. A directory's own time counts too:
@@ -33,21 +44,69 @@ export function newestSource(root: string): number {
   return newest;
 }
 
-/** Whether the build on disk is as new as its sources. */
+/** Whether the build on disk is whole and as new as its sources. */
 export function buildIsFresh(root: string): boolean {
-  const entry = statSync(join(root, ENTRY), { throwIfNoEntry: false });
-  return entry !== undefined && entry.mtimeMs >= newestSource(root);
+  const newest = newestSource(root);
+  return BUILT.every((f) => {
+    const built = statSync(join(root, f), { throwIfNoEntry: false });
+    return built !== undefined && built.mtimeMs >= newest;
+  });
 }
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 const alive = (pid: number): boolean => {
+  if (!Number.isInteger(pid) || pid <= 0) return false; // not a lock this file wrote
   try {
     process.kill(pid, 0);
     return true;
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "EPERM";
   }
+};
+
+const holderOf = (lock: string): number | null => {
+  try {
+    return Number(readFileSync(lock, "utf8") || NaN);
+  } catch {
+    return null; // no lock
+  }
+};
+
+/** Takes the lock whole: written aside with this pid, then linked into place, so no other run ever
+ *  reads one that is empty. */
+const take = (lock: string): boolean => {
+  const mine = `${lock}.${process.pid}`;
+  writeFileSync(mine, String(process.pid));
+  try {
+    linkSync(mine, lock);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    return false;
+  } finally {
+    rmSync(mine, { force: true });
+  }
+};
+
+/** Clears a dead run's lock. Several runs may see it at once, and one of them may have taken the lock
+ *  anew since: the rename moves whichever lock is there, so a live one is put back. */
+const clearDead = (lock: string): void => {
+  const aside = `${lock}.${process.pid}.dead`;
+  try {
+    renameSync(lock, aside);
+  } catch {
+    return; // another run cleared it
+  }
+  const holder = holderOf(aside);
+  if (holder !== null && alive(holder)) {
+    try {
+      linkSync(aside, lock);
+    } catch {
+      // A third run took it in between.
+    }
+  }
+  rmSync(aside, { force: true });
 };
 
 /** Builds the cockpit when its build is missing or older than its sources, one test run at a time.
@@ -59,31 +118,22 @@ export function ensureBuilt(root: string, build: () => void, waitMs = 240_000): 
   const lock = join(root, LOCK);
   mkdirSync(dirname(lock), { recursive: true });
   const deadline = Date.now() + waitMs;
-  for (;;) {
-    try {
-      writeFileSync(lock, String(process.pid), { flag: "wx" });
-      break;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    }
-    let holder: number;
-    try {
-      holder = Number(readFileSync(lock, "utf8") || NaN);
-    } catch {
-      continue; // released between the two calls
-    }
-    // An empty lock is one being written: its holder is not known yet, so wait.
-    if (Number.isFinite(holder) && !alive(holder)) {
-      rmSync(lock, { force: true });
+  while (!take(lock)) {
+    const holder = holderOf(lock);
+    if (holder === null) continue; // released between the two calls
+    if (!alive(holder)) {
+      clearDead(lock);
       continue;
     }
     if (Date.now() > deadline)
-      throw new Error(`another run (pid ${holder}) has held ${lock} for ${waitMs} ms`);
+      throw new Error(
+        `another run (pid ${holder}) has held ${lock} for ${waitMs} ms; if that is no test run, delete the file`,
+      );
     pause(200);
   }
   try {
     if (!buildIsFresh(root)) build();
   } finally {
-    rmSync(lock, { force: true });
+    if (holderOf(lock) === process.pid) rmSync(lock, { force: true });
   }
 }

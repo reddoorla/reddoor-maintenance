@@ -121,9 +121,11 @@ describe("the ticker's still layout, event by event", () => {
     fire(link, "pointercancel", { pointerType: type });
     fire(win, "pointerleave", { pointerType: type });
   };
-  const drop = (where: "inside" | "outside" | "unknown") => {
+  const POINT = { inside: [100, 120], outside: [100, 120], unknown: [0, 0], offPage: [60, -30] };
+  const drop = (where: keyof typeof POINT) => {
     under = where === "inside" ? fact : document.body;
-    fire(link, "dragend", where === "unknown" ? { x: 0, y: 0 } : { x: 100, y: 120 });
+    const [x, y] = POINT[where];
+    fire(link, "dragend", { x, y });
   };
 
   it("a keyboard focus from outside stands the row still, and a mouse over it does not let one (the controls)", async () => {
@@ -213,6 +215,59 @@ describe("the ticker's still layout, event by event", () => {
     expect(isStill(), "the drop").toBe(true);
   });
 
+  // Review round 1: Chromium sends nothing after a drop on the tab strip or another window, so the
+  // dragend is the last word on where the mouse went.
+  it.each(["offPage", "unknown"] as const)(
+    "a drag dropped off the page, or at an unknown point, stands the row still at the next key (%s)",
+    async (where) => {
+      await mountTicker();
+      pressed();
+      startDrag();
+      drop(where);
+      key();
+      expect(isStill()).toBe(true);
+    },
+  );
+
+  it("a tap after a mouse's drag does not take the drag over: the mouse's next move still settles it", async () => {
+    await mountTicker();
+    pressed();
+    startDrag();
+    drop("inside");
+    fire(fact, "pointerdown", { pointerType: "touch" });
+    fire(fact, "pointerup", { pointerType: "touch" });
+    frame(1_100);
+    fire(document.body, "pointermove", { pointerType: "mouse" });
+    key();
+    expect(isStill()).toBe(true);
+  });
+
+  it("a mouse that leaves during a touch's drag is gone", async () => {
+    await mountTicker();
+    moveOver("mouse");
+    fire(link, "pointerdown", { pointerType: "touch" });
+    focus();
+    startDrag("touch");
+    fire(win, "pointerleave", { pointerType: "mouse" });
+    drop("outside");
+    frame(1_100);
+    key();
+    expect(isStill()).toBe(true);
+  });
+
+  it("a drag whose link a refresh removed, so no dragend comes, is over at the next key", async () => {
+    await mountTicker();
+    pressed();
+    const gone = document.createElement("a");
+    fact.append(gone);
+    fire(gone, "dragstart");
+    fire(gone, "pointercancel", { pointerType: "mouse" });
+    fire(win, "pointerleave", { pointerType: "mouse" });
+    gone.remove();
+    key();
+    expect(isStill()).toBe(true);
+  });
+
   it("a touch drag dropped inside marks no pointer as over the row (#2135)", async () => {
     await mountTicker();
     fire(link, "pointerdown", { pointerType: "touch" });
@@ -257,8 +312,8 @@ describe("the ticker's still layout, event by event", () => {
     expect(isStill(), "during the drag").toBe(false);
     key();
     expect(isStill(), "a key during the drag").toBe(false);
-    drop("unknown");
-    expect(isStill(), "a drop with no known position leaves the mouse where it was").toBe(false);
+    drop("inside");
+    expect(isStill(), "the mouse rests on the row").toBe(false);
     fire(document.body, "pointermove", { pointerType: "mouse" });
     expect(isStill(), "the mouse moves off the row").toBe(true);
   });
