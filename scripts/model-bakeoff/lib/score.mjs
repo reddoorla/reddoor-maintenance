@@ -244,8 +244,8 @@ export function finalScores(checksByArm, rulings = {}) {
       v[r.refCorrect === false && !c.refFixed ? "no" : "yes"].push(r);
       // The reference is right by construction, so the arms that matched it keep the check; the
       // ruling still says the referee thought otherwise, which a reader needs to see (#1500).
-      if (r.refCorrect === false && c.refFixed && !seenDispute.has(c.check)) {
-        seenDispute.add(c.check);
+      if (r.refCorrect === false && c.refFixed && !seenDispute.has(disagreementId(c))) {
+        seenDispute.add(disagreementId(c));
         referenceDisputes.push({ check: c.check, reference: c.refRaw, note: r.note || "" });
       }
       if ((c.field === PRESENT || c.field === EXTRA) && r.armCorrect === r.refCorrect) v.odd = true;

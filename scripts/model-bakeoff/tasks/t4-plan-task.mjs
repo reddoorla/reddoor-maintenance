@@ -510,10 +510,30 @@ export function hiddenFrom(runDir, armId, root) {
   ].filter((p) => existsSync(p));
 }
 
+// pnpm reads a pnpm-workspace.yaml from the nearest directory above an install that holds one, and
+// an agent can write one above its run with Bash (#1783). Checked on pnpm 11.11.0: a tree with a
+// workspace file of its own reads no .npmrc above it, and a tree without one reads the .npmrc of
+// an ancestor workspace root. $HOME/.npmrc is the caller's own config, which pnpmConfigEnv covers.
+export function refuseAncestorConfig(tree, home = process.env.HOME) {
+  if (existsSync(join(tree, "pnpm-workspace.yaml"))) return;
+  for (let dir = dirname(tree); ; dir = dirname(dir)) {
+    for (const name of ["pnpm-workspace.yaml", ".npmrc"]) {
+      const file = join(dir, name);
+      if (name === ".npmrc" && dir === home) continue;
+      if (existsSync(file))
+        throw new Error(
+          `${file} is above ${tree}, where pnpm reads it when it installs there (#1783); an agent can write it with Bash, so the score is refused. Remove it, or score the run from a directory without it.`,
+        );
+    }
+    if (dir === dirname(dir)) return;
+  }
+}
+
 // The pinned tree with only the plan's files taken from the agent, installed.
 function planTree(root, repo, to, store) {
   snapshot(root, PIN, to);
   copyPlanFiles(repo, to);
+  refuseAncestorConfig(to);
   // Its package.json and lockfile are the pin's, so a failed install is the harness's fault.
   const inst = install(to, store);
   if (inst.status !== 0)
@@ -562,6 +582,10 @@ export function cachedEvaluation(runDir, id, key, compute) {
 // plan's tests replace the agent's own test file only after typecheck, lint and its suite ran.
 export function evaluate({ run: runDir, work, id: armId }) {
   const { root, store } = JSON.parse(readFileSync(join(runDir, "t4.json"), "utf8"));
+  if (!store)
+    throw new Error(
+      `${join(runDir, "t4.json")} has no store: this run was prepared before stores were recorded (#1780), so its installs would not use the caller's store-dir. Prepare the run again to score it.`,
+    );
   const repo = join(work, armId, "repo");
   const ev = join(runDir, "eval", armId);
   rmSync(ev, { recursive: true, force: true });

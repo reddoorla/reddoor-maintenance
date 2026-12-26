@@ -78,6 +78,7 @@ export function changedOrFlood(
   list?: (base: string, tree: string) => string[],
 ): string[];
 export function copyPlanFiles(repo: string, to: string, files?: string[]): void;
+export function refuseAncestorConfig(tree: string, home?: string): void;
 export function scoreRuns(o: {
   boxed?: boolean;
   changed: string[];
