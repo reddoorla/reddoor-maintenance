@@ -213,23 +213,23 @@ describe("the workflow", () => {
 // #2232: the step that fetches the package, run by bash as Actions runs it, with an npx that
 // fails the first `down` times it is called and a sleep that returns at once.
 describe("the workflow when npm is down", () => {
-  const script = (() => {
-    const steps = (
-      parseYaml(contentCheckWorkflow("0.118.0")) as {
-        jobs: Record<
-          string,
-          { steps: Array<{ id?: string; if?: string; run?: string; env?: unknown }> }
-        >;
-      }
-    ).jobs["content-check"]!.steps;
-    const fetch = steps.find((s) => s.id === "fetch")!;
+  const steps = (
+    parseYaml(contentCheckWorkflow("0.118.0")) as {
+      jobs: Record<
+        string,
+        { steps: Array<{ id?: string; if?: string; run?: string; env?: unknown }> }
+      >;
+    }
+  ).jobs["content-check"]!.steps;
+  const script = steps.find((s) => s.id === "fetch")!.run!;
+
+  it("the check runs only after a fetch that worked, and does not ask npm again", () => {
     const check = steps.at(-1)!;
     expect(check.if).toBe("steps.fetch.outputs.skipped != 'true'");
     expect(check.run).toMatch(/ reddoor-maint content-check$/);
     // npx asks the registry again even for a package it holds, and would hang there too.
     expect(check.env).toEqual({ npm_config_offline: "true" });
-    return fetch.run!;
-  })();
+  });
 
   function fetchStep(o: {
     down: number;

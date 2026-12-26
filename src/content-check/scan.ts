@@ -1809,9 +1809,6 @@ export function scanParsed(parsed: Parsed, opts: ScanOptions = {}): FileScan {
     if (parent.type === "Property" && key === "key" && !parent.shorthand) return;
     if (parent.type === "MemberExpression" && key === "property" && !parent.computed) return;
     if (parent.type === "VariableDeclarator" && key === "id") return;
-    if ((parent.type === "TSEnumDeclaration" || parent.type === "TSEnumMember") && key === "id") {
-      return;
-    }
     if (isDevOnly(chain)) return;
     if (showsNothing(chain)) return;
     // `const fallback = DEFAULTS[key]`: this read of DEFAULTS is whatever

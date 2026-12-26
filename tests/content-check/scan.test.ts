@@ -1580,6 +1580,12 @@ describe("a TypeScript enum's values (#2233)", () => {
     expect(ts(`const E = { title: "Hello world there" }; ${use}`)).toEqual([]);
     expect(ts(`declare enum E { title = "Hello world there" }`)).toEqual([]);
     expect(ts(`declare namespace N { enum E { title = "Hello world there" } }`)).toEqual([]);
+    // A member that shares a constant's name is not a read of the constant.
+    expect(
+      ts(
+        `const title = "Hello world there"; enum E { title = 1 } ${use.replace("E.title", "title")}`,
+      ),
+    ).toEqual([]);
     // One plain read, and it is.
     expect(ts(`enum E { title = "Hello world there" } ${use} export const t = E.title;`)).toEqual([
       ["heading", "Hello world there"],

@@ -3143,19 +3143,6 @@
     "expect": "red"
   },
   {
-    "id": "enum-name-is-a-read",
-    "why": "An enum's own name counts as a plain read of it",
-    "edits": [
-      {
-        "file": "src/content-check/scan.ts",
-        "find": "if ((parent.type === \"TSEnumDeclaration\" || parent.type === \"TSEnumMember\") && key === \"id\") {",
-        "replace": "if (false as boolean) {"
-      }
-    ],
-    "test": "tests/content-check/scan.test.ts",
-    "expect": "red"
-  },
-  {
     "id": "enum-declare",
     "why": "A declared enum is reported",
     "edits": [
