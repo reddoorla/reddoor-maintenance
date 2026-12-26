@@ -34,7 +34,7 @@
 //      naming the failing checks. It passes only when nothing is pending or failed, at
 //      least one check passed, AND every check the base requires has a passing, neutral or
 //      skipped run or status (#2035): its rulesets' `required_status_checks` rules, read in
-//      step 1, and its classic branch protection, read after the dry-run returns. A
+//      step 1, and its classic branch protection, read by the dry-run too. A
 //      required check with no run yet is logged when the missing set changes ("waiting:
 //      required check `ci / ci` has no run on …") and waited for under the checks timeout,
 //      which then names it; a cancelled one stops the run. While the wait is held by
@@ -290,9 +290,14 @@ async function comparedCommits(ctx, base, head) {
     }
     shas.push(...got);
   }
-  if (shas.length !== total || shas.some((sha) => !/^[0-9a-f]{40}$/.test(String(sha)))) {
+  if (shas.length !== total) {
     throw new Stop(
-      `gh api ${path} listed commits that are not shas, so a bring-main cannot be ruled out`,
+      `gh api ${path} listed ${shas.length} commits, but total_commits says ${total}, so a bring-main cannot be ruled out`,
+    );
+  }
+  if (shas.some((sha) => !/^[0-9a-f]{40}$/.test(String(sha)))) {
+    throw new Stop(
+      `gh api ${path} listed a commit that is not a sha, so a bring-main cannot be ruled out`,
     );
   }
   return { status: first.status, shas };
@@ -739,7 +744,7 @@ async function classicRequiredFor(ctx, n, branch) {
 
 /** The repo's flags and the rules in force on the base, which `methodFor` picks from, and
  *  the checks the base's rulesets require, from one read of its rules. Classic protection's
- *  are added by `withClassicRequired`, past the dry-run. */
+ *  are added by `withClassicRequired`, which the dry-run calls too. */
 async function baseRulesFor(ctx, n, branch) {
   const repo = await apiJson(ctx, "");
   const rules = await rulesFor(ctx, n, branch);
@@ -2323,7 +2328,7 @@ async function landOne(ctx, n) {
     const named = [...new Set(holds.map((r) => `\`${r.context}\``))].join(", ");
     steps.push(
       holds.length > 0
-        ? `wait for required checks ${named} (≤ ${ctx.checksTimeoutMin} min)`
+        ? `wait for every check (≤ ${ctx.checksTimeoutMin} min), required: ${named}`
         : `wait for checks (≤ ${ctx.checksTimeoutMin} min)`,
       "require CLEAN",
     );

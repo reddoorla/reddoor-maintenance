@@ -550,8 +550,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "    if (buckets.some((b) => b === \"pass\" || b === \"skipping\")) continue;",
-        "replace": "    if (buckets.some((b) => b === \"pass\" || b === \"skipping\" || b === \"pending\")) continue;"
+        "find": "decisive.some((c) => c.bucket === \"pass\") : found.length > 0;",
+        "replace": "decisive.some((c) => c.bucket === \"pass\" || c.bucket === \"pending\") : found.length > 0;"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
@@ -563,8 +563,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "    if (buckets.some((b) => b === \"pass\" || b === \"skipping\")) continue;",
-        "replace": "    if (buckets.some((b) => b === \"pass\" || b === \"skipping\" || b === \"fail\")) continue;"
+        "find": "decisive.some((c) => c.bucket === \"pass\") : found.length > 0;",
+        "replace": "decisive.some((c) => c.bucket === \"pass\" || c.bucket === \"fail\") : found.length > 0;"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
@@ -615,8 +615,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "    if (!all.includes(c)) all.push(c);",
-        "replace": "    all.push(c);"
+        "find": "if (!out.some((o) => o.context === r.context && o.appId === r.appId)) out.push(r);",
+        "replace": "out.push(r);"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
@@ -654,7 +654,7 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "  return brings ? mb : null;",
+        "find": "  return toBase.shas.find((sha) => !mainOnly.has(sha)) ?? null;",
         "replace": "  return null;"
       }
     ],
@@ -732,8 +732,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "  const toHead = `compare/${BRING_MAIN_FROM}...${head}`;",
-        "replace": "  const toHead = `compare/${BRING_MAIN_BASE}...${head}`;"
+        "find": "const toBase = await comparedCommits(ctx, BRING_MAIN_BASE, head);",
+        "replace": "const toBase = await comparedCommits(ctx, BRING_MAIN_FROM, head);"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
@@ -758,8 +758,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "  if (typeof mb !== \"string\" || !/^[0-9a-f]{40}$/.test(mb)) {",
-        "replace": "  if (typeof mb !== \"string\" || !/^[0-9a-f]{40}$/.test(mb)) {\n    return null;"
+        "find": "  if (brings === undefined) {",
+        "replace": "  if (false) {"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
@@ -986,5 +986,70 @@
     "test": "tests/scripts/land-prs.test.ts",
     "expect": "survives",
     "why": "An added file has no old text; a mutant that drops it reads the states of nothing. EQUIVALENT: no flag depends on the states of an added file (it has no removed or context line), so this mutant changes no reason."
+  },
+  {
+    "id": "B1-skipped-wins-over-cancel",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "decisive.length > 0 ? decisive.some((c) => c.bucket === \"pass\") : found.length > 0;",
+        "replace": "found.some((c) => c.bucket === \"pass\" || c.bucket === \"skipping\");"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "#2043 item 8: a skipped run beside a cancelled one of the same name and app must not meet the requirement."
+  },
+  {
+    "id": "B2-cancelled-names-not-deduped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "...new Set(unmet.filter((u) => u.state === \"cancel\").map((u) => `\\`${u.name}\\``)),",
+        "replace": "...unmet.filter((u) => u.state === \"cancel\").map((u) => `\\`${u.name}\\``),"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "#2043 item 10: a name two requirements share is named once in the stop."
+  },
+  {
+    "id": "B3-dry-run-names-not-deduped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "const named = [...new Set(holds.map((r) => `\\`${r.context}\\``))].join(\", \");",
+        "replace": "const named = holds.map((r) => `\\`${r.context}\\``).join(\", \");"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "#2044 item 10: a required check two apps both require is named once in the dry-run."
+  },
+  {
+    "id": "B4-listing-count-unchecked",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (shas.length !== total) {",
+        "replace": "  if (false) {"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "#2360 item 10: a listing of more commits than its total_commits count is not the comparison it describes."
+  },
+  {
+    "id": "B5-non-sha-accepted",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (shas.some((sha) => !/^[0-9a-f]{40}$/.test(String(sha)))) {",
+        "replace": "  if (false) {"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "#2360 item 10: a listed commit that is not a 40-hex sha stops the run."
   }
 ]

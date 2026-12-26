@@ -2078,7 +2078,7 @@ describe("land-prs: --dry-run", () => {
       { dryRun: true },
     );
     expect(r.lines).toContain(
-      `LAND #5 dry-run would: wait for required checks \`ci / ci\`, \`lint\` (≤ 20 min); require CLEAN; merge --squash pinned to sha=${A}; delete branch feat/something`,
+      `LAND #5 dry-run would: wait for every check (≤ 20 min), required: \`ci / ci\`, \`lint\`; require CLEAN; merge --squash pinned to sha=${A}; delete branch feat/something`,
     );
   });
 
@@ -2099,7 +2099,7 @@ describe("land-prs: --dry-run", () => {
       ),
     ).toBe(true);
     expect(r.lines).toContain(
-      `LAND #5 dry-run would: wait for required checks \`ci / ci\` (≤ 20 min); require CLEAN; merge --squash pinned to sha=${A}; delete branch feat/something`,
+      `LAND #5 dry-run would: wait for every check (≤ 20 min), required: \`ci / ci\`; require CLEAN; merge --squash pinned to sha=${A}; delete branch feat/something`,
     );
   });
 });
@@ -5346,5 +5346,135 @@ describe("land-prs: required checks (#2035)", () => {
       expect(r.lines).toContain("LAND #5 checks passed on aaaaaaa");
       expect(r.sleeps).toEqual([]);
     }
+  });
+});
+
+describe("land-prs: review round 1 on the checks wait and the bring-main read (#2043-#2045, #2360)", () => {
+  const requiredRule = (context: string, integration_id?: number): Rule => ({
+    type: "required_status_checks",
+    ruleset_id: 7,
+    parameters: {
+      required_status_checks: [
+        integration_id === undefined ? { context } : { context, integration_id },
+      ],
+    },
+  });
+  const CLASSIC_BUILD = ok(
+    JSON.stringify({
+      name: "main",
+      protected: true,
+      protection: {
+        enabled: true,
+        required_status_checks: { enforcement_level: "non_admins", contexts: ["build"] },
+      },
+    }),
+  );
+  // A check run from an app, with its conclusion, as GET check-runs gives it.
+  const appRun = (name: string, conclusion: string, app_id: number): RunResult =>
+    ok(
+      JSON.stringify({
+        total_count: 1,
+        check_runs: [
+          {
+            name,
+            status: "completed",
+            conclusion,
+            app: { id: app_id },
+          },
+        ],
+      }),
+    );
+
+  it("a cancelled run beside a skipped run of the same name and app stops the wait, in either order", () => {
+    const cancelled = {
+      name: "build",
+      status: "completed",
+      conclusion: "cancelled",
+      app: { id: 15368 },
+    };
+    const skipped = {
+      name: "build",
+      status: "completed",
+      conclusion: "skipped",
+      app: { id: 15368 },
+    };
+    for (const appId of [15368, null]) {
+      const req = [{ context: "build", appId }];
+      expect(unmetRequiredChecks(req, checksFromRest([cancelled, skipped], []))).toEqual([
+        { name: "build", state: "cancel" },
+      ]);
+      expect(unmetRequiredChecks(req, checksFromRest([skipped, cancelled], []))).toEqual([
+        { name: "build", state: "cancel" },
+      ]);
+    }
+  });
+
+  it("a cancelled required check that two requirements name is named once in the stop", async () => {
+    // One requirement bound to Actions, one for any source: both are unmet by the one cancelled run.
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view(), view()]],
+        [
+          RULES(),
+          [rules(requiredRule("build", 15368), pullRequestRule(["merge", "squash", "rebase"]))],
+        ],
+        [BRANCH(), [CLASSIC_BUILD]],
+        [RUNS(A), [appRun("build", "cancelled", 15368)]],
+        [STATUSES(A), [statuses()]],
+      ],
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toBe(
+      "LAND #5 stopped reason=required check `build` cancelled on aaaaaaa",
+    );
+  });
+
+  it("a dry-run names each required check once, and says every check is waited for", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view()]],
+        [
+          RULES(),
+          [rules(requiredRule("build", 15368), pullRequestRule(["merge", "squash", "rebase"]))],
+        ],
+        [BRANCH(), [CLASSIC_BUILD]],
+      ],
+      { dryRun: true },
+    );
+    expect(r.lines).toContain(
+      `LAND #5 dry-run would: wait for every check (≤ 20 min), required: \`build\`; require CLEAN; merge --squash pinned to sha=${A}; delete branch feat/something`,
+    );
+  });
+
+  it("a comparison whose listing is not its total_commits count stops, saying the count is the wrong one", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view({ baseRefName: "staging", headRefName: "claude/main-into-staging" })]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", [E, A], 1)]],
+      ],
+      { base: "staging", dryRun: true },
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toContain("listed 2 commits, but total_commits says 1");
+    expect(r.lines.at(-1)).not.toContain("not a sha");
+  });
+
+  it("a comparison listing a commit that is not a sha stops, saying so", async () => {
+    const r = await land(
+      [5],
+      [
+        [VIEW(5), [view({ baseRefName: "staging", headRefName: "claude/main-into-staging" })]],
+        [RULES("staging"), [rules()]],
+        [COMPARE("staging", A), [compared("ahead", ["not-a-sha"])]],
+      ],
+      { base: "staging", dryRun: true },
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toContain("listed a commit that is not a sha");
+    expect(r.lines.at(-1)).not.toContain("total_commits");
   });
 });
