@@ -1447,7 +1447,7 @@ export function lacksProbeEmail(postData: string | null): boolean {
 export function maySendForm(
   req: { method: string; url: string; body: string | null; contentType?: string | undefined },
   baseUrl: string,
-  formPath: string | undefined,
+  formPath: string,
 ): boolean {
   let url: URL;
   try {
@@ -1771,7 +1771,7 @@ export async function defaultFormRunner(
           // A request this page made that may have sent the form: a refusal after
           // one is never retried (#1737 review).
           let formMaySent = false;
-          let formPath: string | undefined;
+          let formPath = "";
           let documents = 0;
           page.on("domcontentloaded", () => {
             documents++;
