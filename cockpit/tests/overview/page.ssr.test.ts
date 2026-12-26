@@ -2465,6 +2465,10 @@ describe("a long figure is sized, and breaks only after a comma (review round 3,
     expect(firstFigure(value).classList.contains("longer")).toBe(longer);
   });
 
+  it("lets the page's title break: at a 36px default it is wider than a 320px page (#2109)", () => {
+    expect(ruleOf("h1")).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
   // #2114: Firefox breaks the figure at its `<wbr>`s only while they sit in one inline span. A rule
   // that makes that span a flex box, or drops it from the layout, undoes that and no Chromium test sees it.
   it("no rule styles the span that holds a long figure's groups (#2114)", () => {

@@ -1385,5 +1385,18 @@
     ],
     "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
+  },
+  {
+    "id": "113-new-press-leaves-a-lost-drag",
+    "why": "(review round 2) a drag whose dragend was lost outlives the next press, whose timer then never stills the row",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (e.pointerType === dragType) dragging = false;\n",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
   }
 ]

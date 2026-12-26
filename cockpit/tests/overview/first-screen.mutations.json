@@ -1644,5 +1644,18 @@
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
     "expect": "red"
+  },
+  {
+    "id": "128-title-does-not-break",
+    "why": "(review round 2) the title pushes a 320px page wide at a 36px default (#2109)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "h1 {\n  overflow-wrap: anywhere;\n}\n",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
   }
 ]

@@ -69,13 +69,17 @@ describe("the cockpit test build", () => {
     expect(build).not.toHaveBeenCalled();
   });
 
-  it.each(["src/a.ts", "cockpit/src/routes/+page.svelte", "pnpm-lock.yaml"])(
-    "a newer %s makes it stale",
-    (f) => {
-      at(f, 3_000);
-      expect(buildIsFresh(root)).toBe(false);
-    },
-  );
+  it.each([
+    "src/a.ts",
+    "cockpit/src/routes/+page.svelte",
+    "pnpm-lock.yaml",
+    "package.json",
+    "vite.cockpit.config.ts",
+    "cockpit/tsconfig.json",
+  ])("a newer %s makes it stale", (f) => {
+    at(f, 3_000);
+    expect(buildIsFresh(root)).toBe(false);
+  });
 
   it("a deleted source file makes it stale, though no remaining file is newer (#1744)", () => {
     rmSync(join(root, "cockpit/src/routes/gone/+page.svelte"));
@@ -127,38 +131,39 @@ describe("the cockpit test build", () => {
 
   it("several runs that start at once build one at a time", async () => {
     const helper = join(import.meta.dirname, "../_helpers/cockpit-build.ts");
-    const log = join(root, "log");
-    // Each run's build holds a marker of its own, so a second build at the same time is seen.
+    const [log, busy, go] = ["log", "busy", "go"].map((f) => join(root, f));
+    rmSync(join(root, ENTRY));
+    // Each run waits for the go file, not for a time: the weekly time-travel run moves this process's
+    // clock and not its children's. Each build holds a marker, so a second one beside it is seen; none
+    // writes the entry, so every run builds.
     const run = `
       const { ensureBuilt } = await import(${JSON.stringify(helper)});
       const fs = await import("node:fs");
-      const busy = ${JSON.stringify(join(root, "busy"))};
-      while (Date.now() < Number(process.argv[1])) {}
+      const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      console.log("ready");
+      while (!fs.existsSync(${JSON.stringify(go)})) wait(5);
       ensureBuilt(${JSON.stringify(root)}, () => {
-        let mine = true;
-        try { fs.writeFileSync(busy, "", { flag: "wx" }); } catch { mine = false; }
-        fs.appendFileSync(${JSON.stringify(log)}, mine ? "alone\\n" : "TOGETHER\\n");
-        const end = Date.now() + 40;
-        while (Date.now() < end) {}
-        if (mine) fs.rmSync(busy);
+        let alone = true;
+        try { fs.writeFileSync(${JSON.stringify(busy)}, "", { flag: "wx" }); } catch { alone = false; }
+        fs.appendFileSync(${JSON.stringify(log)}, alone ? "alone\\n" : "TOGETHER\\n");
+        wait(100);
+        if (alone) fs.rmSync(${JSON.stringify(busy)});
       });`;
-    for (let trial = 0; trial < 8; trial++) {
-      rmSync(join(root, ENTRY), { force: true });
-      const start = String(Date.now() + 700);
-      const codes = await Promise.all(
-        [1, 2, 3].map(
-          () =>
-            new Promise((done) =>
-              spawn(process.execPath, ["--input-type=module", "-e", run, start], {
-                stdio: ["ignore", "ignore", "inherit"],
-              }).once("exit", done),
-            ),
-        ),
-      );
-      expect(codes).toEqual([0, 0, 0]);
+    const runs = [1, 2, 3, 4].map(() =>
+      spawn(process.execPath, ["--input-type=module", "-e", run], {
+        stdio: ["ignore", "pipe", "inherit"],
+      }),
+    );
+    try {
+      await Promise.all(runs.map((p) => new Promise((r) => p.stdout.once("data", r))));
+      const ends = runs.map((p) => new Promise((r) => p.once("exit", r)));
+      writeFileSync(go!, "");
+      expect(await Promise.all(ends)).toEqual([0, 0, 0, 0]);
+    } finally {
+      for (const p of runs) p.kill("SIGKILL");
     }
-    expect(readFileSync(log, "utf8").trim().split("\n")).toEqual(Array(24).fill("alone"));
-  }, 60_000);
+    expect(readFileSync(log!, "utf8").trim().split("\n")).toEqual(Array(4).fill("alone"));
+  }, 30_000);
 
   it("a lock held past the wait fails and says so", async () => {
     const run = await holder("setInterval(() => {}, 1000);");

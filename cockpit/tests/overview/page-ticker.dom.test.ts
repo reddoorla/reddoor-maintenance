@@ -282,6 +282,23 @@ describe("the ticker's still layout, event by event", () => {
     expect(isStill()).toBe(false);
   });
 
+  it("a new press ends a drag whose dragend was lost, so its own timer can still the row", async () => {
+    await mountTicker();
+    const gone = document.createElement("a");
+    fact.append(gone);
+    fire(gone, "pointerdown", { pointerType: "touch" });
+    fire(gone, "dragstart");
+    fire(gone, "pointercancel", { pointerType: "touch" });
+    fire(win, "pointerleave", { pointerType: "touch" });
+    gone.remove();
+    fire(link, "pointerdown", { pointerType: "touch" });
+    focus();
+    fire(link, "pointerup", { pointerType: "touch" });
+    fire(win, "pointerleave", { pointerType: "touch" });
+    frame(1_100);
+    expect(isStill()).toBe(true);
+  });
+
   it("a mouse that leaves during a touch's drag is gone", async () => {
     await mountTicker();
     moveOver("mouse");
