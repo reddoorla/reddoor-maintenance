@@ -1,5 +1,7 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
 import {
+  ingestFailureLog,
+  RATE_LIMITED_MESSAGE,
   submitToIngest,
   screenSubmission,
   submitScreenOut,
@@ -41,6 +43,8 @@ export type CreateIngestEndpointOptions = {
   unavailableMessage?: string;
   /** json(400/502) copy for bad input / ingest failure. */
   errorMessage?: string;
+  /** json(429) copy when ingest's rate limit refused it. Default RATE_LIMITED_MESSAGE. */
+  rateLimitedMessage?: string;
 };
 
 function isFormType(v: unknown): v is FormType {
@@ -124,7 +128,12 @@ export function createIngestEndpoint(
 
     const result = await submitToIngest({ url, token, fetch: event.fetch, payload });
     if (!result.ok) {
-      console.error(`[forms-ingest] ${payload.formType} → ${result.status}: ${result.error}`);
+      console.error(ingestFailureLog(payload.formType, result));
+      if (result.status === 429)
+        return json(
+          { ok: false, error: opts.rateLimitedMessage ?? RATE_LIMITED_MESSAGE },
+          { status: 429 },
+        );
       return json({ ok: false, error: failed }, { status: 502 });
     }
     markLead(event, payload.formType, result.id);
