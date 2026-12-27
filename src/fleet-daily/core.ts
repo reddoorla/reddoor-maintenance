@@ -84,7 +84,7 @@ export function classifyRun(log: ConductorLog, fullTotal: number): RunKind {
   const s = log.summary;
   if (s === null) {
     // No summary: the conductor died before it. Its plan line still says what it planned.
-    // A log cut after nothing but skips dispatched nothing, like the summary's own zero.
+    // A log cut after nothing but skips logged no dispatch, like the summary's own zero.
     const seen = Object.values(log.steps);
     if (log.plan !== null && seen.length > 0 && seen.every((s) => s.outcome === "skipped"))
       return { kind: "skip" };
