@@ -3986,6 +3986,19 @@ describe("the Lately feed (P1-87 PR 4)", () => {
     ]);
   });
 
+  it("drops the spaces around a stored site name (#2081)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: "Acme" })],
+        feedEvents: [
+          event({ id: "t1", ts: "2026-10-27T09:00:00.000Z", siteId: null, siteName: "  Fleet " }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.lately.lines.map((l) => l.site)).toEqual(["Fleet"]);
+  });
+
   it("reads a blank stored site name as no name, and a real one as the site", () => {
     const v = overviewFromSnapshot(
       snapshot({
