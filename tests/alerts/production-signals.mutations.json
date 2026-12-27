@@ -553,8 +553,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "        (s.a11yViolations ?? 0) > 0 &&\n        s.a11yRoutesTotal !== null &&\n",
-        "replace": "        (s.a11yViolations ?? 0) > 0 &&\n"
+        "find": "        s.a11yRoutesTotal !== null &&\n        !a11yRunScannedNoRoute(s.a11yRoutesTotal) &&\n        s.a11yRoutesScanned !== null &&\n        s.a11yRoutesScanned >= s.a11yRoutesTotal &&\n",
+        "replace": "        !a11yRunScannedNoRoute(s.a11yRoutesTotal) &&\n        s.a11yRoutesScanned !== null &&\n        s.a11yRoutesScanned >= (s.a11yRoutesTotal ?? 0) &&\n"
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
