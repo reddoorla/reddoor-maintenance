@@ -50,10 +50,21 @@ describe("the traffic tiles and charts when tonight's row is written before 6am 
   };
 
   it("one snapshot reads the night before until 6am, and tonight's from 6am", async () => {
-    const rows = await nights((date) => ({ value: trafficBlock(date) }));
-    for (const at of ["2026-10-27T12:00:00.000Z", "2026-10-27T13:00:00.000Z"]) {
+    // One more visit tonight, on its last day, tells the two nights apart.
+    const rows = await nights((date) => {
+      const b = trafficBlock(date);
+      const v = (b.visits as { value: { current: number; daily: Array<{ visits: number }> } })
+        .value;
+      v.current += 1;
+      v.daily[v.daily.length - 1]!.visits += 1;
+      return { value: b };
+    });
+    for (const [at, visits] of [
+      ["2026-10-27T12:59:59.999Z", "1,674"],
+      ["2026-10-27T13:00:00.000Z", "1,675"],
+    ] as const) {
       const r = read(rows, at);
-      expect(r.visits).toBe("1,674");
+      expect(r.visits).toBe(visits);
       expect(r.search).toBe("12,521");
       expect(r.drawn).toHaveLength(3);
       for (const n of r.drawn) expect(n).toBeGreaterThan(20);

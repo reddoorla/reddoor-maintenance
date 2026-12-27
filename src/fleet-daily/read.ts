@@ -79,12 +79,13 @@ type WithOptionalDaily<T extends { daily: unknown }> = Omit<T, "daily"> & {
   daily?: T["daily"];
 };
 
-/** The traffic block as the overview reads it. Each half's per-day series is on the newest
- *  night that read that half, which may be an older night than the newest row (a newest night
+/** The traffic block as the overview reads it. Each half's per-day series is on the two
+ *  newest nights that read that half (#2066), which may be older than the newest row (a night
  *  whose read failed has none), and the per-site array is on the newest night that read a
- *  half. So a reader finds a series by looking for `daily`, never by taking the first row.
- *  Any night may lack `daily` or `sites`, and a half may be unmeasured, so the page ships
- *  one copy of each series, not one per night (P1-87, PR 6 review rounds 1 and 3). */
+ *  half. A reader takes the newest night whose half has a value, never the first row, and never
+ *  the first with a `daily`: a malformed newest series would pass for the older one (#2104).
+ *  Any night may lack `daily` or `sites`, and a half may be unmeasured, so the page ships two
+ *  copies of each series, not one per night (P1-87, PR 6 review rounds 1 and 3). */
 export type OverviewTraffic = Measured<
   Omit<TrafficCounts, "visits" | "search" | "sites"> & {
     visits: Measured<WithOptionalDaily<NonNullable<TrafficCounts["visits"]["value"]>>>;

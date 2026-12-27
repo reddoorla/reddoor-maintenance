@@ -3214,7 +3214,7 @@ describe("review round 4: How we count names both windows and keeps the column's
   it("says every count stops at the night expected by 6am, and the bar does not (#2066)", () => {
     const text = HOW_WE_COUNT.find((h) => h.term === "Runs completed")!.text;
     expect(text).toContain(
-      'Every count ends on the night expected by now, so before 6am Pacific last night\'s row is left out even if it is already written; the nightly audit\'s bar, "Last finished" and "Nights counted" include that run before then.',
+      'Every count ends on the night expected by now, so before 6am Pacific last night\'s row is left out even if it is already written; the nightly audit\'s bar, "Nights counted", and "Last finished" for a step that stamps sites include that run before then.',
     );
   });
 

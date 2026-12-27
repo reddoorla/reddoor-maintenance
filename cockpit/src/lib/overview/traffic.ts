@@ -3,7 +3,7 @@
  * traffic tiles. PURE: it takes the overview's nights and returns the series, or the reason
  * there is none. It never throws and never reads a missing number as 0.
  *
- * The series is the night that holds its `daily` (never the newest row). Every stored total
+ * The series is the newest night that read the half (never simply the newest row). Every stored total
  * is checked against the windows that night implies, computed here (`windowsFor`, pinned to
  * `trafficWindows` by a test), never the stored windows, so a wrong stored window fails too.
  * Any failed check is "malformed" (#2103).

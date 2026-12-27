@@ -484,7 +484,11 @@ describe("readOverviewNights normalises each half, and places each series on the
     const unconfigured = await readTraffic([acme], "2026-11-16", null);
     await put("2026-11-16", { traffic: { value: unconfigured } });
     await put("2026-11-15", { traffic: { value: block(7) } });
-    const [newer, before] = await readOverviewNights(db);
+    await put("2026-11-14", { traffic: { value: block(5) } });
+    const [newer, before, second] = await readOverviewNights(db);
+    // The unread night takes neither of the two places.
+    expect(second!.counts.traffic.value!.visits.value!.daily).toHaveLength(1);
+    expect(second!.counts.traffic.value!.search.value!.daily).toHaveLength(1);
     const nt = newer!.counts.traffic.value!;
     expect(nt.visits).toEqual(unconfigured.visits);
     expect(nt.search).toEqual(unconfigured.search);

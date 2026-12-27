@@ -6,7 +6,7 @@ import { night, trafficBlock } from "./fixtures.js";
 
 /**
  * P1-87 PR 7a: the guarded read of the traffic block (cockpit/src/lib/overview/traffic.ts).
- * A series is read from the night that holds its `daily`; every stored total is checked
+ * A series is read from the newest night that read its half; every stored total is checked
  * against the windows the night implies (never the stored ones), so a block that is not
  * what the nightly writes reads as malformed, never as a number.
  */
@@ -140,7 +140,7 @@ describe("P1-87 PR 7a: the guarded read", () => {
     expect(r).toEqual({ value: null, reason: "malformed" });
   });
 
-  it("with no night holding daily, the newest night's stored reason decides", () => {
+  it("with no night that read visits, the newest night's stored reason decides", () => {
     const reasonOf = (stored: string) =>
       readVisits([withTraffic(OK, trafficBlock(OK, { visits: { value: null, reason: stored } }))]);
     expect(reasonOf("not in this row")).toEqual({ value: null, reason: "not collected" });
