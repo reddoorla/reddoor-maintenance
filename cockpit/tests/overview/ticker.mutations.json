@@ -132,7 +132,7 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "<div class={[\"ov-ticker-run\", { paused }]} style=",
+        "find": "<div class=\"ov-ticker-run\" class:paused style=",
         "replace": "<div class=\"ov-ticker-run\" style="
       }
     ],
