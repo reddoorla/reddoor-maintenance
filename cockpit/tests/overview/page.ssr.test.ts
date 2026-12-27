@@ -2450,6 +2450,16 @@ describe("a long figure is sized, and breaks only after a comma (review round 3,
       );
       expect(long, sel).not.toMatch(/white-space/);
     }
+    // In one column the tile is the whole panel.
+    const one = [
+      ...css.matchAll(/@container ov-happening \(max-width: 12rem\) \{((?:[^{}]*\{[^}]*\})*)/g),
+    ]
+      .map((m) => m[1]!)
+      .join("");
+    expect(one).toMatch(/\.ov-num\.long \{\s*font-size:\s*clamp\(1rem,\s*16\.5cqi,\s*1\.4rem\)/);
+    expect(one).toMatch(
+      /\.ov-num\.long\.longer \{\s*font-size:\s*clamp\(1rem,\s*14\.5cqi,\s*1\.4rem\)/,
+    );
     // The container is the panel: a tile that were one could not share its row's tracks.
     expect(ruleOf(".ov-happening")).toMatch(/container:\s*ov-happening \/ inline-size/);
     expect(ruleOf(".ov-tile")).not.toMatch(/container/);

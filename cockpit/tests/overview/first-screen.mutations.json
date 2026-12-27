@@ -1271,7 +1271,7 @@
   },
   {
     "id": "99-long-figure-fixed-size",
-    "why": "(review round 2, B.1; retargeted in review round 3 to the clamp that replaced min(1.4rem, 19cqi)) the long figure back to a fixed 1.4rem: at a 24px default font '12,345,678' overruns its tile. Retargeted for #2110: the clamp is a share of --ov-tile-w",
+    "why": "(review round 2, B.1; retargeted in review round 3 to the clamp that replaced min(1.4rem, 19cqi)) the long figure back to a fixed 1.4rem: at a 24px default font '12,345,678' overruns its tile. Retargeted for #2110: the clamp is a share of the tile's width",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
@@ -1669,6 +1669,19 @@
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "130-one-column-keeps-the-half-size",
+    "why": "(review round 4) in one column a long figure is sized for half the panel",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "@container ov-happening (max-width: 12rem) {\n  .ov-num.long {",
+        "replace": "@container ov-happening (max-width: 1px) {\n  .ov-num.long {"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
     "expect": "red"
   }
 ]
