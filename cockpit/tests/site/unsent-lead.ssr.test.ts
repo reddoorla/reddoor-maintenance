@@ -35,7 +35,7 @@ describe("an old lead whose email failed", () => {
     ["sent", { notifyStatus: "sent" }, false],
   ] as const)("behind 25 newer leads, %s", (_name, over, listed) => {
     const i = input({ submissions: rows(25, over), now: NOW });
-    const v = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+    const v = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
     const shown = v.submissions!.shown.map((s) => s.id);
     expect(shown).toHaveLength(listed ? 26 : 25);
     expect(shown.includes("old")).toBe(listed);

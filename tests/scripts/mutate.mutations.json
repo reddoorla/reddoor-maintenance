@@ -53,8 +53,8 @@
     "edits": [
       {
         "file": "scripts/mutate.mjs",
-        "find": "    stopping = true;\n    cleanupSync();\n    if (results.length && rep) {",
-        "replace": "    stopping = true;\n    if (results.length && rep) {"
+        "find": "    stopping = true;\n    cleanupSync();\n    // --json",
+        "replace": "    stopping = true;\n    // --json"
       }
     ],
     "test": "tests/scripts/mutate.test.ts",
@@ -161,8 +161,8 @@
     "edits": [
       {
         "file": "scripts/mutate.mjs",
-        "find": "    if (r?.results?.length) {",
-        "replace": "    if (false) {"
+        "find": "    else if (r?.results?.length) {",
+        "replace": "    else if (false) {"
       }
     ],
     "test": "tests/scripts/mutate.test.ts",
@@ -245,8 +245,8 @@
     "edits": [
       {
         "file": "scripts/mutate.mjs",
-        "find": "      if (o.json) process.stdout.write(JSON.stringify({ ...r, error",
-        "replace": "      if (false) process.stdout.write(JSON.stringify({ ...r, error"
+        "find": "    if (o.json)\n      process.stdout.write(\n        JSON.stringify({ results: []",
+        "replace": "    if (false)\n      process.stdout.write(\n        JSON.stringify({ results: []"
       }
     ],
     "test": "tests/scripts/mutate.test.ts",
@@ -269,8 +269,8 @@
     "edits": [
       {
         "file": "scripts/mutate.mjs",
-        "find": "    if (results.length && rep) {",
-        "replace": "    if (false) {"
+        "find": "    else if (results.length && rep)\n",
+        "replace": "    else if (false)\n"
       }
     ],
     "test": "tests/scripts/mutate.test.ts",

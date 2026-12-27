@@ -27,12 +27,12 @@
   },
   {
     "id": "3-series-from-newest-row",
-    "why": "The series is read from nights[0], not the night holding daily (mutant 3)",
+    "why": "The series is read from nights[0], not the newest night that read visits (mutant 3)",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/traffic.ts",
-        "find": "  const row = nights.find((n) => holdsSeries(n, \"visits\"));",
-        "replace": "  const row = nights.length > 0 && holdsSeries(nights[0]!, \"visits\") ? nights[0] : undefined;"
+        "find": "  const row = nights.find((n) => readHalf(n, \"visits\"));",
+        "replace": "  const row = nights.length > 0 && readHalf(nights[0]!, \"visits\") ? nights[0] : undefined;"
       }
     ],
     "test": "cockpit/tests/overview/traffic.ssr.test.ts",
@@ -270,8 +270,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "  font-size: clamp(1rem, 16.5cqi, 1.4rem);\n}",
-        "replace": "  font-size: 1.9rem;\n}"
+        "find": "  font-size: clamp(1rem, 0.165 * (50cqi - 0.625rem), 1.4rem);",
+        "replace": "  font-size: 1.9rem;"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -792,6 +792,19 @@
       }
     ],
     "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2104-older-copy-stands-in",
+    "why": "The page takes the newest night that carries a series, so an older night's copy stands in for a malformed newest one (#2104)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/traffic.ts",
+        "find": "return isPlain(h) && isPlain(h.value);",
+        "replace": "return isPlain(h) && isPlain(h.value) && \"daily\" in h.value;"
+      }
+    ],
+    "test": "cockpit/tests/overview/traffic.ssr.test.ts",
     "expect": "red"
   }
 ]

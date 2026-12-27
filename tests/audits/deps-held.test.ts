@@ -192,6 +192,22 @@ describe("held by the preset's allowedVersions cap", () => {
     expect(result).toMatchObject({ behind: ["typescript@6"], held: [] });
   });
 
+  it("flags an unread preset for a site that extends it, and not once the preset is read (#1953)", async () => {
+    const dir = await site({ outdated: TS6, renovate: siteExtending(ORG) });
+    expect((await loadHoldRules(dir, reader(null))).presetUnread).toBe(true);
+    expect((await loadHoldRules(dir, reader(PRESET))).presetUnread).toBe(false);
+  });
+
+  it("flags a second org preset file that is unread while the main one is read (#1953)", async () => {
+    const dir = await site({
+      outdated: TS6,
+      renovate: siteExtending(ORG, "github>reddoorla/.github:renovate-staging-flow"),
+    });
+    const holds = await loadHoldRules(dir, reader(PRESET));
+    expect(holds.presetUnread).toBe(true);
+    expect(holds.caps.size).toBe(0);
+  });
+
   it("prints DEPS_PRESET_UNREAD once for an unread preset, and still counts typescript behind", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {

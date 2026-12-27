@@ -15,7 +15,7 @@ import { input, pending, reportRow } from "./fixtures.js";
 const NOW = new Date("2026-11-18T19:00:00.000Z"); // Wed 11-18, 11am PT
 const view = (reports: ReportRow[], now = NOW) => {
   const i = input({ now, reports });
-  return buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+  return buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
 };
 const html = (reports: ReportRow[], now = NOW) =>
   renderPage(Page, { data: { view: view(reports, now) } });

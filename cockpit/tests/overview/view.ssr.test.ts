@@ -1296,16 +1296,16 @@ describe("review round 2", () => {
     ]);
   });
 
-  it("past the reader's 31 rows, the nights counted are a floor (C2)", () => {
+  it("at the reader's 33 rows, the nights counted are a floor (C2)", () => {
     const days = (n: number) =>
       Array.from({ length: n }, (_, i) =>
         night(new Date(Date.UTC(2026, 9, 26) - i * 86_400_000).toISOString().slice(0, 10)),
       );
-    expect(overviewFromSnapshot(snapshot({ nights: days(31) }), NOW).nightsCollected).toBe(
-      "31 nights",
-    );
     expect(overviewFromSnapshot(snapshot({ nights: days(32) }), NOW).nightsCollected).toBe(
-      "at least 32 nights",
+      "32 nights",
+    );
+    expect(overviewFromSnapshot(snapshot({ nights: days(33) }), NOW).nightsCollected).toBe(
+      "at least 33 nights",
     );
     expect(
       overviewFromSnapshot(snapshot({ nights: [night("2026-10-26")] }), NOW).nightsCollected,
@@ -3165,11 +3165,13 @@ describe("review round 4: the night bound belongs to the first screen's tiles (g
     expect(t.shipped).toMatchObject({ value: "290", context: "over the last 29 nights" });
   });
 
-  it("at 5am, /how's windows still end on tonight's night, as at c2200488", () => {
+  // #2066 pick (a), 2026-12-26: everything waits for 6am Pacific, so tonight's night is not
+  // counted at 5am. 31 nights without it are 30, which make 29 night-over-night counts.
+  it("at 5am, /how's windows leave tonight's night out", () => {
     const t = tiles(snapshot({ nights: readerRows(31) }));
-    expect(t.how.automerged).toBe("300 over the last 30 nights");
-    expect(t.how.vulnsCleared).toBe("300 over the last 30 nights");
-    expect(t.how.prsMerged).toBe("300 over the last 30 nights");
+    expect(t.how.automerged).toBe("290 over the last 29 nights");
+    expect(t.how.vulnsCleared).toBe("290 over the last 29 nights");
+    expect(t.how.prsMerged).toBe("290 over the last 29 nights");
   });
 
   it("at 5am, a missing last night is said by the deps and shipped tiles over one night", () => {
@@ -3209,10 +3211,10 @@ describe("review round 4: How we count names both windows and keeps the column's
     expect(text).not.toContain("paler");
   });
 
-  it("says the first screen's tiles stop at the night expected by 6am, where /how's windows do not (round 5, correctness minor 1)", () => {
+  it("says every count stops at the night expected by 6am, and the bar does not (#2066)", () => {
     const text = HOW_WE_COUNT.find((h) => h.term === "Runs completed")!.text;
     expect(text).toContain(
-      "The first screen's tiles end on the night expected by now, so before 6am Pacific they leave out last night's row if it is already written; the windows on this page count it, so the two can differ until 6am.",
+      'Every count ends on the night expected by now, so before 6am Pacific last night\'s row is left out even if it is already written; the nightly audit\'s bar, "Nights counted", and "Last finished" for a step that stamps sites include that run before then.',
     );
   });
 
@@ -3986,6 +3988,19 @@ describe("the Lately feed (P1-87 PR 4)", () => {
     ]);
   });
 
+  it("drops the spaces around a stored site name (#2081)", () => {
+    const v = overviewFromSnapshot(
+      snapshot({
+        sites: [healthy({ id: "recA", name: "Acme" })],
+        feedEvents: [
+          event({ id: "t1", ts: "2026-10-27T09:00:00.000Z", siteId: null, siteName: "  Fleet " }),
+        ],
+      }),
+      NOW,
+    );
+    expect(v.lately.lines.map((l) => l.site)).toEqual(["Fleet"]);
+  });
+
   it("reads a blank stored site name as no name, and a real one as the site", () => {
     const v = overviewFromSnapshot(
       snapshot({
@@ -4196,7 +4211,7 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
     expect(tiles([[OCT26, block(OCT26)]]).visits.context).toMatch(/^up 9% /);
   });
 
-  it("a stale series says the night it is as of; a pre-6am one counts with no 'as of'", () => {
+  it("a stale series says the night it is as of; tonight's night is not read before 6am", () => {
     const stale = tiles([
       [OCT26, unmeasured(OCT26, "traffic: timeout")],
       ["2026-10-25", block("2026-10-25")],
@@ -4206,8 +4221,18 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
     );
     expect(stale.value).toBe("1,674");
     // 11:00Z on Oct 27 is 4am Pacific: the expected night is Oct 25, and Oct 26 is newer.
-    const early = tiles([[OCT26, block(OCT26)]], new Date("2026-10-27T11:00:00.000Z")).visits;
-    expect(early.context).toBe("up 9% on the 30 days before · 16 sites · our nightly included");
+    const at4am = new Date("2026-10-27T11:00:00.000Z");
+    const early = tiles([[OCT26, block(OCT26)]], at4am).visits;
+    expect(early.context).toBeNull();
+    const both = tiles(
+      [
+        [OCT26, block(OCT26, { visits: { current: 1 } })],
+        ["2026-10-25", block("2026-10-25")],
+      ],
+      at4am,
+    ).visits;
+    expect(both.value).toBe("1,674");
+    expect(both.context).toBe("up 9% on the 30 days before · 16 sites · our nightly included");
   });
 
   // PR 7a review round 1, group C (f2-f4): the "as of" clause, at the 6am Pacific edge and on
@@ -4630,6 +4655,28 @@ describe("P1-87 PR 8b: the per-site verdicts behind the health bars", () => {
         });
       }
     }
+  });
+
+  it("reads an accessibility run that scanned no route as no verdict, not a pass (#1814)", () => {
+    const a11y = (routes: number) => {
+      const s = snapshot({
+        sites: [
+          healthy({
+            id: "recZ",
+            name: "Zulu",
+            a11yCheckedAt: NOW.toISOString(),
+            a11yViolations: 0,
+            a11yRoutesScanned: routes,
+            a11yRoutesTotal: routes,
+          }),
+        ],
+      });
+      return checkVerdictsFromSnapshot(s, cockpitModelFromSnapshot(s, NOW), NOW)[0]!.verdicts[
+        "Accessibility"
+      ];
+    };
+    expect(a11y(0)).toBe("noVerdict");
+    expect(a11y(5)).toBe(true);
   });
 
   it("is the same function healthView counts from: the live rows are an input, not a copy", () => {

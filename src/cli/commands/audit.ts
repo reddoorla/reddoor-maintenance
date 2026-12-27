@@ -462,6 +462,12 @@ export async function runAuditCommand(
     if (lines) output += `\n\n${lines}`;
   }
 
+  if (which.includes("deps") && !opts.json) {
+    const { formatPresetUnreadLine } = await import("../../audits/deps-fields.js");
+    const line = formatPresetUnreadLine(results);
+    if (line) output += `\n\n${line}`;
+  }
+
   // Did any site fail to write back? The fleet writer collects
   // per-site failures instead of throwing, so without this the command would
   // exit 0 while rows silently failed to persist — automation keying on `$?`

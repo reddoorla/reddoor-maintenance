@@ -44,8 +44,8 @@
     "edits": [
       {
         "file": "scripts/dropbox-file-request-upload.mjs",
-        "find": "    return Boolean(c) && commitFinal(c.status);",
-        "replace": "    return Boolean(c) && commitComplete(c.status, c.text);"
+        "find": "return Boolean(c) && commitFinal(c.status) &&",
+        "replace": "return Boolean(c) && commitComplete(c.status, c.text) &&"
       }
     ],
     "test": "tests/scripts/dropbox-file-request-page.test.ts",
@@ -70,8 +70,8 @@
     "edits": [
       {
         "file": "scripts/dropbox-file-request-upload.mjs",
-        "find": "    await waitForCommits(committed, names,",
-        "replace": "    void waitForCommits(committed, names,"
+        "find": "    await waitForCommits(\n",
+        "replace": "    void waitForCommits(\n"
       }
     ],
     "test": "tests/scripts/dropbox-file-request-page.test.ts",

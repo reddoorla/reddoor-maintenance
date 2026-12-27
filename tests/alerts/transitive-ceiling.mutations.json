@@ -80,5 +80,31 @@
     ],
     "test": "tests/alerts/waiting.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "x7-first-window-badged",
+    "why": "#1906: a transitive vuln past its first window badges WORSE on the day it passes",
+    "edits": [
+      {
+        "file": "src/alerts/waiting.ts",
+        "find": "      return {\n        ...it,\n        title: `${vulnNoun(it.metric)} — transitive-only, still present",
+        "replace": "      return {\n        ...it,\n        status: \"worse\" as const,\n        title: `${vulnNoun(it.metric)} — transitive-only, still present"
+      }
+    ],
+    "test": "tests/alerts/waiting.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "x8-stuck-not-pinned-to-rise",
+    "why": "#1921: a stuck transitive vuln dates its rise by the first-window rule, not the fourth window",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "const at = transitiveVulnAttentionAt(was.firstFlaggedAt);",
+        "replace": "const at = transitiveVulnEscalatesAt(was.firstFlaggedAt);"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
   }
 ]

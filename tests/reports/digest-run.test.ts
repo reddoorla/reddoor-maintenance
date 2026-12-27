@@ -293,9 +293,15 @@ describe("runDigest", () => {
   });
 
   it("says why a report the nightly re-dated is waiting again: its due date moved and its approval was taken back (#2157)", async () => {
-    const send = async (unapprovedBy: string) => {
+    const send = async (unapprovedBy: string, at?: null) => {
       const tables = {
-        Reports: [readyReport({ "Due on": "2026-06-02", "Unapproved by": unapprovedBy })],
+        Reports: [
+          readyReport({
+            "Due on": "2026-06-02",
+            "Unapproved by": unapprovedBy,
+            ...(at === null ? {} : { "Unapproved at": "2026-05-26T13:00:00.000Z" }),
+          }),
+        ],
         Websites: [siteRow()],
       };
       const { client, captured } = captureClient();
@@ -309,6 +315,13 @@ describe("runDigest", () => {
     };
     expect(await send("nightly: due date moved 2026-06-01 → 2026-06-02")).toContain(
       "(due date moved 06-01 → 06-02, so its approval was taken back)",
+    );
+    // Nobody had approved it (#2225): the move is named, and no take-back.
+    expect(await send("nightly: due date moved 2026-06-01 → 2026-06-02", null)).toContain(
+      "(due date moved 06-01 → 06-02)",
+    );
+    expect(await send("nightly: due date moved 2026-06-02 → 2026-06-03", null)).toContain(
+      "(a due-date move 06-02 → 06-03 did not finish)",
     );
     // The operator's own unapprove says nothing extra.
     expect(await send("Reddoor")).not.toContain("due date moved");
@@ -889,6 +902,22 @@ describe("runDigest", () => {
     const snap = await store.read();
     expect(snap["vuln:rec_site_acme"]).toMatchObject({ metric: 1, firstFlaggedAt: "2026-10-04" });
     expect(snap["vuln:rec_site_acme"]!.exhausted).toBeUndefined();
+  });
+
+  it("stores the run's instant on an item it flags for the first time (#1798)", async () => {
+    const { client } = captureClient();
+    const store = memoryDigestState({ "noop:x": { metric: 1, firstFlaggedAt: "2026-10-01" } });
+    await runDigest({
+      digestState: store,
+      ...io({ Reports: [], Websites: [vulnSiteRow({ "Security Auto-Fix Attempts": 1 })] }),
+      resend: client,
+      baseUrl: "https://reddoor-maintenance.netlify.app",
+      now: new Date("2026-10-05T09:23:00Z"),
+    });
+    expect((await store.read())["vuln:rec_site_acme"]).toMatchObject({
+      firstFlaggedAt: "2026-10-05",
+      firstFlaggedTs: "2026-10-05T09:23:00.000Z",
+    });
   });
 
   async function digestWithDirectVuln(firstFlaggedAt: string) {
