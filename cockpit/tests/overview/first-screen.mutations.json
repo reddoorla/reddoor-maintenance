@@ -1275,8 +1275,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "    font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);",
-        "replace": "    font-size: 1.4rem;"
+        "find": "  font-size: clamp(1rem, 0.165 * (50cqi - 0.625rem), 1.4rem);",
+        "replace": "  font-size: 1.4rem;"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
@@ -1327,8 +1327,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "    font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);",
-        "replace": "    font-size: min(1.4rem, 0.165 * var(--ov-tile-w));"
+        "find": "  font-size: clamp(1rem, 0.165 * (50cqi - 0.625rem), 1.4rem);",
+        "replace": "  font-size: min(1.4rem, 0.165 * (50cqi - 0.625rem));"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
@@ -1340,8 +1340,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "    font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);",
-        "replace": "    font-size: clamp(1rem, 0.19 * var(--ov-tile-w), 1.4rem);"
+        "find": "  font-size: clamp(1rem, 0.165 * (50cqi - 0.625rem), 1.4rem);",
+        "replace": "  font-size: clamp(1rem, 0.19 * (50cqi - 0.625rem), 1.4rem);"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
@@ -1393,13 +1393,13 @@
     "expect": "red"
   },
   {
-    "id": "108-long-clamp-outside-supports",
-    "why": "(review round 3, B.4; again in round 1 of #2110's PR) the clamp is not held to browsers with container units: one without them accepts it for its variable, then falls to the inherited size",
+    "id": "108-long-fallback-removed",
+    "why": "(review round 3, B.4) a browser without container units has no size for a long figure but the inherited one",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "@supports (width: 1cqi) {",
-        "replace": "@media all {"
+        "find": "  font-size: 1.4rem;\n  font-size: clamp(1rem, 0.165 * (50cqi - 0.625rem), 1.4rem);",
+        "replace": "  font-size: clamp(1rem, 0.165 * (50cqi - 0.625rem), 1.4rem);"
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
@@ -1440,8 +1440,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "    font-size: clamp(1rem, 0.145 * var(--ov-tile-w), 1.4rem);",
-        "replace": "    font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);"
+        "find": "  font-size: clamp(1rem, 0.145 * (50cqi - 0.625rem), 1.4rem);",
+        "replace": "  font-size: clamp(1rem, 0.165 * (50cqi - 0.625rem), 1.4rem);"
       }
     ],
     "test": [
@@ -1482,8 +1482,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "@container ov-happening (max-width: 12rem) {",
-        "replace": "@container ov-happening (max-width: 1px) {"
+        "find": "@container ov-happening (max-width: 12rem) {\n  .ov-tiles {",
+        "replace": "@container ov-happening (max-width: 1px) {\n  .ov-tiles {"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
@@ -1560,8 +1560,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "@supports (width: 1cqi) {",
-        "replace": ".ov-num.long .ov-num-final > span {\n  display: inline-flex;\n}\n@supports (width: 1cqi) {"
+        "find": "  font-size: 1.4rem;\n  font-size: clamp(1rem, 0.165 * (50cqi - 0.625rem), 1.4rem);\n}\n",
+        "replace": "  font-size: 1.4rem;\n  font-size: clamp(1rem, 0.165 * (50cqi - 0.625rem), 1.4rem);\n}\n.ov-num.long .ov-num-final > span {\n  display: inline-flex;\n}\n"
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
@@ -1656,6 +1656,19 @@
       }
     ],
     "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "129-sections-are-the-containers",
+    "why": "(review round 3) the sections are the tables' containers, so their headings' margins stay inside and three of four move down",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": ".ov-tables {\n",
+        "replace": "section:has(.ov-tables) {\n"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
     "expect": "red"
   }
 ]

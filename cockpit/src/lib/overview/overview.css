@@ -80,9 +80,10 @@ h1 {
 }
 /* A phone (390px), or a wider screen at a large text size: each table row becomes a small block,
    label beside value, so nothing scrolls sideways. In rem, so it follows the reader's text size: at
-   a 32px default the table was 1597px wide (#2109). Of the section, not the screen: the page's
-   column stops at 1100px, where at a 40px default "Roalson Interests" broke into six pieces. Just
-   above this limit the name column is 10.8rem wide. */
+   a 32px default the table was 1597px wide (#2109). Of the page's column, not the screen: it stops
+   at 1100px, where at a 40px default "Roalson Interests" broke into six pieces. Just above this
+   limit the name column is 10.4rem wide. The container is a box round each table (and round the
+   charts), not the section: a section that is one keeps its heading's margin inside itself. */
 .ov-tables {
   container: ov-tables / inline-size;
 }
@@ -652,7 +653,6 @@ a.ov-check-link:focus-visible {
   container: ov-happening / inline-size;
 }
 .ov-tile {
-  --ov-tile-w: calc((100cqi - 1.25rem) / 2);
   margin: 0;
   padding: 0;
   min-width: 0;
@@ -673,9 +673,6 @@ a.ov-check-link:focus-visible {
 @container ov-happening (max-width: 12rem) {
   .ov-tiles {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .ov-tile {
-    --ov-tile-w: 100cqi;
   }
   .ov-tile:nth-child(n + 2) {
     margin-top: 1rem;
@@ -699,19 +696,24 @@ a.ov-check-link:focus-visible {
  *    in review round 5): 100/5.965 = 16.76% is the most that fits a tile in all three, and 16.5
  *    leaves about 1.6%. (The browser harness has no brand font; its Liberation Sans fallback is
  *    5.00em, so its test scales each figure by its own measured ratio to the shipped font.)
- *  A figure of nine digits ("123,456,789", 6.68em in Chromium at its widest, 6.82em with Firefox's
+ *  A figure of nine digits ("123,456,789", 6.62em in Chromium at its widest, 6.75em with Firefox's
  *  2%) gets 14.5%, so it stays on one line at the default text size too (#2110).
- *  A browser without container units keeps 1.4rem: it would accept the clamp, whose variable it
- *  cannot read, and fall to the inherited size, so the clamp is asked for only where they exist. */
+ *  Half the panel less half the column gap, or in one column the whole panel. A browser without
+ *  container units drops the clamp and keeps the 1.4rem before it. */
 .ov-num.long {
   font-size: 1.4rem;
+  font-size: clamp(1rem, 0.165 * (50cqi - 0.625rem), 1.4rem);
 }
-@supports (width: 1cqi) {
+.ov-num.long.longer {
+  font-size: 1.4rem;
+  font-size: clamp(1rem, 0.145 * (50cqi - 0.625rem), 1.4rem);
+}
+@container ov-happening (max-width: 12rem) {
   .ov-num.long {
-    font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);
+    font-size: clamp(1rem, 16.5cqi, 1.4rem);
   }
   .ov-num.long.longer {
-    font-size: clamp(1rem, 0.145 * var(--ov-tile-w), 1.4rem);
+    font-size: clamp(1rem, 14.5cqi, 1.4rem);
   }
 }
 /* An unmeasured figure and a long one share the row's height and its bottom edge, so a long

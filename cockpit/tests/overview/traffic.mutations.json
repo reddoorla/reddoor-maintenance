@@ -270,8 +270,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "    font-size: clamp(1rem, 0.165 * var(--ov-tile-w), 1.4rem);",
-        "replace": "    font-size: 1.9rem;"
+        "find": "  font-size: clamp(1rem, 0.165 * (50cqi - 0.625rem), 1.4rem);",
+        "replace": "  font-size: 1.9rem;"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",

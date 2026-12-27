@@ -155,8 +155,10 @@ describe("the cockpit test build", () => {
       }),
     );
     try {
-      await Promise.all(runs.map((p) => new Promise((r) => p.stdout.once("data", r))));
       const ends = runs.map((p) => new Promise((r) => p.once("exit", r)));
+      const ready = runs.map((p) => new Promise((r) => p.stdout.once("data", r)));
+      // One that dies early is let past here, and fails below.
+      await Promise.all(runs.map((_, i) => Promise.race([ready[i], ends[i]])));
       writeFileSync(go!, "");
       expect(await Promise.all(ends)).toEqual([0, 0, 0, 0]);
     } finally {

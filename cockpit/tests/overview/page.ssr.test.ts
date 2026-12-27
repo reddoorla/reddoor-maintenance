@@ -2436,23 +2436,20 @@ describe("a long figure is sized, and breaks only after a comma (review round 3,
   const ruleOf = (sel: string) =>
     [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(([, s]) => s!.trim() === sel)?.[2] ?? "";
 
-  it("sizes a long figure between 1rem and 1.4rem where container units exist, 1.4rem elsewhere, and no nowrap", () => {
-    // The share of the tile's width: 16.5% to ten characters, 14.5% past them (#2110). The clamp sits
-    // in @supports: a browser without container units accepts it, for its variable, then falls to the
-    // inherited size.
-    expect(ruleOf(".ov-num.long")).toMatch(/^\s*font-size:\s*1\.4rem;\s*$/);
-    const supported =
-      css.match(/@supports \(width: 1cqi\) \{((?:[^{}]*\{[^}]*\})*)\s*\}/)?.[1] ?? "";
+  it("sizes a long figure between 1rem and 1.4rem, with 1.4rem first as the fallback, and no nowrap", () => {
+    // The share of the tile's width: 16.5% to ten characters, 14.5% past them (#2110).
     for (const [sel, share] of [
-      ["\\.ov-num\\.long", "0\\.165"],
-      ["\\.ov-num\\.long\\.longer", "0\\.145"],
-    ] as const)
-      expect(supported, sel).toMatch(
+      [".ov-num.long", "0\\.165"],
+      [".ov-num.long.longer", "0\\.145"],
+    ] as const) {
+      const long = ruleOf(sel);
+      expect(long, sel).toMatch(
         new RegExp(
-          `(^|\\})\\s*${sel} \\{\\s*font-size:\\s*clamp\\(1rem,\\s*${share} \\* var\\(--ov-tile-w\\),\\s*1\\.4rem\\);\\s*\\}`,
+          `font-size:\\s*1\\.4rem;\\s*font-size:\\s*clamp\\(1rem,\\s*${share} \\* \\(50cqi - 0\\.625rem\\),\\s*1\\.4rem\\)`,
         ),
       );
-    expect(css).not.toMatch(/\.ov-num\.long[^{}]*\{[^}]*white-space/);
+      expect(long, sel).not.toMatch(/white-space/);
+    }
     // The container is the panel: a tile that were one could not share its row's tracks.
     expect(ruleOf(".ov-happening")).toMatch(/container:\s*ov-happening \/ inline-size/);
     expect(ruleOf(".ov-tile")).not.toMatch(/container/);

@@ -1080,8 +1080,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      setOver(dragType, false);\n      disarmDoc();\n      requestAnimationFrame(recheck);\n",
-        "replace": "      setOver(dragType, false);\n      disarmDoc();\n"
+        "find": "      if (dragging) return;\n      disarmDoc();\n      requestAnimationFrame(recheck);\n",
+        "replace": "      if (dragging) return;\n      disarmDoc();\n"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -1394,6 +1394,19 @@
         "file": "cockpit/src/routes/+page.svelte",
         "find": "      if (e.pointerType === dragType) dragging = false;\n",
         "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "114-page-mouseout-ends-the-wait-mid-drag",
+    "why": "(review round 3) a mouseout during a drag drops the page listener, so a drag whose dragend is lost never ends",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (dragging) return;\n      disarmDoc();",
+        "replace": "      disarmDoc();"
       }
     ],
     "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],

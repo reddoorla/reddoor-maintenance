@@ -177,6 +177,8 @@
     const onDocOut = (e: MouseEvent) => {
       if (e.relatedTarget !== null) return;
       setOver(dragType, false);
+      // Its dragend may be lost: the page's next pointermove then ends the drag.
+      if (dragging) return;
       disarmDoc();
       requestAnimationFrame(recheck);
     };
@@ -775,7 +777,7 @@
   {/if}
 </section>
 
-<section class="ov-tables" aria-labelledby="ov-leads">
+<section aria-labelledby="ov-leads">
   <h2 id="ov-leads">Leads</h2>
   {#if v.leads.allTime === null}
     <p class="muted">The submissions could not be read just now. Reload to try again.</p>
@@ -803,106 +805,110 @@
         </span>{/if}
     </p>
     <!-- svelte-ignore a11y_no_redundant_roles -->
-    <table role="table" class="ov-table ov-leads-totals">
-      <!-- svelte-ignore a11y_no_redundant_roles -->
-      <thead role="rowgroup">
+    <div class="ov-tables">
+      <table role="table" class="ov-table ov-leads-totals">
         <!-- svelte-ignore a11y_no_redundant_roles -->
-        <tr role="row">
-          <td role="cell"></td><th role="columnheader">This month</th><th role="columnheader">
-            All time
-          </th>
-        </tr>
-      </thead>
-      <!-- svelte-ignore a11y_no_redundant_roles -->
-      <tbody role="rowgroup">
-        <!-- svelte-ignore a11y_no_redundant_roles -->
-        <tr role="row" data-term="Accepted as real">
-          <th scope="row" role="rowheader">Accepted as real</th><td
-            role="cell"
-            data-label="This month"
-          >
-            {v.leads.thisMonth?.accepted}
-          </td><td role="cell" data-label="All time">{v.leads.allTime.accepted}</td>
-        </tr>
-        <!-- svelte-ignore a11y_no_redundant_roles -->
-        <tr role="row" data-term="Client notified">
-          <th scope="row" role="rowheader">Client notified</th><td
-            role="cell"
-            data-label="This month"
-          >
-            {v.leads.thisMonth?.notified}
-          </td><td role="cell" data-label="All time">{v.leads.allTime.notified}</td>
-        </tr>
-        <!-- svelte-ignore a11y_no_redundant_roles -->
-        <tr role="row" data-term="Screened as spam">
-          <th scope="row" role="rowheader">Screened as spam</th><td
-            role="cell"
-            data-label="This month"
-          >
-            {v.leads.thisMonth?.screened}
-          </td><td role="cell" data-label="All time">{v.leads.allTime.screened}</td>
-        </tr>
-        <!-- svelte-ignore a11y_no_redundant_roles -->
-        <tr role="row" data-term="Marked spam by hand">
-          <th scope="row" role="rowheader">Marked spam by hand</th><td
-            role="cell"
-            data-label="This month"
-          >
-            {v.leads.thisMonth?.byHand}
-          </td><td role="cell" data-label="All time">{v.leads.allTime.byHand}</td>
-        </tr>
-        <!-- svelte-ignore a11y_no_redundant_roles -->
-        <tr role="row" data-term="Stopped before storage">
-          <th scope="row" role="rowheader">Stopped before storage</th><td
-            role="cell"
-            data-label="This month"
-          >
-            {v.leads.stoppedThisMonth}
-          </td><td role="cell" data-label="All time">
-            {v.leads.stoppedAllTime}{#if v.leads.stoppedAsOf}<span class="muted">
-                , as of {v.leads.stoppedAsOf}
-              </span>{/if}
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <h3 data-term="Per site">Per site, all time</h3>
-    <!-- svelte-ignore a11y_no_redundant_roles -->
-    <table role="table" class="ov-table ov-leads-sites" data-term="Per site">
-      <!-- svelte-ignore a11y_no_redundant_roles -->
-      <thead role="rowgroup">
-        <!-- svelte-ignore a11y_no_redundant_roles -->
-        <tr role="row">
-          <th role="columnheader">Site</th><th role="columnheader">Submissions</th><th
-            role="columnheader"
-          >
-            Accepted
-          </th><th role="columnheader">Notified</th><th role="columnheader">Screened</th><th
-            role="columnheader"
-          >
-            By hand
-          </th>
-        </tr>
-      </thead>
-      <!-- svelte-ignore a11y_no_redundant_roles -->
-      <tbody role="rowgroup">
-        {#each v.leads.perSite as s (s.siteId)}
+        <thead role="rowgroup">
           <!-- svelte-ignore a11y_no_redundant_roles -->
           <tr role="row">
-            <th scope="row" role="rowheader">{s.siteName}</th>
-            <td role="cell" data-label="Submissions">{s.submissions}</td>
-            <td role="cell" data-label="Accepted">{s.accepted}</td>
-            <td role="cell" data-label="Notified">{s.notified}</td>
-            <td role="cell" data-label="Screened">{s.screened}</td>
-            <td role="cell" data-label="By hand">{s.byHand}</td>
+            <td role="cell"></td><th role="columnheader">This month</th><th role="columnheader">
+              All time
+            </th>
           </tr>
-        {/each}
-      </tbody>
-    </table>
+        </thead>
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <tbody role="rowgroup">
+          <!-- svelte-ignore a11y_no_redundant_roles -->
+          <tr role="row" data-term="Accepted as real">
+            <th scope="row" role="rowheader">Accepted as real</th><td
+              role="cell"
+              data-label="This month"
+            >
+              {v.leads.thisMonth?.accepted}
+            </td><td role="cell" data-label="All time">{v.leads.allTime.accepted}</td>
+          </tr>
+          <!-- svelte-ignore a11y_no_redundant_roles -->
+          <tr role="row" data-term="Client notified">
+            <th scope="row" role="rowheader">Client notified</th><td
+              role="cell"
+              data-label="This month"
+            >
+              {v.leads.thisMonth?.notified}
+            </td><td role="cell" data-label="All time">{v.leads.allTime.notified}</td>
+          </tr>
+          <!-- svelte-ignore a11y_no_redundant_roles -->
+          <tr role="row" data-term="Screened as spam">
+            <th scope="row" role="rowheader">Screened as spam</th><td
+              role="cell"
+              data-label="This month"
+            >
+              {v.leads.thisMonth?.screened}
+            </td><td role="cell" data-label="All time">{v.leads.allTime.screened}</td>
+          </tr>
+          <!-- svelte-ignore a11y_no_redundant_roles -->
+          <tr role="row" data-term="Marked spam by hand">
+            <th scope="row" role="rowheader">Marked spam by hand</th><td
+              role="cell"
+              data-label="This month"
+            >
+              {v.leads.thisMonth?.byHand}
+            </td><td role="cell" data-label="All time">{v.leads.allTime.byHand}</td>
+          </tr>
+          <!-- svelte-ignore a11y_no_redundant_roles -->
+          <tr role="row" data-term="Stopped before storage">
+            <th scope="row" role="rowheader">Stopped before storage</th><td
+              role="cell"
+              data-label="This month"
+            >
+              {v.leads.stoppedThisMonth}
+            </td><td role="cell" data-label="All time">
+              {v.leads.stoppedAllTime}{#if v.leads.stoppedAsOf}<span class="muted">
+                  , as of {v.leads.stoppedAsOf}
+                </span>{/if}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <h3 data-term="Per site">Per site, all time</h3>
+    <!-- svelte-ignore a11y_no_redundant_roles -->
+    <div class="ov-tables">
+      <table role="table" class="ov-table ov-leads-sites" data-term="Per site">
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <thead role="rowgroup">
+          <!-- svelte-ignore a11y_no_redundant_roles -->
+          <tr role="row">
+            <th role="columnheader">Site</th><th role="columnheader">Submissions</th><th
+              role="columnheader"
+            >
+              Accepted
+            </th><th role="columnheader">Notified</th><th role="columnheader">Screened</th><th
+              role="columnheader"
+            >
+              By hand
+            </th>
+          </tr>
+        </thead>
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <tbody role="rowgroup">
+          {#each v.leads.perSite as s (s.siteId)}
+            <!-- svelte-ignore a11y_no_redundant_roles -->
+            <tr role="row">
+              <th scope="row" role="rowheader">{s.siteName}</th>
+              <td role="cell" data-label="Submissions">{s.submissions}</td>
+              <td role="cell" data-label="Accepted">{s.accepted}</td>
+              <td role="cell" data-label="Notified">{s.notified}</td>
+              <td role="cell" data-label="Screened">{s.screened}</td>
+              <td role="cell" data-label="By hand">{s.byHand}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {/if}
 </section>
 
-<section class="ov-tables" aria-labelledby="ov-reports">
+<section aria-labelledby="ov-reports">
   <h2 id="ov-reports">Client reports</h2>
   {#if v.reports.sent === null}
     <p class="muted">The reports could not be read just now. Reload to try again.</p>
@@ -915,28 +921,30 @@
     </p>
   {/if}
   <!-- svelte-ignore a11y_no_redundant_roles -->
-  <table role="table" class="ov-table ov-due">
-    <!-- svelte-ignore a11y_no_redundant_roles -->
-    <thead role="rowgroup">
+  <div class="ov-tables">
+    <table role="table" class="ov-table ov-due">
       <!-- svelte-ignore a11y_no_redundant_roles -->
-      <tr role="row">
-        <th role="columnheader">Site</th><th role="columnheader" data-term="Next report due">
-          Next report due
-        </th><th role="columnheader" data-term="Waiting for your yes"> Waiting for your yes </th>
-      </tr>
-    </thead>
-    <!-- svelte-ignore a11y_no_redundant_roles -->
-    <tbody role="rowgroup">
-      {#each v.reports.perSite as r (r.siteId)}
+      <thead role="rowgroup">
         <!-- svelte-ignore a11y_no_redundant_roles -->
         <tr role="row">
-          <th scope="row" role="rowheader">{r.siteName}</th>
-          <td role="cell" data-label="Next due" data-term="Next report due">{r.nextDue}</td>
-          <td role="cell" data-label="Waiting" data-term="Waiting for your yes">{r.waiting}</td>
+          <th role="columnheader">Site</th><th role="columnheader" data-term="Next report due">
+            Next report due
+          </th><th role="columnheader" data-term="Waiting for your yes"> Waiting for your yes </th>
         </tr>
-      {/each}
-    </tbody>
-  </table>
+      </thead>
+      <!-- svelte-ignore a11y_no_redundant_roles -->
+      <tbody role="rowgroup">
+        {#each v.reports.perSite as r (r.siteId)}
+          <!-- svelte-ignore a11y_no_redundant_roles -->
+          <tr role="row">
+            <th scope="row" role="rowheader">{r.siteName}</th>
+            <td role="cell" data-label="Next due" data-term="Next report due">{r.nextDue}</td>
+            <td role="cell" data-label="Waiting" data-term="Waiting for your yes">{r.waiting}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
 </section>
 
 <!-- Kept below the first screen on the operator's word (11-16, the workspace's
@@ -961,7 +969,7 @@
   {/if}
 </section>
 
-<section class="ov-tables" aria-labelledby="ov-trends" data-term="Trends">
+<section aria-labelledby="ov-trends" data-term="Trends">
   <h2 id="ov-trends">Trends</h2>
   <p>{v.trends.status}.</p>
   {#if v.trends.charts}
@@ -982,7 +990,7 @@
         </defs>
       </svg>
     {/if}
-    <div class="ov-trends">
+    <div class="ov-trends ov-tables">
       {#each v.trends.charts as c, ci (c.title)}
         {const g = $derived(trendGeometry(c))}
         {const sel = $derived(placeOf(c.nights, keySel[ci]))}

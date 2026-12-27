@@ -299,6 +299,20 @@ describe("the ticker's still layout, event by event", () => {
     expect(isStill()).toBe(true);
   });
 
+  it("a page mouseout during a drag whose dragend is lost leaves its next move to end the drag", async () => {
+    await mountTicker();
+    pressed();
+    key();
+    startDrag();
+    fire(document.body, "mouseout", { relatedTarget: null });
+    fire(fact, "pointermove", { pointerType: "mouse" });
+    key();
+    expect(isStill(), "the mouse rests on the row").toBe(false);
+    fire(win, "pointerleave", { pointerType: "mouse" });
+    frame();
+    expect(isStill(), "and then leaves it").toBe(true);
+  });
+
   it("a mouse that leaves during a touch's drag is gone", async () => {
     await mountTicker();
     moveOver("mouse");

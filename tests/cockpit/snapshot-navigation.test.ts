@@ -1328,7 +1328,7 @@ describe("cockpit navigation, in a browser, against the built app", () => {
     [1450, 31],
     [600, 16],
   ])(
-    "the tables keep to their column at %spx with a %spx default font, their names at 8rem or more",
+    "the leads and reports tables keep to their column at %spx with a %spx default font, their names at 8rem or more",
     async (width, standard) => {
       const page = await signedIn();
       await page.setViewportSize({ width, height: 900 });
@@ -1355,6 +1355,23 @@ describe("cockpit navigation, in a browser, against the built app", () => {
       ).toBeLessThanOrEqual(0);
     },
   );
+
+  // Review round 3: a section that was itself the tables' container kept its heading's margin inside,
+  // and three of the four headings moved down 20px.
+  it("every section below the first screen starts the same distance under the one before", async () => {
+    const page = await signedIn();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${origin}/`);
+    await expect.poll(() => page.locator("#ov-trends").count()).toBe(1);
+    const tops = await page.evaluate(() =>
+      ["ov-leads", "ov-reports", "ov-upkeep", "ov-trends"].map((id) => {
+        const h = document.getElementById(id)!;
+        const before = h.closest("section")!.previousElementSibling!;
+        return Math.round(h.getBoundingClientRect().top - before.getBoundingClientRect().bottom);
+      }),
+    );
+    expect(new Set(tops).size, tops.join()).toBe(1);
+  });
 
   // #1858: the longest forms of the page's strings, laid out on a phone. Longname's failed deploy
   // was last checked long ago, and the nightly stopped three nights back, so both say so at length.
