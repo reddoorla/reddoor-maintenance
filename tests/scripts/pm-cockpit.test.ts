@@ -750,6 +750,37 @@ describe("pm-cockpit --since", () => {
       "(undated): the digest never collects this kind, so it has no first-flagged day.",
     );
   });
+  it("prints the footnote when the undated kind is on a Needs-you row only (#1799)", () => {
+    const mixed = site({
+      id: "recMix",
+      name: "Mix Co",
+      url: "https://mix.example.com",
+      pScore: 60,
+    });
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          websites: [HEALTHY, mixed],
+          deps: {
+            night: "2026-10-06",
+            sites: {
+              recMix: {
+                name: "Mix Co",
+                packages: ["svelte@4"],
+                at: NOW.toISOString(),
+                firstSeen: { "svelte@4": "2026-10-05" },
+              },
+            },
+          },
+        }),
+        NOW,
+        "2026-10-05T00:00:00Z",
+      ),
+    );
+    expect(out).toContain("Mix Co · attention · /s/mix-co");
+    expect(out).toContain("## Watch (0)");
+    expect(out).toContain("(undated): the digest never collects this kind");
+  });
   it("prints no Watch footnote when every undated Watch row is an ordinary reason (#1799)", () => {
     const watch = site({
       id: "recW2",

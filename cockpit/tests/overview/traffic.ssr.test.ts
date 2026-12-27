@@ -44,7 +44,22 @@ describe("P1-87 PR 7a: the guarded read", () => {
     expect(s.value).toMatchObject({ night: OK, clicks: 623, impressions: 12521, sitesRead: 16 });
   });
 
-  it("the series is the night that holds its daily, never the newest row", () => {
+  it("a newest reading with no usable series is malformed, and an older night's is not shown for it (#2104)", () => {
+    // The reader keeps the series on two nights, and drops one that is not a list.
+    const noDaily = trafficBlock("2026-10-26");
+    for (const key of ["visits", "search"])
+      delete (noDaily[key] as { value: Record<string, unknown> }).value.daily;
+    const rows = [
+      withTraffic("2026-10-26", noDaily),
+      withTraffic("2026-10-25", trafficBlock("2026-10-25")),
+    ];
+    expect(readVisits(rows)).toEqual({ value: null, reason: "malformed" });
+    expect(readSearch(rows)).toEqual({ value: null, reason: "malformed" });
+    expect(readVisits(rows.slice(1)).value?.night).toBe("2026-10-25");
+    expect(readSearch(rows.slice(1)).value?.night).toBe("2026-10-25");
+  });
+
+  it("the series is the newest night that read the half, never the newest row", () => {
     const rows = [
       withTraffic(
         "2026-10-26",

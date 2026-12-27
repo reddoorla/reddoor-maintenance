@@ -207,12 +207,19 @@ function trafficValue(traffic: unknown): Record<string, unknown> | null {
   return m.value !== null && isPlain(m.value) ? m.value : null;
 }
 
-/** Which night holds each series: rows come newest first, so the first match is the newest.
- *  A half's series comes from the newest night that read that half, the one its totals come
- *  from, even when that night's `daily` is malformed: then no night carries the series, rather
- *  than an older one whose window the totals do not describe (#2104). */
-function seriesNights(rows: StoredRow[]): { visitsAt: number; searchAt: number; sitesAt: number } {
-  const find = (ok: (row: StoredRow) => boolean): number => rows.findIndex(ok);
+/** Which nights hold each series: rows come newest first. A half's series is kept on the two
+ *  newest nights that read that half: before 6am Pacific the page leaves tonight's row out and
+ *  reads the one before, and an open page keeps its snapshot past 6am, so it needs both (#2066).
+ *  Both are kept even when the newest one's `daily` is malformed; the page takes its series from
+ *  the newest night that read the half, never from an older one instead (#2104, traffic.ts). The
+ *  sites sit on one night: no page reads them. */
+function seriesNights(rows: StoredRow[]): {
+  visitsAt: number[];
+  searchAt: number[];
+  sitesAt: number;
+} {
+  const newestTwo = (ok: (row: StoredRow) => boolean): number[] =>
+    rows.flatMap((row, i) => (ok(row) ? [i] : [])).slice(0, 2);
   const halves = (row: StoredRow) => {
     const v = trafficValue(row.counts.traffic);
     return {
@@ -222,9 +229,9 @@ function seriesNights(rows: StoredRow[]): { visitsAt: number; searchAt: number; 
     };
   };
   return {
-    visitsAt: find((row) => halves(row).visits.value !== null),
-    searchAt: find((row) => halves(row).search.value !== null),
-    sitesAt: find((row) => {
+    visitsAt: newestTwo((row) => halves(row).visits.value !== null),
+    searchAt: newestTwo((row) => halves(row).search.value !== null),
+    sitesAt: rows.findIndex((row) => {
       const h = halves(row);
       return h.hasSites && (h.visits.value !== null || h.search.value !== null);
     }),
@@ -289,8 +296,8 @@ function overviewTraffic(
 
 export async function readOverviewNights(db: Db): Promise<OverviewNight[]> {
   const rows = await readRecentRows(db, OVERVIEW_NIGHTS);
-  // Each half's series, and the sites, sit on the newest night that holds them (review round 3,
-  // Group A): a failed or malformed newest night does not take them from an older one.
+  // Each half's series sits on the two newest nights that read it, and the sites on the newest
+  // that holds them (review round 3, Group A): a failed night does not take them from an older one.
   const at = seriesNights(rows);
   return rows.map(({ night, counts }, i) => {
     const { deps, ...rest } = counts as Partial<FleetDailyCounts>;
@@ -309,8 +316,8 @@ export async function readOverviewNights(db: Db): Promise<OverviewNight[]> {
         events: measured(rest.events),
         prsMerged: measured(rest.prsMerged),
         traffic: overviewTraffic(rest.traffic, {
-          visits: i === at.visitsAt,
-          search: i === at.searchAt,
+          visits: at.visitsAt.includes(i),
+          search: at.searchAt.includes(i),
           sites: i === at.sitesAt,
         }),
         deps:

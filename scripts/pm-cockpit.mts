@@ -462,8 +462,9 @@ export function formatPmCockpit(pm: PmCockpit): string {
     out.push(
       `- ${e.isNew ? "NEW " : ""}${e.siteName} · ${e.url} · ${e.reasons.map(reasonText).join("; ")}`,
     );
-  // #1799: a cockpit-only kind has no first-flagged day, and nothing else says why.
-  if (pm.watch.some((e) => e.reasons.some((r) => r.cockpitOnly === true && r.day === null)))
+  // #1799: a cockpit-only kind has no first-flagged day, and nothing else says why. A Needs-you
+  // row lists its site's Watch items too, so it counts here.
+  if (all.some((e) => e.reasons.some((r) => r.cockpitOnly === true && r.day === null)))
     out.push(WATCH_UNDATED_NOTE);
   // #1798: the days are on two calendars, so say which is which.
   if (all.some((e) => e.reasons.some((r) => r.day !== null))) out.push("", DAYS_NOTE);

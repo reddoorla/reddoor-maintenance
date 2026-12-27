@@ -3064,7 +3064,7 @@ export type OverviewView = {
   ticker: TickerEntry[];
   /** P1-87 PR 5a: the first screen's "The nightly audit" bar (cycle.ts). */
   cycle: CycleView;
-  /** How many `fleet_daily` nights the page has, in words ("1 night", "at least 32
+  /** How many `fleet_daily` nights the page has, in words ("1 night", "at least 33
    *  nights" once the reader's cap is reached); null when they could not be read. */
   nightsCollected: string | null;
 };
@@ -3258,7 +3258,7 @@ export const HOW_WE_COUNT: ReadonlyArray<{ term: string; text: string }> = [
   },
   {
     term: "Runs completed",
-    text: `Of the nightly steps that finished on the nights we have counted within the last ${WINDOW_NIGHTS}, how many ran to the end. A step that runs to the end can still find problems; what it found is in the overview's tables. "The last K nights" counts calendar nights back from the newest, here and in every window on these pages; a night with no count, or a row with no step result, is said as not recorded, and a night written while every step was still running is said as such. Last night's count is expected from 6am Pacific: when the newest count is older than that, this line counts the nights since as not recorded, and each window is dated by the night it ends on. Every count ends on the night expected by now, so before 6am Pacific last night's row is left out even if it is already written; only the nightly audit's bar shows that run before then.`,
+    text: `Of the nightly steps that finished on the nights we have counted within the last ${WINDOW_NIGHTS}, how many ran to the end. A step that runs to the end can still find problems; what it found is in the overview's tables. "The last K nights" counts calendar nights back from the newest, here and in every window on these pages; a night with no count, or a row with no step result, is said as not recorded, and a night written while every step was still running is said as such. Last night's count is expected from 6am Pacific: when the newest count is older than that, this line counts the nights since as not recorded, and each window is dated by the night it ends on. Every count ends on the night expected by now, so before 6am Pacific last night's row is left out even if it is already written; the nightly audit's bar, "Last finished" and "Nights counted" include that run before then.`,
   },
   {
     term: "Dependency updates merged",

@@ -3214,7 +3214,7 @@ describe("review round 4: How we count names both windows and keeps the column's
   it("says every count stops at the night expected by 6am, and the bar does not (#2066)", () => {
     const text = HOW_WE_COUNT.find((h) => h.term === "Runs completed")!.text;
     expect(text).toContain(
-      "Every count ends on the night expected by now, so before 6am Pacific last night's row is left out even if it is already written; only the nightly audit's bar shows that run before then.",
+      'Every count ends on the night expected by now, so before 6am Pacific last night\'s row is left out even if it is already written; the nightly audit\'s bar, "Last finished" and "Nights counted" include that run before then.',
     );
   });
 
@@ -4208,8 +4208,18 @@ describe("P1-87 PR 7a: the traffic tiles", () => {
     );
     expect(stale.value).toBe("1,674");
     // 11:00Z on Oct 27 is 4am Pacific: the expected night is Oct 25, and Oct 26 is newer.
-    const early = tiles([[OCT26, block(OCT26)]], new Date("2026-10-27T11:00:00.000Z")).visits;
+    const at4am = new Date("2026-10-27T11:00:00.000Z");
+    const early = tiles([[OCT26, block(OCT26)]], at4am).visits;
     expect(early.context).toBeNull();
+    const both = tiles(
+      [
+        [OCT26, block(OCT26, { visits: { current: 1 } })],
+        ["2026-10-25", block("2026-10-25")],
+      ],
+      at4am,
+    ).visits;
+    expect(both.value).toBe("1,674");
+    expect(both.context).toBe("up 9% on the 30 days before · 16 sites · our nightly included");
   });
 
   // PR 7a review round 1, group C (f2-f4): the "as of" clause, at the 6am Pacific edge and on

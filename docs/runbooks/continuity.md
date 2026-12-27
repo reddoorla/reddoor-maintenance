@@ -125,10 +125,10 @@ tiers — `broken`, `attention`, `watch`, `healthy`, `pre-launch` (`src/dashboar
 worst-band-wins on the severity ladder (`src/alerts/ladder.ts`, P1-78b), with the watch band being
 the soft zone beneath the alert floor (a Lighthouse score in [75, 85), a check stale past 30 days).
 A watch reason the operator has explicitly accepted is routed to `acceptedReasons` and leaves the
-band rather than raising it (`fleet-cockpit.ts:381`, `:439–442`).
+band rather than raising it (`fleet-cockpit.ts:381`, `:444`, `:452`).
 
 **The "Needs you" feed** is real and is the thing to read first
-(`src/dashboard/fleet-cockpit.ts:630–747`, built by `buildNeedsYouFeed`, rendered as the triage page's `needs-you` section,
+(`src/dashboard/fleet-cockpit.ts:630–750`, built by `buildNeedsYouFeed`, rendered as the triage page's `needs-you` section,
 `cockpit/src/routes/triage/+page.svelte:44–64`).
 One row per site, every reason combined, ordered `broken` → `attention` → `watch` → `approval`,
 critical-first within `broken` and `attention`. The level comes from `src/alerts/ladder.ts`. A vuln still

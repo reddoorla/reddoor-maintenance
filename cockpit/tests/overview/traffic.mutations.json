@@ -27,12 +27,12 @@
   },
   {
     "id": "3-series-from-newest-row",
-    "why": "The series is read from nights[0], not the night holding daily (mutant 3)",
+    "why": "The series is read from nights[0], not the newest night that read visits (mutant 3)",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/traffic.ts",
-        "find": "  const row = nights.find((n) => holdsSeries(n, \"visits\"));",
-        "replace": "  const row = nights.length > 0 && holdsSeries(nights[0]!, \"visits\") ? nights[0] : undefined;"
+        "find": "  const row = nights.find((n) => readHalf(n, \"visits\"));",
+        "replace": "  const row = nights.length > 0 && readHalf(nights[0]!, \"visits\") ? nights[0] : undefined;"
       }
     ],
     "test": "cockpit/tests/overview/traffic.ssr.test.ts",
@@ -792,6 +792,19 @@
       }
     ],
     "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2104-older-copy-stands-in",
+    "why": "The page takes the newest night that carries a series, so an older night's copy stands in for a malformed newest one (#2104)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/traffic.ts",
+        "find": "return isPlain(h) && isPlain(h.value);",
+        "replace": "return isPlain(h) && isPlain(h.value) && \"daily\" in h.value;"
+      }
+    ],
+    "test": "cockpit/tests/overview/traffic.ssr.test.ts",
     "expect": "red"
   }
 ]

@@ -154,5 +154,18 @@
     ],
     "test": "tests/reports/digest-run.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "1799-footnote-watch-rows-only",
+    "why": "The undated footnote looks at Watch rows only, so a Needs-you row's undated reason goes unexplained (#1799)",
+    "edits": [
+      {
+        "file": "scripts/pm-cockpit.mts",
+        "find": "if (all.some((e) => e.reasons.some((r) => r.cockpitOnly === true && r.day === null)))",
+        "replace": "if (pm.watch.some((e) => e.reasons.some((r) => r.cockpitOnly === true && r.day === null)))"
+      }
+    ],
+    "test": "tests/scripts/pm-cockpit.test.ts",
+    "expect": "red"
   }
 ]
