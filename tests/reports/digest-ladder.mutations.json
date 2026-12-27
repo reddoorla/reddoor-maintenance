@@ -83,8 +83,8 @@
     "edits": [
       {
         "file": "src/reports/digest.ts",
-        "find": "    const diffed = diffAttention(collected, prior, dayKey);",
-        "replace": "    const diffed = diffAttention(\n      collected.filter((it) => levelOf(it, undefined, today) !== \"watch\"),\n      prior,\n      dayKey,\n    );"
+        "find": "const diffed = diffAttention(collected, prior, dayKey, today.toISOString());",
+        "replace": "const diffed = diffAttention(\n      collected.filter((it) => levelOf(it, undefined, today) !== \"watch\"),\n      prior,\n      dayKey,\n      today.toISOString(),\n    );"
       }
     ],
     "test": "tests/reports/digest-ladder.test.ts",

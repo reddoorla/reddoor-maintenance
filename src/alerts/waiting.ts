@@ -180,11 +180,12 @@ export function markWaiting(
       const window = new Date(at.getTime() - LOCKFILE_SETTLE_DAYS * MS_PER_DAY)
         .toISOString()
         .slice(0, 10);
-      return escalated(
-        it,
-        at,
-        `${vulnNoun(it.metric)} — transitive-only, still present after the ${window} lockfile window`,
-      );
+      // Past its first window a transitive vuln is Watch: the lockfile run is the fix, and
+      // it is not a rise, so it carries no WORSE badge (#1906). Only the stuck rise does.
+      return {
+        ...it,
+        title: `${vulnNoun(it.metric)} — transitive-only, still present after the ${window} lockfile window`,
+      };
     }
     const at = directVulnEscalatesAt(since);
     if (at === null) return it;

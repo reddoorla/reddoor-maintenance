@@ -34,22 +34,41 @@ export function loginErrorMessage(code: string | null | undefined): string | nul
   return LOGIN_ERROR_MESSAGE[code] ?? GENERIC_ERROR;
 }
 
-const STYLES = `
-:root { color-scheme: light dark; }
-body { font: 16px/1.5 system-ui, -apple-system, sans-serif; max-width: 26rem; margin: 4rem auto; padding: 0 1rem; color: #1a1a1a; }
-@media (prefers-color-scheme: dark) { body { color: #e8e8e8; background: #111; } a { color: #6cb6ff; } .card { border-color: #333; } }
-h1 { margin: 0 0 0.25rem; font-size: 1.5rem; }
-.meta { color: #666; margin: 0 0 1.5rem; }
-.card { border: 1px solid #ddd; border-radius: 10px; padding: 1.5rem; }
-.google { display: block; text-align: center; font: inherit; font-weight: 600; padding: 0.7rem 1rem; border-radius: 8px; border: 1px solid #4285f4; background: #4285f4; color: #fff; text-decoration: none; }
-.google:hover { background: #3367d6; border-color: #3367d6; }
-.notice { padding: 0.7rem 0.9rem; border-radius: 8px; margin-bottom: 1.25rem; font-size: 0.92rem; }
-.notice-denied { border: 1px solid #b00; color: #b00; background: #bb000010; }
-.notice-error { border: 1px solid #c80; color: #a60; background: #cc880010; }
-.alt { margin: 1.25rem 0 0; font-size: 0.85rem; color: #666; text-align: center; }
-`;
+/** The theme script from cockpit/src/app.html: the stored choice is applied before any
+ *  stylesheet or paint, and no choice leaves the system to the tokens. Kept the same as
+ *  app.html's, which the style gate checks, so a stored "light" or "dark" holds here too. */
+const THEME_SCRIPT = `(function () {
+  try {
+    var t = localStorage.getItem("cockpit-theme");
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+  } catch (e) {}
+})();`;
 
+/** The guide's two font families, loaded as app.html loads them: without blocking first
+ *  paint, and swapped in once they arrive. */
+const FONT_LINKS = `<link rel="preconnect" href="https://use.typekit.net" crossorigin />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://use.typekit.net/noj4tji.css" media="print" onload="this.media = 'all'" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Besley:wght@400&display=swap" media="print" onload="this.media = 'all'" />`;
+
+/** The page's own rules. Colours are tokens only (tokens.css, inlined ahead of these), so
+ *  the page follows the stored theme and the system the way the cockpit does. */
+const STYLES = `
+body { margin: 4rem auto; max-width: 26rem; padding: 0 1rem; font-family: var(--font-sans); font-weight: var(--weight-text); font-size: 16px; line-height: 1.5; color: var(--ink); background: var(--ground); }
+h1 { margin: 0 0 0.25rem; font-family: var(--font-serif); font-weight: 400; font-size: 1.5rem; }
+.meta { margin: 0 0 1.5rem; color: var(--ink-muted); }
+.card { padding: 1.5rem; border: 1px solid var(--rule); border-radius: var(--radius-control); background: var(--surface); }
+.google { display: block; padding: 0.7rem 1rem; border: 1px solid var(--ink); border-radius: var(--radius-control); background: var(--ink); color: var(--on-ink); font: inherit; font-weight: var(--weight-bold); text-align: center; text-decoration: none; }
+.google:hover { background: var(--ink-dark); border-color: var(--ink-dark); }
+.notice { margin-bottom: 1.25rem; padding: 0.7rem 0.9rem; border: 1px solid var(--ink); border-radius: var(--radius-control); background: var(--band); color: var(--ink); font-size: 0.92rem; }
+.notice-denied { font-weight: var(--weight-bold); }
+a { color: var(--ink); text-decoration: underline; }
+.alt { margin: 1.25rem 0 0; font-size: 0.85rem; color: var(--ink-muted); text-align: center; }
+`;
 export type LoginPageInput = {
+  /** The cockpit's token sheet (tokens.css) as text. The cockpit's endpoint imports it
+   *  the way its Shell does, so this page and the app share one set of tokens. */
+  tokensCss: string;
   /** Where to send the operator once signed in. Already sanitised by
    *  `safeReturnTo` — this renderer escapes but does not validate. */
   returnTo: string;
@@ -87,7 +106,9 @@ export function renderLoginPageHtml(input: LoginPageInput): string {
   <meta name="robots" content="noindex, nofollow" />
   ${FAVICON_LINK}
   <title>Sign in — Reddoor cockpit</title>
-  <style>${STYLES}</style>
+  <script>${THEME_SCRIPT}</script>
+  ${FONT_LINKS}
+  <style>${input.tokensCss}${STYLES}</style>
 </head>
 <body>
   <h1>Reddoor cockpit</h1>

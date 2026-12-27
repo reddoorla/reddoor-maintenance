@@ -135,8 +135,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/read.ts",
-        "find": "visitsAt: find((row) => halves(row).visits.value !== null),",
-        "replace": "visitsAt: find((row) => Array.isArray((trafficValue(row.counts.traffic)?.visits as { value?: { daily?: unknown } })?.value?.daily)),"
+        "find": "visitsAt: newestTwo((row) => halves(row).visits.value !== null),",
+        "replace": "visitsAt: newestTwo((row) => Array.isArray((trafficValue(row.counts.traffic)?.visits as { value?: { daily?: unknown } })?.value?.daily)),"
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",
@@ -148,8 +148,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/read.ts",
-        "find": "searchAt: find((row) => halves(row).search.value !== null),",
-        "replace": "searchAt: find((row) => Array.isArray((trafficValue(row.counts.traffic)?.search as { value?: { daily?: unknown } })?.value?.daily)),"
+        "find": "searchAt: newestTwo((row) => halves(row).search.value !== null),",
+        "replace": "searchAt: newestTwo((row) => Array.isArray((trafficValue(row.counts.traffic)?.search as { value?: { daily?: unknown } })?.value?.daily)),"
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",

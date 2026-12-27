@@ -38,7 +38,13 @@ const a11yResult = (
 
 const depsResult = (
   drifts: Array<"same" | "patch" | "minor" | "major" | "newer">,
-  outdated: { outdated: number; major: number; behind?: string[]; held?: string[] } | null = null,
+  outdated: {
+    outdated: number;
+    major: number;
+    behind?: string[];
+    held?: string[];
+    presetUnread?: true;
+  } | null = null,
 ): AuditResult =>
   ({
     audit: "deps",
@@ -325,6 +331,29 @@ describe("writeBackOneSite", () => {
     const merged = Object.assign({}, ...calls.map((c) => c.fields));
     expect("Deps Behind Packages" in merged).toBe(false);
     expect("Deps Behind Packages At" in merged).toBe(false);
+  });
+
+  it("a night the org preset is unread keeps last night's held list (#1953)", async () => {
+    const { mirror: mirrorHealth, calls } = recordingMirror();
+    await writeBackOneSite({
+      mirrorHealth,
+      websites: [row({ depsHeldPackages: ["typescript@6"] })],
+      slug: "acme",
+      results: [
+        lhResult({ performance: 0.9, accessibility: 1, "best-practices": 1, seo: 1 }),
+        depsResult(["minor"], {
+          outdated: 2,
+          major: 2,
+          behind: ["typescript@6", "vite@5"],
+          presetUnread: true,
+        }),
+      ],
+    });
+    const merged = Object.assign({}, ...calls.map((c) => c.fields));
+    expect(JSON.parse(merged["Deps Behind Packages"] as string)).toEqual(["vite@5"]);
+    expect(JSON.parse(merged["Deps Held Packages"] as string)).toEqual(["typescript@6"]);
+    expect(merged["Deps Outdated"]).toBe(2);
+    expect(merged["Deps Major Outdated"]).toBe(1);
   });
 
   it("writes the held list beside the behind list, and keeps held out of the major count (P1-98)", async () => {

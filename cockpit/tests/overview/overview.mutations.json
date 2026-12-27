@@ -332,7 +332,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "        : s.nights.length >= OVERVIEW_NIGHTS",
+        "find": "        : snapshot.nights.length >= OVERVIEW_NIGHTS",
         "replace": "        : false"
       }
     ],

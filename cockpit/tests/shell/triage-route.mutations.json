@@ -34,8 +34,8 @@
     "edits": [
       {
         "file": "src/alerts/digest-collectors.ts",
-        "find": "url: `${baseUrl.replace(/\\/$/, \"\")}${TRIAGE_PATH}`,",
-        "replace": "url: `${baseUrl.replace(/\\/$/, \"\")}/`,"
+        "find": "\"Probe roster urls to Turso\" step`,\n      url: `${baseUrl.replace(/\\/$/, \"\")}${TRIAGE_PATH}`,",
+        "replace": "\"Probe roster urls to Turso\" step`,\n      url: `${baseUrl.replace(/\\/$/, \"\")}/`,"
       }
     ],
     "test": [

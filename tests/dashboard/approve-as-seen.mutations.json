@@ -1,0 +1,226 @@
+[
+  {
+    "id": "1-write-not-conditioned",
+    "why": "A refresh landing between the write's read and its UPDATE is approved unseen.",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "  for (const c of VERSION_COLUMNS) q = q.where(c, \"is\", r[c]);\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/approve-as-seen.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-write-not-compared",
+    "why": "The write takes any row, whatever version he saw.",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "  if (!r || reportVersion(reportRowFromDb(r, false)) !== seen) return false;",
+        "replace": "  if (!r) return false;"
+      }
+    ],
+    "test": "tests/db/approve-as-seen.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-gate-not-compared",
+    "why": "The handler no longer refuses a changed row up front, so the refusal loses its reason on the approve path.",
+    "edits": [
+      {
+        "file": "src/dashboard/approve.ts",
+        "find": "  return seen !== undefined && reportVersion(report) !== seen;",
+        "replace": "  return false;"
+      }
+    ],
+    "test": [
+      "tests/dashboard/approve-withdraw-race.test.ts",
+      "tests/dashboard/approve-report-turso.test.ts"
+    ],
+    "expect": "red"
+  },
+  {
+    "id": "4-missing-version-accepted",
+    "why": "A request with no version (a tab opened before the check) is let through.",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/server/endpoints/approve-report.ts",
+        "find": "auth.email, seen)",
+        "replace": "auth.email, seen || undefined)"
+      }
+    ],
+    "test": "tests/dashboard/approve-report-adapter.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-version-drops-due-date",
+    "why": "The version forgets the date, which is what the nightly's re-date changes (#2225).",
+    "edits": [
+      {
+        "file": "src/reports/report-version.ts",
+        "find": "      r.dueOn,\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/approve-as-seen.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-version-counts-the-note",
+    "why": "His own note, saved on the same page, refuses his approval.",
+    "edits": [
+      {
+        "file": "src/reports/report-version.ts",
+        "find": "      r.dueOn,\n",
+        "replace": "      r.dueOn,\n      r.commentary,\n"
+      }
+    ],
+    "test": "tests/dashboard/approve-report-turso.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "7-button-sends-no-version",
+    "why": "The Approve button posts nothing, so every approval is refused.",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/site/ApproveButton.svelte",
+        "find": "JSON.stringify({ seen: approve.seen })",
+        "replace": "JSON.stringify({})"
+      }
+    ],
+    "test": "cockpit/tests/site/site.dom.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "8-changed-button-clickable",
+    "why": "A changed report's button can be clicked again without a reload.",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/site/ApproveButton.svelte",
+        "find": "withdrawn || changed;",
+        "replace": "withdrawn;"
+      }
+    ],
+    "test": "cockpit/tests/site/site.dom.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "9-unapprove-unsigned",
+    "why": "#1584: the unapprove stamps the shared marker over the signed-in email.",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/server/endpoints/unapprove-report.ts",
+        "find": "      auth.email,\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/dashboard/unapprove-report-turso.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "10-withdraw-unsigned",
+    "why": "#1584: the same for a withdraw.",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/server/endpoints/withdraw-report.ts",
+        "find": "      auth.email,\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/dashboard/withdraw-report-turso.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "11-pending-row-unmarked",
+    "why": "#2225: a row nobody approved is re-dated with no mark.",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "      unapproved_by: eb.fn.coalesce(\"unapproved_by\", eb.val(mark.by)),\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/db/redate-report.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "12-mark-overwrites-his",
+    "why": "The re-date writes its mark over the operator's own.",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "eb.fn.coalesce(\"unapproved_by\", eb.val(mark.by))",
+        "replace": "mark.by"
+      }
+    ],
+    "test": "tests/db/redate-report.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "13-unapproved-testing-covers",
+    "why": "A re-dated Testing draft nobody approved pushes Maintenance back.",
+    "edits": [
+      {
+        "file": "src/reports/due.ts",
+        "find": " || r.unapprovedAt === null",
+        "replace": ""
+      }
+    ],
+    "test": "tests/reports/due.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "14-digest-claims-take-back",
+    "why": "The digest says an approval was taken back when there was none.",
+    "edits": [
+      {
+        "file": "src/reports/digest.ts",
+        "find": "r.unapprovedAt === null ? { neverApproved: true as const } : {}",
+        "replace": "{}"
+      }
+    ],
+    "test": "tests/reports/digest-run.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "15-stale-header-stored",
+    "why": "#2407: a render that began on the old plate stores its header over the clear.",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "AND sites.header_image_generated_at IS ${header.plateAt}",
+        "replace": "AND ${header.plateAt} IS ${header.plateAt}"
+      }
+    ],
+    "test": "tests/db/fleet-state.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "16-sent-header-dropped",
+    "why": "#2407: the send keeps no copy of the header it attached.",
+    "edits": [
+      {
+        "file": "src/db/fleet-state.ts",
+        "find": "  if (sentHeader !== null) q = q.set({ preview_header: sentHeader });\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/cli/report-send-ready-mirror.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "17-type-not-sniffed",
+    "why": "A plate stored with no type is served as a download.",
+    "edits": [
+      {
+        "file": "src/db/header-images.ts",
+        "find": "?? sniffImageType(bytes)",
+        "replace": "?? \"application/octet-stream\""
+      }
+    ],
+    "test": "tests/db/header-images.test.ts",
+    "expect": "red"
+  }
+]

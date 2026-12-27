@@ -1,3 +1,4 @@
+import type { PreviewHeader } from "../../../src/db/fleet-state.js";
 import { describe, it, expect } from "vitest";
 import {
   rerenderReport,
@@ -78,7 +79,7 @@ function deps(over: Partial<RerenderDeps> = {}): RerenderDeps {
   return {
     getReport: async () => report(),
     getSite: async () => SITE,
-    loadHeaderPlate: async () => new Uint8Array([9, 9, 9]),
+    loadHeaderPlate: async () => ({ bytes: new Uint8Array([9, 9, 9]), generatedAt: "G1" }),
     render: async () => ({ html: "<html>rendered</html>" }),
     store: async () => true,
     storeEvidence: async () => true,
@@ -406,7 +407,7 @@ describe("rerenderReport — Google Indexed re-measure", () => {
         leadsChange: null,
       }),
     ).toBe(
-      "REPORT_RERENDER report=recREP status=no-header evidence=unchanged search=unavailable scores=site-missing lookup=not-run ga=skipped",
+      "REPORT_RERENDER report=recREP status=no-header stored=no evidence=unchanged search=unavailable scores=site-missing lookup=not-run ga=skipped",
     );
   });
 
@@ -1092,18 +1093,16 @@ describe("redatedRerenderDeps (#2157)", () => {
         return true;
       },
     );
-    expect(bound.stored()).toBe(false);
-    const r = await rerenderReport(bound.deps, "recREP");
+    const r = await rerenderReport(bound, "recREP");
     expect(r.status).toBe("rendered");
     expect(rendered).toEqual(["2026-06-02"]);
     expect(plainStores).toEqual([]);
     expect(writes).toEqual([{ id: "recREP", html: "<p>2026-06-02</p>" }]);
-    expect(bound.stored()).toBe(true);
   });
 
   it("passes the rendered header through to the conditional write (2026-12-16)", async () => {
     const HEADER = new Uint8Array([9, 8, 7]);
-    const headers: Array<Uint8Array | null> = [];
+    const headers: Array<PreviewHeader | null> = [];
     const bound = redatedRerenderDeps(
       deps({ render: async () => ({ html: "<p>x</p>", previewHeader: HEADER }) }),
       "2026-06-02",
@@ -1112,12 +1111,12 @@ describe("redatedRerenderDeps (#2157)", () => {
         return true;
       },
     );
-    await rerenderReport(bound.deps, "recREP");
-    expect(headers).toEqual([HEADER]);
+    await rerenderReport(bound, "recREP");
+    expect(headers).toEqual([{ bytes: HEADER, plateAt: "G1" }]);
   });
 
   it("stores null for the header when the renderer gave none", async () => {
-    const headers: Array<Uint8Array | null> = [];
+    const headers: Array<PreviewHeader | null> = [];
     const bound = redatedRerenderDeps(
       deps({ render: async () => ({ html: "<p>x</p>" }) }),
       "2026-06-02",
@@ -1126,14 +1125,13 @@ describe("redatedRerenderDeps (#2157)", () => {
         return true;
       },
     );
-    await rerenderReport(bound.deps, "recREP");
+    await rerenderReport(bound, "recREP");
     expect(headers).toEqual([null]);
   });
 
   it("says when the conditional write matched nothing", async () => {
     const bound = redatedRerenderDeps(deps(), "2026-06-02", async () => false);
-    expect((await rerenderReport(bound.deps, "recREP")).status).toBe("rendered");
-    expect(bound.stored()).toBe(false);
+    expect((await rerenderReport(bound, "recREP")).status).toBe("not-stored");
   });
 
   it("keeps a missing row missing", async () => {
@@ -1142,8 +1140,7 @@ describe("redatedRerenderDeps (#2157)", () => {
       "2026-06-02",
       async () => true,
     );
-    expect((await rerenderReport(bound.deps, "recREP")).status).toBe("not-found");
-    expect(bound.stored()).toBe(false);
+    expect((await rerenderReport(bound, "recREP")).status).toBe("not-found");
   });
 });
 
