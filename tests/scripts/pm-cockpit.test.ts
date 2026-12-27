@@ -803,6 +803,21 @@ describe("pm-cockpit --since", () => {
       "Days are UTC dates, except a dead letter's escalation and a transitive vuln's, which are Pacific.",
     );
   });
+  it("prints a dead letter's escalation on its Pacific day (#1798)", () => {
+    // Its 12-hour hold ran out at 2026-10-07 03:00Z, which is 8pm Pacific on Oct 6.
+    const out = formatPmCockpit(
+      buildPmCockpit(
+        inputs({
+          deadLetters: new Map([["healthy-co", 1]]),
+          deadLetterOldest: new Map([["healthy-co", "2026-10-06T15:00:00.000Z"]]),
+        }),
+        NOW,
+        "2026-10-05T00:00:00Z",
+      ),
+    );
+    expect(out).toContain("(escalated 2026-10-06)");
+    expect(out).not.toContain("(escalated 2026-10-07)");
+  });
   it("lists a Setup-only site under Setup, never counted as watch (#672 step 2)", () => {
     const gaps = site({
       id: "recGAP",
@@ -903,7 +918,8 @@ describe("pm-cockpit — a transitive-only vuln's dates (#1906, #1921)", () => {
           prior: { ...PRIOR, "vuln:recTRANS": { metric: 3, firstFlaggedAt: "2026-09-27" } },
         }),
         NOW,
-        "2026-10-01T00:00:00Z",
+        // Before the window passed, so only the rule keeps it from reading NEW.
+        "2026-09-30T00:00:00Z",
       ),
     );
     expect(out).toContain("Transit Co · /s/transit-co");
