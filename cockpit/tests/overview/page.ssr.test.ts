@@ -1533,6 +1533,43 @@ describe("the first screen's layout and tones, pinned in the stylesheet (review 
     );
   });
 
+  it("marks the check list wordy only on a day when a count says more than passes and failures (#2063)", () => {
+    const listOf = (sites: ReturnType<typeof healthy>[]) =>
+      parse(pageHtml(overviewFromSnapshot(snapshot({ sites }), NOW))).querySelector(
+        ".ov-checks-list",
+      )!;
+    const audited = {
+      a11yCheckedAt: FRESH,
+      a11yViolations: 0,
+      a11yRoutesScanned: 3,
+      a11yRoutesTotal: 3,
+      lastSmokeAt: FRESH,
+      smokeOk: "pass",
+    } as const;
+    const quiet = listOf([
+      healthy({ id: "a", ...audited }),
+      healthy({ id: "b", ...audited, certDaysRemaining: 0 }),
+    ]);
+    expect(text(quiet)).toContain("1 failing");
+    expect(quiet.classList.contains("wordy")).toBe(false);
+    // Each of the three alone.
+    for (const [words, field] of [
+      ["not checked", { formE2eCheckedAt: null }],
+      ["test failed, not yet a verdict", { formE2eCheckedAt: FRESH, formE2eOk: "fail" }],
+      ["no verdict", { smokeOk: null }],
+    ] as const) {
+      const wordy = listOf([
+        healthy({ id: "a", ...audited }),
+        healthy({ id: "b", ...audited, ...field }),
+      ]);
+      const said = ["not checked", "test failed", "no verdict"].filter((w) =>
+        text(wordy).includes(w),
+      );
+      expect(said, words).toEqual([words.split(",")[0]]);
+      expect(wordy.classList.contains("wordy"), words).toBe(true);
+    }
+  });
+
   it("lays the Lighthouse medians two by two on a phone, all four in a row above 30rem (I, nit 8)", () => {
     expect(ruleOf(".ov-medians")).toMatch(/grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
     expect(css).toMatch(
@@ -2400,12 +2437,53 @@ describe("a long figure is sized, and breaks only after a comma (review round 3,
     [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(([, s]) => s!.trim() === sel)?.[2] ?? "";
 
   it("sizes a long figure between 1rem and 1.4rem, with 1.4rem first as the fallback, and no nowrap", () => {
-    const long = ruleOf(".ov-num.long");
-    expect(long).toMatch(
-      /font-size:\s*1\.4rem;\s*font-size:\s*clamp\(1rem,\s*16\.5cqi,\s*1\.4rem\)/,
+    // The share of the tile's width: 16.5% to ten characters, 14.5% past them (#2110).
+    for (const [sel, share] of [
+      [".ov-num.long", "0\\.165"],
+      [".ov-num.long.longer", "0\\.145"],
+    ] as const) {
+      const long = ruleOf(sel);
+      expect(long, sel).toMatch(
+        new RegExp(
+          `font-size:\\s*1\\.4rem;\\s*font-size:\\s*clamp\\(1rem,\\s*${share} \\* \\(50cqi - 0\\.625rem\\),\\s*1\\.4rem\\)`,
+        ),
+      );
+      expect(long, sel).not.toMatch(/white-space/);
+    }
+    // In one column the tile is the whole panel.
+    const one = [
+      ...css.matchAll(/@container ov-happening \(max-width: 12rem\) \{((?:[^{}]*\{[^}]*\})*)/g),
+    ]
+      .map((m) => m[1]!)
+      .join("");
+    expect(one).toMatch(/\.ov-num\.long \{\s*font-size:\s*clamp\(1rem,\s*16\.5cqi,\s*1\.4rem\)/);
+    expect(one).toMatch(
+      /\.ov-num\.long\.longer \{\s*font-size:\s*clamp\(1rem,\s*14\.5cqi,\s*1\.4rem\)/,
     );
-    expect(long).not.toMatch(/white-space/);
-    expect(ruleOf(".ov-tile")).toMatch(/container-type:\s*inline-size/);
+    // The container is the panel: a tile that were one could not share its row's tracks.
+    expect(ruleOf(".ov-happening")).toMatch(/container:\s*ov-happening \/ inline-size/);
+    expect(ruleOf(".ov-tile")).not.toMatch(/container/);
+  });
+
+  it.each([
+    ["12,345,678", false],
+    ["123,456,789", true],
+  ])("%s, by its length, is sized as a nine-digit figure or not: %s (#2110)", (value, longer) => {
+    expect(firstFigure(value).classList.contains("longer")).toBe(longer);
+  });
+
+  it("lets the page's title break: at a 36px default it is wider than a 320px page (#2109)", () => {
+    expect(ruleOf("h1")).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
+  // #2114: Firefox breaks the figure at its `<wbr>`s only while they sit in one inline span. A rule
+  // that makes that span a flex box, or drops it from the layout, undoes that and no Chromium test sees it.
+  it("no rule styles the span that holds a long figure's groups (#2114)", () => {
+    const selectors = [...css.matchAll(/([^{}]+)\{/g)].flatMap(([, s]) =>
+      s!.split(",").map((x) => x.trim()),
+    );
+    expect(selectors.length).toBeGreaterThan(100);
+    expect(selectors.filter((s) => /\.ov-(num|tile)\S*.*[\s>](span\b|\*)/.test(s))).toEqual([]);
   });
 });
 

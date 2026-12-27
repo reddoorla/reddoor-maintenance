@@ -50,14 +50,19 @@ function notOkFact(card: SiteCard, now: Date): string {
 }
 
 /** A stored deploy time, read only when it is a real timestamp. Date.parse is lenient: "0" and
- *  "12" parse to a believable year and day, and "2026-02-30" rolls over into March. So the
- *  value must have the column's shape, parse, and keep its own calendar day in UTC. */
+ *  "12" parse to a believable year and day, "2026-02-30" rolls over into March, and a time with
+ *  no zone is read in the server's own. So the value must have the column's shape with a zone (Z
+ *  or an offset), name a year Netlify can have deployed in, parse, and keep its own calendar day
+ *  when its written time is read as UTC, whatever its offset (#2122). */
 function deployedAt(value: string | null): Date | null {
-  if (value === null || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) return null;
+  const written = /^(\d{4})-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(?=(Z|[+-]\d{2}:\d{2})$)/.exec(
+    value ?? "",
+  );
+  if (value === null || written === null || Number(written[1]) < 2014) return null;
   const ms = Date.parse(value);
   if (!Number.isFinite(ms)) return null;
-  const d = new Date(ms);
-  return d.toISOString().slice(0, 10) === value.slice(0, 10) ? d : null;
+  const local = new Date(`${written[0]}Z`);
+  return local.toISOString().slice(0, 10) === value.slice(0, 10) ? new Date(ms) : null;
 }
 
 function okFact(card: SiteCard): string {
@@ -93,7 +98,7 @@ export function tickerView(
       tier,
       tierWord: TIER_WORD[tier],
       fact: tier === "ok" ? okFact(card) : notOkFact(card, now),
-      href: slug === undefined || slug === "" ? null : `/s/${slug}`,
+      href: slug === undefined || slug.trim() === "" ? null : `/s/${slug}`,
       rank: TIER_RANK[tier],
     });
   }
