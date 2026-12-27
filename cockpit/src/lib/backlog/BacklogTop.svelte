@@ -26,7 +26,7 @@
               <strong class="backlog-id">{item.id}</strong>
               {#if item.tier}<span class="backlog-tier">{item.tier}</span>{/if}
             </div>
-            <div class="backlog-title">{item.title}</div>
+            <div class="backlog-title" title={item.title}>{item.title}</div>
             {#if item.status}
               <div class="backlog-status">
                 <span class="muted">Status {item.status.when}:</span>

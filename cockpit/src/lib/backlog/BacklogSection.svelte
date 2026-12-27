@@ -30,7 +30,15 @@
             new Date(),
           );
         } else {
-          next = buildBacklogView((await res.json()) as BacklogPanel, new Date());
+          const panel = (await res.json().catch((err: unknown) => {
+            // An abort is the page going away; anything else is a body that is not JSON.
+            if (abort.signal.aborted) throw err;
+            return {
+              kind: "unavailable",
+              reason: "The backlog read failed: the cockpit's answer was not JSON.",
+            };
+          })) as BacklogPanel;
+          next = buildBacklogView(panel, new Date());
         }
       } catch {
         next = buildBacklogView(

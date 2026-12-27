@@ -38,8 +38,10 @@ import { isUnsentLead } from "./submission-rules.js";
  * them at the moment they read.
  */
 
-/** `listNewSubmissions`' default cap: the cockpit's unread strip. */
+/** `listNewSubmissions`' default cap, which the /fleet Sites cards' submission chips read. */
 const NEW_SUBMISSIONS_MAX = 200;
+/** The base the page views build their in-app links from: none, so each link is a path. */
+const IN_APP_BASE = "";
 /** `listSubmissionsForSite`'s default cap. */
 const SITE_SUBMISSIONS_MAX = 200;
 /** `listSpamReasonsFiltered`'s default cap. */
@@ -261,7 +263,9 @@ export function cockpitModelFromSnapshot(s: CockpitSnapshot, now: Date): Cockpit
       deadLetterOldestRead: s.deadLetterOldest,
       deps: s.deps,
     },
-    s.baseUrl,
+    // In-app links: a card's, or a dead letter's, `/s/<slug>` or `/triage` is a path on the
+    // dashboard's own host, so the page does not hard-code its origin (#2242).
+    IN_APP_BASE,
     now,
   );
 }
@@ -347,7 +351,7 @@ export function siteDashboardFromSnapshot(
     prior: s.digest,
     deps: s.deps,
   };
-  const alarm = buildSiteAlarm(site, reports, s.baseUrl, now, inputs);
+  const alarm = buildSiteAlarm(site, reports, IN_APP_BASE, now, inputs);
   // P1-127: every lead the site ever had (the snapshot holds the whole table),
   // not the capped list above.
   const leads =

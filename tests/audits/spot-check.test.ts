@@ -305,6 +305,25 @@ describe("failures are asked for again without the browser (the %2B trap)", () =
     ]);
   }, 60_000);
 
+  it("does not call a frame broken when its host asks whether we are a robot", async () => {
+    pages["/robot"] = (_req, res) => {
+      res.statusCode = 401;
+      res.setHeader("content-type", "text/html").end("prove it");
+    };
+    const other = site.replace("127.0.0.1", "localhost");
+    pages["/"] =
+      GOOD +
+      `<iframe src="${other}/robot"></iframe><iframe src="/robot?own"></iframe><img src="${other}/robot?pic">`;
+    pages["/robot?own"] = pages["/robot?pic"] = pages["/robot"];
+    const r = await spotCheckSite("s", site, { browser, settle: 50, fetchFn });
+    const found = r.findings.filter((f) => f.kind === "request");
+    expect(found.map((f) => `${f.level} ${f.detail.split(" ")[0]}`).sort()).toEqual([
+      `broken ${site}/robot?own`,
+      `broken ${other}/robot?pic`,
+      `look ${other}/robot`,
+    ]);
+  }, 60_000);
+
   it("keeps a page that refuses to be framed, and a picture that is a web page", async () => {
     const html = async () => new Response("x", { headers: { "content-type": "text/html" } });
     const { confirmed } = await confirmFailures(

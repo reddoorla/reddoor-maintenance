@@ -23,6 +23,7 @@ import {
 import { isAllowedEmail } from "../../../../../src/dashboard/auth/allowlist.js";
 import { readCookie } from "../../../../../src/dashboard/auth/cookies.js";
 import { renderLoginPageHtml } from "../../../../../src/dashboard/auth/render.js";
+import tokensCss from "../../tokens.css?inline";
 import { requestHost } from "../../../../../src/dashboard/csrf.js";
 import { verifyBasicAuth } from "../../../../../src/dashboard/basic-auth.js";
 import {
@@ -124,6 +125,7 @@ function handleLogin(req: Request, url: URL): Response {
   if (!start && !switchAccount) {
     return html(
       renderLoginPageHtml({
+        tokensCss,
         returnTo,
         denied: url.searchParams.get("denied") === "1",
         errorCode: url.searchParams.get("error"),

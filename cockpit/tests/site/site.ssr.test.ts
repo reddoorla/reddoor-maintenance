@@ -17,8 +17,14 @@ import { CASES, input, pending, siteRow, type SiteInput } from "./fixtures.js";
  * each snapshot is what the old page rendered. Keep these test names: the
  * snapshots are keyed on them.
  */
+/** The page's HTML before canonical form, for a test that counts a marker in it. */
+function renderedHtml(i: SiteInput): string {
+  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
+  return renderPage(Page, { data: { view } });
+}
+
 function rendered(i: SiteInput): string[] {
-  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
   return canonical(renderPage(Page, { data: { view } }));
 }
 
@@ -87,6 +93,20 @@ function submissionRowsInput(): SiteInput {
 }
 
 describe("/s/:slug parity with renderSiteDashboardHtml", () => {
+  it("offers a not-set option on the two optional selects only", () => {
+    const html = renderedHtml(input());
+    expect(html.match(/— not set —/g)?.length).toBe(2);
+  });
+
+  it("does not call a stored value it does not know 'not set'", () => {
+    const html = renderedHtml(input({ site: siteRow({ planPeriod: "Biannual" }) }));
+    const select = /<select id="detail-planPeriod"[\s\S]*?<\/select>/.exec(html)?.[0] ?? "";
+    expect(select).toMatch(/<option value="">\s*— not set —/);
+    expect(select).toMatch(
+      /<option value="" disabled(="")? selected(="")? hidden(="")?>\s*— select —/,
+    );
+  });
+
   for (const [name, i] of CASES) {
     it(name, () => {
       expect(rendered(i)).toMatchSnapshot();

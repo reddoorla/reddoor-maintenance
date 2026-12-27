@@ -7,11 +7,12 @@ import type { AttentionItem } from "./attention.js";
  * src/db/digest-state.ts). `next` from diffAttention is what gets written back.
  * `exhausted` is carried only for vuln keys whose Renovate auto-fix has been
  * exhausted (absent = not exhausted; older snapshots without the field read the
- * same way).
+ * same way). `firstFlaggedTs` is the instant of the run that first flagged the key
+ * (#1798); a key flagged before that field existed has none.
  */
 export type DigestSnapshot = Record<
   string,
-  { metric: number; firstFlaggedAt: string; exhausted?: boolean }
+  { metric: number; firstFlaggedAt: string; firstFlaggedTs?: string; exhausted?: boolean }
 >;
 
 /**
@@ -25,11 +26,14 @@ export type DigestSnapshot = Record<
  *   - otherwise (equal or dropped)      → STANDING (keep the original firstFlaggedAt)
  * `next` contains EXACTLY the current items' keys: resolved keys drop out, so a
  * fixed-then-recurring problem re-news correctly. Neither input is mutated.
+ * `at` is the run's instant, stamped on a NEW key and carried after that; the digest,
+ * whose snapshot is the one stored, passes it.
  */
 export function diffAttention(
   items: AttentionItem[],
   prior: DigestSnapshot,
   today: string,
+  at?: string,
 ): { tagged: AttentionItem[]; next: DigestSnapshot } {
   const tagged: AttentionItem[] = [];
   const next: DigestSnapshot = {};
@@ -49,9 +53,11 @@ export function diffAttention(
       firstFlaggedAt = was.firstFlaggedAt;
     }
     tagged.push({ ...it, status });
+    const firstFlaggedTs = was ? was.firstFlaggedTs : at;
     next[it.key] = {
       metric: it.metric,
       firstFlaggedAt,
+      ...(firstFlaggedTs !== undefined ? { firstFlaggedTs } : {}),
       ...(it.autoFixExhausted === true ? { exhausted: true } : {}),
     };
   }

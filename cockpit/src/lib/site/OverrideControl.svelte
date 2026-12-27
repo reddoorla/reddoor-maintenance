@@ -1,8 +1,8 @@
 <script lang="ts">
   import { postAction } from "../post.js";
-  import { reportUis } from "./report-ui.svelte.js";
+  import { CHANGED_TEXT, reportUis } from "./report-ui.svelte.js";
 
-  let { reportId, url }: { reportId: string; url: string } = $props();
+  let { reportId, url, seen }: { reportId: string; url: string; seen: string } = $props();
   // svelte-ignore state_referenced_locally
   const ui = reportUis().get(reportId);
   let hidden = $state(true);
@@ -22,7 +22,7 @@
     try {
       const res = await postAction(url, {
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ reason }),
+        body: JSON.stringify({ reason, seen }),
       });
       if (res.ok) {
         status = "Overridden";
@@ -38,7 +38,9 @@
             ? data.blockers.join("; ")
             : data && data.reason === "override-reason-required"
               ? "Reason required"
-              : "Failed";
+              : data && data.reason === "changed"
+                ? CHANGED_TEXT
+                : "Failed";
         ui.overrideSubmitDisabled = false;
       }
     } catch {
