@@ -530,8 +530,12 @@ describe("readOverviewNights normalises each half, and places each series on the
     (newest.search.value as Record<string, unknown>).daily = null;
     await put("2026-11-16", { traffic: { value: newest } });
     await put("2026-11-15", { traffic: { value: block(7) } });
-    const [a, b] = (await readOverviewNights(db)).map((n) => n.counts.traffic.value!);
+    await put("2026-11-14", { traffic: { value: block(5) } });
+    const [a, b, c] = (await readOverviewNights(db)).map((n) => n.counts.traffic.value!);
     expect(a!.visits.value!.current).toBe(9);
+    // The malformed night was read, so it holds one of the two places.
+    expect(c!.visits.value).not.toHaveProperty("daily");
+    expect(c!.search.value).not.toHaveProperty("daily");
     expect(a!.visits.value).not.toHaveProperty("daily");
     expect(a!.search.value).not.toHaveProperty("daily");
     expect(b!.visits.value!.daily).toEqual([{ date: "2026-11-16", visits: 7 }]);
