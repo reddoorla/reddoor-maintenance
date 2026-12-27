@@ -100,10 +100,7 @@
         "replace": "if (why !== null) held.push(key);"
       }
     ],
-    "test": [
-      "tests/audits/deps-outdated.test.ts",
-      "tests/audits/deps.test.ts"
-    ],
+    "test": ["tests/audits/deps-outdated.test.ts", "tests/audits/deps.test.ts"],
     "expect": "red"
   },
   {
@@ -129,10 +126,7 @@
         "replace": "const behindRaw = details.outdated ? (details.outdated.behind ?? null) : [];"
       }
     ],
-    "test": [
-      "tests/audits/write-audits.test.ts",
-      "tests/audits/deps-fields.test.ts"
-    ],
+    "test": ["tests/audits/write-audits.test.ts", "tests/audits/deps-fields.test.ts"],
     "expect": "red"
   },
   {
