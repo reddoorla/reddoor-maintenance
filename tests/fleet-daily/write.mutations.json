@@ -609,5 +609,44 @@
     ],
     "test": "tests/fleet-daily/write.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "49-cut-skip-run-written",
+    "why": "a guard run cut after nothing but skips is written as a full night when the night has no row",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "if (log.plan !== null && seen.length > 0 && seen.every((s) => s.outcome === \"skipped\"))",
+        "replace": "if (false)"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "50-any-skip-is-a-skip-run",
+    "why": "a cut run that dispatched a step after some skips is dropped as a skip run",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "seen.every((s) => s.outcome === \"skipped\")",
+        "replace": "seen.some((s) => s.outcome === \"skipped\")"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "51-empty-cut-log-is-a-skip-run",
+    "why": "a run cut before its first step is dropped as a skip run",
+    "edits": [
+      {
+        "file": "src/fleet-daily/core.ts",
+        "find": "log.plan !== null && seen.length > 0 && seen",
+        "replace": "log.plan !== null && seen"
+      }
+    ],
+    "test": "tests/fleet-daily/write.test.ts",
+    "expect": "red"
   }
 ]
