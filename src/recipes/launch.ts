@@ -6,7 +6,11 @@ import { siteLabel } from "../util/site.js";
 import { selfUpdating } from "./self-updating/index.js";
 import { HARNESS_JSON_RELATIVE, UNGUARDED_TWIN_TELL } from "./match-harness/template.js";
 import { runAudits } from "../audits/index.js";
-import { hasRealScores, lighthouseScoresFromResult } from "../audits/lighthouse-fields.js";
+import {
+  hasRealScores,
+  lighthouseScoresFromResult,
+  missingLighthouseCategories,
+} from "../audits/lighthouse-fields.js";
 import { writeBackOneSite } from "../audits/write-audits.js";
 import { siteSlug } from "../fleet/site-row.js";
 import { isHttpUrl } from "../util/url.js";
@@ -780,10 +784,20 @@ export async function launch(site: Site, deps: LaunchDeps): Promise<LaunchResult
     });
     return stop();
   }
-  // The Launch report row stores a numeric score per category; a metric that
-  // errored this run (now null from lighthouseScoresFromResult) keeps the prior
-  // 0 behavior here rather than propagating null into the report row. The
-  // write-back path (write-audits) keeps the null → shows "—".
+  // The launch email prints all four scores, and a category Lighthouse could not
+  // measure is not a 0 (#1662), so the chain stops here as it does with no scores.
+  // The drafts and announce refuse a missing score the same way.
+  const missing = missingLighthouseCategories(lhResult);
+  if (missing.length > 0) {
+    steps.push({
+      name: "audit",
+      result: {
+        kind: "error",
+        message: `lighthouse did not measure ${missing.join(", ")} (${lhResult.summary}) — run launch again`,
+      },
+    });
+    return stop();
+  }
   const rawScores = lighthouseScoresFromResult(lhResult);
   const scores: LighthouseScores = {
     performance: rawScores.performance ?? 0,

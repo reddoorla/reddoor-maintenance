@@ -13,6 +13,8 @@ import {
   probePage,
   probeRequested,
   readTagConfig,
+  scanCheckout,
+  withoutCommentLines,
   type EmissionEvidence,
   type ProbePage,
   type TagConfig,
@@ -1686,5 +1688,90 @@ describe("round seven, check: a recorded refusal is an observation, and an HTML 
       expect(res.status).toBe("warn");
       expect(res.summary).toContain(`could not complete (${String(thrown)})`);
     }
+  });
+});
+
+describe("a comment that names initAnalytics is not a call", () => {
+  // The recipe refuses to install over an existing reference, and a JSDoc line
+  // that names `initAnalytics(` in prose used to count as one. The fix
+  // drops comment lines, and a comment at a line's start, from the
+  // INIT_ANALYTICS test, so a real call beside a comment still counts.
+  async function checkout(files: Record<string, string>): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), "rd-r19-"));
+    for (const [rel, body] of Object.entries(files)) {
+      await mkdir(join(dir, rel, ".."), { recursive: true });
+      await writeFile(join(dir, rel), body);
+    }
+    return dir;
+  }
+  const CALL = `initAnalytics({ measurementId: "G-AAAAAAAAAA", productionHost: "www.example.com" });`;
+  const JSDOC_PROSE = [
+    "/**",
+    " * Services for the policy page. The page lists what",
+    " * `./services.ts` finds an `initAnalytics(` call in before it renders.",
+    " */",
+    "export const POLICY = [];",
+  ].join("\n");
+
+  it("drops comment-only lines, and a block comment's `*` lines, from the INIT test", () => {
+    expect(withoutCommentLines("// initAnalytics({\n")).toBe("\n");
+    expect(withoutCommentLines("  // initAnalytics({")).toBe("");
+    expect(withoutCommentLines(JSDOC_PROSE)).toBe("\n\n\n\nexport const POLICY = [];");
+    expect(withoutCommentLines("/* initAnalytics( */")).toBe("");
+    expect(withoutCommentLines("/*\n * initAnalytics(\n */")).toBe("\n\n");
+  });
+
+  it("keeps code that follows a comment on the same line", () => {
+    expect(withoutCommentLines("foo(); // initAnalytics(")).toBe("foo(); // initAnalytics(");
+    expect(withoutCommentLines("/* note */ initAnalytics({})")).toBe(" initAnalytics({})");
+    expect(withoutCommentLines(" * doc */ initAnalytics({})")).toBe(" initAnalytics({})");
+    expect(withoutCommentLines("/* a */ initAnalytics({}); /* b */")).toBe(
+      " initAnalytics({}); /* b */",
+    );
+    // Prose inside a block comment with no leading `*` still counts: the
+    // helper cannot tell it from code, so it must not hide it.
+    expect(withoutCommentLines("/*\ninitAnalytics({})\n*/")).toBe("\ninitAnalytics({})\n");
+  });
+
+  it("does not treat a comment-only mention in a .ts file as a reference", async () => {
+    const scan = await scanCheckout(await checkout({ "src/lib/privacy/policy.ts": JSDOC_PROSE }));
+    expect(scan?.references).toEqual([]);
+  });
+
+  it("still counts a real call after a block comment on the same line", async () => {
+    const scan = await scanCheckout(
+      await checkout({ "src/hooks.client.ts": `/* note */ ${CALL}` }),
+    );
+    expect(scan?.references).toHaveLength(1);
+    expect(scan?.references[0]).toMatchObject({
+      measurementId: "G-AAAAAAAAAA",
+      productionHost: "www.example.com",
+    });
+  });
+
+  it("still counts a real call in a file that also has the comment", async () => {
+    const scan = await scanCheckout(
+      await checkout({
+        "src/hooks.client.ts": `${JSDOC_PROSE}\nexport const init = () => ${CALL}`,
+      }),
+    );
+    expect(scan?.references).toHaveLength(1);
+    expect(scan?.references[0]).toMatchObject({ measurementId: "G-AAAAAAAAAA" });
+  });
+
+  it("still counts a mention after code on the same line, so the scan fails closed", async () => {
+    const scan = await scanCheckout(
+      await checkout({ "src/lib/thing.ts": "foo(); // initAnalytics(" }),
+    );
+    expect(scan?.references).toHaveLength(1);
+  });
+
+  it("still counts a comment-only mention in a .svelte file, which keeps its raw text", async () => {
+    const scan = await scanCheckout(
+      await checkout({
+        "src/routes/+layout.svelte": "<script>\n// initAnalytics(\n</script>\n",
+      }),
+    );
+    expect(scan?.references).toHaveLength(1);
   });
 });

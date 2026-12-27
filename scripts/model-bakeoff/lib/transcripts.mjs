@@ -383,6 +383,12 @@ export function readAgentTranscript(text) {
   const writes = [];
   const otherTools = [];
   const reads = [];
+  // The tool of each reads entry, and the working directory each Bash command and read ran in
+  // (null where the transcript records none). Parallel to bash and reads.
+  const readTools = [];
+  const bashCwd = [];
+  const readCwd = [];
+  let cwdNow = null;
   let prompt = "";
   // The agent's last word: the text of its final assistant turn, or the report it handed back. A
   // task whose agents answer in text (no schema tool, as an Agent-tool subagent) is scored from it.
@@ -394,6 +400,7 @@ export function readAgentTranscript(text) {
     } catch {
       continue;
     }
+    if (typeof o?.cwd === "string") cwdNow = o.cwd;
     const m = o && o.message;
     if (!m) continue;
     if (!sawUser && m.role === "user") {
@@ -426,11 +433,16 @@ export function readAgentTranscript(text) {
           finalText = b.input.message;
         if (b.name === "Bash" && b.input && typeof b.input.command === "string") {
           bash.push(b.input.command);
+          bashCwd.push(cwdNow);
         }
         if (WRITE_TOOLS.has(b.name) && b.input) {
           writes.push(String(b.input.file_path ?? b.input.notebook_path ?? ""));
         }
-        if (READ_TOOLS.has(b.name) && b.input) reads.push(JSON.stringify(b.input));
+        if (READ_TOOLS.has(b.name) && b.input) {
+          reads.push(JSON.stringify(b.input));
+          readTools.push(b.name);
+          readCwd.push(cwdNow);
+        }
         if (!ALLOWED_TOOLS.includes(b.name)) otherTools.push(String(b.name));
       }
     }
@@ -466,6 +478,9 @@ export function readAgentTranscript(text) {
     bash,
     writes,
     reads,
+    readTools,
+    bashCwd,
+    readCwd,
     otherTools,
     prompt,
     finalText,

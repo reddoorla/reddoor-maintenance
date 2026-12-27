@@ -31,9 +31,22 @@ export function truth(): {
   gates: { gate: string; pass: boolean }[];
   tests: { name: string; pass: boolean; result: string }[];
 };
-export function setup(o: { input: string; work: string; ids: string[]; root?: string }): void;
+export function setup(o: {
+  input: string;
+  work: string;
+  ids: string[];
+  root?: string;
+  pin?: string;
+  impl?: string;
+}): void;
 export function changedFiles(base: string, tree: string): string[];
-export function evaluate(o: { run: string; work: string; id: string }): Record<string, unknown>;
+export function evaluate(o: {
+  run: string;
+  work: string;
+  id: string;
+  pin?: string;
+  impl?: string;
+}): Record<string, unknown>;
 export const GATES: string[];
 export function ownTestsPass(report: unknown): boolean;
 export function run(
@@ -78,6 +91,7 @@ export function changedOrFlood(
   list?: (base: string, tree: string) => string[],
 ): string[];
 export function copyPlanFiles(repo: string, to: string, files?: string[]): void;
+export function refuseAncestorConfig(tree: string, home?: string): void;
 export function scoreRuns(o: {
   boxed?: boolean;
   changed: string[];

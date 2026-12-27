@@ -37,6 +37,7 @@ const acme = {
   ga4PropertyId: "471880366",
   searchConsoleProperty: "sc-domain:acme.com",
 };
+const signal = new AbortController().signal;
 const range = { startDate: "2026-10-18", endDate: "2026-11-16" };
 
 describe("trafficReaders", () => {
@@ -58,7 +59,7 @@ describe("trafficReaders", () => {
   it("the visits reader calls fetchDailyEngaged with the site's own hosts, key, subjects and property", async () => {
     const d = deps();
     const readers = trafficReaders(cfg, d)!;
-    await readers.visits(acme, range);
+    await readers.visits(acme, range, signal);
     expect(d.visits).toHaveBeenCalledWith(
       {
         propertyId: "471880366",
@@ -67,13 +68,14 @@ describe("trafficReaders", () => {
         hostnames: ["acme.com", "www.acme.com"],
       },
       range,
+      signal,
     );
   });
 
   it("the search reader calls fetchSearchDaily with the host from the URL and the recorded property", async () => {
     const d = deps();
     const readers = trafficReaders(cfg, d)!;
-    await readers.search(acme, range);
+    await readers.search(acme, range, signal);
     expect(d.search).toHaveBeenCalledWith(
       {
         keyPath: "/run/ga-key.json",
@@ -82,6 +84,7 @@ describe("trafficReaders", () => {
         host: "www.acme.com",
       },
       range,
+      signal,
     );
   });
 });
@@ -111,6 +114,22 @@ describe("trafficSites", () => {
 describe("trafficNight", () => {
   it("is the night of the run's creation time, not the clock", () => {
     expect(trafficNight({ RUN_CREATED_AT: "2026-11-17T06:07:00Z" })).toBe("2026-11-16");
+  });
+
+  // #2099: a late start, and both sides of the 06:07Z clock around the two DST change days.
+  // The clock is 10:07pm PST or 11:07pm PDT, so a night is named by the evening it starts on.
+  it.each([
+    ["2026-11-17T22:00:00Z", "2026-11-16", "2pm PST the day after, a late start"],
+    ["2026-03-08T06:06:00Z", "2026-03-06", "10:06pm PST, still the night before"],
+    ["2026-03-08T06:07:00Z", "2026-03-07", "10:07pm PST, the night clocks go forward"],
+    ["2026-03-09T06:06:00Z", "2026-03-07", "11:06pm PDT, still that night"],
+    ["2026-03-09T06:07:00Z", "2026-03-08", "11:07pm PDT, the next night"],
+    ["2026-11-01T06:06:00Z", "2026-10-30", "11:06pm PDT, still the night before"],
+    ["2026-11-01T06:07:00Z", "2026-10-31", "11:07pm PDT, the night clocks go back"],
+    ["2026-11-02T06:06:00Z", "2026-10-31", "10:06pm PST, still that night"],
+    ["2026-11-02T06:07:00Z", "2026-11-01", "10:07pm PST, the next night"],
+  ])("a run created at %s is the night of %s (%s)", (at, night) => {
+    expect(trafficNight({ RUN_CREATED_AT: at })).toBe(night);
   });
 
   it("throws when the run's creation time is not set", () => {

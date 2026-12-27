@@ -1,5 +1,4 @@
-import { reportWindows } from "../../../../src/reports/ga/window.js";
-import { LEADS_TIME_ZONE, shortDay } from "../../../../src/reports/lead-periods.js";
+import { dashboardWindows, shortDay } from "../../../../src/reports/lead-periods.js";
 import type { SubmissionsPageModel } from "../../../../src/dashboard/submissions-page.js";
 
 /** The one-click periods beside the date inputs (P1-127), each labelled with
@@ -13,14 +12,14 @@ export function periodLinks(
   now: Date,
 ): Array<{ label: string; href: string }> {
   const since = (days: number) => {
-    const ymd = reportWindows(now, LEADS_TIME_ZONE, days).current.startDate;
+    const ymd = dashboardWindows(now, days).current.startDate;
     return { label: `Since ${shortDay(ymd)}`, href: periodHref(m, days, now) };
   };
   return [since(30), since(90), { label: "All time", href: periodHref(m, null, now) }];
 }
 
 /** The href for one period: `from` set to the first day of the `days` complete
- *  Pacific days that ended yesterday (`reportWindows`), every other filter
+ *  Pacific days that ended yesterday (`dashboardWindows`), every other filter
  *  kept, back to page 1. `null` days clears the dates (all time). PURE. */
 export function periodHref(
   m: Pick<SubmissionsPageModel, "filter">,
@@ -33,7 +32,7 @@ export function periodHref(
   if (f.type) p.set("type", f.type);
   if (f.status) p.set("status", f.status);
   if (f.q) p.set("q", f.q);
-  if (days !== null) p.set("from", reportWindows(now, LEADS_TIME_ZONE, days).current.startDate);
+  if (days !== null) p.set("from", dashboardWindows(now, days).current.startDate);
   if (f.reason) p.set("reason", f.reason);
   const qs = p.toString();
   return qs ? `/submissions?${qs}` : "/submissions";

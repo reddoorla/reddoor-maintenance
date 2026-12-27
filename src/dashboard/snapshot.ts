@@ -102,12 +102,21 @@ export async function loadCockpitSnapshot(
     // P1-87 PR 4: the same week, without the sweeps, which can fill `recentEvents`' cap.
     read(
       "feed events",
-      () =>
-        listFleetEvents(db, {
-          sinceIso: new Date(now.getTime() - RECENT_EVENTS_DAYS * 86_400_000).toISOString(),
-          limit: RECENT_EVENTS_LIMIT,
-          excludeTypes: LATELY_EXCLUDED_TYPES,
-        }),
+      async () => {
+        const sinceIso = new Date(now.getTime() - RECENT_EVENTS_DAYS * 86_400_000).toISOString();
+        // #2205: the newest backup rehearsal is read on its own, so a busy week cannot push it
+        // past the cap and the feed's backup line (or its "no rehearsal" note) lies. Both reads
+        // start together, so they share one batch to the store.
+        const [recent, rehearsal] = await Promise.all([
+          listFleetEvents(db, {
+            sinceIso,
+            limit: RECENT_EVENTS_LIMIT,
+            excludeTypes: LATELY_EXCLUDED_TYPES,
+          }),
+          listFleetEvents(db, { sinceIso, limit: 1, types: ["backup_verified"] }),
+        ]);
+        return [...recent, ...rehearsal.filter((e) => !recent.some((r) => r.id === e.id))];
+      },
       [],
     ),
     // P1-87 PR 9: the same week's deploys, read on their own (so they cannot fill the

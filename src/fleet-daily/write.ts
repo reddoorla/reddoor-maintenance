@@ -6,8 +6,8 @@
  * - nothing dispatched and nothing failed (the night's 12-second second run):
  *   write nothing;
  * - every nightly planned: write the night's row, replacing a re-run's;
- * - an `--only` run: merge its steps into the newest night whose full run started
- *   within the previous 24 hours, or write nothing.
+ * - an `--only` run: merge its steps into the night its own clock names (`nightOf`),
+ *   or write nothing when that night has no row.
  */
 import type { Db } from "../db/client.js";
 import type { CockpitModel } from "../dashboard/fleet-cockpit.js";
@@ -27,6 +27,7 @@ import {
   previousRow,
   runningRunIds,
   runningTotal,
+  skippedCount,
   type ConductorLog,
   type StoredRow,
 } from "./core.js";
@@ -116,22 +117,35 @@ async function mergeInto(
   log: ConductorLog,
   say: (line: string) => void,
 ): Promise<WriteOutcome> {
-  let counts = mergeOnlySteps(target.counts, log, { id: i.run.id, startedAt: i.run.startedAt });
+  const newest = !rows.some((r) => r.night > target.night);
+  const run = { id: i.run.id, startedAt: i.run.startedAt };
+  let counts = mergeOnlySteps(target.counts, log, run, newest);
+  // A merge that lands no step changes nothing, so it writes nothing and reports nothing:
+  // the workflow's close step must not read a green run that changed nothing as a row.
+  if (counts.merges[counts.merges.length - 1]!.steps.length === 0)
+    return {
+      action: "none",
+      why: `run ${i.run.id} dispatched no step that changes night ${target.night}`,
+    };
   const since = target.counts.run.startedAt;
   const keep = <T>(fresh: Measured<T>, stored: Measured<T>): Measured<T> =>
     fresh.value === null ? stored : fresh;
-  if (rows.some((r) => r.night > target.night)) {
+  if (!newest) {
     await upsertRow(i.db, { ...target, counts });
     say(`FLEET_DAILY merged run=${i.run.id} steps into older night=${target.night}`);
     return { action: "merged", night: target.night };
   }
   const steps = counts.steps;
+  const stored = target.counts.coverage.value ?? {};
   counts = {
     ...counts,
     coverage: keep(
-      await measure("coverage", async () =>
-        explainCoverage(await readCoverage(i.db, since), steps),
-      ),
+      await measure("coverage", async () => {
+        const fresh = explainCoverage(await readCoverage(i.db, since), steps);
+        return Object.fromEntries(
+          Object.entries(fresh).map(([col, m]) => [col, keep(m, stored[col] ?? m)]),
+        );
+      }),
       target.counts.coverage,
     ),
   };
@@ -176,10 +190,14 @@ export async function writeFleetDaily(i: WriteInputs): Promise<WriteOutcome> {
   // already hold, and stamp the old night with a later night's state.
   if (kind.kind === "full") {
     const night = nightOf(i.run.createdAt);
+    const skipped = skippedCount(log);
     // Read directly: a night older than the recent rows is still the same night.
     const same = await readRow(i.db, night);
     const later = rows.some((r) => r.night > night);
-    if (same && (log.summary!.skipped > 0 || later)) return mergeInto(i, rows, same, log, say);
+    // A run cut before its summary cannot say what it skipped, so a night that has a row is
+    // always merged into, never replaced by the cut run's nulls.
+    if (same && (skipped > 0 || later || log.summary === null))
+      return mergeInto(i, rows, same, log, say);
     // No row, and a later night is already written (a failed write re-run days on):
     // every window, stamp and list now belongs to later nights, so nothing written now
     // could be this night's. The night stays a gap, which trends read as missing.
@@ -195,7 +213,7 @@ export async function writeFleetDaily(i: WriteInputs): Promise<WriteOutcome> {
     if (!target)
       return {
         action: "none",
-        why: `--only run ${i.run.id}: no night's full run started in the 24 hours before it`,
+        why: `--only run ${i.run.id}: night ${nightOf(i.run.createdAt)} has no row, so there is no full run to merge into`,
       };
     return mergeInto(i, rows, target, log, say);
   }

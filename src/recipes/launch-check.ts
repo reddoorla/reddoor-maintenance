@@ -10,6 +10,7 @@ import { gtagLoaderIds, type PropertyRead, type TagProbe } from "../audits/analy
 import { siteHostnames } from "../client/site-host.js";
 import { isCalendarDate } from "../dashboard/site-details.js";
 import { addMonths, MONTHS } from "../reports/due.js";
+import { propertyCovers } from "../reports/search/property.js";
 import { isPreLaunch } from "../fleet/site-row.js";
 import { prismicTokenEnvName } from "../prismic/models/token.js";
 import { isNetlifyAppUrl } from "../util/url.js";
@@ -79,6 +80,10 @@ export type LaunchCheckDeps = {
   probeTag: ((url: string) => Promise<TagProbe>) | null;
   /** GET a url, following redirects. Throws when nothing answered. */
   fetchPage: (url: string) => Promise<FetchedPage>;
+  /** Every hostname a Netlify project answers for: its custom domain, aliases and own
+   *  netlify.app address. Null when this environment has no Netlify token. Throws when the
+   *  project could not be read. */
+  readNetlifyDomains: ((netlifyId: string) => Promise<string[]>) | null;
   /** The clock the schedule's staleness is read against. Defaults to now. */
   now?: () => Date;
   /** The Search Console lookup `fetchSearch` runs, AS ONE SUBJECT. */
@@ -142,7 +147,11 @@ function offSite(row: WebsiteRow, page: FetchedPage, requested: string): string 
   return null;
 }
 
-function checkUrl(row: WebsiteRow, home: FetchedPage | Error | null): LaunchCheckLine {
+async function checkUrl(
+  row: WebsiteRow,
+  deps: LaunchCheckDeps,
+  home: FetchedPage | Error | null,
+): Promise<LaunchCheckLine> {
   if (!row.url) return line("url", "missing", "the row has no url");
   if (httpsOrigin(row.url) === null) {
     return line(
@@ -179,7 +188,64 @@ function checkUrl(row: WebsiteRow, home: FetchedPage | Error | null): LaunchChec
       `${row.url} is the netlify.app address, so no custom domain is recorded. Record the client's domain once it is cut over, or accept \`no custom domain\` on the row.`,
     );
   }
-  return line("url", "ok", `${row.url} answers ${home.status} from Netlify`);
+  // The headers prove the vendor, not the project: a domain left on another Netlify site (a
+  // client's old build, a sibling) answers just the same (#2455).
+  const answered = `${row.url} answers ${home.status} from Netlify, but whether from this site's project was not checked`;
+  const netlifyId = row.netlifyId?.trim() ?? "";
+  if (netlifyId === "") return line("url", "unverified", `${answered}: the row has no netlify_id`);
+  if (deps.readNetlifyDomains === null) {
+    return line("url", "unverified", `${answered}: no Netlify token here`);
+  }
+  let domains: string[];
+  try {
+    domains = await deps.readNetlifyDomains(netlifyId);
+  } catch (e) {
+    return line("url", "unverified", `${answered}: ${errorText(e)}`);
+  }
+  // The row's exact host: a project redirects the www twin of a domain it serves, so a twin
+  // that answers here without redirecting is another project's.
+  const own = plainHost(hostOf(row.url));
+  if (!domains.some((d) => plainHost(d) === own)) {
+    return line(
+      "url",
+      "missing",
+      `${row.url} is served by another Netlify project: the row's project (${netlifyId}) answers for ${domains.join(", ") || "no domain"}. Move the domain to it, or correct the row's netlify_id.`,
+    );
+  }
+  return line("url", "ok", `${row.url} answers ${home.status} from this site's Netlify project`);
+}
+
+/** A hostname as DNS compares it: lower case, punycode, no trailing dot. */
+function plainHost(host: string): string {
+  const name = host.trim().replace(/\.$/, "");
+  return hostOf(`https://${name}`) || name;
+}
+
+/** The url a page's relative links resolve against, as a browser resolves them: its first
+ *  `<base href>`, itself against the url the page was served from. */
+function documentBase(html: string, servedFrom: string): string {
+  // Quoted first: this parser takes the slash of an unquoted `<base href=/>` as the tag's end.
+  const quoted = html.replace(/(<base\s[^>]*?\bhref\s*=\s*)([^\s"'>]+)/gi, '$1"$2"');
+  const baseTag = parse(quoted)
+    .querySelectorAll("base[href]")
+    .find((el) => !el.closest("template"));
+  if (!baseTag) return servedFrom;
+  try {
+    const base = new URL(baseTag.getAttribute("href") ?? "", servedFrom);
+    return /^https?:$/.test(base.protocol) ? base.href : servedFrom;
+  } catch {
+    return servedFrom; // An unparseable <base> is ignored, as a browser ignores it.
+  }
+}
+
+/** `ex.netlify.app` or `www.example.com/about` with no scheme: meant as an address, though it
+ *  resolves as a path on the page's own host. A file name (`index.html`) is a path. */
+function isSchemelessHost(value: string): boolean {
+  const first = value.trim().split(/[/?#]/)[0] ?? "";
+  return (
+    /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(first) &&
+    !/\.([sx]?html?|php|aspx?|jsp|cfm)$/i.test(first)
+  );
 }
 
 /**
@@ -198,8 +264,8 @@ function checkCanonical(row: WebsiteRow, home: FetchedPage | Error | null): Laun
   ) {
     return line("canonical", "unverified", "the home page was not read, so neither was its head");
   }
-  const servedFrom = home.url || row.url;
   const root = parse(home.body);
+  const base = documentBase(home.body, home.url || row.url);
   const named = [
     ...root.querySelectorAll("link").flatMap((el) => {
       const rel = (el.getAttribute("rel") ?? "").toLowerCase().split(/\s+/);
@@ -215,8 +281,9 @@ function checkCanonical(row: WebsiteRow, home: FetchedPage | Error | null): Laun
   const origin = httpsOrigin(row.url);
   const wrong = named.filter(([, value]) => {
     if (value.trim() === "") return true; // resolves to the page itself, but names nothing
+    if (isSchemelessHost(value)) return true;
     try {
-      return new URL(value, servedFrom).origin !== origin;
+      return new URL(value, base).origin !== origin;
     } catch {
       return true;
     }
@@ -473,41 +540,6 @@ async function checkGaProperty(
   );
 }
 
-/** The bare host a Search Console property or a url names, the comparison
- *  `bareHost` in reports/search/client.ts makes. Not imported from there: that
- *  module loads google-auth-library at import time. */
-function searchHost(s: string): string {
-  return s
-    .trim()
-    .replace(/^sc-domain:/i, "")
-    .replace(/^https?:\/\//i, "")
-    .split("/")[0]!
-    .replace(/^www\./i, "")
-    .toLowerCase();
-}
-
-/**
- * Does a Search Console property cover the site's url? A Domain property
- * (`sc-domain:example.com`) covers the domain and every subdomain. A URL-prefix
- * property records only its own scheme and host, so `https://example.com/`
- * collects nothing for a site served at `https://www.example.com/`.
- */
-function propertyCovers(property: string, url: string): boolean {
-  const host = hostOf(url).toLowerCase();
-  if (host === "") return false;
-  if (/^sc-domain:/i.test(property)) {
-    const domain = searchHost(property);
-    return host === domain || host.endsWith(`.${domain}`);
-  }
-  try {
-    const p = new URL(property);
-    const u = new URL(url);
-    return p.protocol === u.protocol && p.hostname.toLowerCase() === host;
-  } catch {
-    return false;
-  }
-}
-
 function hostOf(url: string): string {
   try {
     return new URL(url).hostname;
@@ -613,26 +645,16 @@ async function checkGaTag(
 
 /** An `href` attribute's value, quoted or not: a minifier strips the quotes. */
 const HREF = /(?<![\w-])href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
-const BASE = /<base\b[^>]*?(?<![\w-])href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
 
 const hrefValue = (m: RegExpMatchArray): string => m[1] ?? m[2] ?? m[3] ?? "";
 
 /** Does the page link to the site's OWN /privacy? A relative href resolves as
- *  the browser resolves it: against the page's `<base href>`, itself against
- *  the url the page was served from. An absolute link counts only on the
+ *  the browser resolves it (`documentBase`). An absolute link counts only on the
  *  site's hosts: a reCAPTCHA notice links to Google's /privacy, which is not
  *  this site's policy. */
 function linksToOwnPrivacy(row: WebsiteRow, html: string, servedFrom: string): boolean {
   const hosts = siteHostnames(hostOf(row.url));
-  let base = servedFrom;
-  const baseTag = html.match(BASE);
-  if (baseTag) {
-    try {
-      base = new URL(hrefValue(baseTag), servedFrom).href;
-    } catch {
-      // An unparseable <base> is ignored, as a browser ignores it.
-    }
-  }
+  const base = documentBase(html, servedFrom);
   for (const m of html.matchAll(HREF)) {
     let u: URL;
     try {
@@ -646,22 +668,39 @@ function linksToOwnPrivacy(row: WebsiteRow, html: string, servedFrom: string): b
   return false;
 }
 
-/** A bracketed run holding a letter: `[effective date]`, `[legal name]`. On one line of the
- *  rendered text, so a button drawn as `[`, its label and `]` in separate blocks (MSOT's
- *  "Contact Us") is not one. */
-const PLACEHOLDER = /\[[^[\]\n]*[a-z][^[\]\n]*\]/gi;
-/** What Cloudflare prints in place of an address it hides from bots. */
-const HIDDEN_EMAIL = /^\[email\sprotected\]$/i;
+/** What a policy template leaves for someone to fill in: a bracketed run holding a letter
+ *  (`[effective date]`) or a blank (`[____]`), `{{company}}`, or `TBD`. A bracketed run is on
+ *  one line of the rendered text, so a button drawn as `[`, its label and `]` in separate
+ *  blocks (MSOT's "Contact Us") is not one. */
+const PLACEHOLDER = /\[[^[\]\n]*(?:[a-z]|__)[^[\]\n]*\]|\{\{[^{}\n]*\}\}|\bTBD\b/gi;
+/** Bracketed words that are not a blank: what Cloudflare prints in place of an address it
+ *  hides from bots, and an editor's `[sic]`. */
+const NOT_A_PLACEHOLDER = /^\[\s*(?:email\sprotected|sic\.?)\s*\]$/i;
 
 /** The first sign, in the text a visitor reads, that a policy is still a draft: the word
  *  itself, or a placeholder nobody filled in. Null when there is none. */
 function draftText(html: string): string | null {
   const root = parse(html);
-  for (const el of root.querySelectorAll("script, style, template, noscript")) el.remove();
+  // A form control's words are prompts to the visitor (`[your message]`), not the policy's
+  // text. Only the controls go: ASP.NET wraps a whole page in one <form>.
+  for (const el of root.querySelectorAll(
+    "script, style, template, noscript, label, legend, textarea, select",
+  )) {
+    el.remove();
+  }
+  // A button or link that draws its brackets as elements of their own is styled, not unfilled.
+  // One that leads nowhere (`mailto:`, no href) is a blank somebody linked.
+  for (const el of root.querySelectorAll("a, button")) {
+    const href = (el.getAttribute("href") ?? "").trim();
+    if (el.rawTagName.toLowerCase() === "a" && /^(?:mailto:|tel:|$)/i.test(href)) continue;
+    if (el.querySelectorAll("*").some((part) => part.text.trim() === "[")) el.remove();
+  }
+  // structuredText ends a line at <br>, but a placeholder that wraps there is still one.
+  for (const br of root.querySelectorAll("br")) br.replaceWith(" ");
   const text = root.structuredText;
   const word = text.match(/\bdraft\b.{0,40}/i);
   if (word) return word[0].trim();
-  return (text.match(PLACEHOLDER) ?? []).find((p) => !HIDDEN_EMAIL.test(p)) ?? null;
+  return (text.match(PLACEHOLDER) ?? []).find((p) => !NOT_A_PLACEHOLDER.test(p)) ?? null;
 }
 
 async function checkPrivacy(
@@ -736,7 +775,7 @@ async function checkSearchConsole(
     return line(
       "search-console",
       "missing",
-      `search_console_property ${recorded} is not for ${hostOf(row.url) || row.url}`,
+      `search_console_property ${recorded} does not cover ${row.url}`,
     );
   }
   if (subjects === null) {
@@ -793,7 +832,7 @@ const basename = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
 
 /** Whether the site's Prismic repository has its token line in both fleet sweeps. */
 async function checkPrismicToken(row: WebsiteRow, deps: LaunchCheckDeps): Promise<LaunchCheckLine> {
-  const gitRepo = row.gitRepo?.trim() ?? "";
+  const gitRepo = row.gitRepo ?? "";
   if (gitRepo === "") {
     // The fleet sweeps clone from the row's Git repo, so a row without one is
     // never swept: a fact about the site, not about this run.
@@ -872,7 +911,7 @@ export async function launchCheck(
     }
   }
   return [
-    checkUrl(row, home),
+    await checkUrl(row, deps, home),
     checkContact(row),
     checkSchedule(row, deps.now?.() ?? new Date()),
     checkHeaderImage(row),

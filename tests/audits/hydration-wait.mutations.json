@@ -1,0 +1,158 @@
+[
+  {
+    "id": "1932-late-marker-ignored",
+    "why": "One slow first route turns the wait off for the run",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "        markerSeen = true;\n        hydrationWait.late = true;",
+        "replace": "        hydrationWait.late = true;"
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1932-late-unmarked",
+    "why": "A route scanned before it hydrated is not named",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "        hydrationWait.late = true;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1932-waits-but-says-not",
+    "why": "A markerless site pays the cap on every route",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "      if (markerSeen || !settledWithoutMarker) {\n        waited = await waitForMarker(page, isHydrated, HYDRATION_TIMEOUT_MS);\n      }",
+        "replace": "      const probe = await waitForMarker(page, isHydrated, HYDRATION_TIMEOUT_MS);\n      if (markerSeen || !settledWithoutMarker) waited = probe;"
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1932-note-unwired",
+    "why": "The summary leaves the early routes out",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "revealNote, hydrationNote,",
+        "replace": "revealNote,"
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1932-refused-is-settled",
+    "why": "A refused wait reads as one that ran out",
+    "edits": [
+      {
+        "file": "src/audits/util/hydration-wait.ts",
+        "find": "if (e instanceof Error && e.name === \"TimeoutError\") return",
+        "replace": "if (e instanceof Error) return"
+      }
+    ],
+    "test": "tests/audits/util/hydration-wait.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1932-cap-is-refused",
+    "why": "The cap reads as a refusal",
+    "edits": [
+      {
+        "file": "src/audits/util/hydration-wait.ts",
+        "find": "e.name === \"TimeoutError\"",
+        "replace": "e.name === \"Timeout\""
+      }
+    ],
+    "test": "tests/audits/util/hydration-wait.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1932-reason-lost",
+    "why": "A refusal does not say why",
+    "edits": [
+      {
+        "file": "src/audits/util/hydration-wait.ts",
+        "find": "return { wait: \"refused\", ms, error };",
+        "replace": "return { wait: \"refused\", ms, error: \"\" };"
+      }
+    ],
+    "test": "tests/audits/util/hydration-wait.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1932-markerless-named",
+    "why": "A site without the marker is named on every run",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "(writesMarker && w.wait !== \"marker\")",
+        "replace": "w.wait !== \"marker\""
+      }
+    ],
+    "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1932-refused-unnamed",
+    "why": "A refused wait is named only on a marker site",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "w.wait === \"refused\" || (writesMarker",
+        "replace": "(writesMarker"
+      }
+    ],
+    "test": "tests/audits/a11y.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1947-marker-drift",
+    "why": "The one marker check looks for another marker",
+    "edits": [
+      {
+        "file": "src/audits/util/hydration-wait.ts",
+        "find": "hasAttribute(\"data-hydrated\")",
+        "replace": "hasAttribute(\"data-ready\")"
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1932-refused-turns-off",
+    "why": "A refused wait turns the wait off for the run",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "if (waited.wait === \"settled\") settledWithoutMarker = true;",
+        "replace": "if (waited.wait !== \"marker\") settledWithoutMarker = true;"
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1932-reread-throws",
+    "why": "A page that cannot be re-read stops the run",
+    "edits": [
+      {
+        "file": "src/audits/a11y.ts",
+        "find": "(await page.evaluate(isHydrated).catch(() => false))",
+        "replace": "(await page.evaluate(isHydrated))"
+      }
+    ],
+    "test": "tests/audits/a11y-live-spec.test.ts",
+    "expect": "red"
+  }
+]

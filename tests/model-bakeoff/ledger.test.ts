@@ -123,10 +123,15 @@ describe("priceRequest", () => {
     expect(card("claude-fable-5-2")).toEqual([8, 40, 0.2, 10, 16]);
     expect(card("claude-opus-5-6")).toEqual([4, 20, 0.2, 5, 8]);
     expect(card("claude-sonnet-5-6")).toEqual([2, 10, 0.1, 2.5, 4]);
+    // The models of the 30 days before October 2026 (reddoor-workspace#2).
+    expect(card("claude-opus-5")).toEqual([5, 25, 0.5, 6.25, 10]);
+    expect(card("claude-opus-4-5-20251101")).toEqual([5, 25, 0.5, 6.25, 10]);
+    expect(card("claude-sonnet-5")).toEqual([2, 10, 0.2, 2.5, 4]);
+    expect(card("claude-haiku-4-5-20251001")).toEqual([1, 5, 0.1, 1.25, 2]);
   });
 
   it("reports an unknown model as unpriced rather than guessing", () => {
-    expect(priceRequest("claude-opus-5", u({ in: 1 })).cost).toBeNull();
+    expect(priceRequest("claude-opus-0", u({ in: 1 })).cost).toBeNull();
   });
 });
 
@@ -144,18 +149,18 @@ describe("summarise", () => {
         },
         "low",
       ),
-      line("d", "claude-opus-5", { output_tokens: 1 }, "xhigh"),
+      line("d", "claude-opus-0", { output_tokens: 1 }, "xhigh"),
     ]);
     const s = summarise(records);
     const key = (r: { model: string; effort: string }) => `${r.model}@${r.effort}`;
     expect(s.rows.map(key).sort()).toEqual([
       "claude-haiku-5-5@low",
       "claude-haiku-5-5@medium",
-      "claude-opus-5@xhigh",
+      "claude-opus-0@xhigh",
     ]);
     const low = s.rows.find((r) => key(r) === "claude-haiku-5-5@low")!;
     expect([low.requests, low.cacheWrite5m, low.cacheWrite1h]).toEqual([2, 10, 20]);
-    expect(s.rows.find((r) => r.model === "claude-opus-5")!.priced).toBe(false);
+    expect(s.rows.find((r) => r.model === "claude-opus-0")!.priced).toBe(false);
     expect(s.total.priced).toBe(false);
   });
 
@@ -250,7 +255,7 @@ describe("unfinished requests", () => {
       JSON.stringify({
         message: {
           id: "b",
-          model: "claude-opus-5",
+          model: "claude-opus-0",
           role: "assistant",
           usage: { output_tokens: 1 },
         },

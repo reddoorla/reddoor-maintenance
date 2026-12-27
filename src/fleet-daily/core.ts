@@ -16,6 +16,9 @@ export type ConductorSummary = {
 
 export type ConductorLog = {
   summary: ConductorSummary | null;
+  /** The nightlies the conductor planned, from its plan line printed before the first
+   *  dispatch: the only count a conductor that died before its summary left. */
+  plan: number | null;
   steps: Record<string, StepResult>;
 };
 
@@ -31,7 +34,13 @@ const SUMMARY =
 export function parseConductorLog(text: string): ConductorLog {
   const steps: Record<string, StepResult> = {};
   let summary: ConductorSummary | null = null;
+  let plan: number | null = null;
   for (const line of text.split(/\r?\n/)) {
+    const p = /NIGHTLY_CONDUCTOR_PLAN total=(\d+)/.exec(line);
+    if (p) {
+      plan = Number(p[1]);
+      continue;
+    }
     const s = SUMMARY.exec(line);
     if (s) {
       const [dispatched, completed, waitExceeded, skipped, dispatchFailed, total] = s
@@ -57,7 +66,7 @@ export function parseConductorLog(text: string): ConductorLog {
     else if ((m = /NIGHTLY (\S+) dispatched run=(\d+)/.exec(line)))
       steps[m[1]!] ??= { outcome: "running", runId: Number(m[2]), conclusion: null };
   }
-  return { summary, steps };
+  return { summary, plan, steps };
 }
 
 /** What a conductor run's log asks of the writer. */
@@ -73,7 +82,11 @@ export type RunKind =
 
 export function classifyRun(log: ConductorLog, fullTotal: number): RunKind {
   const s = log.summary;
-  if (s === null) return { kind: "unreadable" };
+  if (s === null) {
+    // No summary: the conductor died before it. Its plan line still says what it planned.
+    if (log.plan === null) return { kind: "unreadable" };
+    return { kind: log.plan === fullTotal ? "full" : "only" };
+  }
   if (s.dispatched === 0 && s.dispatchFailed === 0) return { kind: "skip" };
   if (s.total === fullTotal) return { kind: "full" };
   return { kind: "only" };
@@ -86,13 +99,28 @@ const PACIFIC_DAY = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
-/** The night a full run names: the Pacific date of its start less 6 hours, so the
- *  11:07pm PT clock names its own evening and a run after midnight names the one
- *  before. */
+/** The conductor's clock, UTC (`CLOCK_UTC` in scripts/nightly-conductor.mjs). A night
+ *  runs from one clock to the next. This file ships in src and cannot import scripts/,
+ *  so it keeps its own copy; the writer's test holds the two equal. */
+const CLOCK_UTC_HOUR = 6;
+const CLOCK_UTC_MINUTE = 7;
+
+/** The night a run belongs to: the Pacific date its night started, the latest clock
+ *  (06:07Z) at or before its start. The 11:07pm PT clock names its own evening, and a
+ *  fallback that starts after the next clock still names the night it reports on. */
 export function nightOf(createdAtIso: string): string {
   const ms = Date.parse(createdAtIso);
   if (Number.isNaN(ms)) throw new Error(`nightOf: not a time: ${createdAtIso}`);
-  return PACIFIC_DAY.format(new Date(ms - 6 * 3600_000));
+  const d = new Date(ms);
+  const clock = Date.UTC(
+    d.getUTCFullYear(),
+    d.getUTCMonth(),
+    d.getUTCDate(),
+    CLOCK_UTC_HOUR,
+    CLOCK_UTC_MINUTE,
+  );
+  const start = clock <= ms ? clock : clock - 24 * 3600_000;
+  return PACIFIC_DAY.format(new Date(start));
 }
 
 export type StoredRow = { night: string; counts: FleetDailyCounts; writtenAt: string };
@@ -105,19 +133,19 @@ export function previousRow(rows: readonly StoredRow[], night: string): StoredRo
   );
 }
 
-/** The row an `--only` run merges into: the newest whose full run started within
- *  the 24 hours before this run. Null = there is none; the run writes nothing. */
-export function mergeTarget(rows: readonly StoredRow[], onlyCreatedAt: string): StoredRow | null {
-  const at = Date.parse(onlyCreatedAt);
-  const inWindow = rows.filter((r) => {
-    const t = Date.parse(r.counts.run.createdAt);
-    return t <= at && at - t <= 24 * 3600_000;
-  });
+/** The steps the guard skipped: the summary's count, or counted from the steps when the
+ *  conductor died before its summary. */
+export function skippedCount(log: ConductorLog): number {
   return (
-    inWindow.sort(
-      (a, b) => Date.parse(b.counts.run.createdAt) - Date.parse(a.counts.run.createdAt),
-    )[0] ?? null
+    log.summary?.skipped ?? Object.values(log.steps).filter((s) => s.outcome === "skipped").length
   );
+}
+
+/** The row an `--only` run merges into: the night its own clock names (`nightOf`). Null
+ *  = that night has no row; the run writes nothing. */
+export function mergeTarget(rows: readonly StoredRow[], onlyCreatedAt: string): StoredRow | null {
+  const night = nightOf(onlyCreatedAt);
+  return rows.find((r) => r.night === night) ?? null;
 }
 
 /** Merge an `--only` run's steps into a night, leaving every other step as it was.
@@ -126,14 +154,21 @@ export function mergeOnlySteps(
   target: FleetDailyCounts,
   log: ConductorLog,
   run: { id: number; startedAt: string },
+  newest: boolean,
 ): FleetDailyCounts {
-  // A step the guard skipped did not run; a dispatch that failed ran nothing either,
-  // so it never overwrites a result the night already holds.
-  const ran = Object.entries(log.steps).filter(
-    ([f, s]) =>
-      s.outcome !== "skipped" &&
-      !(s.outcome === "failed" && target.steps[f] != null && target.steps[f]!.outcome !== "failed"),
-  );
+  // A step the guard skipped did not run; a dispatch that failed ran nothing either, and a
+  // run cut off before its summary never overwrites a result the night already holds. A
+  // re-run still going at its wait's end is `running` and replaces the night's older result,
+  // but an older night takes no `running` step: only the newest earlier row is ever filled.
+  const ran = Object.entries(log.steps).filter(([f, s]) => {
+    if (s.outcome === "skipped") return false;
+    if (s.outcome === "failed" && target.steps[f] != null && target.steps[f]!.outcome !== "failed")
+      return false;
+    if (s.outcome === "running" && !newest) return false;
+    if (s.outcome === "running" && log.summary === null && target.steps[f]?.outcome === "completed")
+      return false;
+    return true;
+  });
   return {
     ...target,
     steps: { ...target.steps, ...Object.fromEntries(ran) },
@@ -153,23 +188,34 @@ export function fullNightSteps(
   return Object.fromEntries(planned.map((f) => [f, log.steps[f] ?? null]));
 }
 
-/** The `running` steps on a row, whose conclusions the next night fills in. */
+/** The steps on a row whose conclusion the next night fills in: a `running` step the
+ *  conductor stopped waiting for, and a step the guard skipped (its run is this night's
+ *  own, and GitHub may know its result by now). */
 export function runningRunIds(counts: FleetDailyCounts): number[] {
-  return Object.values(counts.steps)
-    .filter((s): s is Extract<StepResult, { outcome: "running" }> => s?.outcome === "running")
-    .map((s) => s.runId);
+  return Object.values(counts.steps).flatMap((s) => {
+    if (s?.outcome === "running") return [s.runId];
+    if (s?.outcome === "skipped" && s.runId !== null && s.conclusion === null) return [s.runId];
+    return [];
+  });
 }
 
-/** Fill in the conclusions GitHub now has for an earlier row's `running` steps. */
+/** Fill in the conclusions GitHub now has for an earlier row's `running` and skipped
+ *  steps. A skipped step keeps its outcome: it still did not run on its own night. */
 export function fillRunning(
   counts: FleetDailyCounts,
   concluded: ReadonlyMap<number, string>,
 ): FleetDailyCounts {
   const steps = Object.fromEntries(
     Object.entries(counts.steps).map(([f, s]): [string, StepResult | null] => {
-      if (s?.outcome !== "running") return [f, s];
-      const c = concluded.get(s.runId);
-      return [f, c === undefined ? s : { outcome: "completed", runId: s.runId, conclusion: c }];
+      if (s?.outcome === "running") {
+        const c = concluded.get(s.runId);
+        return [f, c === undefined ? s : { outcome: "completed", runId: s.runId, conclusion: c }];
+      }
+      if (s?.outcome === "skipped" && s.runId !== null) {
+        const c = concluded.get(s.runId);
+        return [f, c === undefined ? s : { outcome: "skipped", runId: s.runId, conclusion: c }];
+      }
+      return [f, s];
     }),
   );
   return { ...counts, steps };

@@ -108,6 +108,26 @@ describe("selftestEmail", () => {
     expect(plateReads).toEqual(["rec1"]);
   });
 
+  it("shows the LEADS block when it is given the site's leads (#2287)", async () => {
+    const websites: RawRow[] = [
+      { id: "rec1", fields: { Name: "Acme Co", url: "https://acme.example.com", ...scored() } },
+    ];
+    const htmlWith = async (leads: string[] | null): Promise<string> => {
+      const { client, sent } = captureResend();
+      await selftestEmail({
+        ...reads(websites),
+        resend: client,
+        site: "acme-co",
+        type: "Maintenance",
+        now: NOW,
+        ...(leads ? { leadsForSite: async () => leads } : {}),
+      });
+      return sent[0]!.html;
+    };
+    expect(await htmlWith(["2026-06-10T12:00:00.000Z"])).toContain(">LEADS<");
+    expect(await htmlWith(null)).not.toContain(">LEADS<");
+  });
+
   it("honors --to (comma-separated) and the requested type", async () => {
     const websites: RawRow[] = [
       {

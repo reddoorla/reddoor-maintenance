@@ -7,12 +7,28 @@ vi.mock("../../src/audits/analytics.js", async (importActual) => ({
 vi.mock("../../src/reports/ga/config.js", () => ({
   readGaConfig: () => ({ keyPath: "/none.json", subjects: ["person@reddoorla.com"] }),
 }));
+const google = vi.hoisted(() => ({ ga: [] as unknown[], search: [] as unknown[] }));
+vi.mock("../../src/reports/ga/client.js", () => ({
+  fetchPeriodUsers: async (q: unknown) => {
+    google.ga.push(q);
+    return { current: 7 };
+  },
+}));
+vi.mock("../../src/reports/search/client.js", () => ({
+  fetchSearchPresence: async (q: unknown) => {
+    google.search.push(q);
+    return { propertyFound: true, property: "sc-domain:example.com" };
+  },
+}));
 import {
   defaultLaunchCheckDeps,
+  netlifyDomainsRead,
   githubRawReads,
   servedByNetlify,
   withReportsAccount,
 } from "../../src/recipes/launch-check-io.js";
+
+import type { WebsiteRow } from "../../src/fleet/site-row.js";
 
 /** A fetch that answers from a map of raw.githubusercontent.com paths, 404 for the rest. */
 function rawFetch(files: Record<string, string | number>, seen: string[] = []): typeof fetch {
@@ -175,8 +191,66 @@ describe("withReportsAccount", () => {
   });
 });
 
+describe("netlifyDomainsRead (#2455)", () => {
+  const answering = (body: unknown, status = 200, seen: unknown[] = []): typeof fetch =>
+    (async (url: string, init: RequestInit) => {
+      seen.push([url, new Headers(init.headers).get("authorization")]);
+      return new Response(JSON.stringify(body), { status });
+    }) as unknown as typeof fetch;
+
+  it("is null with no token, so the step reads unverified", () => {
+    expect(netlifyDomainsRead(undefined, answering({}))).toBeNull();
+    expect(netlifyDomainsRead("", answering({}))).toBeNull();
+  });
+
+  it("lists the custom domain, the netlify.app address and the aliases", async () => {
+    const seen: unknown[] = [];
+    const body = {
+      custom_domain: "www.example.com",
+      default_domain: "example-co.netlify.app",
+      domain_aliases: ["example.net", null],
+    };
+    const read = netlifyDomainsRead("t0k", answering(body, 200, seen))!;
+    expect(await read("nf/1")).toEqual([
+      "www.example.com",
+      "example-co.netlify.app",
+      "example.net",
+    ]);
+    expect(seen).toEqual([["https://api.netlify.com/api/v1/sites/nf%2F1", "Bearer t0k"]]);
+  });
+
+  it.each([
+    ["a refusal", {}, 401, /answered 401/],
+    ["an answer that names no domain", { custom_domain: null }, 200, /named no domain/],
+  ])("throws on %s, never reading it as no domains", async (_name, body, status, why) => {
+    await expect(netlifyDomainsRead("t", answering(body, status))!("nf")).rejects.toThrow(why);
+  });
+});
+
 describe("defaultLaunchCheckDeps", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("reads Netlify with this environment's NETLIFY_PAT, and only with one", async () => {
+    vi.stubEnv("NETLIFY_PAT", "");
+    expect((await defaultLaunchCheckDeps()).readNetlifyDomains).toBeNull();
+    vi.stubEnv("NETLIFY_PAT", "t0k");
+    expect((await defaultLaunchCheckDeps()).readNetlifyDomains).toBeTypeOf("function");
+  });
+
+  // A list with a second subject would answer by failover, and hide that the first cannot read.
+  it("asks Google as the one subject it was given, with no failover", async () => {
+    const deps = await defaultLaunchCheckDeps();
+    await deps.readProperty("123", "one@reddoorla.com", ["example.com"]);
+    expect(google.ga).toEqual([
+      expect.objectContaining({ propertyId: "123", subjects: ["one@reddoorla.com"] }),
+    ]);
+    const site = { name: "Example Co", url: "https://example.com/" } as WebsiteRow;
+    await deps.readSearch(site, "two@reddoorla.com");
+    expect(google.search).toEqual([expect.objectContaining({ subjects: ["two@reddoorla.com"] })]);
+  });
 
   it("asks as the reports account too", async () => {
     expect((await defaultLaunchCheckDeps()).subjects()).toEqual([

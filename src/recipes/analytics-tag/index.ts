@@ -15,6 +15,51 @@ import { pathExists } from "../../util/fs.js";
 
 const SVELTE_CONFIG_RELATIVE = "svelte.config.js";
 
+/** On SvelteKit 3 the kit options move into the options passed to sveltekit(...):
+ *  reddoor-starter keeps them in sveltekit.config.js, else in vite.config.*. */
+const KIT3_CONFIG_FILES = ["sveltekit.config.js", "vite.config.ts", "vite.config.js"];
+const KIT3_CSP_FILES = "sveltekit.config.js, vite.config.ts or vite.config.js";
+
+type KitConfig = { file: string; text: string };
+
+/** The config files that can hold the site's kit options, each only if present. Kit 3
+ *  refuses to start beside a svelte.config.js, so that file is not one of them there. */
+async function readKitConfigs(sitePath: string, kit3: boolean): Promise<KitConfig[]> {
+  const found: KitConfig[] = [];
+  for (const file of kit3 ? KIT3_CONFIG_FILES : [SVELTE_CONFIG_RELATIVE]) {
+    const text = await readFile(join(sitePath, file), "utf8").catch(() => null);
+    if (text !== null) found.push({ file, text });
+  }
+  return found;
+}
+
+/** `csp` as a word, unless the option is switched off. */
+const CSP_OPTION = /\bcsp\b(?!\s*:\s*(?:false|undefined)\b)/;
+
+/** The CSP plan for a kit 3 site, whose config is read and never edited. A
+ *  `createKitConfig` config takes `analytics: true`: a directive written out there
+ *  replaces the baseline's own sources. */
+function kit3CspPlan(configs: KitConfig[]): CspEditPlan {
+  const codes = configs.map((c) => ({ ...c, code: maskNonCode(c.text) }));
+  const factory = codes.some((c) => /\bcreateKitConfig\s*\(/.test(c.code));
+  const found = codes.find((c) => CSP_OPTION.test(c.code));
+  if (found && factory && /\bcsp\s*:\s*\{[^}]*\banalytics\s*:\s*true\b/.test(found.code)) {
+    return { kind: "already" };
+  }
+  return {
+    kind: "refuse",
+    reason:
+      "this recipe does not edit a SvelteKit 3 config, which keeps its CSP in the options " +
+      "passed to sveltekit(...)" +
+      (found ? `; ${found.file} mentions csp` : ""),
+    policy: found ? "present" : "possible",
+    handAdd: factory
+      ? "`analytics: true` inside the `csp` option of createKitConfig, not the hosts themselves"
+      : `${HAND_ADD_HOSTS} (in csp.directives)`,
+    file: found?.file ?? KIT3_CSP_FILES,
+  };
+}
+
 /** Same budget as health-endpoint, smoke-suite, prismic-ci and match-harness.
  *  Without one the default spawn never detaches and never kills. */
 const PRETTIER_TIMEOUT_MS = 60_000;
@@ -249,17 +294,22 @@ export async function analyticsTag(
         return { kind: "failed", notes: "the site has no src/ directory to install into" };
       }
 
-      const configText = await readFile(join(site.path, SVELTE_CONFIG_RELATIVE), "utf8").catch(
-        () => "",
-      );
-      if (CUSTOM_ROUTES_RE.test(maskNonCode(configText))) {
-        return {
-          kind: "failed",
-          notes:
-            "svelte.config.js sets kit.files.routes, so this recipe cannot tell whether the site " +
-            "has a /privacy page. Confirm it serves one, then add GA4 by hand: " +
-            handSnippet(id, productionHost),
-        };
+      // Read early: kit 3 moves the kit options, so the routes and hooks checks
+      // below read those files too. The unreadable-spec refusal still comes after
+      // the already-installed check.
+      const kitMajor = await readKitMajor(site.path);
+      const onKit3 = typeof kitMajor === "number" && kitMajor >= 3;
+      const configs = await readKitConfigs(site.path, onKit3);
+      for (const { file, text } of configs) {
+        if (CUSTOM_ROUTES_RE.test(maskNonCode(text))) {
+          return {
+            kind: "failed",
+            notes:
+              `${file} sets ${onKit3 ? "" : "kit."}files.routes, so this recipe cannot tell whether the site ` +
+              "has a /privacy page. Confirm it serves one, then add GA4 by hand: " +
+              handSnippet(id, productionHost),
+          };
+        }
       }
       if (!(await hasPrivacyPage(site.path))) {
         return { kind: "failed", notes: NO_PRIVACY_PAGE_NOTE };
@@ -295,24 +345,17 @@ export async function analyticsTag(
         };
       }
 
-      // SvelteKit 3 refuses svelte.config.js and keeps the CSP in the options
-      // passed to sveltekit(...), which this recipe neither reads nor edits.
-      // Reading the absent file would report "no csp option" and install a tag
-      // the real policy blocks, so refuse until it learns the new place (P1-45).
-      // After the already-installed check, so a kit 3 site that already runs
-      // the tag still reads as done, or as the double install it would be.
-      const kitMajor = await readKitMajor(site.path);
-      if (kitMajor === "unreadable" || (kitMajor !== null && kitMajor >= 3)) {
+      // A spec this recipe cannot read might be kit 2 or kit 3, so it refuses.
+      // After the already-installed check, so a site that already runs the tag
+      // still reads as done, or as the double install it would be. Kit 3 is read
+      // above and proceeds like kit 2.
+      if (kitMajor === "unreadable") {
         return {
           kind: "failed",
           notes:
-            (kitMajor === "unreadable"
-              ? "package.json declares @sveltejs/kit with a spec this recipe cannot read, so it " +
-                "cannot tell whether the CSP is in svelte.config.js (kit 2) or in the options " +
-                "passed to sveltekit(...) (kit 3)"
-              : `the site is on SvelteKit ${kitMajor}, whose CSP lives in the options passed to ` +
-                "sveltekit(...) (reddoor-starter: sveltekit.config.js), not in svelte.config.js, " +
-                "and this recipe edits only svelte.config.js") +
+            "package.json declares @sveltejs/kit with a spec this recipe cannot read, so it " +
+            "cannot tell whether the CSP is in svelte.config.js (kit 2) or in the options " +
+            "passed to sveltekit(...) (kit 3)" +
             `. Add ${HAND_ADD_HOSTS} to the site's CSP ` +
             `and GA4 by hand: ${handSnippet(id, productionHost)}`,
         };
@@ -363,29 +406,30 @@ export async function analyticsTag(
       const pkgRefusal = await packageRefusal(site.path);
       if (pkgRefusal !== null) return { kind: "failed", notes: pkgRefusal };
 
-      let cspSource: string | null;
-      try {
-        cspSource = await readFile(join(site.path, SVELTE_CONFIG_RELATIVE), "utf8");
-      } catch {
-        cspSource = null;
-      }
       // A custom `kit.files.hooks.client` moves the hook; the file this writes
       // would then be ignored exactly like a .ts beside a .js.
-      if (cspSource !== null && /\bhooks\s*:\s*\{[^}]*\bclient\b/.test(cspSource)) {
-        return {
-          kind: "failed",
-          notes:
-            "svelte.config.js sets kit.files.hooks.client, so SvelteKit reads the client hook " +
-            `from somewhere else. Add GA4 there by hand: ${handSnippet(id, productionHost)}`,
-        };
+      for (const { file, text } of configs) {
+        if (/\bhooks\s*:\s*\{[^}]*\bclient\b/.test(text)) {
+          return {
+            kind: "failed",
+            notes:
+              `${file} sets ${onKit3 ? "" : "kit."}files.hooks.client, so SvelteKit reads the client hook ` +
+              `from somewhere else. Add GA4 there by hand: ${handSnippet(id, productionHost)}`,
+          };
+        }
       }
-      const csp: CspEditPlan = cspSource === null ? { kind: "none" } : planCspEdit(cspSource);
+      const cspSource = onKit3 ? null : (configs[0]?.text ?? null);
+      const csp: CspEditPlan = onKit3
+        ? kit3CspPlan(configs)
+        : cspSource === null
+          ? { kind: "none" }
+          : planCspEdit(cspSource);
 
       return {
         kind: "apply",
         plan: {
           productionHost,
-          hooks: hooksClientTemplate({ measurementId: id, productionHost }),
+          hooks: hooksClientTemplate({ measurementId: id, productionHost, kitMajor }),
           csp,
           cspSource,
         },
@@ -475,15 +519,27 @@ function cspNote(plan: CspEditPlan): string {
         "headers, an edge function) was NOT checked — if this site has one, it must allow " +
         `${HAND_ADD_HOSTS}, or the browser refuses the tag.`
       );
-    case "refuse":
+    case "refuse": {
       // Only a located CSP earns "the browser refuses". A refusal that never
       // found the option (a regex literal stopped the parse) says "if".
-      return plan.policy === "present"
-        ? `CSP NOT CHANGED — ${plan.reason}. The browser refuses the loader until these are ` +
-            `added to that policy by hand: ${plan.handAdd}.`
-        : `CSP NOT CHANGED — ${plan.reason}. If svelte.config.js sets a Content-Security-Policy, ` +
-            `the browser refuses the loader until these are added to it by hand: ${plan.handAdd}. ` +
-            "(If that `csp` is a createSvelteConfig option rather than kit.csp, `analytics: true` " +
-            "inside it does the same.)";
+      if (plan.policy === "present") {
+        return (
+          `CSP NOT CHANGED — ${plan.reason}. The browser refuses the loader until these are ` +
+          `added to that policy by hand: ${plan.handAdd}.`
+        );
+      }
+      const file = plan.file ?? SVELTE_CONFIG_RELATIVE;
+      // The createSvelteConfig aside is about svelte.config.js only.
+      const aside =
+        plan.file === undefined
+          ? " (If that `csp` is a createSvelteConfig option rather than kit.csp, `analytics: true` " +
+            "inside it does the same.)"
+          : "";
+      return (
+        `CSP NOT CHANGED — ${plan.reason}. If ${file} sets a Content-Security-Policy, ` +
+        `the browser refuses the loader until these are added to it by hand: ${plan.handAdd}.` +
+        aside
+      );
+    }
   }
 }

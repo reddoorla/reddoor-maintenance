@@ -805,7 +805,19 @@ function scenarios(state: { createdId: string; reservedId: string }): Scenario[]
       // write) rides on the PK lookup too.
       name: "storeRedatedBody (the nightly's conditioned re-date)",
       covers: ["storeRedatedBody"],
-      run: (db) => fleetState.storeRedatedBody(db, "recA", "2026-10-25", "<html>"),
+      run: (db) =>
+        fleetState.storeRedatedBody(
+          db,
+          "recA",
+          { from: "2026-10-24", to: "2026-10-25" },
+          "<html>",
+          { by: "nightly: due date moved 2026-10-24 → 2026-10-25", ours: false },
+        ),
+    },
+    {
+      name: "remarkRedatedReport (the nightly's mark for a later move)",
+      covers: ["remarkRedatedReport"],
+      run: (db) => fleetState.remarkRedatedReport(db, "recA", "2026-10-25", "was", "now"),
     },
     {
       // R19: the send run's own approval, and its take-back, on the PK lookup.
@@ -862,7 +874,13 @@ function scenarios(state: { createdId: string; reservedId: string }): Scenario[]
       // ~50–90 KB of HTML each.
       name: "storeRenderedHtml (on-demand preview refresh)",
       covers: ["storeRenderedHtml"],
-      run: (db) => fleetState.storeRenderedHtml(db, "recA", "<html>x</html>"),
+      run: (db) =>
+        fleetState.storeRenderedHtml(db, "recA", "<html>x</html>", null, { dueOn: "2026-09-02" }),
+    },
+    {
+      name: "stampReportSent (the send batch's sent stamp)",
+      covers: ["stampReportSent"],
+      run: (db) => fleetState.stampReportSent(db, "recA", "2026-09-02T16:07:00.000Z", "msg_1"),
     },
     {
       name: "storeChecklistEvidence (preview refresh re-checks an unsent draft)",

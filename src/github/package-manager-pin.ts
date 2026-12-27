@@ -69,9 +69,8 @@ export type PackageManagerPinDeps = {
    *  exist. `null` is an ANSWER (no package.json = not a node repo); any other
    *  failure throws, so an API hiccup can never arrive here as "no pin". */
   repoTextFile: (repo: string, path: string) => Promise<string | null>;
-  /** Paths of every file in `.github/workflows`, or `[]` when the directory is
-   *  absent. */
-  listWorkflowPaths: (repo: string) => Promise<string[]>;
+  /** The files in `.github/workflows`, or `[]` when the directory is absent. */
+  listWorkflowFiles: (repo: string) => Promise<Array<{ path: string }>>;
 };
 
 /**
@@ -332,7 +331,7 @@ export async function collectPackageManagerPins(
         continue;
       }
       const workflowPins: PackageManagerFacts["workflowPins"] = [];
-      for (const path of await deps.listWorkflowPaths(repo)) {
+      for (const { path } of await deps.listWorkflowFiles(repo)) {
         const contents = await deps.repoTextFile(repo, path);
         if (contents === null) continue;
         for (const version of parsePnpmActionSetupPins(contents)) {

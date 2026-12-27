@@ -80,7 +80,7 @@ and never inside it: the arms are told `<run>/input` and `<run>/work/<id>`, so a
 or a Grep over the run does not reach the truth file (#1492). `score` reads it there, and refuses
 a run prepared before the move, whose `truth.json` is still inside it. Copy or move the two
 together. A file outside the run is still readable by an arm that goes looking; for a task that
-lists it in `secrets` (below; refute-repo does), `score` reports a read that names it. For the
+lists it in `secrets` (below; explore-questions, refute-repo and pnpm-update do), `score` reports a read that names it. For the
 same reason `collect` writes the agents it read to `<run>.runs.json`, and `score` writes the
 referee's args to `<run>.referee-args.json` and its result to `<run>.result.json`, all beside the
 run: they hold the gold's output, every disagreement's REFERENCE value, and each arm's errors with
@@ -265,16 +265,23 @@ reports a missing item, and then scores the arm on `assemble` of the outputs it 
 and requests summed over its items. `task.prompt(dir)` is then what the referee is shown as
 the task.
 
-`args.only` (a list of arm ids, `gold` included) runs a subset of the arms. A workflow runs at
-most `min(16, CPUs - 2)` agents at once, two in a 4-CPU cloud container, so a large item run is
+`args.only` (a list of arm ids, `gold` included) runs a subset of the arms. How many agents a
+workflow runs at once is not fixed: a 4-CPU cloud container ran all 8 on 2026-12-26. So a large item run is
 launched as one workflow per arm with `only`, and `collect` is run once per transcript
 directory: it merges into the run's `<run>.runs.json`.
 
 A task may also export `secrets` (strings, such as its answer key's file name): `score` reports
-any agent whose Bash commands or Read, Grep or Glob inputs name one. It sees names only: a glob
-or a directory-wide Grep that reaches the file gets past it. And `decision(records,
-dir, ctx)`, whose `lines` `score` prints under the table. `ctx` holds the run's `arms` (gold
-first), the arm ids `score` found a problem in (`invalid`), the referee's `referenceErrors`, the
+any agent whose Bash commands or Read, Grep or Glob inputs name one. It also reads a path, glob or
+folder that reaches the file without naming it: a search of a folder above the file, a glob that
+matches it or such a folder, a word through the directory the command ran in (its cwd, through a
+leading `cd` in the same call), and a recursive search with no path there. It does not read:
+`python -c` or `node -e` with a glob or folder, `$(<glob)`, `cat <glob` with no space, `pushd`,
+`git -C`, `bash -c`, `"$(…)"`, a variable (`$D/..`), `cp -r`, a `cd` in an earlier call, a path
+with a space or a quote in it, or a search with no path but a redirect (`ls 2>/dev/null`). An
+unquoted brace list in a Bash command is cut at the brace: `/w/*.{json,md}` is not read as a glob,
+and `/w/{a,b}/x` is read as `/w/`. A piped `rg` with no path (`echo x | rg x`), run in a folder
+above the file, is flagged although it reads stdin. And `decision(records, dir, ctx)`, whose
+`lines` `score` prints under the table. `ctx` holds the run's `arms` (gold first), the arm ids `score` found a problem in (`invalid`), the referee's `referenceErrors`, the
 `unruled` count, `blockers` (problems that are no one arm's, such as a changed input), and the
 raw `checksByArm` and the referee's `rulings`, so a decision can say where it parts from the
 score column.
@@ -609,8 +616,8 @@ The truth runs alone during `prepare`, so its verdicts are uncontended (the work
 agents concurrently; on 2026-10-19 they started in pairs about three minutes apart on 4 cores), and its offline install
 is the proof that the shared store held every tarball. `snapshot.json` records the pnpm version
 and store path. The truth's files (`<run>.truth.json` beside the run, its temp dir) are still
-readable by an agent that goes looking, as in every task; `collect` lists each agent's Bash
-commands, so check them for a read of either.
+readable by an agent that goes looking, as in every task. `score` reports a read that names
+either one; a glob over the temp dir is not reported, so look for one in the commands `collect` lists.
 
 `<run>.result.json` gives each arm a `byCollection` score (`correct/total` per collection) beside the
 total, because 104 of this task's 117 checks (packages and disk) follow from the one `pnpm update`.
@@ -706,11 +713,24 @@ source's total on its own.
   each with the same tokens and agent. **Output is not.** Every event holds the stream-start usage
   (`stop_reason` null), and one session read 4,945 output tokens from its events against 307,142 in
   `modelUsage`. So `assistantEventRows` counts every request as unfinished, and its cost is a
-  lower bound. A row is keyed by `agent_id` (else `parent_tool_use_id`, else `main`), with the
-  agent's type from `subagent_type`. The server's `agent_id` is bare (`ac417f72a17e384bf`), where a
-  `transcript` row's agent is its file's name (`agent-ac417f72a17e384bf`), so join the two only
-  after stripping `agent-`. Nothing calls it yet: feeding it into `ingest` needs a stored
-  union of events, as `results.jsonl` is for results.
+  lower bound. A row is keyed by agent, with the agent's type from `subagent_type`. The server's
+  `agent_id` is bare (`ac417f72a17e384bf`), where a `transcript` row's agent is its file's name
+  (`agent-ac417f72a17e384bf`), so the ledger writes the server's ID as `agent-<id>`, the same name
+  a transcript row carries. The file keeps each event's `agent_id`, `parent_tool_use_id` and
+  `subagent_type` as the server gave them, and the owner is worked out when the rows are rebuilt
+  from the whole store, per session, so no order of harvests changes it. A message with an
+  `agent_id` belongs to that agent. One with only `parent_tool_use_id` belongs to the agent that
+  another event with that ID names, else keeps the tool call's ID, which no transcript can match.
+  A message with no agent is `main`. An agent's type is the first known `subagent_type` among its
+  events, so an event with none never erases it; an agent with no typed event is `(unknown)`. The
+  rows come from `usage/events.jsonl`, below. A message a transcript holds is counted by its
+  `transcript` row, whose output is the true count, so the event row is dropped for it; a session
+  partly covered by a transcript has rows of both sources.
+
+**Harvesting events.** Ask `list_events` for `kinds: ["assistant","result"]` with `limit: 100`, and
+page backwards with `before_id` (the previous page's `first_id`) until `has_more` is false. A page
+of `["result"]` alone gives the results and no agent rows; the per-agent split needs the
+`assistant` kind, and a session's history is `complete` only when that chain is read whole.
 
 `mcp` reads the remote-sessions MCP results already in transcripts: every `list_sessions`,
 `get_session` and `list_events` call that this session or its subagents made, including results
@@ -744,7 +764,15 @@ Around that:
 
 - `sessions.csv` takes listing fields (title, status, `updated_at`) from the newer listing or
   `get_session`, and `get_session` figures from the newer `get_session` reading. An empty field
-  never blanks a stored one. A session's `history` is `complete` while no stored result is newer than its newest complete read (`complete_through`), and the fullest `coverage` sticks. A reading that lacks a group of fields (no title, or no `get_session` cost) leaves that group, and its clock, as stored, so readings give the same table in any order.
+  never blanks a stored one. `tags` holds every tag any reading gave, joined with `;`: a tag taken off later stays. A session's `history` is `complete` while no stored result is newer than its newest complete read (`complete_through`), and the fullest `coverage` sticks. A reading that lacks a group of fields (no title, or no `get_session` cost) leaves that group, and its clock, as stored, so readings give the same table in any order.
+- `usage/events.jsonl` does the same for the `assistant-events` rows: one record per assistant
+  message (`message_id`, session, the server's `agent_id`, `parent_tool_use_id` and `subagent_type`,
+  model, time, usage, thinking and search counts; no text). A harvest adds to it as a union by
+  `message_id`, merged field by field: the usage, thinking and search counts come from the reading
+  with the larger output, since a stream-start count only grows (on a tie, the other usage fields
+  decide, in sorted order); the non-empty `agent_id`, `parent_tool_use_id` and `subagent_type` are
+  kept, and the later timestamp. The merge gives the same record whichever reading is seen first.
+  The file is written only when it has rows, so a store without it works.
 - `usage/messages.jsonl` does for transcripts what `results.jsonl` does for the server: it holds
   every transcript message read (`message.id`, its session, agent, model, effort and usage), and a
   harvest adds to it as a union by `message.id`. A stored message keeps its session and agent, so
@@ -763,12 +791,17 @@ keeps the rows whose `as_of` falls in `[--since, --until)` (by default the 7 day
 prints, after one summary line with its times in Pacific:
 
 - **Cloud spend by model**: the `modelUsage` and `get_session-residual` rows, never the
-  `transcript` rows inside them.
+  `transcript` rows inside them. A line under the table gives the part spent by sessions tagged
+  `personal`, the operator's side projects (reddoorla/reddoor-workspace#4). A laptop session has
+  no tags and no cloud cost, so it is in neither part.
 - **The top 5 sessions by spend**: the sum of their runs in the window, with the title from
   `sessions.csv` and the hours from its `created_at` to the newest row's `as_of`.
-- **Main thread against subagents** by model, from `transcript` rows, and Opus's share of the
-  subagent spend. Those rows include laptop sessions, which hold no cloud usage, so this split
-  covers a different set of sessions from the cloud figures.
+- **Main thread against subagents** by model, from `transcript` rows and `assistant-events` rows,
+  and Opus's share of the subagent spend. Those rows include laptop sessions, which hold no cloud
+  usage, so this split covers a different set of sessions from the cloud figures. The event rows
+  are the requests no transcript holds, and their output is a floor: when there are any, the
+  heading says so, and a line prints their cost and request count as a lower bound. No estimate
+  is printed for the rest.
 - **Unpriced rows**: a transcript row on a model with no card in `PRICES` costs $0 above. The first
   line says how many there are and on which models, and a line under the subagent table gives each
   model's rows and requests. A row that used no tokens (`<synthetic>`) is not counted.

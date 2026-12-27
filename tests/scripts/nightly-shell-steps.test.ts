@@ -24,8 +24,12 @@ function runStep(
     yesterday?: string;
     /** A failed run's job ids, and its job log (#1639). */
     ghJobs?: string;
+    /** The jobs read prints its ids, then fails (#1822). */
+    ghJobsCut?: boolean;
     ghLog?: string;
     ghLogFail?: boolean;
+    /** Per-job logs by job id; `cut` prints the log, then the read fails (#1822). */
+    ghJobLogs?: Record<string, { log: string; cut?: boolean }>;
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "nightly-step-"));
@@ -37,14 +41,21 @@ function runStep(
   };
   stub("node", `printf 'node %s\\n' "$*" >> "${log}"`);
   writeFileSync(join(dir, "job.log"), fakes.ghLog ?? "");
+  for (const [id, j] of Object.entries(fakes.ghJobLogs ?? {})) {
+    writeFileSync(join(dir, `job-${id}.log`), j.log);
+    if (j.cut) writeFileSync(join(dir, `job-${id}.cut`), "");
+  }
+  const logCmd = fakes.ghLogFail
+    ? "exit 1"
+    : `id="$(sed -E 's#.*/jobs/([0-9]+)/logs#\\1#' <<< "$2")"; f="${dir}/job-$id.log"; [ -f "$f" ] || f="${dir}/job.log"; cat "$f"; if [ -f "${dir}/job-$id.cut" ]; then exit 1; fi`;
   stub(
     "gh",
     `printf 'gh %s\\n' "$*" >> "${log}"
 ${fakes.ghFail ? "exit 1" : ""}
 case "$1" in
   api) case "$2" in
-    */logs) ${fakes.ghLogFail ? "exit 1" : `cat "${join(dir, "job.log")}"`} ;;
-    */jobs) printf '%s\\n' "${fakes.ghJobs ?? ""}" ;;
+    */logs) ${logCmd} ;;
+    */jobs) printf '%s\\n' "${fakes.ghJobs ?? ""}"${fakes.ghJobsCut ? "; exit 1" : ""} ;;
     *) printf '%s\\n' "${fakes.ghOut ?? "0 0"}" ;;
   esac ;;
   issue) [ "$2" = list ] && printf '%s\\n' "${fakes.ghOut ?? ""}" ;;
@@ -205,6 +216,51 @@ describe("daily-reports — the send step, run as GitHub runs it", () => {
       "gh api repos/reddoorla/reddoor-maintenance/actions/runs/98765/jobs --jq .jobs[].id",
     );
     expect(r.calls).toContain("gh api repos/reddoorla/reddoor-maintenance/actions/jobs/4321/logs");
+  });
+
+  // A cut log may hide the failures after it: the stuck-approval lines come before the
+  // per-report send lines, so only a complete log may suppress the retry (#1822).
+  it("a log cut after the stuck-approval line does not suppress the retry", async () => {
+    const line = await stuckLine("Acme Co — Testing — 2026-10");
+    const r = fallback({
+      hhmm: "1900",
+      ghOut: "1 0 98765",
+      ghJobs: "4321",
+      ghJobLogs: { "4321": { log: [...echoed, `${ts} ${line}`].join("\n"), cut: true } },
+    });
+    expect(sends(r.calls)).toHaveLength(1);
+    expect(r.out).toContain("send-run-failed");
+    expect(r.out).not.toContain("unqueued-approval");
+  });
+
+  it("a cut log that is the first of two jobs retries, though the second job read in full", async () => {
+    const line = await stuckLine("Acme Co — Testing — 2026-10");
+    const r = fallback({
+      hhmm: "1900",
+      ghOut: "1 0 98765",
+      ghJobs: "4321\n4322",
+      ghJobLogs: {
+        "4321": { log: [...echoed, `${ts} ${line}`].join("\n"), cut: true },
+        "4322": { log: jobLog("✓ sent: BETA-2026-10-M (Beta)") },
+      },
+    });
+    expect(sends(r.calls)).toHaveLength(1);
+    expect(r.out).toContain("send-run-failed");
+    expect(r.out).not.toContain("unqueued-approval");
+  });
+
+  it("a jobs read that prints an id and fails still retries the send", async () => {
+    const line = await stuckLine("Acme Co — Testing — 2026-10");
+    const r = fallback({
+      hhmm: "1900",
+      ghOut: "1 0 98765",
+      ghJobs: "4321",
+      ghJobsCut: true,
+      ghLog: jobLog(line),
+    });
+    expect(sends(r.calls)).toHaveLength(1);
+    expect(r.out).toContain("send-run-failed");
+    expect(r.out).not.toContain("unqueued-approval");
   });
 
   it("two stuck approvals are both named", async () => {

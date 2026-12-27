@@ -286,7 +286,7 @@ This runs the chain — **bootstrap (`self-updating`) → first audit → draft 
 
 `daily-reports.yml` drafts reports, and GA + Search Console enrichment happens **at draft
 time** — so both secrets must exist on the repo or the drafting step silently skips them.
-`readGaConfig()` returns `null` when `GA_SUBJECT` is unset, and `fetchGaUsers`/`fetchSearch`
+`readGaConfig()` returns `null` when `GA_SUBJECT` is unset, and `fetchGaVisits`/`fetchSearch`
 then take their not-configured early return: reports still draft, but with **no ANALYTICS
 section** and no Google Indexed row in the email, and a Maintenance report cannot be sent. The cockpit's evidence for it reads "Search Console
 not configured in the environment that drafted this report".

@@ -89,8 +89,9 @@ export type SubmitToIngestOptions = {
  *  longer binds. It also did not clear a COLD central call: measured
  *  2026-08-03, cold start ~1.9s + slug lookup ~2.4s + Turso
  *  open/migrate + insert + Resend ~0.8s lands at ~5-7s, leaving 8s with no real
- *  margin. 20s is ~3x that path and still leaves 10s of the envelope for the
- *  action to render. A visitor waiting is recoverable; a visitor wrongly told
+ *  margin. 20s is ~3x that path and still leaves 6s of the envelope for the
+ *  action to render, after the at most 4s a site's reply-copy lookup may take
+ *  first (prismic.ts). A visitor waiting is recoverable; a visitor wrongly told
  *  their message was lost is not. */
 export const INGEST_TIMEOUT_MS = 20_000;
 

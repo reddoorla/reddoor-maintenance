@@ -935,4 +935,10 @@ export const MIGRATIONS: Migration[] = [
     id: "0077_reports_work_done",
     sql: `ALTER TABLE reports ADD COLUMN work_done TEXT;`,
   },
+  {
+    // #1816: the sampled pages behind a failed uptime_reachable, as the browser audit's
+    // note shows them, so the alarm names the page. Add-only.
+    id: "0078_site_health_uptime_unreachable",
+    sql: `ALTER TABLE site_health ADD COLUMN uptime_unreachable TEXT;`,
+  },
 ];

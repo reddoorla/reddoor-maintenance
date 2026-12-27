@@ -215,6 +215,9 @@ export type WebsiteRow = {
   /** Uptime-reachable verdict (browser audit): every sampled route returned 2xx/3xx. Single-select
    *  `pass`/`fail`; null = never ran. Point-in-time. Freshness-gated by `browserCheckedAt`. */
   reachableOk: "pass" | "fail" | null;
+  /** The pages behind a `reachableOk` fail, the first three as `<url> → <status>` (#1816).
+   *  Null on a pass, and on a fail stored before this was. */
+  unreachablePages: string | null;
   /** Titles & meta verdict (browser audit, chromium): every sampled route has a non-empty `<title>`
    *  + a non-empty meta description, and no duplicate titles across the sample. Title length is
    *  a warning in the audit note only, never a fail.

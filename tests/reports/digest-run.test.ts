@@ -1490,6 +1490,18 @@ describe("runDigest — sends only on change, with ages and exact asks (P1-20)",
     ]);
   });
 
+  it("the age counts from a take-back between two digests, not from the first draft (#2228)", async () => {
+    const w = world();
+    const report = readyReport();
+    await run(w, { Reports: [report], Websites: navy.Websites }, day(0));
+    const back = {
+      ...report,
+      fields: { ...report.fields, "Unapproved at": "2026-09-24T13:00:00.000Z" },
+    };
+    await run(w, { Reports: [back], Websites: navy.Websites }, day(8));
+    expect(w.captured.at(-1)!.subject).toContain("1 report ready for your yes — oldest 2 days");
+  });
+
   it("an item mailed, gone for two runs and back is mailed again", async () => {
     const w = world();
     const withBounce = {

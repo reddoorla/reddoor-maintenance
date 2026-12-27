@@ -1,9 +1,19 @@
-import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
+import { readServiceAccountKey } from "./key.js";
 import { withSubjectFailover } from "./failover.js";
 
 const ANALYTICS_READONLY = "https://www.googleapis.com/auth/analytics.readonly";
 const ADMIN_BASE = "https://analyticsadmin.googleapis.com/v1beta";
+
+/** A property's reporting timezone, or "" when it has none. Takes the caller's client, so
+ *  one subject's attempt signs in once for this and its Data API calls. */
+export async function fetchPropertyTimeZone(authClient: JWT, propertyId: string): Promise<string> {
+  const res = await authClient.request<{ timeZone?: string }>({
+    url: `${ADMIN_BASE}/properties/${encodeURIComponent(propertyId.trim())}`,
+    method: "GET",
+  });
+  return res.data.timeZone ?? "";
+}
 
 type DataStream = { type?: string; webStreamData?: { measurementId?: string } };
 
@@ -22,10 +32,7 @@ export async function fetchWebStreamIds(
   subjects: string[],
   keyPath: string,
 ): Promise<string[]> {
-  const key = JSON.parse(readFileSync(keyPath, "utf8")) as {
-    client_email: string;
-    private_key: string;
-  };
+  const key = readServiceAccountKey(keyPath);
   return withSubjectFailover(subjects, "GA Admin", async (subject) => {
     const jwt = new JWT({
       email: key.client_email,

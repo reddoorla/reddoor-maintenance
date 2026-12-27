@@ -95,6 +95,11 @@ const WORDS: Record<string, TrafficReason> = {
   [MALFORMED_HALF]: "malformed",
 };
 
+/** A stored reason's words, only for a key the table itself holds: `WORDS["constructor"]` is
+ *  Object's function, not a reason (#2113). */
+const wordsFor = (reason: string): TrafficReason =>
+  Object.hasOwn(WORDS, reason) ? WORDS[reason]! : "not readable";
+
 function noSeries(nights: readonly OverviewNight[], key: "visits" | "search"): TrafficReason {
   const newest = nights[0];
   if (newest === undefined) return "not collected";
@@ -104,14 +109,12 @@ function noSeries(nights: readonly OverviewNight[], key: "visits" | "search"): T
   if (!isPlain(block)) return "not collected";
   // A block that is unmeasured as a whole carries its reason on the block itself.
   if (block.value === null) {
-    return typeof block.reason === "string"
-      ? (WORDS[block.reason] ?? "not readable")
-      : "not readable";
+    return typeof block.reason === "string" ? wordsFor(block.reason) : "not readable";
   }
   const h = halfOf(row, key);
   if (h === undefined) return "not collected";
   if (isPlain(h) && h.value === null && typeof h.reason === "string") {
-    return WORDS[h.reason] ?? "not readable";
+    return wordsFor(h.reason);
   }
   // A valid half with no daily series is not the shape the nightly writes.
   return "malformed";
@@ -236,11 +239,14 @@ const droppedDays = (w: Win, days: readonly string[]): string[] =>
 
 /** The engaged-visits chart: each day's own count over the tile's 30 days. `dropped` is the
  *  window's days older than the axis (the chart cannot show them); `droppedSum` is what those
- *  days counted, so the note can say whether the drawn columns still add up to the tile. */
+ *  days counted, so the note can say whether the drawn columns still add up to the tile.
+ *  `expected` is the night expected by now: a series on an older night was taken before its
+ *  last day ended, so that day is not "still being counted" (#2141). */
 export function visitsSlots(
   r: Reading<VisitsSeries>,
   days: readonly string[],
   words: TrafficWords,
+  expected: string,
 ): { slots: TrafficSlot[]; dropped: number; droppedSum: number } {
   if (r.value === null) {
     return { slots: days.map(() => blank(words.reason(r.reason))), dropped: 0, droppedSum: 0 };
@@ -252,7 +258,7 @@ export function visitsSlots(
     if (d < w.startDate) return blank("before the 30 days the tile counts");
     const v = s.daily.get(d);
     if (v === undefined) return blank(words.reason("malformed"));
-    const partial = d === w.endDate;
+    const partial = s.night >= expected && d === w.endDate;
     return { value: v, note: partial ? "still being counted" : null, partial, lag: false };
   });
   const dropped = droppedDays(w, days);
@@ -264,13 +270,15 @@ export function visitsSlots(
 }
 
 /** A search chart: clicks or impressions per day over the 28 days ending 3 days before the
- *  night; the last 3 days (after the window, up to the night) are lag, not blank. `dropped`
- *  and `droppedSum` are as for visitsSlots, in the picked measure. */
+ *  night; the last 3 days (after the window, up to the night) are lag, not blank, when the
+ *  series is current. A series on an older night has no lag days: they say no reading since
+ *  its night (#2141). `dropped` and `droppedSum` are as for visitsSlots, in the picked measure. */
 export function searchSlots(
   r: Reading<SearchSeries>,
   days: readonly string[],
   words: TrafficWords,
   pick: "clicks" | "impressions",
+  expected: string,
 ): { slots: TrafficSlot[]; dropped: number; droppedSum: number } {
   if (r.value === null) {
     return { slots: days.map(() => blank(words.reason(r.reason))), dropped: 0, droppedSum: 0 };
@@ -279,7 +287,10 @@ export function searchSlots(
   const w = windowsFor(s.night).search;
   const slots = days.map((d): TrafficSlot => {
     if (d > s.night) return blank(words.after(s.night));
-    if (d > w.endDate) return blank("Google has no data yet", true);
+    if (d > w.endDate)
+      return s.night >= expected
+        ? blank("Google has no data yet", true)
+        : blank(words.after(s.night));
     if (d < w.startDate) return blank("before the 28 days the tile counts");
     const day = s.daily.get(d);
     if (day === undefined) return blank(words.reason("malformed"));

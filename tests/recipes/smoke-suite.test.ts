@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { writeFile, readFile, rm, mkdir, realpath } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname, join } from "node:path";
 import { smokeSuite } from "../../src/recipes/smoke-suite/index.js";
@@ -116,27 +118,69 @@ describe("the emitted config's vite 8.4 lock bypass (#2312)", () => {
     expect(PLAYWRIGHT_CONFIG_TEMPLATE).not.toMatch(/import base, \{/);
   });
 
-  it("decides the flag by the installed vite version", async () => {
-    // Evaluate the template's own check against fixture installs.
-    const body = PLAYWRIGHT_CONFIG_TEMPLATE.match(
-      /function viteHasCommandLock\(\): boolean \{[\s\S]*?\n\}/,
-    )![0];
-    const { readFileSync } = await import("node:fs");
-    const check = new Function(
-      "readFileSync",
-      `${body.replace(": boolean", "")}; return viteHasCommandLock();`,
-    ) as (r: typeof readFileSync) => boolean;
-    const reading = (version: string | null) =>
-      ((path: string) => {
-        expect(path).toBe("node_modules/vite/package.json");
-        if (version === null) throw new Error("ENOENT");
-        return JSON.stringify({ version });
-      }) as unknown as typeof readFileSync;
-    expect(check(reading("8.4.0"))).toBe(true);
-    expect(check(reading("9.0.0"))).toBe(true);
-    expect(check(reading("8.3.8"))).toBe(false);
-    expect(check(reading(null))).toBe(false);
-  });
+  // Loaded by the real Playwright, from the site's PARENT directory: the read used to
+  // resolve against the shell's cwd and miss (#2329). Playwright's JSON report prints the
+  // config it loaded, `webServer.command` included.
+  function commandFor(vite: string | null): string {
+    const parent = mkdtempSync(join(tmpdir(), "reddoor-smoke-config-"));
+    try {
+      const site = join(parent, "site");
+      const base = join(site, "node_modules/@reddoorla/maintenance/configs/playwright-a11y");
+      mkdirSync(base, { recursive: true });
+      writeFileSync(join(site, "package.json"), JSON.stringify({ type: "module" }));
+      writeFileSync(join(base, "index.js"), "export default { testDir: '.' };");
+      writeFileSync(
+        join(site, "node_modules/@reddoorla/maintenance/package.json"),
+        // ESM only, like the real package's exports.
+        JSON.stringify({
+          type: "module",
+          exports: {
+            "./configs/playwright-a11y": { import: "./configs/playwright-a11y/index.js" },
+          },
+        }),
+      );
+      symlinkSync(
+        resolve(here, "../../node_modules/@playwright"),
+        join(site, "node_modules/@playwright"),
+      );
+      if (vite !== null) {
+        mkdirSync(join(site, "node_modules/vite"));
+        writeFileSync(
+          join(site, "node_modules/vite/package.json"),
+          JSON.stringify({ version: vite }),
+        );
+      }
+      writeFileSync(join(site, "playwright.config.ts"), PLAYWRIGHT_CONFIG_TEMPLATE);
+      writeFileSync(
+        join(site, "a.spec.ts"),
+        'import { test } from "@playwright/test"; test("x", () => {});',
+      );
+      const out = execFileSync(
+        resolve(here, "../../node_modules/.bin/playwright"),
+        ["test", "--list", "--reporter=json", "-c", "site/playwright.config.ts"],
+        { cwd: parent, encoding: "utf-8", env: { ...process.env, REDDOOR_SMOKE_PORT: "5199" } },
+      );
+      return (JSON.parse(out) as { config: { webServer: { command: string } } }).config.webServer
+        .command;
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  }
+  const PLAIN = "npm run vite:dev -- --port 5199 --strictPort";
+  it.each([
+    ["8.4.0", `${PLAIN} --bypass-lock`],
+    // Both published 8.4 betas already carry the lock and the flag.
+    ["8.4.0-beta.1", `${PLAIN} --bypass-lock`],
+    ["9.0.0", `${PLAIN} --bypass-lock`],
+    ["8.3.8", PLAIN],
+    [null, PLAIN],
+  ])(
+    "from the parent directory, with vite %s installed, runs %s",
+    (vite, command) => {
+      expect(commandFor(vite)).toBe(command);
+    },
+    60_000,
+  );
 });
 
 describe("recipes/smoke-suite", () => {

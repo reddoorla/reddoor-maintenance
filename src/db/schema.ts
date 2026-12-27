@@ -193,6 +193,7 @@ export interface SiteHealthTable {
   broken_links: number | null;
   browser_checked_at: string | null;
   uptime_reachable: string | null;
+  uptime_unreachable: string | null;
   titles_meta_ok: string | null;
   smoke_ok: string | null;
   last_smoke_at: string | null;

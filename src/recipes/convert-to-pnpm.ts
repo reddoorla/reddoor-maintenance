@@ -27,7 +27,7 @@ export type ConvertToPnpmOptions = {
  *  repo and all 24 pinned fleet repos ran `pnpm@11.11.0`, so every site the
  *  recipe converted was born a year behind the fleet (#835). Nothing caught it,
  *  because a stale pin is a plausible number whose install succeeds. */
-export const DEFAULT_PNPM_VERSION = "11.11.0";
+export const DEFAULT_PNPM_VERSION = "12.10.0";
 
 type Plan = { hasNpmLock: boolean; hasYarnLock: boolean };
 

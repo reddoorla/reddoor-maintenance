@@ -1,0 +1,522 @@
+[
+  {
+    "id": "1649-404-unmarked",
+    "why": "A 404 reads as unreachable",
+    "edits": [
+      {
+        "file": "src/audits/function-health.ts",
+        "find": "return { present: false, notFound: true };",
+        "replace": "return { present: false };"
+      }
+    ],
+    "test": "tests/audits/function-health.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-404-not-applicable",
+    "why": "The audit excuses every 404 itself, adopted or not",
+    "edits": [
+      {
+        "file": "src/audits/function-health.ts",
+        "find": "details: { notFound: true } }",
+        "replace": "details: { notFound: true }, notApplicable: true as const }"
+      }
+    ],
+    "test": "tests/audits/function-health.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-never-excused",
+    "why": "A site with no /health warns every night",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "      ? { ...r, notApplicable: true }\n",
+        "replace": "      ? r\n"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-adopted-excused",
+    "why": "A /health that went missing is excused",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  if (target.functionHealth !== null) return results;\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-unreachable-excused",
+    "why": "An unreachable site is excused",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": " &&\n    (r.details as { notFound?: unknown } | undefined)?.notFound === true",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-raw-results",
+    "why": "The gate counts the results before the plan judged them",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "    for (const r of plan.results) {\n      if (PERSISTED",
+        "replace": "    for (const r of siteResults) {\n      if (PERSISTED"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-raw-empty",
+    "why": "A not-applicable site is filed as kept",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  const ranEmpty = plan.results.filter(\n    (r) => PERSISTED_AUDITS.has(r.audit) && r.notApplicable !== true,\n  );",
+        "replace": "  const ranEmpty = plan.results.filter(\n    (r) => PERSISTED_AUDITS.has(r.audit),\n  );"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-lighthouse-na",
+    "why": "A lighthouse that does not apply is a miss",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "if (lhResult && !lhHasScores && lhResult.notApplicable !== true) {",
+        "replace": "if (lhResult && !lhHasScores) {"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-deps-excused",
+    "why": "A checkout with no package.json is excused",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "        r.notApplicable !== true &&\n",
+        "replace": "        r.notApplicable !== true &&\n        !r.summary.startsWith(\"no package.json\") &&\n"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1717-kept-first",
+    "why": "The kept sites lead over a store failure",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "const keptAfter = kept.length > 0 && failed + missing.length > 0;",
+        "replace": "const keptAfter = false as boolean;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1717-missing-ignored",
+    "why": "The kept sites lead over missing sites",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "failed + missing.length > 0;",
+        "replace": "failed > 0;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1717-always-last",
+    "why": "That nothing was written follows even with no kept sites",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "kept.length > 0 && failed + missing",
+        "replace": "failed + missing"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stored-fail-excused",
+    "why": "A /health that had failed and now 404s is excused",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "if (target.functionHealth !== null) return results;",
+        "replace": "if (target.functionHealth === \"pass\") return results;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1717-kept-reds-a-written-night",
+    "why": "One kept and one failed site turn a night that wrote red",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "if (wrote === 0 && keptAfter) reasons.push(wroteNone);",
+        "replace": "if (keptAfter) reasons.push(wroteNone);"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1717-failure-uncounted",
+    "why": "A small failure is left out of the first reason",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "failed + missing.length > 0 ? `",
+        "replace": "failed < 0 ? `"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-never-red",
+    "why": "A permanent gap only warns",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "    reasons.push(`${audit} keeps",
+        "replace": "    warnings.push(`${audit} keeps"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-sooner",
+    "why": "A flake at six days reds the night",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "audit === \"a11y\" ? 10 : 7",
+        "replace": "audit === \"a11y\" ? 10 : 6"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-later",
+    "why": "A week-old gap still warns",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "audit === \"a11y\" ? 10 : 7",
+        "replace": "audit === \"a11y\" ? 10 : 8"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-a11y-weekly",
+    "why": "The first weekly miss reds",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "audit === \"a11y\" ? 10 : 7",
+        "replace": "(audit as string) === \"\" ? 10 : 7"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-a11y-later",
+    "why": "A second weekly miss still warns",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "audit === \"a11y\" ? 10 : 7",
+        "replace": "audit === \"a11y\" ? 14 : 7"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-lighthouse",
+    "why": "A site Lighthouse can never score warns for ever",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "...(lighthouseMiss ? ([\"lighthouse\"] as const) : []),",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-any",
+    "why": "A site measured tonight is a gap when its old result was old",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "    ...unmeasured.map((u) => u.audit),",
+        "replace": "    ...results.map((r) => r.audit),"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-floor",
+    "why": "One miss of three reds the night",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "sites.length > 1 && sites.length * 4 > of",
+        "replace": "sites.length * 4 > of"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1717-kept-counted",
+    "why": "Kept sites hide failed writes",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "const owed = applied - kept.length;",
+        "replace": "const owed = applied;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-security",
+    "why": "security has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  security: \"lastSecurityAuditAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-browser",
+    "why": "browser has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  browser: \"browserCheckedAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-netlify-deploy",
+    "why": "netlify-deploy has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  \"netlify-deploy\": \"deployCheckedAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-function-health",
+    "why": "function-health has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  \"function-health\": \"functionHealthCheckedAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-smoke",
+    "why": "smoke has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  smoke: \"lastSmokeAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-form-e2e",
+    "why": "form-e2e has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  \"form-e2e\": \"formE2eCheckedAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-column-domain",
+    "why": "domain has no date",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "  domain: \"domainCheckedAt\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-no-launch",
+    "why": "A site never measured warns for ever",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "Math.max(stored, launched);",
+        "replace": "stored;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-old-launch",
+    "why": "An old launch outranks a fresh result",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "Math.max(stored, launched);",
+        "replace": "launched || stored;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-staging",
+    "why": "A staging date reds a new launch on one flake",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "Math.max(stored, launched);",
+        "replace": "stored || launched;"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-health",
+    "why": "The first timeout of a site without /health reds the night",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": " || (audit === \"function-health\" && stored === 0)",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-stale-partial",
+    "why": "Partial security nights hide the gap for ever",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "...unmeasured.map((u) => u.audit),",
+        "replace": "...unmeasured.map((u) => u.audit).filter((a) => !wroteAudits.has(a as \"security\")),"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-floor-one-audit",
+    "why": "One timeout reds a sweep of one audit",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "short * 4 > owed && !oneBlind",
+        "replace": "short * 4 > owed"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-floor-lighthouse",
+    "why": "One Lighthouse miss of three reds the night",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "f.audit || NOTHING",
+        "replace": "NOTHING"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-floor-any",
+    "why": "One failed write of three passes",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "short === 1 && result.failed.some((f) => f.audit || NOTHING_MEASURED.test(f.error))",
+        "replace": "short === 1"
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1649-floor-two",
+    "why": "Two blind sites of three pass",
+    "edits": [
+      {
+        "file": "src/audits/write-audits.ts",
+        "find": "short === 1 &&",
+        "replace": ""
+      }
+    ],
+    "test": "tests/audits/fleet-write-gate.test.ts",
+    "expect": "red"
+  }
+]

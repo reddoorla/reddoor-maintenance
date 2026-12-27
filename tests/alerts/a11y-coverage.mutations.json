@@ -297,5 +297,31 @@
     ],
     "test": "cockpit/tests/legacy/render.ssr.test.ts",
     "expect": "red"
+  },
+  {
+    "id": "24-coverage-critical",
+    "why": "The coverage item is raised as critical, so a partial site sorts among the Broken items (#1913)",
+    "edits": [
+      {
+        "file": "src/alerts/production-signals.ts",
+        "find": "          `accessibility scan reached only ${scanned} of ${total} routes`,\n          \"warning\",",
+        "replace": "          `accessibility scan reached only ${scanned} of ${total} routes`,\n          \"critical\","
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "25-partial-findings-critical",
+    "why": "The partial run's findings item is raised as critical (#1913)",
+    "edits": [
+      {
+        "file": "src/alerts/production-signals.ts",
+        "find": "from a partial scan`,\n          \"warning\",",
+        "replace": "from a partial scan`,\n          \"critical\","
+      }
+    ],
+    "test": "tests/alerts/production-signals.test.ts",
+    "expect": "red"
   }
 ]

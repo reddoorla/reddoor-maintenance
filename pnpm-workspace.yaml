@@ -75,9 +75,9 @@ overrides:
   # always duck-typed across the copies fine; this collapses everything to the
   # single direct-dep version so the types agree. "$google-auth-library"
   # tracks package.json's spec, keeping future Renovate bumps paired. pnpm
-  # 11.8 WARNs that "$" references are deprecated in favor of catalogs; we
-  # hold pnpm at 11.8.x fleet-wide, so migrate this to a catalog entry
-  # whenever that hold lifts.
+  # (11.8 and 12.10 alike) WARNs that "$" references are deprecated in favor
+  # of catalogs. They still resolve; moving to a catalog entry is its own
+  # change.
   google-auth-library: "$google-auth-library"
   # postcss <=8.5.17: `sourceMappingURL` auto-loading path-traverses out of the
   # CSS file's directory and folds the traversed-to .map's `sourcesContent` into

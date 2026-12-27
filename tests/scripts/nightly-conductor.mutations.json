@@ -1,0 +1,397 @@
+[
+  {
+    "id": "self-run-string-compare",
+    "why": "a run reads its own unfinished log when the ids are compared as a string and a number",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "String(r.id) !== String(runId)",
+        "replace": "r.id !== runId"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "unknown-no-clock-not-a-miss",
+    "why": "a night judged unknown with no clock run is no longer a miss",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "missed: unrun.length > 0 || (status === \"unknown\" && !clockRan)",
+        "replace": "missed: unrun.length > 0"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "own-missed-line-removed",
+    "why": "the own-night night-check missed line is dropped",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "      clockMissed = true;\n      nightLine(night, \"missed\");",
+        "replace": "      clockMissed = true;"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "own-unknown-line-removed",
+    "why": "the own-night night-check unknown line is dropped",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "if (ran === null) nightLine(night, \"unknown\");",
+        "replace": "if (ran === null) {}"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "own-settled-guard-removed",
+    "why": "an own night an earlier fallback settled missed is reported again",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "dispatched > 0 && settled.get(night) !== \"missed\"",
+        "replace": "dispatched > 0"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "log-order-reversed",
+    "why": "the oldest fallback's result wins over the newest",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "Date.parse(a.created_at) - Date.parse(b.created_at)",
+        "replace": "Date.parse(b.created_at) - Date.parse(a.created_at)"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "look-back-3-to-2",
+    "why": "a night three back is no longer looked at",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "const LOOK_BACK_NIGHTS = 3;",
+        "replace": "const LOOK_BACK_NIGHTS = 2;"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "look-back-3-to-1",
+    "why": "only the night before is looked at",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "const LOOK_BACK_NIGHTS = 3;",
+        "replace": "const LOOK_BACK_NIGHTS = 1;"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "look-back-one-night-fewer",
+    "why": "the look-back loop judges one night fewer",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "k <= LOOK_BACK_NIGHTS",
+        "replace": "k < LOOK_BACK_NIGHTS"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "window-lower-bound-dropped",
+    "why": "a fallback that ran inside the night being judged settles it",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "t >= X + DAY && t < X + 2 * DAY",
+        "replace": "t < X + 2 * DAY"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "window-upper-bound-dropped",
+    "why": "a fallback that ran long after the window settles it",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "t >= X + DAY && t < X + 2 * DAY",
+        "replace": "t >= X + DAY"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "conductedIn-less-than-to-le",
+    "why": "a nightly dispatched at the next night's first instant counts for this night",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "Date.parse(r.created_at) < night + DAY",
+        "replace": "Date.parse(r.created_at) <= night + DAY"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "clockRanSince-less-than-to-le",
+    "why": "the next night's clock run counts for this night",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "Date.parse(r.created_at) < since + DAY",
+        "replace": "Date.parse(r.created_at) <= since + DAY"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "job-name-check-true",
+    "why": "a log from a job not named conduct is read",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "jobs.jobs?.find((j) => j.name === \"conduct\")",
+        "replace": "jobs.jobs?.find((j) => true)"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "unreadable-log-collapse-removed",
+    "why": "the unreadable-log error is printed across lines",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "const oneLine = (e) => String(e.message).replace(/\\s+/g, \" \").slice(0, 200);",
+        "replace": "const oneLine = (e) => String(e.message);"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "cut-log-covers-always",
+    "why": "a fallback cut before its checks covers its window",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "if (done) covered.push(",
+        "replace": "covered.push("
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "unrun-back-to-all-eight",
+    "why": "a partly run night is not missed",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "missed: unrun.length > 0 ||",
+        "replace": "missed: unrun.length === NIGHTLIES.length ||"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "look-back-settled-filter-dropped",
+    "why": "a settled night is judged again",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "if (s === \"clean\" || s === \"missed\") continue;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "unknown-treated-as-settled",
+    "why": "an unknown night is not judged again",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "if (s === \"clean\" || s === \"missed\") continue;",
+        "replace": "if (s) continue;"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "unreadable-log-counts-as-read",
+    "why": "an unreadable log covers its window",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "settled-log unreadable run=${r.id} error=${oneLine(e)}`);",
+        "replace": "settled-log unreadable run=${r.id} error=${oneLine(e)}`);\n      covered.push(Date.parse(r.created_at));"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "own-dispatched-guard-to-all-planned",
+    "why": "a part-run night's own check is skipped",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "dispatched > 0 && settled.get(night)",
+        "replace": "dispatched === plan.length && settled.get(night)"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "checks-done-deleted",
+    "why": "a schedule run no longer ends with checks-done",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "say(\"NIGHTLY_CONDUCTOR checks-done\");",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "checks-done-before-look-back",
+    "why": "checks-done is printed before the look-back, so a cut run covers its window",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "say(\"NIGHTLY_CONDUCTOR checks-done\");",
+        "replace": ""
+      },
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "for (let k = 1; k <= LOOK_BACK_NIGHTS; k++) {",
+        "replace": "say(\"NIGHTLY_CONDUCTOR checks-done\");\n    for (let k = 1; k <= LOOK_BACK_NIGHTS; k++) {"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "plan-total-uses-whole-plan",
+    "why": "an --only run prints the whole plan's total",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "NIGHTLY_CONDUCTOR_PLAN total=${plan.length}",
+        "replace": "NIGHTLY_CONDUCTOR_PLAN total=${NIGHTLIES.length}"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "runid-dropped-from-env",
+    "why": "the run does not know its own id",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "runId: env.GITHUB_RUN_ID",
+        "replace": "runId: undefined"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "k-greater-than-one-to-k-at-least-one",
+    "why": "the night before is skipped when a covering fallback ran in the night after it",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "if (k > 1 && s !== \"unknown\"",
+        "replace": "if (k >= 1 && s !== \"unknown\""
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "created-before-start-dropped",
+    "why": "a fallback that started after this run settles a night for it",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": " && Date.parse(r.created_at) < startedAt",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "settled-runs-error-not-one-line",
+    "why": "the schedule listing error is printed across lines",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "settled-runs unreadable error=${oneLine(e)}",
+        "replace": "settled-runs unreadable error=${e.message}"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "check-error-not-one-line",
+    "why": "a failed check's error is printed across lines",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "check error=${oneLine(e)}",
+        "replace": "check error=${e.message}"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "settled-log-error-not-one-line",
+    "why": "an unreadable log's error is printed across lines",
+    "edits": [
+      {
+        "file": "scripts/nightly-conductor.mjs",
+        "find": "settled-log unreadable run=${r.id} error=${oneLine(e)}",
+        "replace": "settled-log unreadable run=${r.id} error=${e.message}"
+      }
+    ],
+    "test": "tests/scripts/nightly-conductor.test.ts",
+    "expect": "red"
+  }
+]

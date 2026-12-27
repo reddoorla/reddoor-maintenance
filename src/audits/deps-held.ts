@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { SpawnFn } from "./util/spawn.js";
 import {
   RENOVATE_CONFIG_FILES,
@@ -424,17 +424,13 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** The newest published version inside `range`, from the registry via
- *  `pnpm view` (npm semver, the versioning Renovate applies to an npm range).
- *  Null on any failure, or for a regex `allowedVersions`, which this does not
- *  evaluate. */
-export async function newestAllowed(
+/** One `pnpm view` of the versions inside `range`; null when it failed or named none. */
+async function viewNewest(
   pkg: string,
   range: string,
   sitePath: string,
   spawn: SpawnFn,
 ): Promise<string | null> {
-  if (range.startsWith("/") || range.startsWith("!/")) return null;
   try {
     const res = await spawn("pnpm", ["view", `${pkg}@${range}`, "version", "--json"], {
       cwd: sitePath,
@@ -450,6 +446,31 @@ export async function newestAllowed(
   } catch {
     return null;
   }
+}
+
+/** The newest published version inside `range`, from the registry via
+ *  `pnpm view` (npm semver, the versioning Renovate applies to an npm range).
+ *  Null for a regex `allowedVersions`, which this does not evaluate, and when the
+ *  registry gave no version, tried twice, 2 s apart. That prints one
+ *  `DEPS_CAP_UNREAD <site> <package>` line (#1956): the package counts as behind for
+ *  the night, and its first-seen night restarts, with nothing else to say why. */
+export async function newestAllowed(
+  pkg: string,
+  range: string,
+  sitePath: string,
+  spawn: SpawnFn,
+): Promise<string | null> {
+  if (range.startsWith("/") || range.startsWith("!/")) return null;
+  const first = await viewNewest(pkg, range, sitePath, spawn);
+  if (first !== null) return first;
+  await sleep(2_000);
+  const second = await viewNewest(pkg, range, sitePath, spawn);
+  if (second === null) {
+    console.warn(
+      `DEPS_CAP_UNREAD ${basename(sitePath)} ${pkg}: \`pnpm view ${pkg}@${range}\` gave no version, twice (the registry did not answer, or nothing is published in that range), so it counts as behind this run`,
+    );
+  }
+  return second;
 }
 
 /** Why a package a major behind is held, or null when it is really behind. */

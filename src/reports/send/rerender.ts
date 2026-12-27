@@ -35,8 +35,15 @@ export type RerenderDeps = {
     headerPlate: Uint8Array,
   ) => Promise<{ html: string; previewHeader?: Uint8Array }>;
   /** Stores the body and, beside it, the header the send attaches (for the
-   *  dashboard preview; null when the renderer gave none). */
-  store: (reportId: string, html: string, previewHeader: Uint8Array | null) => Promise<void>;
+   *  dashboard preview; null when the renderer gave none), only while the row is
+   *  unsent and still has the `dueOn` the body was rendered with. Returns whether
+   *  it stored (#2222). */
+  store: (
+    reportId: string,
+    html: string,
+    previewHeader: Uint8Array | null,
+    dueOn: string | null,
+  ) => Promise<boolean>;
   storeEvidence: (
     reportId: string,
     checklist: Record<string, boolean>,
@@ -52,8 +59,8 @@ export type RerenderDeps = {
   /** Writes the #943 lookup cells to the site's `site_health` row, as the draft
    *  does (P1-36). Returns whether a row matched. */
   storeLookup?: (siteId: string, fields: Record<string, unknown>) => Promise<boolean>;
-  /** The draft's own GA fetch (`fetchGaVisits`): engaged visits over the last 30
-   *  complete days before `now`, and the 30 before. Never throws; null when GA is
+  /** The draft's own GA fetch (`fetchGaVisits`): engaged visits over the report's
+   *  30 days before `now`, and the 30 before. Never throws; null when GA is
    *  not configured, the site has no property, or the API soft-failed (P1-73). */
   measureVisits?: (site: WebsiteRow, now: Date) => Promise<{ value: GaVisits | null }>;
   /** Conditional on the row still being unsent and unapproved, like `storeScores`. */
@@ -116,7 +123,11 @@ export type RerenderResult =
       lookup: LookupStatus;
       ga: GaStatus;
       gaChange: string | null;
+      leadsChange: string | null;
     }
+  /** Rendered, but the row was sent or took another due date meanwhile (the
+   *  nightly's re-date), so the stored body was kept (#2222). */
+  | { status: "not-stored"; reportId: string }
   /** Already sent: its stored body is the record of what the client received. */
   | { status: "already-sent"; reportId: string }
   | {
@@ -129,6 +140,7 @@ export type RerenderResult =
       lookup: LookupStatus;
       ga: GaStatus;
       gaChange: string | null;
+      leadsChange: string | null;
     }
   | { status: "not-found"; reportId: string };
 
@@ -190,7 +202,9 @@ export async function rerenderReport(
   const visits = await refreshVisits(deps, reportId, site, current);
   current = visits.report;
   const { ga, gaChange } = visits;
-  current = await refreshLeads(deps, reportId, site, current);
+  const leads = await refreshLeads(deps, reportId, site, current);
+  current = leads.report;
+  const { leadsChange } = leads;
 
   const plate = await deps.loadHeaderPlate(site.id);
   // Named, not rendered around: a report with no header is already blocked at
@@ -207,11 +221,14 @@ export async function rerenderReport(
       lookup,
       ga,
       gaChange,
+      leadsChange,
     };
   }
 
   const { html, previewHeader } = await deps.render(site, current, plate);
-  await deps.store(reportId, html, previewHeader ?? null);
+  if (!(await deps.store(reportId, html, previewHeader ?? null, current.dueOn))) {
+    return { status: "not-stored", reportId };
+  }
   return {
     status: "rendered",
     reportId,
@@ -224,6 +241,7 @@ export async function rerenderReport(
     lookup,
     ga,
     gaChange,
+    leadsChange,
   };
 }
 
@@ -231,22 +249,16 @@ export async function rerenderReport(
  * #2157: the deps a nightly re-date renders with. The row is read with the
  * cycle's new due date in memory, so the body shows the date it will send on,
  * and the body is stored by `storeBody`, the one conditional write that sets the
- * body and the due date together (`storeRedatedBody`). `stored()` says whether
+ * body, the due date and the period together (`storeRedatedBody`). `stored()` says whether
  * that write matched: false when an approval, a send claim, a send, a withdraw
  * or a superseding draft landed while the body rendered, or the nightly's mark
- * changed (he approved and unapproved it, or another run re-dated it), or,
- * after a take-back that missed, the mark is another run's for another move;
+ * or its date changed (he approved and unapproved it, or another run re-dated it);
  * the row then keeps its date and body.
  */
 export function redatedRerenderDeps(
   base: RerenderDeps,
   dueOn: string,
-  storeBody: (
-    reportId: string,
-    dueOn: string,
-    html: string,
-    previewHeader: Uint8Array | null,
-  ) => Promise<boolean>,
+  storeBody: (reportId: string, html: string, previewHeader: Uint8Array | null) => Promise<boolean>,
 ): { deps: RerenderDeps; stored: () => boolean } {
   let stored = false;
   return {
@@ -257,7 +269,10 @@ export function redatedRerenderDeps(
         return row && { ...row, dueOn };
       },
       store: async (id, html, previewHeader) => {
-        stored = await storeBody(id, dueOn, html, previewHeader);
+        stored = await storeBody(id, html, previewHeader);
+        // `stored()` carries this write's own answer, and the nightly has its own
+        // line for it, so the render reads as "rendered" either way.
+        return true;
       },
     },
     stored: () => stored,
@@ -295,7 +310,7 @@ async function refreshScores(
 }
 
 /** An unsent, unapproved report takes the analytics line a draft made now would
- *  carry (P1-73): the draft's own fetch, over the last 30 complete days. A draft
+ *  carry (P1-73): the draft's own fetch, over the report's 30 days. A draft
  *  made before P1-73 holds `activeUsers` over its own period, and this is how it
  *  picks up engaged visits without a hand-written write. An approved one keeps
  *  what was approved; a fetch that comes back empty keeps what is stored. */
@@ -326,23 +341,27 @@ async function refreshVisits(
 /** P1-127: an unsent, unapproved report takes the lead counts a draft made now
  *  would carry, so its LEADS block covers the same days as the GA visits that
  *  {@link refreshVisits} just refreshed. Same locks; a failed read keeps what
- *  is stored. */
+ *  is stored. `leadsChange` names the move the way `gaChange` does, or is null. */
 async function refreshLeads(
   deps: RerenderDeps,
   reportId: string,
   site: WebsiteRow,
   report: ReportRow,
-): Promise<ReportRow> {
-  if (!deps.measureLeads || !deps.storeLeads) return report;
-  if (report.reportType !== "Maintenance" && report.reportType !== "Testing") return report;
-  if (report.approvedToSend) return report;
+): Promise<{ report: ReportRow; leadsChange: string | null }> {
+  const unchanged = { report, leadsChange: null };
+  if (!deps.measureLeads || !deps.storeLeads) return unchanged;
+  if (report.reportType !== "Maintenance" && report.reportType !== "Testing") return unchanged;
+  if (report.approvedToSend) return unchanged;
   const value = await deps.measureLeads(site, deps.now());
-  if (!value) return report;
-  if (report.leadsCurrent === value.current && report.leadsPrevious === value.previous) {
-    return report;
-  }
-  if (!(await deps.storeLeads(reportId, value))) return report;
-  return { ...report, leadsCurrent: value.current, leadsPrevious: value.previous };
+  if (!value) return unchanged;
+  const before = `${report.leadsCurrent ?? "none"}/${report.leadsPrevious ?? "none"}`;
+  const after = `${value.current}/${value.previous}`;
+  if (before === after) return unchanged;
+  if (!(await deps.storeLeads(reportId, value))) return unchanged;
+  return {
+    report: { ...report, leadsCurrent: value.current, leadsPrevious: value.previous },
+    leadsChange: `${before}→${after}`,
+  };
 }
 
 /** Google Indexed is measured only where the draft would measure it: an unsent
@@ -399,9 +418,11 @@ function scoresSuffix(r: {
   lookup: LookupStatus;
   ga: GaStatus;
   gaChange: string | null;
+  leadsChange: string | null;
 }): string {
   return (
     ` scores=${r.scores}${r.scoresChange ? ` scores_change=${r.scoresChange}` : ""} lookup=${r.lookup}` +
-    ` ga=${r.ga}${r.gaChange ? ` ga_change=${r.gaChange}` : ""}`
+    ` ga=${r.ga}${r.gaChange ? ` ga_change=${r.gaChange}` : ""}` +
+    (r.leadsChange ? ` leads_change=${r.leadsChange}` : "")
   );
 }

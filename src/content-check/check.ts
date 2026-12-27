@@ -70,6 +70,18 @@ const ROUTE_FILE = /(?:^|\/)\+[^/]+$/;
 const isStringArray = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string");
 
+/** Whether a site asked for fail mode, read as text because the settings file may not be
+ *  valid: `"Fail"`, an unknown key, a missing quote or a trailing comma still says so. The workflow's `grep`
+ *  asks the same (#2232). False when nothing can be read, since every site starts in warn
+ *  mode. */
+export function asksForFailMode(cwd: string): boolean {
+  try {
+    return /\bmode["']?\s*:\s*["']?\s*fail\b/i.test(readFileSync(join(cwd, CONFIG_FILE), "utf8"));
+  } catch {
+    return false;
+  }
+}
+
 export function readConfig(cwd: string): ContentCheckConfig {
   const path = join(cwd, CONFIG_FILE);
   const config: ContentCheckConfig = { mode: "warn", exempt: [], ignore: [], fallbackHelpers: [] };

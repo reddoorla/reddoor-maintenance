@@ -625,3 +625,29 @@ describe("tonight's stamps end at the window's end (P1-87 PR 5a, round 3)", () =
     expect(v.steps[3]!.words).toBe("not recorded");
   });
 });
+
+/**
+ * P1-87 PR 5a, review round 4 (#2090): at exactly the run's start instant the run is the one
+ * starting, and the next run is the following day's, so "Running since" and "Next run" never
+ * both say "starting now".
+ */
+describe("the bar at the exact start instant (P1-87 PR 5a, #2090)", () => {
+  it("at 06:07:00.000Z the run has just started, and the next run is the following day's", () => {
+    const start = new Date("2026-10-27T06:07:00.000Z");
+    const v = cycle(snapshot({ nights: [], sites: [] }), start);
+    expect(v.mode).toBe("running");
+    expect(v.line).toBe("Running since 11:07pm PT · now on Backup or CMS check");
+    expect(v.next.startIso).toBe("2026-10-28T06:07:00.000Z");
+    expect(v.next.startsAt).toBe("11:07pm PT");
+    expect(v.marker).toBeNull();
+    expect(v.refresh.fromIso).toBe(start.toISOString());
+  });
+
+  it("1 ms before the start, the run is still the previous night's and the next start is this instant", () => {
+    const v = cycle(snapshot({ nights: [], sites: [] }), new Date("2026-10-27T06:06:59.999Z"));
+    expect(v.next.startIso).toBe("2026-10-27T06:07:00.000Z");
+    expect(v.line).toBe(
+      "The run that started Oct 25, 11:07pm PT has not been recorded · next run starts 11:07pm PT",
+    );
+  });
+});

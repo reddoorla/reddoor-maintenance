@@ -1,0 +1,392 @@
+[
+  {
+    "id": "M1-squash",
+    "why": "brief 1: the bring-main PR merges by squash",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "chooseMergeMethod(base.repo, base.rules, [\"merge\"])",
+        "replace": "chooseMergeMethod(base.repo, base.rules)"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M2-staging-moved",
+    "why": "brief 2: merge although staging moved after the script ran",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "    baseTip: staging,\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M3-no-ci-wait",
+    "why": "brief 3: merge without waiting for ci / ci on the head",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "const passed = await waitForChecks(ctx, n, began, required);",
+        "replace": "const passed = true;"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M4a-conflict-exits-0",
+    "why": "brief 4: exit 2 becomes success for the step",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "s.outcome === \"conflict\" ? 2 :",
+        "replace": "s.outcome === \"conflict\" ? 0 :"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M4b-conflict-not-flagged",
+    "why": "brief 4: report treats a conflict as landed",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "if (outcome === \"synced\" || outcome === \"landed\") {",
+        "replace": "if (outcome === \"synced\" || outcome === \"landed\" || outcome === \"conflict\") {"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M5-second-pr",
+    "why": "brief 5: an open bring-main PR is not looked for",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "await api(ctx, \"pulls?base=staging&state=open&per_page=100\")",
+        "replace": "[]"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M6-already-in-staging",
+    "why": "brief 6: main already an ancestor of staging does not stop the script",
+    "edits": [
+      {
+        "file": "scripts/staging-bring-main.mjs",
+        "find": "return { status: \"up-to-date\" };",
+        "replace": "void 0;"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M7-token-in-pnpm-step",
+    "why": "brief 7: the app token is in the environment of the step that runs the site's pnpm",
+    "edits": [
+      {
+        "file": ".github/workflows/staging-sync.yml",
+        "find": "        env:\n          GIT_AUTHOR_NAME:",
+        "replace": "        env:\n          GH_TOKEN: ${{ steps.app-token.outputs.token }}\n          GIT_AUTHOR_NAME:"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M8-issue-per-push",
+    "why": "the flag is a new issue on every push",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "const [issue] = open;",
+        "replace": "const issue = undefined;"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M9-retry-forever",
+    "why": "a staging that keeps moving is retried without end",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "outcome === \"moved\" && tries < MAX_TRIES",
+        "replace": "outcome === \"moved\""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M10-replace-a-fix",
+    "why": "a PR of the job's that somebody pushed a fix to is closed as superseded",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "ours && untouched(pr)",
+        "replace": "ours"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M11-close-over-a-fix",
+    "why": "round 1: a fix pushed during the run is closed when staging moves",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "now.state === \"open\" && untouched(now)",
+        "replace": "now.state === \"open\""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M12-event-commit",
+    "why": "round 1: a re-run of an old run reads the event's main",
+    "edits": [
+      {
+        "file": ".github/workflows/staging-sync.yml",
+        "find": "          ref: main\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M13-fork-holds-it",
+    "why": "round 1: a stranger's fork PR stops the job",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "if (pr.head.repo?.full_name?.toLowerCase() !== repo.toLowerCase()) continue;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M14-comment-per-push",
+    "why": "round 1: a new PR number reads as a new reason",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "outcome !== \"conflict\" || was.includes(block)",
+        "replace": "was.includes(block)"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M15-squash-by-hand",
+    "why": "round 1: a PR merged by something else is taken as landed",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "if (ahead_by === 0) return",
+        "replace": "return"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M16-regressed-is-level",
+    "why": "round 1: a lockfile that went backwards reads as nothing to bring",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "        outcome: \"conflict\",\n        detail: `pnpm's",
+        "replace": "        outcome: \"synced\",\n        detail: `pnpm's"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M17-tries-ignored",
+    "why": "round 1: the workflow's TRIES is not read",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "Number(e.TRIES) || 1",
+        "replace": "1"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M18-flag-is-green",
+    "why": "round 1: a flagged run ends green",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "return r.flagged ? 1 : 0;",
+        "replace": "return 0;"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M19-default-token-lands",
+    "why": "round 1: land uses GITHUB_TOKEN, whose PR starts no CI",
+    "edits": [
+      {
+        "file": ".github/workflows/staging-sync.yml",
+        "find": "GH_TOKEN: ${{ steps.app-token.outputs.token }}",
+        "replace": "GH_TOKEN: ${{ github.token }}"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M20-level-by-hand",
+    "why": "round 2: a merge by hand that brought main is flagged on the last try",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "if (ahead_by === 0) return",
+        "replace": "if (false) return"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M24-tag-shadows-main",
+    "why": "round 2: a tag named origin/main is read as main",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "\"refs/remotes/origin/main\"",
+        "replace": "\"origin/main\""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M25-no-workflows-permission",
+    "why": "round 2: the token cannot push a workflow change",
+    "edits": [
+      {
+        "file": ".github/workflows/staging-sync.yml",
+        "find": "          permission-workflows: write\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M27-tag-shadows-staging",
+    "why": "round 3: a tag named origin/staging is read as staging",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "\"refs/remotes/origin/staging\"",
+        "replace": "\"origin/staging\""
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M28-other-files-silent",
+    "why": "round 4: a conflict in other files is not a new reason",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "was.includes(head) && (outcome !== \"conflict\" || was.includes(block))",
+        "replace": "was.includes(head)"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M29-other-failure-silent",
+    "why": "round 4: failing in another way is not a new reason",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "was.includes(head) && (",
+        "replace": "("
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M30-delete-over-a-fix",
+    "why": "round 3: the job deletes the branch of a PR it closes",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "  ctx.log(`closed #${pr.number}: ${why}`);\n",
+        "replace": "  ctx.log(`closed #${pr.number}: ${why}`);\n  await api(ctx, `git/refs/heads/${pr.head.ref}`, [\"--method\", \"DELETE\"]).catch(() => {});\n"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M31-sha-in-a-path",
+    "why": "round 5: a file/folder conflict is a new reason on every push",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "f.replace(/~[0-9a-f]{40}(_\\d+)?/, \"\")",
+        "replace": "f"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M32-sha-in-a-quoted-path",
+    "why": "round 6: a file/folder conflict on a quoted name is a new reason on every push",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "(_\\d+)?/",
+        "replace": "(_\\d+)?$/"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "M33-git-order",
+    "why": "round 6: a conflict's list changes when git lists it in another order",
+    "edits": [
+      {
+        "file": "scripts/staging-sync.mjs",
+        "find": "[...files].sort()",
+        "replace": "[...files]"
+      }
+    ],
+    "test": "tests/scripts/staging-sync.test.ts",
+    "expect": "red"
+  }
+]

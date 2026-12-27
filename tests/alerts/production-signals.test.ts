@@ -65,8 +65,8 @@ describe("site down (uptime, Broken)", () => {
     expect(level(it!)).toBe("broken");
   });
 
-  // Round 6: one dead sitemap page fails uptime while the homepage answers, and the row
-  // stores no URL, so the title says what was seen and never claims the site is down.
+  // Round 6: one dead sitemap page fails uptime while the homepage answers, so the title
+  // says what was seen and never claims the site is down.
   it("titles what it observed, a sampled page, not 'site down'", () => {
     const [it] = collectUptimeAlerts(
       [site({ reachableOk: "fail", browserCheckedAt: FRESH })],
@@ -74,6 +74,38 @@ describe("site down (uptime, Broken)", () => {
       NOW,
     );
     expect(it!.title).toBe("a sampled page did not answer 2xx or 3xx");
+  });
+
+  it("names the pages the run stored, and stays Broken (#1816)", () => {
+    const [it] = collectUptimeAlerts(
+      [
+        site({
+          reachableOk: "fail",
+          unreachablePages: "https://acme.example/blog/old → 404",
+          browserCheckedAt: FRESH,
+        }),
+      ],
+      BASE,
+      NOW,
+    );
+    expect(it!.title).toBe(
+      "a sampled page did not answer 2xx or 3xx: https://acme.example/blog/old → 404",
+    );
+    expect(it!.key).toBe("uptime:recS");
+    expect(level(it!)).toBe("broken");
+  });
+
+  it("names the first of several pages, so the title stays short enough for a subject line", () => {
+    const title = (unreachablePages: string) =>
+      collectUptimeAlerts(
+        [site({ reachableOk: "fail", unreachablePages, browserCheckedAt: FRESH })],
+        BASE,
+        NOW,
+      )[0]!.title;
+    const first = "a sampled page did not answer 2xx or 3xx: https://acme.example/a → 404";
+    expect(title("https://acme.example/a → 404; https://acme.example/b → 500")).toBe(
+      `${first}, and others`,
+    );
   });
 
   it("an unreachable route never reads healthy: the cockpit card is Broken", () => {
@@ -127,6 +159,9 @@ describe("the writer stores null when nothing was sampled", () => {
     expect(cells["Uptime Reachable"]).toBeNull();
     expect(cells["Titles & Meta OK"]).toBeNull();
     expect(cells["Links OK"]).toBeNull();
+    // #1815: nor any render verdict, so it never reads "pages fail to render".
+    expect(cells["Crossbrowser OK"]).toBeNull();
+    expect(cells["Mobile OK"]).toBeNull();
   });
 
   it("a stored false is still a fail", () => {
@@ -135,9 +170,18 @@ describe("the writer stores null when nothing was sampled", () => {
       site: "sonder",
       status: "warn",
       summary: "",
-      details: { reachableOk: false, linksOk: false, titleMetaOk: false, checkedAt: FRESH },
+      details: {
+        desktopOk: false,
+        mobileOk: false,
+        reachableOk: false,
+        linksOk: false,
+        titleMetaOk: false,
+        checkedAt: FRESH,
+      },
     });
     const cells = auditFields({ browser: fields });
+    expect(cells["Crossbrowser OK"]).toBe(false);
+    expect(cells["Mobile OK"]).toBe(false);
     expect(cells["Uptime Reachable"]).toBe("fail");
     expect(cells["Links OK"]).toBe(false);
   });
@@ -425,6 +469,7 @@ describe("accessibility coverage lost (#910, Attention)", () => {
     expect(rest).toEqual([]);
     expect(it!.key).toBe("a11y-coverage:recS");
     expect(level(it!)).toBe("attention");
+    expect(it!.severity).toBe("warning");
     expect(it!.title).toBe("accessibility scan reached only 1 of 2 routes");
     expect(it!.metric).toBe(1);
   });
@@ -469,6 +514,7 @@ describe("accessibility coverage lost (#910, Attention)", () => {
     const findings = items[1]!;
     expect(findings.title).toBe("4 accessibility findings from a partial scan");
     expect(findings.metric).toBe(4);
+    expect(findings.severity).toBe("warning");
     expect(level(findings)).toBe("attention");
     const one = collectA11yCoverageAlerts(
       [

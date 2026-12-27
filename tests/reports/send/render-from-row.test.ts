@@ -208,6 +208,23 @@ describe("renderReportFromRow", () => {
     expect(r.html).toContain("Mobile Browsers");
   });
 
+  // P1-127: the LEADS block carries the row's lead counts, and drops out when neither is read.
+  it("renders the LEADS block from the row's lead counts, and none when both are unread", async () => {
+    const withLeads = await renderReportFromRow(
+      site(),
+      report({ leadsCurrent: 12, leadsPrevious: 8 }),
+      PLATE,
+    );
+    expect(withLeads.html).toContain(">12 Leads<");
+    expect(withLeads.html).toContain("(8 → 12)");
+    const without = await renderReportFromRow(
+      site(),
+      report({ leadsCurrent: null, leadsPrevious: null }),
+      PLATE,
+    );
+    expect(without.html).not.toContain(">LEADS<");
+  });
+
   it("a row with no stored evidence still renders", async () => {
     const r = await renderReportFromRow(site(), report({ autoEvidence: null }), PLATE);
     expect(r.html).toContain("CMS Checked");
@@ -233,6 +250,7 @@ describe("refresh preview (rerender through renderReportFromRow)", () => {
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
         store: async (_id, html) => {
           stored.push(html);
+          return true;
         },
         storeEvidence: async () => true,
         storeScores: async () => true,
@@ -256,6 +274,7 @@ describe("refresh preview (rerender through renderReportFromRow)", () => {
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
         store: async (_id, _html, header) => {
           headers.push(header);
+          return true;
         },
         storeEvidence: async () => true,
         storeScores: async () => true,
@@ -285,7 +304,7 @@ describe("refresh preview takes the site row's current scores (P1-34)", () => {
         getSite: async () => site(live),
         loadHeaderPlate: async () => PLATE,
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
-        store: async (_id, html) => void stored.push(html),
+        store: async (_id, html) => stored.push(html) > 0,
         storeEvidence: async () => true,
         storeScores: async () => true,
         now: () => new Date("2026-09-28T12:00:00Z"),

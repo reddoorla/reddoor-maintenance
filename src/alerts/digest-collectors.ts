@@ -12,6 +12,7 @@ import {
 } from "../fleet/site-row.js";
 import type { ReportRow } from "../reports/report-fields.js";
 import { approveBlockers, type PreflightFinding } from "../reports/preflight.js";
+import { searchEnrolled } from "../reports/search-enrolled.js";
 import { heldUntilDue, sendDayLabel } from "../reports/due.js";
 import type { NotifyBounceCounts } from "../db/submissions.js";
 import { TRIAGE_PATH } from "../dashboard/home-path.js";
@@ -35,6 +36,7 @@ function dashboardUrl(baseUrl: string, siteName: string): string {
  * delivery signals come from other sweeps and are unaffected.
  */
 const GITHUB_SIGNALS_STALE_DAYS = 3;
+const SEARCH_CONSOLE_STALE_DAYS = 3;
 /** The key of the one fleet item that says the sweep itself is behind. */
 export const GITHUB_SIGNALS_STALE_KEY = "github-signals-stale";
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -923,6 +925,43 @@ export function collectPrismicDriftAlerts(
     });
   }
   return items;
+}
+
+export const SEARCH_CONSOLE_STALE_KEY = "search-console-stale";
+
+/**
+ * #1339. The nightly Search Console re-check is `continue-on-error` and writes nothing when
+ * its control misreads, so a rotated GA key leaves every `no-property` site standing with no
+ * red. One fleet item says so, on the pattern of `github-signals-stale`. Scope is the
+ * re-check's own: a maintained `no-property` row with a readable stamp, still enrolled in
+ * Search Console (the re-check skips an opted-out row and never stamps it again). It stamps
+ * every other row unless its lookup soft-fails, so one row behind the rest is said too. PURE.
+ */
+export function collectSearchConsoleStale(
+  sites: WebsiteRow[],
+  baseUrl: string,
+  now: Date = new Date(),
+): AttentionItem[] {
+  const ages = sites
+    .filter(
+      (s) =>
+        s.status === "maintained" && s.searchConsoleOutcome === "no-property" && searchEnrolled(s),
+    )
+    .map((s) => now.getTime() - Date.parse(s.searchConsoleCheckedAt ?? ""))
+    .filter((ms) => Number.isFinite(ms));
+  const stale = ages.filter((ms) => ms > SEARCH_CONSOLE_STALE_DAYS * MS_PER_DAY).length;
+  if (stale === 0) return [];
+  return [
+    {
+      key: SEARCH_CONSOLE_STALE_KEY,
+      kind: "analytics",
+      siteName: "(fleet)",
+      title: `Search Console re-check has not written in ${SEARCH_CONSOLE_STALE_DAYS} days for ${stale} of ${ages.length} sites with no property, so a property granted since would not show — check fleet-lighthouse's "Re-check Search Console no-property sites to Turso" step`,
+      url: `${baseUrl.replace(/\/$/, "")}${TRIAGE_PATH}`,
+      severity: "warning",
+      metric: stale,
+    },
+  ];
 }
 
 /** The `Accepted Watch Conditions` token that mutes a fresh `url_resolves = 'fail'`

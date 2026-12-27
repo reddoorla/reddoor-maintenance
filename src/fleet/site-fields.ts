@@ -90,7 +90,8 @@ export function mapRow(rec: { id: string; fields: Record<string, unknown> }): We
     searchQuery: (f["Search query"] as string | undefined) ?? null,
     searchConsoleProperty: (f["Search Console property"] as string | undefined) ?? null,
     analyticsSoftFailAt: (f["Analytics soft-fail at"] as string | undefined) ?? null,
-    gitRepo: (f["Git repo"] as string | undefined) ?? null,
+    // Trimmed for every reader at once (#2364): the sweeps refuse a padded `owner/repo`.
+    gitRepo: trimToNull(f["Git repo"]),
     reportRecipientsTo: (f["Report recipients (To)"] as string | undefined) ?? null,
     reportRecipientsCc: (f["Report recipients (CC)"] as string | undefined) ?? null,
     reddoorContact: (f["Reddoor contact"] as string | undefined) ?? null,
@@ -144,6 +145,7 @@ export function mapRow(rec: { id: string; fields: Record<string, unknown> }): We
     brokenLinks: typeof f["Broken links"] === "number" ? (f["Broken links"] as number) : null,
     browserCheckedAt: (f["Browser checked at"] as string | undefined) ?? null,
     reachableOk: toVerdict(f["Uptime Reachable"]),
+    unreachablePages: (f["Uptime Unreachable"] as string | undefined) ?? null,
     titleMetaOk: toVerdict(f["Titles & Meta OK"]),
     copyIntro: trimToNull(f["Copy — Intro"]),
     copyContact: trimToNull(f["Copy — Contact"]),
@@ -225,12 +227,16 @@ export type NetlifyDeployResult = {
   checkedAt: string;
 };
 export type BrowserAuditFields = {
-  desktopOk: boolean;
-  mobileOk: boolean;
+  /** null = no route sampled, not measured (#1815). */
+  desktopOk: boolean | null;
+  /** null = no route sampled, not measured (#1815). */
+  mobileOk: boolean | null;
   /** null = no link checked, not measured (P1-78c). */
   linksOk: boolean | null;
   /** null = no route sampled, not measured (P1-78c). */
   reachableOk: boolean | null;
+  /** The first pages behind a `reachableOk` fail, null when none failed (#1816). */
+  unreachablePages: string | null;
   /** null = no route sampled, not measured (P1-78c). */
   titleMetaOk: boolean | null;
   brokenLinks: number;
@@ -402,6 +408,7 @@ function browserFields(r: BrowserAuditFields): FieldSet {
     // checkedAt); a run that sampled no route stores null, not "fail" (P1-78c), so "site down"
     // never fires on an audit that measured nothing. "Links OK" above is null the same way.
     "Uptime Reachable": passFail(r.reachableOk),
+    "Uptime Unreachable": r.unreachablePages,
     "Titles & Meta OK": passFail(r.titleMetaOk),
   } as FieldSet;
 }

@@ -2,7 +2,9 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { chromium, type Browser } from "@playwright/test";
 import {
   HYDRATED_SELECTOR,
+  isHydrated,
   waitForHydration,
+  waitForMarker,
   type HydrationWaitPage,
 } from "../../../src/audits/util/hydration-wait.js";
 
@@ -142,4 +144,50 @@ describe("waitForHydration — never throws past the probe", () => {
     expect(seen[1]).toBeGreaterThan(0);
     expect(seen[1]).toBeLessThanOrEqual(4750);
   });
+});
+
+describe("waitForMarker (#1932)", () => {
+  let browser: Browser;
+  beforeAll(async () => {
+    browser = await chromium.launch();
+  });
+  afterAll(async () => {
+    await browser.close();
+  });
+
+  it("tells the marker from the cap, and says how long each took", async () => {
+    const page = await browser.newPage();
+    await page.goto(pageWithMarkerAfter(300));
+    const seen = await waitForMarker(page, isHydrated, 8000);
+    expect(seen).toEqual({ wait: "marker", ms: expect.any(Number) });
+    expect(seen.ms).toBeLessThan(4000);
+    await page.goto(pageWithMarkerAfter(null));
+    const capped = await waitForMarker(page, isHydrated, 700);
+    expect(capped).toEqual({ wait: "settled", ms: expect.any(Number) });
+    expect(capped.ms).toBeGreaterThanOrEqual(600);
+    await page.close();
+  }, 30_000);
+
+  it("a check that throws is refused at once, with its reason, not settled", async () => {
+    const page = await browser.newPage();
+    await page.goto(pageWithMarkerAfter(null));
+    const refused = await waitForMarker(
+      page,
+      () => {
+        throw new Error("no eval here");
+      },
+      8000,
+    );
+    expect(refused.wait).toBe("refused");
+    expect(refused.error).toContain("no eval here");
+    expect(refused.error).not.toContain("\n");
+    expect(refused.ms).toBeLessThan(4000);
+    await page.close();
+  }, 30_000);
+
+  it("a page that closes is refused", async () => {
+    const page = await browser.newPage();
+    await page.close();
+    expect((await waitForMarker(page, isHydrated, 8000)).wait).toBe("refused");
+  }, 30_000);
 });

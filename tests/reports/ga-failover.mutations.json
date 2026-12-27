@@ -1,0 +1,93 @@
+[
+  {
+    "id": "1-failed-subject-by-address",
+    "why": "the failed subject is named by its address",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "failed.push(`${name} (",
+        "replace": "failed.push(`${subject} ("
+      }
+    ],
+    "test": "tests/reports/ga/failover.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-error-text-unmasked",
+    "why": "an address the error quotes reaches the log",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "maskAddresses(e instanceof Error ? e.message : String(e))",
+        "replace": "(e instanceof Error ? e.message : String(e))"
+      }
+    ],
+    "test": "tests/reports/ga/failover.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-quota-winner-by-address",
+    "why": "the quota warning names the subject that worked",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "succeeded via ${name} ` +\n                `(transient",
+        "replace": "succeeded via ${subject} ` +\n                `(transient"
+      }
+    ],
+    "test": "tests/reports/ga/failover.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4-access-winner-by-address",
+    "why": "the access warning names the subject that worked",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "succeeded via ${name}. ` +",
+        "replace": "succeeded via ${subject}. ` +"
+      }
+    ],
+    "test": "tests/reports/ga/failover.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-ga-skip-line-unmasked",
+    "why": "the ga skip line prints Google's text as it came",
+    "edits": [
+      {
+        "file": "src/reports/draft.ts",
+        "find": "⚠ GA skipped for ${siteRow.name}: ${maskAddresses((e as Error).message)}",
+        "replace": "⚠ GA skipped for ${siteRow.name}: ${(e as Error).message}"
+      }
+    ],
+    "test": "tests/reports/draft.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-search-skip-line-unmasked",
+    "why": "the search skip line prints Google's text as it came",
+    "edits": [
+      {
+        "file": "src/reports/draft.ts",
+        "find": "⚠ Search presence skipped for ${siteRow.name}: ${maskAddresses((e as Error).message)}",
+        "replace": "⚠ Search presence skipped for ${siteRow.name}: ${(e as Error).message}"
+      }
+    ],
+    "test": "tests/reports/draft.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "inspection-error-unmasked",
+    "why": "a refused URL Inspection stores the account address in the evidence, which the send log prints",
+    "edits": [
+      {
+        "file": "src/reports/search/client.ts",
+        "find": "maskAddresses(String((e as Error).message))",
+        "replace": "(e as Error).message"
+      }
+    ],
+    "test": "tests/reports/search/client.test.ts",
+    "expect": "red"
+  }
+]

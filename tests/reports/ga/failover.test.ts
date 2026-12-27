@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  maskAddresses,
   withSubjectFailover,
   isAuthShapedError,
+  isForbidden,
   isQuotaShapedError,
 } from "../../../src/reports/ga/failover.js";
 
@@ -83,6 +85,33 @@ describe("isQuotaShapedError", () => {
   });
 });
 
+describe("isForbidden", () => {
+  it.each([{ status: 403 }, { response: { status: 403 } }, { code: 403 }, { code: "403" }])(
+    "reads a 403 carried as %j",
+    (shape) => {
+      expect(isForbidden(Object.assign(new Error("x"), shape))).toBe(true);
+    },
+  );
+
+  it.each([{ status: 401 }, { response: { status: 401 } }, { code: 401 }, { code: 7 }, {}])(
+    "is false for %j",
+    (shape) => {
+      expect(isForbidden(Object.assign(new Error("x"), shape))).toBe(false);
+    },
+  );
+
+  it("is false for a quota 403 and for an API switched off for our project (#2456)", () => {
+    expect(isForbidden(quotaError())).toBe(false);
+    const off = Object.assign(new Error("x"), {
+      response: { status: 403, data: { error: { errors: [{ reason: "accessNotConfigured" }] } } },
+    });
+    expect(isForbidden(off)).toBe(false);
+    const text =
+      "Google Search Console API has not been used in project 1 before or it is disabled.";
+    expect(isForbidden(Object.assign(new Error(text), { status: 403 }))).toBe(false);
+  });
+});
+
 describe("withSubjectFailover", () => {
   it("returns the first subject's result without warning", async () => {
     const attempt = vi.fn().mockResolvedValue(42);
@@ -100,8 +129,24 @@ describe("withSubjectFailover", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const msg = warn.mock.calls[0]![0] as string;
     expect(msg).toContain("GA subject failover");
-    expect(msg).toContain("dead@x.com");
-    expect(msg).toContain("live@x.com");
+    expect(msg).toContain("subject 1 of 2 (403 PERMISSION_DENIED)");
+    expect(msg).toContain("succeeded via subject 2 of 2");
+  });
+
+  it("puts no address in the warning, not even one the error itself quotes (#2096)", async () => {
+    for (const first of [
+      authError("7 PERMISSION_DENIED: dead@x.com cannot read this"),
+      Object.assign(quotaError(), { message: "User Rate Limit Exceeded for dead@x.com" }),
+    ]) {
+      warn.mockClear();
+      const attempt = vi.fn().mockRejectedValueOnce(first).mockResolvedValueOnce(7);
+      await withSubjectFailover(["dead@x.com", "live@x.com"], "GA", attempt);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const msg = warn.mock.calls[0]![0] as string;
+      expect(msg).toContain("<account>");
+      expect(msg).toContain("succeeded via subject 2 of 2");
+      expect(msg).not.toContain("@");
+    }
   });
 
   it("throws the LAST error when every subject fails auth (callers soft-fail as before)", async () => {
@@ -176,5 +221,27 @@ describe("withSubjectFailover", () => {
     ).resolves.toBe(9);
     const msg = warn.mock.calls[0]![0] as string;
     expect(msg).toContain("ga-search-role-account-cutover.md");
+  });
+});
+
+describe("maskAddresses (#2098)", () => {
+  it.each([
+    ["denied for (a@b.com), retry", "denied for (<account>), retry"],
+    ["user a%40b.com denied", "user <account> denied"],
+    [
+      "GET https://x.test/v1?sub=a%40b.com&n=1 failed",
+      "GET https://x.test/v1?sub=<account>&n=1 failed",
+    ],
+    ['{"email":"a.b+c@d-e.co.uk"}', '{"email":"<account>"}'],
+    ["a@b.com or c@d.com.", "<account> or <account>."],
+    ["for a@b.com: not found", "for <account>: not found"],
+    ["user@localhost refused", "<account> refused"],
+    ["o'brien@b.com refused", "<account> refused"],
+    ["jörg@bücher.example refused", "<account> refused"],
+    ['"john doe"@x.com denied', "<account> denied"],
+    ["user@[10.0.0.1] refused", "<account> refused"],
+    ["at 5 @ noon, no address", "at 5 @ noon, no address"],
+  ])("%s", (text, masked) => {
+    expect(maskAddresses(text)).toBe(masked);
   });
 });

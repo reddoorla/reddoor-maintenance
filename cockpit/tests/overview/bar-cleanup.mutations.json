@@ -1,0 +1,366 @@
+[
+  {
+    "id": "2086-a-notice-raised-in-window",
+    "why": "#2086: the freshness check ignores the bar's window, so a newer store inside the run's window raises the notice again",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/freshness.ts",
+        "find": "        if (inBarWindow?.()) return;\n",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/bar-cleanup.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2086-b-window-kept-after-unmount",
+    "why": "#2086: the page does not clear its window on unmount, so a notice after the page has gone is suppressed",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      setBarWindow(null);\n",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/bar-cleanup.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2090-a-start-instant-is-running-yesterday",
+    "why": "#2090: the next start is not taken strictly after now, so at the start instant the run is the previous night's and the next run starts now",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "  return nextDailyFiring(NIGHTLY_CRON, new Date(now.getTime() + 1));",
+        "replace": "  return nextDailyFiring(NIGHTLY_CRON, now);"
+      }
+    ],
+    "test": ["cockpit/tests/overview/cycle.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2091-a-offset-frozen-at-mount",
+    "why": "#2091: the page keeps the offset it read at mount, so a re-read's offset never applies",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "  const pageNow = () => Date.now() + data.clockOffsetMs;",
+        "replace": "  const mountOffset = data.clockOffsetMs;\n  const pageNow = () => Date.now() + mountOffset;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/bar-cleanup.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2095-a-visibility-tick-slack",
+    "why": "#2095 item 1: a visibility tick keeps the interval's half-tick slack, so a tab shown 119 s after a read re-reads",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle-clock.ts",
+        "find": "    const gap = fromVisibility ? REREAD_MS : REREAD_MS - REREAD_JITTER_MS;",
+        "replace": "    const gap = REREAD_MS - REREAD_JITTER_MS;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/cycle-clock.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2095-b-slack-10ms",
+    "why": "#2095 item 2: the slack is 10 ms, so a 1 s jitter skips a re-read (rv4-slack-10ms)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle-clock.ts",
+        "find": "const REREAD_JITTER_MS = TICK_MS / 2;",
+        "replace": "const REREAD_JITTER_MS = 10;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/cycle-clock.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2095-c-slack-almost-a-tick",
+    "why": "#2095 item 2: the slack is a tick less 1 ms, so a tick 1 minute on re-reads (rv4-slack-almost-a-tick)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle-clock.ts",
+        "find": "const REREAD_JITTER_MS = TICK_MS / 2;",
+        "replace": "const REREAD_JITTER_MS = TICK_MS - 1;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/cycle-clock.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2136-a-no-viewport-guard",
+    "why": "#2136: a drop point above the page is read, so Firefox's (0, -86) sets the flag from a null hit",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "        e.clientY >= 0 &&\n",
+        "replace": "        true &&\n"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-drag.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2136-b-zero-point-read",
+    "why": "#2136: a drop at 0,0 is read as a position, as the guard before this change did not do for other points",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "        (e.clientX !== 0 || e.clientY !== 0) &&\n",
+        "replace": "        true &&\n"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-drag.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2208-a-map-iterated-not-values",
+    "why": "#2208: the unmount iterates the Map itself, so clearTimeout gets [key, timer] pairs and the slide timers leak",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "    for (const t of freshTimers.values()) clearTimeout(t);",
+        "replace": "    for (const t of freshTimers) clearTimeout(t);"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-identity.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2217-a-intro-runs-while-hidden",
+    "why": "#2217: hiding the tab does not stop the intro's timer, so the intro ends while hidden",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      } else if (introTimer !== undefined) {",
+        "replace": "      } else if (false) {"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-intro.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2217-b-resume-restarts-the-intro",
+    "why": "#2217: the next show re-arms the full intro, not the time it had left",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "        introLeft -= Date.now() - introStartedAt;",
+        "replace": "        introLeft = INTRO_MS;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-intro.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2217-c-held-read-dropped-at-end",
+    "why": "#2217: a re-read held by the intro is never run at its end",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (rereadHeld) {\n        rereadHeld = false;",
+        "replace": "      if (false) {\n        rereadHeld = false;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-intro.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2218-a-listener-kept-after-intro",
+    "why": "#2218: the intro's visibilitychange listener is not removed when the intro ends",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      document.removeEventListener(\"visibilitychange\", startIntro);\n      if (rereadHeld)",
+        "replace": "      if (rereadHeld)"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-intro.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2218-b-listener-kept-after-unmount",
+    "why": "#2218: the intro's listener survives an unmount before its first show",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      document.removeEventListener(\"visibilitychange\", startIntro);\n      clearTimeout(introTimer);",
+        "replace": "      clearTimeout(introTimer);"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-intro.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2088-a-stripes-rotated",
+    "why": "#2088: the tile is rotated again, so its seams show the old dots and its corners do not join",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "height=\"11.3137\"",
+        "replace": "height=\"11.3137\" patternTransform=\"rotate(45)\""
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2088-b-diagonal-stops-at-corners",
+    "why": "#2088: the diagonal runs corner to corner with no piece past each corner, so a seam shows a notch",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "<path d=\"M -2 13.3137 L 13.3137 -2 ",
+        "replace": "<path d=\"M 0 11.3137 L 11.3137 0 "
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2088-c-gradient",
+    "why": "#2088: the stripes are a CSS gradient, which the style guide refuses",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": ".ov-cycle-stripes {\n  position: absolute;",
+        "replace": ".ov-cycle-stripes {\n  background: repeating-linear-gradient(45deg, var(--ink) 0 2px, transparent 2px 8px);\n  position: absolute;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2093-a-fill-not-scoped-out",
+    "why": "#2093: the base marker's width and fill apply under forced colours too, so the forced border is beaten (the original bug)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "@media not all and (forced-colors: active) {\n  .ov-cycle-marker {",
+        "replace": "@media all {\n  .ov-cycle-marker {"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2093-b-marker-short-of-the-border",
+    "why": "#2093: the forced marker measures from the padding box, so it is 13.6px tall, not 19.6px",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "    top: calc(-0.3rem - 3px);\n    bottom: calc(-0.3rem - 3px);",
+        "replace": "    top: -0.3rem;\n    bottom: -0.3rem;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2094-a-label-not-aria-hidden",
+    "why": "#2094: the visible name is read as well as the phrase, so \"Backup\" is read twice (the label loses aria-hidden)",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "          <span class=\"ov-cycle-label\" aria-hidden=\"true\">\n            <span class=\"ov-cycle-name\">{step.short}</span>",
+        "replace": "          <span class=\"ov-cycle-label\">\n            <span class=\"ov-cycle-name\">{step.short}</span>"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2094-b-phrase-dropped",
+    "why": "#2094: the step's hidden phrase is dropped, so a screen reader is given the name alone and loses the outcome",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "          <span class=\"visually-hidden\">{step.short}: {step.words}</span>\n",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2088-d-corners-dropped",
+    "why": "#2088: the neighbouring corners are not drawn, so a seam shows a dot where the diagonals meet",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": " M -2 2 L 2 -2 M 9.3137 13.3137 L 13.3137 9.3137\" />",
+        "replace": "\" />"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2088-e-stroke-two-units",
+    "why": "#2088: the stroke is 2 units, not the 1 the old tile drew, so the stripes thicken",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": ".ov-cycle-defs path {\n  stroke: var(--ink);\n  stroke-width: 1px;",
+        "replace": ".ov-cycle-defs path {\n  stroke: var(--ink);\n  stroke-width: 2px;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2086-c-window-is-any-time",
+    "why": "#2086: the window check answers true for any moment after the epoch, so a notice outside the window is suppressed",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      return Date.parse(v.cycle.refresh.fromIso) <= t && t < Date.parse(v.cycle.refresh.untilIso);",
+        "replace": "      return t > 0;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/bar-cleanup.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2086-d-window-on-browser-clock",
+    "why": "#2086: the window check reads the browser's clock, not the page's, so the layout's offset does not decide it",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      const t = pageNow();\n      return Date.parse(v.cycle.refresh",
+        "replace": "      const t = Date.now();\n      return Date.parse(v.cycle.refresh"
+      }
+    ],
+    "test": ["cockpit/tests/overview/bar-cleanup.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2091-b-offset-zeroed-by-route",
+    "why": "#2091: the overview's load zeroes the layout's offset, so the page's clock reads the browser's",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.ts",
+        "find": "  return { view, clockOffsetMs };",
+        "replace": "  return { view, clockOffsetMs: clockOffsetMs * 0 };"
+      }
+    ],
+    "test": ["cockpit/tests/shell/triage-route.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2094-c-countdown-dropped",
+    "why": "#2094: the wait's phrase loses the countdown, which a screen reader can hear nowhere else",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "${clock === null ? \"\" : ` ${untilWords(v.cycle.next.startIso, nowMs)}`}`,",
+        "replace": "`,"
+      }
+    ],
+    "test": ["cockpit/tests/overview/bar-cleanup.dom.test.ts"],
+    "expect": "red"
+  }
+]

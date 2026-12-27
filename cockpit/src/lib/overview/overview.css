@@ -23,7 +23,7 @@ section {
 .ov-status {
   background: var(--surface);
   border-left: 4px solid var(--rule);
-  padding: 0.5rem 0 0.5rem 1rem;
+  padding: 0.5rem 1rem;
 }
 .ov-status.ok {
   border-left-color: var(--ink);
@@ -38,6 +38,16 @@ section {
 .ov-line {
   font-size: 1.25rem;
   margin: 0;
+}
+/* The sketch's leading bullet: a disc in the strip's colour, drawn rather than typed. */
+.ov-status-mark {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.4em;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
 }
 .ov-list.broken {
   margin: 0.5rem 0 0;
@@ -164,7 +174,8 @@ section {
 }
 .ov-lag-hatch line {
   stroke: var(--ink-muted);
-  stroke-width: 1px;
+  /* 2 units, not 1: a 1px antialiased line is under 3:1 against the page at 1x (#2144). */
+  stroke-width: 2px;
 }
 .ov-line-mark {
   fill: none;
@@ -240,7 +251,7 @@ section {
     /* Health keeps its check bars wide (over 100px at 1280px, measured); the plan's 1.2fr
        left them at 65px. Each panel is its own height: a long feed does not stretch the
        other two (P1-87 PR 4, review round 2). */
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 0.9fr);
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
   }
   .ov-lately {
@@ -260,18 +271,33 @@ section {
   border-bottom: 1px solid var(--rule);
   font-size: 0.9rem;
 }
+/* A long name breaks at a word, or inside one only when it must, and never widens the panel: the
+   text column can shrink to nothing at 1280px (P1-87 minors, #2074). */
 .ov-lately li > span {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
-/* The time is a fixed column that wraps after the date; each span keeps its own words whole. */
+/* The visible dot before a site comes from CSS, so the copied text reads "text, Site" (the hidden
+   comma) and not "text · , Site" (#2076). The second `content` is its alt text, empty for speech;
+   the first is the fallback for a browser that reads no alt text. */
+.ov-lately-site::before {
+  content: " · ";
+  content: " · " / "";
+}
+/* The comma and space before a site stay on a copy: a collapsed trailing space reads "merged,Acme" (#2076). */
+.ov-lately-sep {
+  white-space: pre;
+}
+/* The time is a fixed column that wraps after the date; the clock stays whole. A column that may
+   not shrink holds its 6rem, so dated and undated lines start their text at one x (#2080). */
 .ov-lately time {
   flex: 0 0 6rem;
+  min-width: 0;
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
   white-space: normal;
 }
-.ov-lately time > span {
+.ov-lately time > span + span {
   white-space: nowrap;
 }
 .ov-health,
@@ -415,6 +441,12 @@ a.ov-check-link:focus-visible {
   top: 0;
   height: 100%;
 }
+/* A linked row's failing count is underlined at rest, so the row reads as a link before a hover
+   (P1-87 minors, #2187). */
+.ov-check-link .ov-check-failing {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
 .ov-check-fill {
   left: 0;
   background: var(--ink);
@@ -479,9 +511,7 @@ a.ov-check-link:focus-visible {
     stroke-dasharray: 1;
     animation: ov-spark-draw var(--spark-ms) ease-out both;
   }
-  .ov-tiles[data-intro] .ov-spark circle {
-    transform-box: fill-box;
-    transform-origin: center;
+  .ov-tiles[data-intro] .ov-spark .ov-spark-end {
     animation: ov-spark-dot 200ms ease-out var(--spark-ms) both;
   }
   @keyframes ov-spark-draw {
@@ -492,13 +522,14 @@ a.ov-check-link:focus-visible {
       stroke-dashoffset: 0;
     }
   }
-  /* The dot grows in rather than fading: text and marks are never dimmed (the style guide). */
+  /* The dot grows in rather than fading: text and marks are never dimmed (the style guide). Its
+     width grows, not its scale: a non-scaling stroke ignores a scale (#2062). */
   @keyframes ov-spark-dot {
     from {
-      transform: scale(0);
+      stroke-width: 0;
     }
     to {
-      transform: scale(1);
+      stroke-width: 3px;
     }
   }
 }
@@ -549,6 +580,13 @@ a.ov-check-link:focus-visible {
   font-size: 1.6rem;
   font-weight: var(--weight-bold);
   line-height: 1.1;
+}
+/* "Not yet collected" is words, not a score: it sets at the unmeasured figure's size, so it
+   breaks at a word and not mid-word in a narrow panel (P1-87 minors, #2077). */
+.ov-medians dd.unknown {
+  font-size: 0.95rem;
+  font-weight: var(--weight-text);
+  color: var(--ink-muted);
 }
 /* The number tiles: two columns of flat figures, the number, its label, its context. */
 .ov-tiles {
@@ -624,8 +662,13 @@ a.ov-check-link:focus-visible {
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
-.ov-spark circle {
-  fill: var(--ink);
+/* The end dot is a zero-length stroke with round caps, not a circle: the chart is stretched to its
+   box, which squashes a circle into an oval, but a non-scaling stroke stays round (#2062). */
+.ov-spark .ov-spark-end {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
 }
 .ov-closing {
   margin: 2rem 0 0;
@@ -664,9 +707,21 @@ a.ov-check-link:focus-visible {
   .ov-seg.attention {
     border-style: dotted;
   }
+  /* Forced colours drop the disc's background, so the bullet is a zero-size box with a border
+     of the text colour: the same 0.6em disc as at rest (P1-87 minors, #2061). */
+  .ov-status-mark {
+    width: 0;
+    height: 0;
+    border: 0.3em solid currentColor;
+    background: none;
+  }
+  /* A 2px double border cannot show, and a border thicker than 2px skews the widths: broken
+     keeps the segment's 2px solid border and marks itself with an outline 6px inside the edge,
+     which takes no room and sits 2px in from the border (P1-87 minors, #2064). */
   .ov-seg.broken {
-    border-width: 6px;
-    border-style: double;
+    border-style: solid;
+    outline: 2px solid;
+    outline-offset: -6px;
   }
   /* All OK prints its counts under the bar, in text, not inside the now-solid segment. */
   .ov-tier-inside {
@@ -683,8 +738,8 @@ a.ov-check-link:focus-visible {
   .ov-spark polyline {
     stroke: currentColor;
   }
-  .ov-spark circle {
-    fill: currentColor;
+  .ov-spark .ov-spark-end {
+    stroke: currentColor;
   }
   /* The pressed pause button loses its ink fill here, so its border is what shows it is pressed.
      Its 3px border is 2px more on each side than the 1px base, so the padding gives those 2px
@@ -728,6 +783,12 @@ a.ov-check-link:focus-visible {
     width: 0;
     border-left: 2px solid;
   }
+  /* The wait track's 3px double border sits inside the bar's box, and the marker measures from the
+     padding box: 3px more on each end keeps it as tall as off forced colours (#2093). */
+  .ov-cycle-seg.wait .ov-cycle-marker {
+    top: calc(-0.3rem - 3px);
+    bottom: calc(-0.3rem - 3px);
+  }
 }
 
 /* P1-87 PR 5a: the nightly audit bar, a full-width panel under the first screen's three.
@@ -746,9 +807,9 @@ a.ov-check-link:focus-visible {
   height: 0;
   overflow: hidden;
 }
-.ov-cycle-defs line {
+.ov-cycle-defs path {
   stroke: var(--ink);
-  stroke-width: 2px;
+  stroke-width: 1px;
 }
 .ov-cycle-track {
   display: grid;
@@ -812,12 +873,19 @@ a.ov-check-link:focus-visible {
   position: absolute;
   top: -0.3rem;
   bottom: -0.3rem;
-  width: 2px;
-  background: var(--ink);
-  color: var(--on-ink);
   transform: translateX(-1px);
 }
-.ov-cycle-name {
+/* Off forced colours only: under them the marker is a border (see below), which this width and
+   fill would beat (#2093). The text partner goes with the fill it sits on. */
+@media not all and (forced-colors: active) {
+  .ov-cycle-marker {
+    width: 2px;
+    background: var(--ink);
+    color: var(--on-ink);
+  }
+}
+.ov-cycle-name,
+.ov-cycle-label {
   min-width: 0;
 }
 .ov-cycle-time {

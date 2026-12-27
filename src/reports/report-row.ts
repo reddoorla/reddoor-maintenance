@@ -39,7 +39,7 @@ export type ReportRow = {
   lighthouse: LighthouseScores | null;
   gaUsersCurrent: number | null;
   gaUsersPrevious: number | null;
-  /** P1-127: leads in the last 30 complete Pacific days, and the 30 before. */
+  /** P1-127: leads in the report's 30 Pacific days, and the 30 before. */
   leadsCurrent: number | null;
   leadsPrevious: number | null;
   /** R22: work done in the period, counted at draft. Absent or null renders no block. */
@@ -163,12 +163,13 @@ export function redatedBy(from: string, to: string): string {
   return `${REDATED_BY} ${from} → ${to}`;
 }
 
-/** The move {@link redatedBy} recorded, or null for any other unapprove. */
+/** The move {@link redatedBy} recorded, or null for any other unapprove. A month or
+ *  day without its zero is read too: `due_on` can be typed by hand. */
 export function redatedMove(
   r: Pick<ReportRow, "unapprovedBy">,
 ): { from: string; to: string } | null {
   const m = r.unapprovedBy?.match(
-    /^nightly: due date moved (\d{4}-\d{2}-\d{2}) → (\d{4}-\d{2}-\d{2})$/u,
+    /^nightly: due date moved (\d{4}-\d{1,2}-\d{1,2}) → (\d{4}-\d{1,2}-\d{1,2})$/u,
   );
   return m ? { from: m[1]!, to: m[2]! } : null;
 }

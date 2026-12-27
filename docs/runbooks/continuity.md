@@ -98,7 +98,9 @@ token, which leaves nothing to renew. Only one of the pair stops both clocks.
 
 Event-driven, not scheduled: `ci` (push + every PR), `release` (push to `main`),
 `report-rerender` (dispatch only), and `site-retest` (dispatch only: one site's re-test
-from the cockpit's Re-test button or `gh workflow run site-retest.yml -f site=<slug>`).
+from the cockpit's Re-test button or `gh workflow run site-retest.yml -f site=<slug>`), and
+`spot-check` (dispatch only: every page of the launched sites, or of the sites named, looked at
+the way a person would, `gh workflow run spot-check.yml -f sites=all`).
 
 `pm-pass-watch`, the missed-PM-pass alarm, moved to `reddoorla/reddoor-workspace` at the
 2026-10-20 cutover, with the PM loop it watches.
@@ -119,11 +121,11 @@ from the cockpit's Re-test button or `gh workflow run site-retest.yml -f site=<s
 
 **The cockpit.** The dashboard served by this repo's Netlify deploy: cockpit at `/`, per-site
 at `/s/:slug`, behind Google sign-in (`DASHBOARD_ALLOWED_EMAILS`). It sorts every visible site into five
-tiers — `broken`, `attention`, `watch`, `healthy`, `pre-launch` (`src/dashboard/fleet-cockpit.ts:67`) —
+tiers — `broken`, `attention`, `watch`, `healthy`, `pre-launch` (`src/dashboard/fleet-cockpit.ts:69`) —
 worst-band-wins on the severity ladder (`src/alerts/ladder.ts`, P1-78b), with the watch band being
 the soft zone beneath the alert floor (a Lighthouse score in [75, 85), a check stale past 30 days).
 A watch reason the operator has explicitly accepted is routed to `acceptedReasons` and leaves the
-band rather than raising it (`fleet-cockpit.ts:371`, `:439–442`).
+band rather than raising it (`fleet-cockpit.ts:373`, `:439–442`).
 
 **The "Needs you" feed** is real and is the thing to read first
 (`src/dashboard/fleet-cockpit.ts:620–735`, built by `buildNeedsYouFeed`, rendered as the triage page's `needs-you` section,
@@ -271,8 +273,8 @@ not the leads — unless the site has `Require Turnstile` on.
 
 The org's plan carries `overages: false`, which means **crossing a quota BLOCKS reads and
 writes rather than billing for them** — and Turso is the only store there is. So a quota crossing is a total outage of the lead path, the dashboard and the report
-pipeline at once (`src/db/usage.ts:3`, `src/cli/commands/db.ts:273`,
-`.github/workflows/fleet-db-backup.yml:342`).
+pipeline at once (`src/db/usage.ts:3`, `src/cli/commands/db.ts:280`,
+`.github/workflows/fleet-db-backup.yml:346`).
 
 The `quota` job inside `fleet-db-backup` checks headroom nightly and files **"Turso plan quota
 needs attention"** if it does not return `verdict=ok`. Treat that issue as urgent — it is the
@@ -369,7 +371,7 @@ bounce/complaint attention items in §3.4.
 **The per-site recipient field.** Who a report actually reaches is configured per site, not per
 message: `Report recipients (To)` and `Report recipients (CC)` in the site details on its console
 page (`/s/<slug>`), stored in Turso as `sites.report_recipients_to` / `report_recipients_cc`
-(`src/dashboard/site-details.ts:98–99`, `src/db/fleet-state.ts:132–133`). Form
+(`src/dashboard/site-details.ts:98–99`, `src/db/fleet-state.ts:133–134`). Form
 notifications have their own per-site routing, including field-value → recipient routes with a
 fallback (`NotifyRouting`, `src/fleet/site-row.ts:23–41`).
 
@@ -486,7 +488,7 @@ value>'` after loading `credentials.env` and before `gpg` (loading the file afte
    The row and byte figures are whatever the dump carried (those are the 2026-08-31 values);
    what you are checking is `mismatches=0`. Row and byte counts are compared against the
    dump's origin manifest, so a restore that "succeeded" with fewer rows than the origin held
-   exits non-zero with a `✗` line per mismatch (`src/cli/commands/db.ts:256–269`). Three
+   exits non-zero with a `✗` line per mismatch (`src/cli/commands/db.ts:256–276`). Three
    refusals you may see instead, each naming itself: `RESTORE refused=auth-token-absent` (a
    remote url with no token), `RESTORE refused=manifest-absent` (not a dump this tool
    produced), and `RESTORE refused=target-not-empty`.

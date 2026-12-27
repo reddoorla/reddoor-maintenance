@@ -132,6 +132,9 @@ describe("P1-87 PR 7a: the guarded read", () => {
     expect(reasonOf("GA not configured")).toEqual({ value: null, reason: "not configured" });
     expect(reasonOf("no site read")).toEqual({ value: null, reason: "no site read" });
     expect(reasonOf("traffic: timeout")).toEqual({ value: null, reason: "not readable" });
+    // #2113 (2): a stored word that names an Object.prototype member is not a reason.
+    for (const stored of ["constructor", "toString", "__proto__"])
+      expect(reasonOf(stored), stored).toEqual({ value: null, reason: "not readable" });
     expect(readVisits(null)).toEqual({ value: null, reason: "not readable" });
     expect(readVisits([])).toEqual({ value: null, reason: "not collected" });
   });

@@ -23,6 +23,8 @@ import {
   collectCiAlerts,
   collectGitHubSignalsStale,
   GITHUB_SIGNALS_STALE_KEY,
+  collectSearchConsoleStale,
+  SEARCH_CONSOLE_STALE_KEY,
   collectAnalyticsFailures,
   collectTurnstileGuardrailAlerts,
   collectNotifyBounceAlerts,
@@ -318,8 +320,8 @@ export function assignTier(
   // able to accept. The Netlify keys deliberately avoid the no-custom-domain
   // keys ("netlify", "on netlify", …), which would otherwise mute both at once.
   // The reasons say what cannot happen, not which code path runs: a blank repo
-  // skips at prepare ("no repoUrl or gitRepo"), a whitespace one throws there
-  // ("unsafe gitRepo") — both unmeasured. Both readers trim `netlify_id` to null,
+  // skips at prepare ("no repoUrl or gitRepo"). Both readers trim `git_repo` and
+  // `netlify_id` to null,
   // so the deploy audit skips; were a raw " " ever to reach it, the API read
   // would fail and write nothing, which "cannot read" still describes.
   if (site.status === "maintained" && !site.gitRepo?.trim()) {
@@ -790,6 +792,7 @@ function collectFleetAttentionItems(
     ...collectCiAlerts(sites, baseUrl, now),
     // O02-11. Counted over the whole roster, as the digest does, so the two agree.
     ...collectGitHubSignalsStale(deadLetterSites, baseUrl, now),
+    ...collectSearchConsoleStale(deadLetterSites, baseUrl, now),
     ...collectAnalyticsFailures(sites, baseUrl, now),
     ...collectTurnstileGuardrailAlerts(sites, baseUrl, now),
     ...collectNotifyBounceAlerts(sites, notifyBounces, baseUrl),
@@ -879,7 +882,8 @@ export function buildSiteAlarmContext(
 ): SiteAlarmContext {
   const sites = [site];
   const sitesById = new Map([[site.id, site]]);
-  // The fleet-wide `url-probe-stale`, `github-signals-stale` and `registration-unknown` are
+  // The fleet-wide `url-probe-stale`, `github-signals-stale`, `search-console-stale` and
+  // `registration-unknown` are
   // about the sweep, not this site: they belong to no site's page, as they belong to no
   // card on the cockpit.
   const raw = collectFleetAttentionItems(
@@ -897,6 +901,7 @@ export function buildSiteAlarmContext(
     (it) =>
       it.key !== "url-probe-stale" &&
       it.key !== GITHUB_SIGNALS_STALE_KEY &&
+      it.key !== SEARCH_CONSOLE_STALE_KEY &&
       it.key !== REGISTRATION_UNKNOWN_KEY,
   );
   const { next } = diffAttention(raw, priorSnapshot, now.toISOString().slice(0, 10));
