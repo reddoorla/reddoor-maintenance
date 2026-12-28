@@ -1,0 +1,42 @@
+[
+  {
+    "id": "1431-env-rule-dropped",
+    "edits": [
+      { "file": ".claude/settings.json", "find": "      \"Read(./.env)\",\n", "replace": "" }
+    ],
+    "test": "tests/hooks/settings-deny-reads.test.ts",
+    "expect": "red",
+    "why": "The repo's .env is readable again."
+  },
+  {
+    "id": "1431-env-star-rule-dropped",
+    "edits": [
+      { "file": ".claude/settings.json", "find": "      \"Read(./.env.*)\",\n", "replace": "" }
+    ],
+    "test": "tests/hooks/settings-deny-reads.test.ts",
+    "expect": "red",
+    "why": "A .env.local is readable again."
+  },
+  {
+    "id": "1431-proc-single-slash",
+    "edits": [
+      { "file": ".claude/settings.json", "find": "Read(//proc/**)", "replace": "Read(/proc/**)" }
+    ],
+    "test": "tests/hooks/settings-deny-reads.test.ts",
+    "expect": "red",
+    "why": "The issue's own spelling: it matches <project>/proc and leaves /proc/self/environ readable."
+  },
+  {
+    "id": "1431-extra-single-slash-rule",
+    "edits": [
+      {
+        "file": ".claude/settings.json",
+        "find": "      \"Read(//proc/**)\"\n",
+        "replace": "      \"Read(//proc/**)\",\n      \"Read(/etc/**)\"\n"
+      }
+    ],
+    "test": "tests/hooks/settings-deny-reads.test.ts",
+    "expect": "red",
+    "why": "A later dead rule of the same shape is caught, not only the /proc one."
+  }
+]
