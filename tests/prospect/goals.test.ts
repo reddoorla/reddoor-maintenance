@@ -965,3 +965,16 @@ describe("W3 review round 2 — no readable page means nothing was measured", ()
     expect(status(fit, "hours")).toBe("missing");
   });
 });
+
+describe("checkGoal — a disallowed home page (#2271)", () => {
+  it("still reads the menu off the first page we could read, so an unread form is unmeasured", () => {
+    const other = crawl("", [{ href: "/contact", text: "Contact", rel: "" }], []);
+    other.pages[0]!.url = "https://example.com/services";
+    other.homeUrl = null;
+    expect(
+      checkGoal("enquire", "inferred", other, null).requirements.find(
+        (r) => r.key === "qualifying-form",
+      )?.status,
+    ).toBe("unmeasured");
+  });
+});
