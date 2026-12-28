@@ -1,0 +1,415 @@
+[
+  {
+    "id": "1-pending-reads-green",
+    "why": "A check still running counts as passed",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "...live.filter((r) => r.status !== \"completed\").map((r) => r.name),",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts", "tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2-ci-read-on-base",
+    "why": "CI is read on the base branch, not the PR's head commit",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "readCommit(gh, repo, headSha),",
+        "replace": "readCommit(gh, repo, pr.baseRef),"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "3-open-promotion-still-ahead",
+    "why": "A site with a promotion open is listed as staging ahead too",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "site === null || prs.some(isPromotion)",
+        "replace": "site === null"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "4-silent-required-check",
+    "why": "A required check that never reported is ignored",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "...missing.map((q) => q.context),",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "5-behind-reads-ready",
+    "why": "A PR behind its base sorts as ready",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "r.behindBy === null || r.behindBy > 0",
+        "replace": "r.behindBy === null"
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "6-failure-reads-empty",
+    "why": "No repository could be read, and the board says nothing waits",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "if (listed === 0) {",
+        "replace": "if (false) {"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "7-fork-gets-in",
+    "why": "A fork's PR with the hold words is listed",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "if (!pr.sameRepo) return null;",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts", "tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "8-bot-body-holds",
+    "why": "A bot's quoted release notes count as a hold",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "const said = pr.byBot ? null : holdLine(pr.body);",
+        "replace": "const said = holdLine(pr.body);"
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "9-no-staging-is-error",
+    "why": "A repo with no staging branch is reported as a failed read",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "if (await hasStaging(gh, site.gitRepo)) {",
+        "replace": "if ((await hasStaging(gh, site.gitRepo)) || true) {"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "10-failure-cached-long",
+    "why": "A troubled board is kept as long as a clean one",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "(clean ? BOARD_TTL_MS : TROUBLED_TTL_MS)",
+        "replace": "BOARD_TTL_MS"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "11-badge-silent-on-error",
+    "why": "The site page shows nothing when the board is unavailable",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/merges/view.ts",
+        "find": "return { text: \"Merges not known\", quiet: true };",
+        "replace": "return null;"
+      }
+    ],
+    "test": ["cockpit/tests/merges/merges.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "12-partial-reads-as-zero",
+    "why": "A partial read with no rows still says nothing is waiting",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/merges/view.ts",
+        "find": "clean ? \"waiting on you\" : \"found, but not everything could be read\"",
+        "replace": "\"waiting on you\""
+      }
+    ],
+    "test": ["cockpit/tests/merges/merges.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "13-do-not-merge-reads-ready",
+    "why": "A PR that says \"do not merge\" sits under Ready",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "  if (onHold(r.held)) return \"blocked\";\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "14-negated-hold",
+    "why": "\"It is not held for the operator\" counts as a hold",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "/^(?:this (?:pr|pull request) |it )?(?:is )?(?:waits|waiting|held|holds) (?:for|on) the operator\\b/i",
+        "replace": "/(?:waits|waiting|held|holds) (?:for|on) the operator\\b/i"
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "15-stale-tab",
+    "why": "A tab come back to hours later is not read again",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/merges/live-board.svelte.ts",
+        "find": "Date.now() >= dueAt) void read();",
+        "replace": "false) void read();"
+      }
+    ],
+    "test": ["cockpit/tests/merges/merges.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "16-classic-protection-ignored",
+    "why": "A check only classic branch protection requires is not waited for",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "    ...arr(classic.checks).map((c) => ({ context: str(c.context), appId: numOrNull(c.app_id) })),\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "17-github-block-ignored",
+    "why": "GitHub's own \"blocked\" does not stop Ready",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "r.ci.state !== \"green\" || r.ruleBlocks",
+        "replace": "r.ci.state !== \"green\""
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts", "tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "18-old-failure-sticks",
+    "why": "A gate that ran again and passed still reads red",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "detail.mergeable_state === \"clean\",",
+        "replace": "false,"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "19-renamed-repo",
+    "why": "A renamed repo's PRs read as a fork's",
+    "edits": [
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "function listedPr(raw: Json)",
+        "replace": "function listedPr(raw: Json, repo: string)"
+      },
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": ".map(listedPr)",
+        "replace": ".map((p) => listedPr(p, repo))"
+      },
+      {
+        "file": "src/dashboard/merges-source.ts",
+        "find": "headRepo === str(obj(obj(raw.base).repo).full_name)",
+        "replace": "headRepo === repo"
+      }
+    ],
+    "test": ["tests/dashboard/merges-source.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "20-store-failure-empty",
+    "why": "A store that cannot be read is an empty board",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/server/endpoints/merges.ts",
+        "find": "return { kind: \"unavailable\", reason: \"The list of sites could not be read from the store.\" };",
+        "replace": "sites = [];"
+      }
+    ],
+    "test": ["cockpit/tests/merges/endpoint.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "21-uses-gh-token",
+    "why": "The reads go out with the operator's own token",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/server/endpoints/merges.ts",
+        "find": "loadMergesBoard({ token: token.token,",
+        "replace": "loadMergesBoard({ token: process.env.GH_TOKEN ?? token.token,"
+      }
+    ],
+    "test": ["cockpit/tests/merges/endpoint.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "22-slug-from-name",
+    "why": "A renamed site's badge and link use its new name",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/server/endpoints/merges.ts",
+        "find": "slug: slugById.get(s.id) ?? \"\",",
+        "replace": "slug: s.name.toLowerCase().replace(/ /g, \"-\"),"
+      }
+    ],
+    "test": ["cockpit/tests/merges/endpoint.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "23-badge-not-on-page",
+    "why": "The site page does not draw the badge",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/s/[slug]/+page.svelte",
+        "find": "{#if data.merges}<SiteMerges {...data.merges} />{/if}",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/merges/merges.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "24-one-line-key",
+    "why": "A key whose line breaks were lost in the paste is refused",
+    "edits": [
+      {
+        "file": "src/dashboard/read-app-token.ts",
+        "find": "if (flat === null) return key;",
+        "replace": "return key;"
+      }
+    ],
+    "test": ["tests/dashboard/read-app-token.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "25-held-promotion-ready",
+    "why": "A promotion with an open question, or \"do not merge\" in its body, sits under Ready",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "held: onHold(held) ? held : null",
+        "replace": "held: null"
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "26-quoted-words-hold",
+    "why": "Quoted hold words count as a hold",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "\"x\".repeat(m.length)",
+        "replace": "m"
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "27-but-not-yet-ignored",
+    "why": "\"For the operator to merge, but do not merge before #12\" is Ready",
+    "edits": [
+      {
+        "file": "src/dashboard/merges.ts",
+        "find": "BUT_NOT_YET.test(parts[0]!.read)",
+        "replace": "false"
+      }
+    ],
+    "test": ["tests/dashboard/merges.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "28-failed-refresh-sticks",
+    "why": "After a failed read, coming back to the tab does not retry for three minutes",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/merges/live-board.svelte.ts",
+        "find": "now.getTime() + RETRY_MS",
+        "replace": "now.getTime() + STALE_MS"
+      }
+    ],
+    "test": ["cockpit/tests/merges/merges.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "29-hung-request",
+    "why": "A request that never answers stops every later one",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/merges/fetch-board.ts",
+        "find": "AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])",
+        "replace": "signal"
+      }
+    ],
+    "test": ["cockpit/tests/merges/merges.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "30-ahead-line-hides-failure",
+    "why": "The site line says staging is ahead and not that a read failed",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/merges/view.ts",
+        "find": "no promotion open${more}`",
+        "replace": "no promotion open`"
+      }
+    ],
+    "test": ["cockpit/tests/merges/merges.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "31-unknown-error-empty",
+    "why": "An unexpected error becomes an empty board",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/server/endpoints/merges.ts",
+        "find": "return { kind: \"unavailable\", reason: \"Reading GitHub failed.\" };",
+        "replace": "return { kind: \"ok\", readAt: \"\", rows: [], ahead: [], noRepo: [], problems: [] };"
+      }
+    ],
+    "test": ["cockpit/tests/merges/endpoint.ssr.test.ts"],
+    "expect": "red"
+  }
+]
