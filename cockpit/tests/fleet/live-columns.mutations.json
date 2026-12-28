@@ -5,8 +5,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/fleet/+page.svelte",
-        "find": ">{f.forms.text}<span class=\"muted\">; {f.lastLead}</span></td",
-        "replace": ">{f.forms.text}</td"
+        "find": "{f.forms.text}<span class=\"muted\">; {f.lastLead}</span>",
+        "replace": "{f.forms.text}"
       }
     ],
     "test": "cockpit/tests/fleet/live-columns.ssr.test.ts",
@@ -44,7 +44,7 @@
     "edits": [
       {
         "file": "cockpit/src/routes/fleet/+page.ts",
-        "find": "new Map(cockpit.cards.map((c) => [c.site.id, c.tier])),",
+        "find": "new Map(cockpit.cards.map((c) => [c.site.id, c.tier] as const)),",
         "replace": "new Map(),"
       }
     ],
@@ -249,8 +249,8 @@
       },
       {
         "file": "cockpit/src/routes/fleet/+page.svelte",
-        "find": "{@const f = factsOf(r.id)}",
-        "replace": "{@const f = factsOf(r.slug)}"
+        "find": "{const f = $derived(factsOf(r.id))}",
+        "replace": "{const f = $derived(factsOf(r.slug))}"
       }
     ],
     "test": "cockpit/tests/fleet/live-columns.ssr.test.ts",
@@ -288,8 +288,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/fleet/+page.ts",
-        "find": "new Map(cockpit.cards.map((c) => [c.site.id, c.tier]))",
-        "replace": "new Map(cockpit.cards.filter((c) => c.site.status === \"maintained\").map((c) => [c.site.id, c.tier]))"
+        "find": "new Map(cockpit.cards.map((c) => [c.site.id, c.tier] as const))",
+        "replace": "new Map(cockpit.cards.filter((c) => c.site.status === \"maintained\").map((c) => [c.site.id, c.tier] as const))"
       }
     ],
     "test": "cockpit/tests/fleet/live-columns.ssr.test.ts",
@@ -327,8 +327,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/fleet/+page.svelte",
-        "find": "<td class=\"muted\" data-label={label}>{DASH}</td",
-        "replace": "<td data-label={label}>{DASH}</td"
+        "find": "<td class=\"muted\" data-label={label}>",
+        "replace": "<td data-label={label}>"
       }
     ],
     "test": "cockpit/tests/fleet/live-columns.ssr.test.ts",

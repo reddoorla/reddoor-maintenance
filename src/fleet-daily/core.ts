@@ -71,7 +71,7 @@ export function parseConductorLog(text: string): ConductorLog {
 
 /** What a conductor run's log asks of the writer. */
 export type RunKind =
-  /** Nothing was dispatched and nothing failed: the night's second, 12-second run. */
+  /** Nothing was dispatched and nothing failed: the night's second, 12-second run, whole or cut. */
   | { kind: "skip" }
   /** Every nightly was planned: this run names a night. */
   | { kind: "full" }
@@ -84,6 +84,10 @@ export function classifyRun(log: ConductorLog, fullTotal: number): RunKind {
   const s = log.summary;
   if (s === null) {
     // No summary: the conductor died before it. Its plan line still says what it planned.
+    // A log cut after nothing but skips logged no dispatch, like the summary's own zero.
+    const seen = Object.values(log.steps);
+    if (log.plan !== null && seen.length > 0 && seen.every((s) => s.outcome === "skipped"))
+      return { kind: "skip" };
     if (log.plan === null) return { kind: "unreadable" };
     return { kind: log.plan === fullTotal ? "full" : "only" };
   }

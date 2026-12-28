@@ -1,0 +1,33 @@
+[
+  {
+    "id": "1-reports-wrap-overflow-visible",
+    "why": "The wrapper stops scrolling, so the page overflows again on a phone",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/s/[slug]/site.css",
+        "find": ".reports-table-wrap {\n  overflow-x: auto;",
+        "replace": ".reports-table-wrap {\n  overflow-x: visible;"
+      }
+    ],
+    "test": "cockpit/tests/site/reports-table.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-reports-wrapper-removed",
+    "why": "The Reports table loses its scroll region",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/s/[slug]/+page.svelte",
+        "find": "    <div class=\"reports-table-wrap\" role=\"region\" tabindex=\"0\" aria-label=\"Reports\">\n",
+        "replace": ""
+      },
+      {
+        "file": "cockpit/src/routes/s/[slug]/+page.svelte",
+        "find": "      </table>\n    </div>\n  {/if}",
+        "replace": "      </table>\n  {/if}"
+      }
+    ],
+    "test": "cockpit/tests/site/reports-table.ssr.test.ts",
+    "expect": "red"
+  }
+]

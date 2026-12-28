@@ -31,7 +31,12 @@ vi.mock("../../src/db/fleet-state.js", async (importOriginal) => {
 import approveReportHandler from "../../cockpit/src/lib/server/endpoints/approve-report.js";
 import withdrawReportHandler from "../../cockpit/src/lib/server/endpoints/withdraw-report.js";
 import { openDb, type Db } from "../../src/db/client.js";
+import { reportVersion } from "../../src/reports/report-version.js";
 import { gatingFields } from "../../src/reports/checklist.js";
+
+const actualState = await vi.importActual<typeof import("../../src/db/fleet-state.js")>(
+  "../../src/db/fleet-state.js",
+);
 
 const CLEAN_EVIDENCE = JSON.stringify(
   Object.fromEntries(
@@ -48,10 +53,11 @@ let dir: string;
 let db: Db;
 
 async function post(id: string, action: "approve" | "withdraw", query = ""): Promise<Response> {
+  const seen = reportVersion((await actualState.getReportById(db, id))!);
   const req = new Request(`https://x/api/reports/${id}/${action}${query}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: AUTH },
-    ...(query ? { body: JSON.stringify({ reason: "client asked" }) } : {}),
+    body: JSON.stringify({ reason: "client asked", seen }),
   });
   const handler = action === "approve" ? approveReportHandler : withdrawReportHandler;
   // @ts-expect-error — minimal Netlify Context (only params are read)
@@ -166,6 +172,22 @@ describe("approve vs withdraw races (P1-28)", () => {
     });
     expect((await row("recREP")).approved_to_send).toBe(0);
   });
+
+  it.each(["", "?override=1"])(
+    "a re-date landing between approve's read and write → 409 changed (%s)",
+    async (query) => {
+      race.afterRead = competing({ due_on: "2026-10-15" });
+      const res = await post("recREP", "approve", query);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        status: "blocked",
+        reportId: "recREP",
+        reason: "changed",
+      });
+      const r = await row("recREP");
+      expect([r.approved_to_send, r.send_override]).toEqual([0, 0]);
+    },
+  );
 
   it("a supersede landing between approve's read and write leaves the row unapproved (not-draft-ready)", async () => {
     race.afterRead = competing({ draft_ready: 0 });

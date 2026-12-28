@@ -237,9 +237,9 @@ describe("readOverviewNights guards every block it reads", () => {
     expect(n!.counts.traffic.value).not.toHaveProperty("sites");
   });
 
-  // Review round 1, Group F: the page ships one night's per-day series and per-site array,
-  // not 32 of them. The older nights keep their totals, windows and counts.
-  it("the older traffic rows drop the daily series and the per-site array; the newest keeps both", async () => {
+  // Review round 1, Group F: the page ships two nights' per-day series (#2066: before 6am it reads
+  // the second) and one per-site array, not 33. The older nights keep their totals and windows.
+  it("the traffic rows past the two newest drop the daily series; only the newest keeps the sites", async () => {
     const window = { startDate: "2026-10-18", endDate: "2026-11-16" };
     const block = (n: number) => ({
       visits: {
@@ -266,12 +266,17 @@ describe("readOverviewNights guards every block it reads", () => {
       sites: [{ siteId: "acme", visits: { value: { current: n, previous: 1 } } }],
     });
     await put("2026-11-16", { traffic: { value: block(9) } });
-    await put("2026-11-15", { traffic: { value: block(7) } });
-    const [newer, older] = await readOverviewNights(db);
+    await put("2026-11-15", { traffic: { value: block(8) } });
+    await put("2026-11-14", { traffic: { value: block(7) } });
+    const [newer, second, older] = await readOverviewNights(db);
     const nt = newer!.counts.traffic.value!;
     expect(nt.sites).toHaveLength(1);
     expect(nt.visits.value!.daily).toHaveLength(1);
     expect(nt.search.value!.daily).toHaveLength(1);
+    const st = second!.counts.traffic.value!;
+    expect(st).not.toHaveProperty("sites");
+    expect(st.visits.value!.daily).toEqual([{ date: "2026-11-16", visits: 8 }]);
+    expect(st.search.value!.daily).toEqual([{ date: "2026-11-14", clicks: 8, impressions: 80 }]);
     const ot = older!.counts.traffic.value!;
     expect(ot).not.toHaveProperty("sites");
     expect(ot.visits.value).not.toHaveProperty("daily");
@@ -405,13 +410,16 @@ describe("readOverviewNights keeps the traffic series whole on the newest row wi
     await put("2026-11-16", { traffic: failed });
     await put("2026-11-15", { traffic: { value: block(7) } });
     await put("2026-11-14", { traffic: { value: block(5) } });
-    const [newer, before, twoBack] = await readOverviewNights(db);
+    await put("2026-11-13", { traffic: { value: block(3) } });
+    const [newer, before, second, threeBack] = await readOverviewNights(db);
     expect(newer!.counts.traffic).toEqual(failed);
     const bt = before!.counts.traffic.value!;
     expect(bt.visits.value!.daily).toHaveLength(1);
     expect(bt.search.value!.daily).toHaveLength(1);
     expect(bt.sites).toHaveLength(1);
-    const tt = twoBack!.counts.traffic.value!;
+    expect(second!.counts.traffic.value!.visits.value!.daily).toHaveLength(1);
+    expect(second!.counts.traffic.value!.search.value!.daily).toHaveLength(1);
+    const tt = threeBack!.counts.traffic.value!;
     expect(tt).not.toHaveProperty("sites");
     expect(tt.visits.value).not.toHaveProperty("daily");
     expect(tt.search.value).not.toHaveProperty("daily");
@@ -476,7 +484,11 @@ describe("readOverviewNights normalises each half, and places each series on the
     const unconfigured = await readTraffic([acme], "2026-11-16", null);
     await put("2026-11-16", { traffic: { value: unconfigured } });
     await put("2026-11-15", { traffic: { value: block(7) } });
-    const [newer, before] = await readOverviewNights(db);
+    await put("2026-11-14", { traffic: { value: block(5) } });
+    const [newer, before, second] = await readOverviewNights(db);
+    // The unread night takes neither of the two places.
+    expect(second!.counts.traffic.value!.visits.value!.daily).toHaveLength(1);
+    expect(second!.counts.traffic.value!.search.value!.daily).toHaveLength(1);
     const nt = newer!.counts.traffic.value!;
     expect(nt.visits).toEqual(unconfigured.visits);
     expect(nt.search).toEqual(unconfigured.search);
@@ -510,21 +522,27 @@ describe("readOverviewNights normalises each half, and places each series on the
     expect(before!.counts.traffic.value!.sites).toHaveLength(1);
   });
 
-  it("a newest half whose daily is malformed takes no series from an older night (#2104)", async () => {
+  // The page reads the newest night that read the half, so this reads as malformed there
+  // (traffic.ssr.test.ts); the older night's copy is for before 6am (#2066).
+  it("a newest half whose daily is malformed carries none, and the night before keeps its own (#2104)", async () => {
     const newest = block(9);
     (newest.visits.value as Record<string, unknown>).daily = "x";
     (newest.search.value as Record<string, unknown>).daily = null;
     await put("2026-11-16", { traffic: { value: newest } });
     await put("2026-11-15", { traffic: { value: block(7) } });
-    const [a, b] = (await readOverviewNights(db)).map((n) => n.counts.traffic.value!);
+    await put("2026-11-14", { traffic: { value: block(5) } });
+    const [a, b, c] = (await readOverviewNights(db)).map((n) => n.counts.traffic.value!);
     expect(a!.visits.value!.current).toBe(9);
-    for (const t of [a!, b!]) {
-      expect(t.visits.value).not.toHaveProperty("daily");
-      expect(t.search.value).not.toHaveProperty("daily");
-    }
+    // The malformed night was read, so it holds one of the two places.
+    expect(c!.visits.value).not.toHaveProperty("daily");
+    expect(c!.search.value).not.toHaveProperty("daily");
+    expect(a!.visits.value).not.toHaveProperty("daily");
+    expect(a!.search.value).not.toHaveProperty("daily");
+    expect(b!.visits.value!.daily).toEqual([{ date: "2026-11-16", visits: 7 }]);
+    expect(b!.search.value!.daily).toEqual([{ date: "2026-11-14", clicks: 7, impressions: 70 }]);
   });
 
-  it("each half's series is on the newest night that read that half", async () => {
+  it("each half's series is on the two newest nights that read that half", async () => {
     const failedSearch = { value: null, reason: "search read failed" };
     // Review round 4, Group A (major 3): both rows carry sites, of different lengths.
     // #2107: each site carries both halves, as the writer stores them.
@@ -536,7 +554,8 @@ describe("readOverviewNights normalises each half, and places each series on the
       traffic: { value: { visits: block(9).visits, search: failedSearch, sites: twoSites } },
     });
     await put("2026-11-15", { traffic: { value: block(7) } });
-    const [newer, before] = await readOverviewNights(db);
+    await put("2026-11-14", { traffic: { value: block(5) } });
+    const [newer, before, third] = await readOverviewNights(db);
     const nt = newer!.counts.traffic.value!;
     expect(nt.visits.value!.daily).toHaveLength(1);
     // #2113: "search read failed" is free text, so it reads as not readable.
@@ -548,13 +567,16 @@ describe("readOverviewNights normalises each half, and places each series on the
       { siteId: "beta", visits: { value: { current: 4, previous: 0 } }, search: siteSearch },
     ]);
     const bt = before!.counts.traffic.value!;
-    expect(bt.visits.value).not.toHaveProperty("daily");
+    expect(bt.visits.value!.daily).toHaveLength(1);
     expect(bt.search.value!.daily).toHaveLength(1);
     expect(bt).not.toHaveProperty("sites");
+    const tt = third!.counts.traffic.value!;
+    expect(tt.visits.value).not.toHaveProperty("daily");
+    expect(tt.search.value!.daily).toHaveLength(1);
   });
 
   // Review round 4, Group A (major 3), the mirror: the newest night read search and failed visits,
-  // so the sites are on it. The night before keeps the visits series, and loses the sites and search series.
+  // so the sites are on it. The night before keeps both series (two nights a half), and loses the sites.
   it("a newest night that read search and failed visits holds the sites, and the night before does not", async () => {
     // #2107: the writer stores "no site read" for one failed half, and each site carries both.
     const failedVisits = { value: null, reason: "no site read" };
@@ -581,7 +603,7 @@ describe("readOverviewNights normalises each half, and places each series on the
     expect(nt.sites).toEqual(newestSites);
     const bt = before!.counts.traffic.value!;
     expect(bt.visits.value!.daily).toHaveLength(1);
-    expect(bt.search.value).not.toHaveProperty("daily");
+    expect(bt.search.value!.daily).toHaveLength(1);
     expect(bt).not.toHaveProperty("sites");
   });
 

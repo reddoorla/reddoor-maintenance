@@ -21,6 +21,8 @@ import { join } from "node:path";
 import approveReportHandler from "../../cockpit/src/lib/server/endpoints/approve-report.js";
 import { mintSession, SESSION_COOKIE } from "../../src/dashboard/auth/session.js";
 import { openDb, type Db } from "../../src/db/client.js";
+import { getReportById } from "../../src/db/fleet-state.js";
+import { reportVersion } from "../../src/reports/report-version.js";
 import { gatingFields } from "../../src/reports/checklist.js";
 import { sql } from "kysely";
 
@@ -50,12 +52,19 @@ async function post(
     override?: boolean;
     reason?: string;
     headers?: Record<string, string>;
+    /** The version the page showed; the row's current one unless given. */
+    seen?: unknown;
+    body?: string;
   } = {},
 ): Promise<Response> {
   const qs = opts.override ? "?override=1" : "";
+  const now = await getReportById(db, id);
+  const seen = "seen" in opts ? opts.seen : now ? reportVersion(now) : "";
   const req = new Request(`https://x/api/reports/${id}/approve${qs}`, {
     method: "POST",
-    ...(opts.override ? { body: JSON.stringify({ reason: opts.reason ?? "" }) } : {}),
+    body:
+      opts.body ??
+      JSON.stringify({ seen, ...(opts.override ? { reason: opts.reason ?? "" } : {}) }),
     headers: {
       "content-type": "application/json",
       ...(opts.headers ?? { authorization: AUTH }),
@@ -309,6 +318,76 @@ describe("approve-report: the authorization gates", () => {
     expect(res.status).toBe(500);
     expect(await res.text()).toBe("Turso env missing");
     err.mockRestore();
+  });
+});
+
+describe("an approval of a report that changed since the page loaded (#1725, #2225)", () => {
+  async function seen(id: string): Promise<string> {
+    return reportVersion((await getReportById(db, id))!);
+  }
+
+  it.each([
+    ["re-dated", { due_on: "2026-10-01" }],
+    ["given new visits", { ga_users_current: 412 }],
+    ["given new scores", { lighthouse_seo: 71 }],
+    ["given new leads", { leads_current: 9 }],
+    [
+      "given new work done",
+      {
+        work_done: JSON.stringify({
+          from: "2026-09-01",
+          to: "2026-09-30",
+          updates: 3,
+          securityUpdates: 1,
+        }),
+      },
+    ],
+  ])("a row %s is refused with 409 and stays unapproved, either way", async (_how, change) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await seedSite("recSiteV");
+    await seedReport("recREPV", "recSiteV", { due_on: "2026-09-01", work_done: "[]" });
+    const loaded = await seen("recREPV");
+    await db.updateTable("reports").set(change).where("id", "=", "recREPV").execute();
+    for (const override of [false, true]) {
+      const res = await post("recREPV", { seen: loaded, override, reason: "client asked" });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        status: "blocked",
+        reportId: "recREPV",
+        reason: "changed",
+      });
+    }
+    const row = await reportRow("recREPV");
+    expect([row?.approved_to_send, row?.send_override]).toEqual([0, 0]);
+    warn.mockRestore();
+  });
+
+  it.each([
+    ["no body", ""],
+    ["null", "null"],
+    ["no version", "{}"],
+    ["a version that is not text", '{"seen":1}'],
+  ])("a request with %s is refused the same way", async (_what, body) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await seedSite("recSiteW");
+    await seedReport("recREPW", "recSiteW");
+    const res = await post("recREPW", { body });
+    expect(res.status).toBe(409);
+    expect((await res.json()) as object).toMatchObject({ reason: "changed" });
+    expect((await reportRow("recREPW"))?.approved_to_send).toBe(0);
+    warn.mockRestore();
+  });
+
+  it("his own note and subject, saved on the same page, do not refuse it", async () => {
+    await seedSite("recSiteX");
+    await seedReport("recREPX", "recSiteX");
+    const loaded = await seen("recREPX");
+    await db
+      .updateTable("reports")
+      .set({ commentary: "Hello", subject_override: "September" })
+      .where("id", "=", "recREPX")
+      .execute();
+    expect((await post("recREPX", { seen: loaded })).status).toBe(200);
   });
 });
 

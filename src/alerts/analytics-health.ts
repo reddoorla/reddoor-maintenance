@@ -48,7 +48,7 @@ export function composeAnalyticsAlertEmail(
   h: AnalyticsRunHealth,
   dashboardUrl: string,
 ): { subject: string; html: string } {
-  const subject = `⚠ Fleet analytics enrichment failing — ${h.softFailedSites}/${h.configuredSites} sites`;
+  const subject = `Fleet analytics enrichment failing — ${h.softFailedSites}/${h.configuredSites} sites`;
   const { reason } = assessAnalyticsAlert(h);
   const html = `<p><strong>${escapeHtml(reason)}</strong></p>
 <p>This usually means the Google Workspace user the service account impersonates can no longer read the GA4 / Search Console properties. Until the subject is restored, new reports draft with blank analytics, and a new Maintenance report cannot be sent: its Google Indexed check has no answer.</p>

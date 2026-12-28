@@ -28,6 +28,7 @@ import * as submissions from "../../src/db/submissions.js";
 import * as screenouts from "../../src/db/screenouts.js";
 import * as fleetEvents from "../../src/db/fleet-events.js";
 import * as deadletter from "../../src/db/deadletter.js";
+import { reportVersion } from "../../src/reports/report-version.js";
 import * as fleetState from "../../src/db/fleet-state.js";
 import * as digestState from "../../src/db/digest-state.js";
 import * as prospectAudits from "../../src/db/prospect-audits.js";
@@ -786,6 +787,16 @@ function scenarios(state: { createdId: string; reservedId: string }): Scenario[]
           { withdrawn_at: "2026-09-30T00:00:00.000Z" },
           "withdrawable",
         );
+      },
+    },
+    {
+      // #1725: the read and the UPDATE both ride on the PK lookup.
+      name: "approveReportAsSeen (approve the row the operator saw)",
+      covers: ["approveReportAsSeen"],
+      run: async (db) => {
+        const row = await fleetState.getReportById(db, "recA");
+        const seen = row ? reportVersion(row) : "";
+        await fleetState.approveReportAsSeen(db, "recA", { approved_to_send: 1 }, seen);
       },
     },
     {

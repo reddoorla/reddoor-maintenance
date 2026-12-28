@@ -285,6 +285,34 @@ describe("one signal per site: tier and Needs-you group", () => {
     expect(verdictOf(m)).toEqual({ tier: "attention", group: "attention" });
   });
 
+  it("a hidden row's preflight item never lands on a visible site of the same name (#2409)", () => {
+    const visible = site({ id: "recV", name: "Acme", url: "https://acme.example.com" });
+    const hidden = site({
+      id: "recH",
+      name: "Acme",
+      url: "https://old-acme.example.com",
+      status: "archived",
+    });
+    const hiddenDraft = { ...approvedDraft(), id: "repH", siteId: "recH" } as ReportRow;
+    const m = model([visible, hidden], { reports: [hiddenDraft] });
+    const card = m.cards.find((c) => c.site.id === "recV")!;
+    expect(card.tier).toBe("healthy");
+    expect(card.items).toEqual([]);
+    const lone = (m.cardless ?? []).filter((i) => i.kind === "preflight");
+    expect(lone.map((i) => i.siteName)).toEqual(["Acme"]);
+    // The ask names the hidden row and does not send him to the visible site's page.
+    expect(lone[0]!.url ?? "").not.toMatch(/\/s\/acme/);
+    expect(lone[0]!.ask ?? "").not.toMatch(/\/s\/acme/);
+  });
+  it("a visible site's own preflight item stays on its card, by its id (#2409)", () => {
+    const visible = site({ id: "recV", name: "Acme", url: "https://acme.example.com" });
+    const hidden = site({ id: "recH", name: "Acme", status: "archived" });
+    const ownDraft = { ...approvedDraft(), id: "repV", siteId: "recV" } as ReportRow;
+    const m = model([visible, hidden], { reports: [ownDraft] });
+    const card = m.cards.find((c) => c.site.id === "recV")!;
+    expect(card.items.map((i) => i.kind)).toEqual(["preflight"]);
+    expect((m.cardless ?? []).filter((i) => i.kind === "preflight")).toEqual([]);
+  });
   it("a Prismic verdict nobody has re-established is Watch", () => {
     const m = model([
       site({ prismicModels: "pass", prismicModelsCheckedAt: "2026-09-01T00:00:00Z" }),
@@ -498,6 +526,59 @@ describe("Mon 10-26, replayed", () => {
   });
 });
 
+describe("a Renovate PR's rise to Attention (#1774)", () => {
+  const statusOn = (days: number, metric = 1) =>
+    model([site({ renovateFailingCis: 1 })], {
+      prior: { "renovate:recS": { metric, firstFlaggedAt: daysAgo(days) } },
+    }).cards[0]!.items.find((i) => i.key === "renovate:recS")!.status;
+  it("is marked worse on the 7th day only", () => {
+    expect([6, 7, 8].map((d) => statusOn(d))).toEqual(["standing", "worse", "standing"]);
+  });
+  it("shows the WORSE badge that day", () => {
+    const m = model([site({ renovateFailingCis: 1 })], {
+      prior: { "renovate:recS": { metric: 1, firstFlaggedAt: daysAgo(7) } },
+    });
+    const chips = buildSitesView(m, NOW).cards[siteSlugOf("Solo")]!.chips;
+    expect(JSON.stringify(chips)).toContain("WORSE");
+  });
+});
+
+describe("critical-first never reads a Watch item (#1773)", () => {
+  it("a critical Watch item does not lift its Attention row above an older one", () => {
+    const transitive = {
+      module: "a",
+      severity: "critical" as const,
+      title: "",
+      cves: [],
+      url: null,
+      relationship: "transitive" as const,
+    };
+    const m = model(
+      [
+        site({
+          id: "recM",
+          name: "Mixed",
+          pScore: 60,
+          securityVulnsCritical: 1,
+          securityAdvisories: [transitive],
+        }),
+        site({ id: "recO", name: "Old", securityVulnsHigh: 1 }),
+      ],
+      {
+        prior: {
+          "vuln:recM": { metric: 1, firstFlaggedAt: daysAgo(12) },
+          "vuln:recO": { metric: 1, firstFlaggedAt: daysAgo(20) },
+        },
+      },
+    );
+    const rows = buildNeedsYouFeed(m).filter((r) => r.group === "attention");
+    expect(rows.map((r) => [r.siteName, r.hasCritical])).toEqual([
+      ["Old", false],
+      ["Mixed", false],
+    ]);
+  });
+});
+
 describe("review round 1 (P1-78b)", () => {
   it("a Watch-level item is one chip on the Sites row and one item on the site page, with no accept hint", () => {
     const m = model([site({ renovateFailingCis: 1 })]);
@@ -560,7 +641,16 @@ describe("review round 1 (P1-78b)", () => {
       ["Amber", daysAgo(1)],
     ]);
     const rows = buildCockpitView(m, NOW).feed[0]!.rows;
-    expect(rows.map((r) => r.age)).toEqual(["for 6 days", "for 1 day"]);
+    expect(rows.map((r) => r.age)).toEqual(["first flagged 6 days ago", "first flagged 1 day ago"]);
+  });
+
+  it("the triage age says which date it counts: first flagged, not days red (#1774)", () => {
+    const m = model([site({ defaultBranchCi: "failing" })], {
+      prior: { "ci:recS": { metric: 1, firstFlaggedAt: TODAY } },
+    });
+    expect(buildCockpitView(m, NOW).feed[0]!.rows.map((r) => r.age)).toEqual([
+      "first flagged today",
+    ]);
   });
 
   it("the stale probe counts every non-archived row, as the digest does", () => {
@@ -618,7 +708,7 @@ describe("review round 2 (P1-78b): a row's age is its own level's oldest item", 
       prior: { "deadletter:ghost": { metric: 1, firstFlaggedAt: daysAgo(4) } },
     });
     expect(buildCockpitView(m, NOW).cardless.map((c) => [c.levelLabel, c.age])).toEqual([
-      ["Broken", "for 4 days"],
+      ["Broken", "first flagged 4 days ago"],
     ]);
   });
 });

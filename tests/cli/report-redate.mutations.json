@@ -135,7 +135,7 @@
     "edits": [
       {
         "file": "src/cli/commands/report.ts",
-        "find": "if (row.approvedToSend && earlier === by) {",
+        "find": "if (row.approvedToSend && earlier === by && row.unapprovedAt !== null) {",
         "replace": "if (false) {"
       }
     ],
@@ -148,7 +148,7 @@
     "edits": [
       {
         "file": "src/cli/commands/report.ts",
-        "find": "if (row.approvedToSend && earlier === by) {",
+        "find": "if (row.approvedToSend && earlier === by && row.unapprovedAt !== null) {",
         "replace": "if (row.approvedToSend && earlier !== null) {"
       }
     ],

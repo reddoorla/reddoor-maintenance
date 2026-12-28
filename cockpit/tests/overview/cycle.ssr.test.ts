@@ -483,19 +483,28 @@ describe("the bar's stale time, site counting and night order are pinned (P1-87 
     );
   });
 
-  it("staleAfterIso once recorded is the next start", () => {
+  it("staleAfterIso once recorded, before 6am, is 6am Pacific, when the page's night moves on (#2066)", () => {
     const v = cycle(
       snapshot({ nights: [night("2026-10-26")], sites: [] }),
       new Date("2026-10-27T09:00:00.000Z"),
     );
     expect(v.mode).toBe("recorded");
-    expect(v.staleAfterIso).toBe("2026-10-28T06:07:00.000Z");
+    expect(v.staleAfterIso).toBe("2026-10-27T13:00:00.000Z");
   });
 
-  it("staleAfterIso when unrecorded is the next start", () => {
+  it("staleAfterIso from 6am is the next start, on either side of a clock change", () => {
+    const stale = (night_: string, at: string) =>
+      cycle(snapshot({ nights: [night(night_)], sites: [] }), new Date(at)).staleAfterIso;
+    expect(stale("2026-10-26", "2026-10-27T13:00:00.000Z")).toBe("2026-10-28T06:07:00.000Z");
+    // Nov 1 is the day the clock goes back: 5:59am and 6am PST are 13:59Z and 14:00Z.
+    expect(stale("2026-10-31", "2026-11-01T13:59:00.000Z")).toBe("2026-11-01T14:00:00.000Z");
+    expect(stale("2026-10-31", "2026-11-01T14:00:00.000Z")).toBe("2026-11-02T06:07:00.000Z");
+  });
+
+  it("staleAfterIso when unrecorded, before 6am, is 6am Pacific too", () => {
     const v = cycle(snapshot({ nights: [] }), new Date("2026-10-27T12:30:00.000Z"));
     expect(v.mode).toBe("unrecorded");
-    expect(v.staleAfterIso).toBe("2026-10-28T06:07:00.000Z");
+    expect(v.staleAfterIso).toBe("2026-10-27T13:00:00.000Z");
   });
 
   it("one site stamping two of Site checks' fields does not count: the step needs two sites", () => {

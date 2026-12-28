@@ -1,13 +1,15 @@
 import type { WebsiteRow, SecurityAdvisory } from "../../../../src/fleet/site-row.js";
 import type { SetupGapView } from "../cockpit/view.js";
-import { SEVERITY_RANK, siteSlug } from "../../../../src/fleet/site-row.js";
+import { SEVERITY_RANK, a11yRunScannedNoRoute, siteSlug } from "../../../../src/fleet/site-row.js";
 import type { ReportRow } from "../../../../src/reports/report-fields.js";
 import { isPendingApproval } from "../../../../src/reports/report-fields.js";
+import { reportVersion } from "../../../../src/reports/report-version.js";
 import type { EvidenceResult } from "../../../../src/reports/auto-tick.js";
 import type { SubmissionRow } from "../../../../src/reports/submission-row.js";
 import type { ScreenOutTotals } from "../../../../src/db/screenouts.js";
 import { relativeTimeFromNow } from "../../../../src/dashboard/relative-time.js";
 import { safeUrl } from "../../../../src/util/html.js";
+import { percentChange, type PercentChange } from "../../../../src/reports/percent-change.js";
 import { onboardingStatus, missingOnboarding } from "../../../../src/dashboard/onboarding.js";
 import { checklistFor, isHealthGateClear } from "../../../../src/reports/checklist.js";
 import { rendersCommentary } from "../../../../src/reports/template-for.js";
@@ -18,6 +20,7 @@ import { reportRecipients } from "../../../../src/reports/send/addresses.js";
 import { isUnsentLead, isVisibleInStrip } from "../../../../src/dashboard/submission-rules.js";
 import { SUBMISSION_FORM_TYPES } from "../../../../src/forms/types.js";
 import {
+  EDITABLE_SITE_FIELDS,
   SITE_STATUS_OPTIONS,
   FREQ_OPTIONS,
   BILLING_STATE_OPTIONS,
@@ -49,6 +52,9 @@ export type Tile = { label: string; display: string; sub: string | null };
 export type ApproveView = {
   reportId: string;
   url: string;
+  /** The version of the row this page shows. Both approvals send it back, and a row
+   *  that has changed since is refused (#1725, #2225). */
+  seen: string;
   blocked: boolean;
   /** Server-rendered disabled: the health gate is not clear, or a send blocker fails. */
   disabled: boolean;
@@ -77,7 +83,7 @@ export type PendingView = {
     }>;
   } | null;
   commentary: CommentaryView | null;
-  overrideUrl: string | null;
+  override: { url: string; seen: string } | null;
 };
 
 export type HistoryAction =
@@ -124,7 +130,15 @@ export type AdvisoryView = {
 export type Chip = { cls: string; title: string | null; text: string };
 
 export type DetailRowView =
-  | { kind: "select"; label: string; field: string; options: string[]; current: string | null }
+  | {
+      kind: "select";
+      label: string;
+      field: string;
+      options: string[];
+      current: string | null;
+      /** An optional select offers a first "not set" choice, which saves an empty value. */
+      optional?: true;
+    }
   | { kind: "input"; label: string; field: string; value: string }
   | { kind: "date"; label: string; field: string; value: string }
   | { kind: "textarea"; label: string; field: string; value: string }
@@ -171,6 +185,7 @@ function approveView(r: ReportRow, blocked: boolean): ApproveView {
   return {
     reportId: r.id,
     url: `/api/reports/${encodeURIComponent(r.id)}/approve`,
+    seen: reportVersion(r),
     blocked,
     disabled: !(gateClear && !blocked),
   };
@@ -315,7 +330,12 @@ function pendingView(r: ReportRow, site: WebsiteRow, now: Date, reports: ReportR
         : `no click needed: sends on its own ${own}. A note keeps it waiting for you; withdraw skips it`,
     checklist: checklist(r),
     commentary: commentaryView(r),
-    overrideUrl: gateClear ? null : `/api/reports/${encodeURIComponent(r.id)}/approve?override=1`,
+    override: gateClear
+      ? null
+      : {
+          url: `/api/reports/${encodeURIComponent(r.id)}/approve?override=1`,
+          seen: reportVersion(r),
+        },
   };
 }
 
@@ -447,7 +467,14 @@ function detailRows(site: WebsiteRow, now: Date): DetailRowView[] {
     field: string,
     options: readonly string[],
     current: string | null,
-  ): DetailRowView => ({ kind: "select", label, field, options: [...options], current });
+  ): DetailRowView => ({
+    kind: "select",
+    label,
+    field,
+    options: [...options],
+    current,
+    ...(EDITABLE_SITE_FIELDS[field]?.optional ? { optional: true as const } : {}),
+  });
   const input = (label: string, field: string, value: string | null): DetailRowView => ({
     kind: "input",
     label,
@@ -600,18 +627,20 @@ export function buildSiteView(
   siteAlarm: SiteAlarmContext | null,
   /** The stored `sites.slug` the page was addressed by. The action endpoints look the
    *  site up by it (`getSiteBySlug`), and a rename leaves it while the Name-derived slug
-   *  moves, so the URLs must use it (#1887). Absent only where no stored slug was read. */
-  storedSlug?: string,
+   *  moves, so the URLs must use it (#1887). Null only where no stored slug was read;
+   *  the URLs then fall back to the slug of the name. */
+  storedSlug: string | null,
 ): SiteView {
   const allScoresNull =
     site.pScore === null && site.rScore === null && site.bpScore === null && site.seoScore === null;
   const show = (v: number | null) => (v === null ? DASH : String(v));
   const secTotal = securityTotal(site);
-  const allHealthNull =
-    site.a11yViolations === null && site.depsDrifted === null && secTotal === null;
   const { a11yRoutesScanned: scanned, a11yRoutesTotal: total } = site;
+  // A run that scanned no route reads as never scanned: no count, no coverage line (#1814).
+  const a11yShown = a11yRunScannedNoRoute(total) ? null : site.a11yViolations;
+  const allHealthNull = a11yShown === null && site.depsDrifted === null && secTotal === null;
   const a11yCoverage =
-    scanned === null || total === null
+    scanned === null || total === null || a11yRunScannedNoRoute(total)
       ? null
       : scanned < total
         ? `only ${scanned} of ${total} routes scanned`
@@ -625,10 +654,17 @@ export function buildSiteView(
       : skipNote === null
         ? a11yCoverage
         : `${a11yCoverage}; ${skipNote}`;
+  // #1953: the packages held on purpose, named beside the behind count.
+  const heldNames = site.depsHeldPackages ?? [];
   const depsSub =
-    site.depsMajorBehind === null || site.depsMajorBehind === 0
-      ? null
-      : `${site.depsMajorBehind} major behind`;
+    [
+      site.depsMajorBehind === null || site.depsMajorBehind === 0
+        ? null
+        : `${site.depsMajorBehind} major behind`,
+      heldNames.length === 0 ? null : `Held on purpose: ${heldNames.join(", ")}`,
+    ]
+      .filter((s): s is string => s !== null)
+      .join("; ") || null;
   const securitySub =
     secTotal === null || secTotal === 0
       ? null
@@ -680,7 +716,7 @@ export function buildSiteView(
     health: allHealthNull
       ? null
       : [
-          { label: "Accessibility issues", display: show(site.a11yViolations), sub: a11ySub },
+          { label: "Accessibility issues", display: show(a11yShown), sub: a11ySub },
           { label: "Dependency updates", display: show(site.depsDrifted), sub: depsSub },
           { label: "Security alerts", display: show(secTotal), sub: securitySub },
         ],
@@ -717,18 +753,23 @@ export type LeadsView = {
   allTime: number;
 };
 
+function leadsChangeWords(c: PercentChange): string {
+  switch (c.kind) {
+    case "up":
+      return `up ${c.pct}%`;
+    case "down":
+      return `down ${c.pct}%`;
+    case "flat":
+      return "no change";
+    case "new":
+      return "new";
+    case "none":
+      return "";
+  }
+}
+
 export function leadsView(p: LeadPeriods): LeadsView {
-  const pct = p.prior30 === 0 ? 0 : Math.round(((p.last30 - p.prior30) / p.prior30) * 100);
-  const change =
-    p.prior30 === 0
-      ? p.last30 > 0
-        ? "new"
-        : ""
-      : pct > 0
-        ? `up ${pct}%`
-        : pct < 0
-          ? `down ${Math.abs(pct)}%`
-          : "no change";
+  const change = leadsChangeWords(percentChange(p.last30, p.prior30));
   return {
     last30: p.last30,
     prior30: p.prior30,

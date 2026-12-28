@@ -9,6 +9,7 @@ import {
 } from "../../../../src/dashboard/fleet-cockpit.js";
 import type { OverviewNight } from "../../../../src/fleet-daily/read.js";
 import {
+  nightsToExpected,
   LADDER_LINES,
   NIGHTLY_STEPS,
   expectedNight,
@@ -137,7 +138,7 @@ export function howFromSnapshot(s: CockpitSnapshot, now: Date): HowView {
         short: NIGHTLY_STEPS[i]!.short,
       })),
     },
-    ladder: ladderWithSites(s, now),
+    ladder: ladderWithSites(nightsToExpected(s, now), now),
     upkeep: { automerged: o.upkeep.automerged, vulnsCleared: o.upkeep.vulnsCleared },
     leads: o.leads,
     reports: {

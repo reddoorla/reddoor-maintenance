@@ -138,6 +138,10 @@ export type WebsiteRow = {
    *  registry's latest — the "majors available on npm" signal, distinct from the
    *  baseline-drift {@link depsMajorBehind}. Null = not determined this run. */
   depsMajorOutdated: number | null;
+  /** P1-98: `name@installed-major` per package a major behind that the shared preset holds on
+   *  purpose, as last written. Null = never written. The site page names them, and the next
+   *  night's deps audit carries them through a night the preset is unread (#1953). */
+  depsHeldPackages: string[] | null;
   securityVulnsCritical: number | null;
   securityVulnsHigh: number | null;
   securityVulnsModerate: number | null;
@@ -682,10 +686,29 @@ export function parseSecurityLockfileAudit(raw: unknown): SecurityLockfileAudit 
   };
 }
 
+/** A run that scanned no route (a stored total of 0) measured nothing: it is not a clean
+ *  scan, so it reads as a site never scanned (#1814). The one definition the alarm, the
+ *  Sites row and the site page share. */
+export function a11yRunScannedNoRoute(total: number | null): boolean {
+  return total === 0;
+}
+
 /** One route the a11y run did not scan, as stored (#910). `route` is the spec's name for it
  *  (the path for an opted-in route, a label for a built-in fixture); `path` is what a
  *  `reddoor.absentFixtures` declaration names. Rows stored before `path` was kept lack it. */
 export type A11ySkippedRoute = { route: string; reason: string; path?: string };
+
+/** A stored JSON list of strings (a `site_health` package list): null when blank, not JSON, or
+ *  not an array of strings. */
+export function parseStoredPackageList(raw: unknown): string[] | null {
+  if (typeof raw !== "string" || raw.trim() === "") return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.every((x) => typeof x === "string") ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The a11y audit's skipped routes as stored: JSON `[{ route, reason, path? }]`. Anything
  *  else reads null ("not stored"), and an entry without both strings is dropped. */

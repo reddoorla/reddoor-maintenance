@@ -24,7 +24,13 @@ export type ReadyItem = {
   /** #2157: the nightly took this report's approval back to move its due date
    *  (both `YYYY-MM-DD`). `finished` is false while the row is still on the
    *  old date: the re-render or its write did not land. */
-  dueMoved?: { from: string; to: string; finished: boolean };
+  dueMoved?: {
+    from: string;
+    to: string;
+    finished: boolean;
+    /** #2225: nobody had approved it, so no approval was taken back. */
+    neverApproved?: true;
+  };
   /** R19: when it sends without a click (`sendsOnItsOwn`); absent when it waits for one. */
   sendsOnItsOwn?: string;
   /** R19: only a blocker holds it, so clearing that is the ask, not a yes. */
@@ -103,6 +109,10 @@ export type AttentionItem = {
     | "registration";
   /** Grouping key in the (component-3) render. */
   siteName: string;
+  /** #2409. The site row an item came from, when a collector resolved one. The cockpit
+   *  groups an item onto the card with this id, never onto a card that only shares its
+   *  name, so a hidden row's item cannot land on a visible namesake. */
+  siteId?: string;
   title: string;
   /** Optional URL rendered as a hyperlink on the title. */
   url?: string;

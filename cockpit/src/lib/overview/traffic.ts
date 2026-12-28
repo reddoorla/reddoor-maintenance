@@ -3,7 +3,7 @@
  * traffic tiles. PURE: it takes the overview's nights and returns the series, or the reason
  * there is none. It never throws and never reads a missing number as 0.
  *
- * The series is the night that holds its `daily` (never the newest row). Every stored total
+ * The series is the newest night that read the half (never simply the newest row). Every stored total
  * is checked against the windows that night implies, computed here (`windowsFor`, pinned to
  * `trafficWindows` by a test), never the stored windows, so a wrong stored window fails too.
  * Any failed check is "malformed" (#2103).
@@ -81,13 +81,15 @@ function halfOf(row: unknown, key: "visits" | "search"): unknown {
   return block.value[key];
 }
 
-/** A half that holds its series: a value with a `daily` key, whatever its shape. */
-const holdsSeries = (row: OverviewNight, key: "visits" | "search"): boolean => {
+/** A night that read the half: it holds a value, whatever its `daily`. The newest such night is
+ *  the one the page reads, so one whose series is malformed says so, and an older night's copy is
+ *  never shown in its place (#2104). */
+const readHalf = (row: OverviewNight, key: "visits" | "search"): boolean => {
   const h = halfOf(row, key);
-  return isPlain(h) && isPlain(h.value) && "daily" in h.value;
+  return isPlain(h) && isPlain(h.value);
 };
 
-/** With no night holding a series, the newest night's stored reason says why. */
+/** With no night that read a half, the newest night's stored reason says why. */
 const WORDS: Record<string, TrafficReason> = {
   "not in this row": "not collected",
   "GA not configured": "not configured",
@@ -116,14 +118,14 @@ function noSeries(nights: readonly OverviewNight[], key: "visits" | "search"): T
   if (isPlain(h) && h.value === null && typeof h.reason === "string") {
     return wordsFor(h.reason);
   }
-  // A valid half with no daily series is not the shape the nightly writes.
+  // A half that is not the shape the nightly writes.
   return "malformed";
 }
 
-/** The visits series from the newest night that holds one, or why there is none. */
+/** The visits series from the newest night that read visits, or why there is none. */
 export function readVisits(nights: readonly OverviewNight[] | null): Reading<VisitsSeries> {
   if (nights === null) return { value: null, reason: "not readable" };
-  const row = nights.find((n) => holdsSeries(n, "visits"));
+  const row = nights.find((n) => readHalf(n, "visits"));
   if (row === undefined) return { value: null, reason: noSeries(nights, "visits") };
   const value = (halfOf(row, "visits") as { value: Record<string, unknown> }).value;
   const w = windowsFor(row.night);
@@ -169,7 +171,7 @@ export function readVisits(nights: readonly OverviewNight[] | null): Reading<Vis
 /** The search series, read the way `readVisits` reads visits. */
 export function readSearch(nights: readonly OverviewNight[] | null): Reading<SearchSeries> {
   if (nights === null) return { value: null, reason: "not readable" };
-  const row = nights.find((n) => holdsSeries(n, "search"));
+  const row = nights.find((n) => readHalf(n, "search"));
   if (row === undefined) return { value: null, reason: noSeries(nights, "search") };
   const value = (halfOf(row, "search") as { value: Record<string, unknown> }).value;
   const w = windowsFor(row.night);
