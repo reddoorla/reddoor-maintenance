@@ -1343,6 +1343,7 @@ describe("every workflow is YAML that GitHub will load, and the extractor reads 
       "fleet-db-backup.yml",
       "fleet-form-e2e.yml",
       "fleet-lighthouse.yml",
+      "fleet-nightly-start.yml",
       "fleet-nightly.yml",
       "fleet-prismic-drift.yml",
       "fleet-prismic-sync.yml",

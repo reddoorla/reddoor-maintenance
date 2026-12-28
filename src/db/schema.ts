@@ -352,6 +352,15 @@ export interface FleetDailyTable {
   written_at: string;
 }
 
+/** Migration 0079: the conductor run's real start, one row per night (src/fleet-daily/start.ts). */
+export interface NightlyStartsTable {
+  /** The Pacific date of the night the run belongs to (`nightOf`). */
+  night: string;
+  /** When the run began, ISO UTC (its conduct job's start). */
+  started_at: string;
+  run_id: number;
+}
+
 /** Migration 0048: one row (`id` 1), whose `n` a trigger on every table the
  *  cockpit snapshot reads bumps on every write. Only its changing means anything. */
 export interface CockpitVersionTable {
@@ -399,6 +408,7 @@ export const DATABASE_TABLES = [
   "cockpit_version",
   "fleet_daily",
   "report_test_sends",
+  "nightly_starts",
 ] as const;
 
 export type DatabaseTable = (typeof DATABASE_TABLES)[number];
@@ -418,6 +428,7 @@ export interface Database {
   cockpit_version: CockpitVersionTable;
   fleet_daily: FleetDailyTable;
   report_test_sends: ReportTestSendsTable;
+  nightly_starts: NightlyStartsTable;
 }
 
 /** Compile-time exhaustiveness: if a table is added to `Database` and not to
