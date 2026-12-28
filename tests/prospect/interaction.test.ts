@@ -6,6 +6,7 @@ import {
   type InteractionDeps,
 } from "../../src/prospect/interaction.js";
 import { runSiteChecks } from "../../src/prospect/site-checks.js";
+import { extractPage } from "../../src/prospect/extract.js";
 import type { CrawlResult } from "../../src/prospect/types.js";
 
 /** What the page reports back, scripted per call so a test can say "the form
@@ -253,8 +254,10 @@ describe("the checks these produce", () => {
         {
           url: "https://acme.example/contact",
           status: 200,
+          // A page we read. With no extract the other form checks drop it, and its
+          // probe with it (#2270).
           raw: null,
-          rendered: null,
+          rendered: extractPage("<h1>Contact</h1>"),
           error: null,
           formProbe,
         },

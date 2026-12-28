@@ -1,4 +1,11 @@
-import { crawlSite, defaultCrawlDeps, readCapped, USER_AGENT, type CrawlDeps } from "./crawl.js";
+import {
+  crawlSite,
+  defaultCrawlDeps,
+  readCapped,
+  untrackedUrl,
+  USER_AGENT,
+  type CrawlDeps,
+} from "./crawl.js";
 import { computeScores, runChecks } from "./checks.js";
 import { analyzeSite, defaultAnalyzeDeps, reconcileFixes, type AnalyzeDeps } from "./analyze.js";
 import {
@@ -406,7 +413,7 @@ export async function runProspectAudit(
   );
 
   const lighthouse: StageResult<LighthouseScores> = await stage("lighthouse", deps, async () =>
-    (deps.lighthouse ?? runLighthouse)(url),
+    (deps.lighthouse ?? runLighthouse)(untrackedUrl(url)),
   );
 
   // When the operator told us what the site is for, the goal checklist is a
@@ -573,6 +580,9 @@ export async function runProspectAudit(
   // count, then what the model wrote, stamped as a recommendation. A model fix
   // tagged to a requirement a measured fix already covers is dropped rather
   // than printed twice.
+  // A `--technical` run skips analyze, so its measured fixes are dropped with it:
+  // accepted as it is (the operator, 2026-12-26, #2262), since nothing reads them
+  // there. The website's Technical view works out its own "what to fix first".
   const reconciled: StageResult<AnalyzeResult> = analyze.ok
     ? {
         ok: true,

@@ -195,6 +195,14 @@ describe("runProspectAudit", () => {
     expect(result.scores.readability).not.toBeNull();
   });
 
+  it("#2274: loads the page for Lighthouse without the campaign keys it was pasted with", async () => {
+    const asked: string[] = [];
+    const lighthouse = async (url: string) => (asked.push(url), Promise.reject(new Error("x")));
+    await runProspectAudit(`${HOME}?utm_source=x`, {}, deps({ lighthouse }));
+    await runProspectAudit(HOME, {}, deps({ lighthouse }));
+    expect(asked).toEqual([HOME, HOME]);
+  });
+
   it("degrades lighthouse without touching the other scores", async () => {
     const result = await runProspectAudit(
       HOME,

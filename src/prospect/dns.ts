@@ -142,6 +142,35 @@ export const systemDnsBackend: DnsBackend = {
 };
 
 /**
+ * One TXT answer as its text. Google's JSON gives the text itself,
+ * joined and unquoted, and that is returned untouched. Another endpoint
+ * (Cloudflare's) gives the zone-file form, `"chunk" "chunk"`, whose `\"`, `\\`
+ * and `\059` escapes are decoded chunk by chunk (RFC 1035 5.1), so an escaped
+ * record reaches the SPF and DMARC match as what the domain published (#1961).
+ */
+function txtText(data: string): string {
+  const s = data.trim();
+  if (!/^"(?:[^"\\]|\\.)*"(?:\s*"(?:[^"\\]|\\.)*")*$/s.test(s)) return data;
+  return [...s.matchAll(/"((?:[^"\\]|\\.)*)"/gs)]
+    .map((m) =>
+      // Decimal escapes are bytes, so a run of them is decoded as UTF-8.
+      m[1]!.replace(/((?:\\\d{3})+)|\\(.)/gs, (_, bytes?: string, char?: string) =>
+        bytes ? Buffer.from(bytes.slice(1).split("\\").map(Number)).toString("utf8") : char!,
+      ),
+    )
+    .join("");
+}
+
+/** The records that name a mail server. A null MX (`0 .`, RFC 7505) is a domain
+ *  saying it takes no mail, so it is not one; both resolvers hand it over as an
+ *  empty or `.` exchange. */
+function mailServers(
+  records: { exchange: string; priority: number }[],
+): { exchange: string; priority: number }[] {
+  return records.filter((r) => !/^\.?$/.test(r.exchange.trim()));
+}
+
+/**
  * DNS over HTTPS, via Google's JSON API. It goes out as an ordinary HTTPS
  * request, so it works wherever the audit can fetch the site at all —
  * including through an egress proxy that gives the system resolver nothing.
@@ -177,9 +206,7 @@ export function dohDnsBackend(
   }
   return {
     async resolveTxt(name) {
-      // Google's JSON joins a record's chunks and drops the quotes; strip any a
-      // different endpoint leaves, so `v=spf1` still matches at the start.
-      return (await query(name, 16)).map((d) => [d.replace(/^"|"$/g, "").replace(/"\s*"/g, "")]);
+      return (await query(name, 16)).map((d) => [txtText(d)]);
     },
     async resolveMx(name) {
       return (await query(name, 15)).map((d) => {
@@ -355,7 +382,7 @@ export async function lookupDns(
 
   let mx: string[] | undefined;
   try {
-    mx = (await deps.resolveMx(domain))
+    mx = mailServers(await deps.resolveMx(domain))
       .sort((a, b) => a.priority - b.priority)
       .map((r) => r.exchange.toLowerCase());
   } catch (err) {
@@ -377,7 +404,7 @@ export async function lookupDns(
     const target = otherDomains[0]!;
     try {
       const records = await deps.resolveMx(target);
-      contactMx = { domain: target, hasMx: records.length > 0 };
+      contactMx = { domain: target, hasMx: mailServers(records).length > 0 };
     } catch (err) {
       const code = (err as { code?: string }).code;
       contactMx =
