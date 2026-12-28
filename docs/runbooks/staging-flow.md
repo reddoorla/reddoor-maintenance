@@ -286,8 +286,10 @@ setting or the order below, so this is a runbook rather than a template there.
 
 A site with `.github/workflows/staging-sync.yml` does the bring-main steps above
 by itself. alamo-anatomy was the trial site; on 2026-12-28 the operator said yes
-to every staging-flow site. A site's job starts at the promotion that carries
-the file to `main`.
+to rolling it out to the staging-flow sites (R64). Which sites have it, wait or
+are held is in the home base's
+`briefs/2026-12-28-r64-staging-sync-rollout/sites.md`. A site's job starts at the
+promotion that carries the file to `main`.
 
 - **When.** On every push to `main` (a Renovate merge, a promotion), and by hand
   from the site's Actions tab.
@@ -332,10 +334,17 @@ the issue. Close any `staging-sync/…` PR still open. A red run with no issue
 means a checkout failed, GitHub refused the issue, or the workflow could not
 start. Run it again; if it is red again, read the run's page.
 
-**A revert made on `main` alone reaches `staging` too**, with no issue, because
-it merges cleanly. To take something off production and keep it on `staging`,
-revert the revert on `staging` once the job has run, as erp-industrial#128 did
-by hand.
+**A revert made on `main` alone** is brought into `staging` like any other
+change, and what happens depends on what was reverted:
+
+- **Source files** that merge cleanly: `staging` gets the revert, with no issue.
+  To take something off production and keep it on `staging`, put it back on
+  `staging` once the job has run (erp-industrial#128 did both in one PR).
+- **A dependency bump: revert it on `staging` too.** The lockfile check reads the
+  older version as a put-back. If only the lockfile changed (the usual `^` range),
+  `staging` silently keeps the newer version, and the next promotion ships it
+  again. If the range in `package.json` changed too, the job opens an issue. Only
+  an exact pin is carried.
 
 **Adding it to a site** (after the operator's yes for that site): first check
 that `staging` requires `ci / ci` (the ruleset above), because the job reads from
