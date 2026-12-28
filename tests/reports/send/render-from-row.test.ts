@@ -1,3 +1,4 @@
+import type { PreviewHeader } from "../../../src/db/fleet-state.js";
 import { describe, it, expect, vi } from "vitest";
 import type { WebsiteRow } from "../../../src/fleet/site-row.js";
 import type { ReportRow } from "../../../src/reports/report-fields.js";
@@ -208,6 +209,23 @@ describe("renderReportFromRow", () => {
     expect(r.html).toContain("Mobile Browsers");
   });
 
+  // P1-127: the LEADS block carries the row's lead counts, and drops out when neither is read.
+  it("renders the LEADS block from the row's lead counts, and none when both are unread", async () => {
+    const withLeads = await renderReportFromRow(
+      site(),
+      report({ leadsCurrent: 12, leadsPrevious: 8 }),
+      PLATE,
+    );
+    expect(withLeads.html).toContain(">12 Leads<");
+    expect(withLeads.html).toContain("(8 → 12)");
+    const without = await renderReportFromRow(
+      site(),
+      report({ leadsCurrent: null, leadsPrevious: null }),
+      PLATE,
+    );
+    expect(without.html).not.toContain(">LEADS<");
+  });
+
   it("a row with no stored evidence still renders", async () => {
     const r = await renderReportFromRow(site(), report({ autoEvidence: null }), PLATE);
     expect(r.html).toContain("CMS Checked");
@@ -229,10 +247,11 @@ describe("refresh preview (rerender through renderReportFromRow)", () => {
       {
         getReport: async () => report(),
         getSite: async () => noCms,
-        loadHeaderPlate: async () => PLATE,
+        loadHeaderPlate: async () => ({ bytes: PLATE, generatedAt: "2026-09-01T00:00:00.000Z" }),
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
         store: async (_id, html) => {
           stored.push(html);
+          return true;
         },
         storeEvidence: async () => true,
         storeScores: async () => true,
@@ -247,15 +266,16 @@ describe("refresh preview (rerender through renderReportFromRow)", () => {
   });
 
   it("stores the attached header beside the body (2026-12-16)", async () => {
-    const headers: Array<Uint8Array | null> = [];
+    const headers: Array<PreviewHeader | null> = [];
     const r = await rerenderReport(
       {
         getReport: async () => report(),
         getSite: async () => site(),
-        loadHeaderPlate: async () => PLATE,
+        loadHeaderPlate: async () => ({ bytes: PLATE, generatedAt: "2026-09-01T00:00:00.000Z" }),
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
         store: async (_id, _html, header) => {
           headers.push(header);
+          return true;
         },
         storeEvidence: async () => true,
         storeScores: async () => true,
@@ -265,7 +285,8 @@ describe("refresh preview (rerender through renderReportFromRow)", () => {
     );
     expect(r.status).toBe("rendered");
     expect(headers).toHaveLength(1);
-    expect([...(headers[0] ?? [])]).toEqual([255, 216, 255]);
+    expect([...headers[0]!.bytes]).toEqual([255, 216, 255]);
+    expect(headers[0]!.plateAt).toBe("2026-09-01T00:00:00.000Z");
   });
 });
 
@@ -283,9 +304,9 @@ describe("refresh preview takes the site row's current scores (P1-34)", () => {
             lighthouse: { performance: 98, accessibility: 100, bestPractices: 78, seo: 92 },
           }),
         getSite: async () => site(live),
-        loadHeaderPlate: async () => PLATE,
+        loadHeaderPlate: async () => ({ bytes: PLATE, generatedAt: "2026-09-01T00:00:00.000Z" }),
         render: (s, rep, plate) => renderReportFromRow(s, rep, plate),
-        store: async (_id, html) => void stored.push(html),
+        store: async (_id, html) => stored.push(html) > 0,
         storeEvidence: async () => true,
         storeScores: async () => true,
         now: () => new Date("2026-09-28T12:00:00Z"),

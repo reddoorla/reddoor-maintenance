@@ -36,10 +36,13 @@ export type UnapproveDeps = {
 export async function unapproveReport(
   deps: UnapproveDeps,
   reportId: string,
+  /** The signed-in operator's email, from the session, never the request body
+   *  (#1584). Null under the shared-password fallback, which stamps APPROVED_BY. */
+  by: string | null = null,
 ): Promise<UnapproveResult> {
   const refusal = refuse(await deps.getReportById(reportId), reportId);
   if (refusal) return refusal;
-  if ((await deps.unapproveReportRow(reportId, deps.now(), APPROVED_BY)) === false) {
+  if ((await deps.unapproveReportRow(reportId, deps.now(), by?.trim() || APPROVED_BY)) === false) {
     const lost = refuse(await deps.getReportById(reportId), reportId);
     if (lost) return lost;
     throw new Error(

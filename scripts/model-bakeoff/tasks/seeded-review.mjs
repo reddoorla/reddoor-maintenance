@@ -237,7 +237,10 @@ export function scoreRun(_task, reference, output) {
       : "";
     const refRaw = `Seeded defect at ${whereOf(d)}: ${d.description} ARM is correct only if one of its findings identifies this same defect.${warning}`;
     if (candidates.length) {
-      const armRaw = candidates.map((f) => `(${relation(f, d)}) ${describe(f)}`).join(" || ");
+      const armRaw = candidates
+        .map((f) => `(${relation(f, d)}) ${describe(f)}`)
+        .sort()
+        .join(" || ");
       checks.push({
         ...check,
         ok: false,

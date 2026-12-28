@@ -92,12 +92,11 @@ describe("runMigrations with several clients at once (#1667)", () => {
     const real = createClient({ url: ":memory:" });
     const failing = new Proxy(real, {
       get(target, prop, receiver) {
-        if (prop === "execute") {
-          return async (stmt: Parameters<Client["execute"]>[0]) => {
-            const text = typeof stmt === "string" ? stmt : stmt.sql;
-            if (/INSERT\b.*\b_migrations\b/i.test(text))
+        if (prop === "executeMultiple") {
+          return async (sql: string) => {
+            if (/INSERT\b.*\b_migrations\b/i.test(sql))
               throw new Error("SQLITE_IOERR: disk I/O error");
-            return target.execute(stmt);
+            return target.executeMultiple(sql);
           };
         }
         const v = Reflect.get(target, prop, receiver);

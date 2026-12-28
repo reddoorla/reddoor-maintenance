@@ -41,6 +41,10 @@
       "types": "./dist/images/index.d.ts",
       "import": "./dist/images/index.js"
     },
+    "./blux": {
+      "types": "./dist/blux/index.d.ts",
+      "import": "./dist/blux/index.js"
+    },
     "./configs/lighthouse": {
       "types": "./dist/configs/lighthouse.d.ts",
       "import": "./dist/configs/lighthouse.js"

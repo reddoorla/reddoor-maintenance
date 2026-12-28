@@ -1,7 +1,7 @@
 <script lang="ts">
   import { postAction } from "../post.js";
   import type { ApproveView } from "./view.js";
-  import { reportUis } from "./report-ui.svelte.js";
+  import { CHANGED_LABEL, CHANGED_TEXT, reportUis } from "./report-ui.svelte.js";
 
   let { approve }: { approve: ApproveView } = $props();
   // svelte-ignore state_referenced_locally
@@ -13,7 +13,10 @@
     ui.approveDisabled = true;
     loading = true;
     try {
-      const res = await postAction(approve.url);
+      const res = await postAction(approve.url, {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ seen: approve.seen }),
+      });
       if (res.ok) {
         // Terminal success: they stay disabled (approving twice is a no-op
         // server-side, but the button should not invite the second click).
@@ -27,15 +30,24 @@
         // A withdrawn report can never be approved: say so, and leave the
         // buttons dead rather than inviting a retry that will be refused too.
         const withdrawn = !!data && data.reason === "withdrawn";
+        // The row was refreshed or re-dated since this page loaded. Only a reload
+        // shows the new report, so a second click here would be refused too.
+        const changed = !!data && data.reason === "changed";
         const label = withdrawn
           ? "Withdrawn"
-          : data && data.reason === "send-blocked"
-            ? "Blocked"
-            : "Failed";
-        const title = data && Array.isArray(data.blockers) ? data.blockers.join("\n") : null;
+          : changed
+            ? CHANGED_LABEL
+            : data && data.reason === "send-blocked"
+              ? "Blocked"
+              : "Failed";
+        const title = changed
+          ? CHANGED_TEXT
+          : data && Array.isArray(data.blockers)
+            ? data.blockers.join("\n")
+            : null;
         ui.approveLabel = label;
         if (title !== null) ui.approveTitle = title;
-        ui.approveDisabled = withdrawn;
+        ui.approveDisabled = withdrawn || changed;
         if (withdrawn) {
           ui.withdrawDisabled = true;
           ui.disableOverride();

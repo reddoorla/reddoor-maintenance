@@ -109,8 +109,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/traffic.ts",
-        "find": "    const timer = setTimeout(() => reject(new Error(`read timed out after ${ms / 1000} s`)), ms);",
-        "replace": "    const timer = setTimeout(() => {}, ms);"
+        "find": "      reject(late);\n",
+        "replace": ""
       }
     ],
     "test": "tests/fleet-daily/traffic.test.ts",
@@ -135,7 +135,7 @@
     "edits": [
       {
         "file": "src/fleet-daily/read.ts",
-        "find": "        traffic: overviewTraffic(rest.traffic, {\n          visits: i === at.visitsAt,\n          search: i === at.searchAt,\n          sites: i === at.sitesAt,\n        }),",
+        "find": "        traffic: overviewTraffic(rest.traffic, {\n          visits: at.visitsAt.includes(i),\n          search: at.searchAt.includes(i),\n          sites: i === at.sitesAt,\n        }),",
         "replace": "        traffic: undefined,"
       }
     ],
@@ -226,7 +226,7 @@
     "edits": [
       {
         "file": "src/fleet-daily/traffic.ts",
-        "find": "(msg.trim().replace(/\\S+@\\S+/g, \"<account>\") || \"read failed\")",
+        "find": "(maskAddresses(msg.trim()) || \"read failed\")",
         "replace": "(msg.trim() || \"read failed\")"
       }
     ],
@@ -382,8 +382,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/traffic.ts",
-        "find": "await withTimeout(\n            Promise.resolve().then(() => readers.search(s, windows.search)),\n            opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,\n          );",
-        "replace": "await (\n            Promise.resolve().then(() => readers.search(s, windows.search))\n          );"
+        "find": "await withTimeout(\n            (signal) => readers.search(s, windows.search, signal),\n            opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,\n          );",
+        "replace": "await readers.search(s, windows.search, new AbortController().signal);"
       }
     ],
     "test": "tests/fleet-daily/traffic.test.ts",
@@ -421,8 +421,8 @@
     "edits": [
       {
         "file": "src/reports/ga/client.ts",
-        "find": "  const key = readKey(query.keyPath);\n  const property = `properties/${query.propertyId.trim()}`;\n\n  return withSubjectFailover(query.subjects, \"GA\"",
-        "replace": "  const key = readKey(query.keyPath);\n  const property = `properties/${query.propertyId.trim()}`;\n\n  return withSubjectFailover([query.subjects[0]!], \"GA\""
+        "find": "return withSubjectFailover(query.subjects, \"GA\", read, signal);",
+        "replace": "return withSubjectFailover([query.subjects[0]!], \"GA\", read, signal);"
       }
     ],
     "test": "tests/reports/ga/client.test.ts",
@@ -434,8 +434,8 @@
     "edits": [
       {
         "file": "src/reports/search/client.ts",
-        "find": "  return withSubjectFailover(q.subjects, \"Search Console\"",
-        "replace": "  return withSubjectFailover([q.subjects[0]!], \"Search Console\""
+        "find": "return withSubjectFailover(q.subjects, \"Search Console\", read, signal);",
+        "replace": "return withSubjectFailover([q.subjects[0]!], \"Search Console\", read, signal);"
       }
     ],
     "test": "tests/reports/search/client.test.ts",
@@ -504,8 +504,8 @@
     "edits": [
       {
         "file": "src/reports/search/client.ts",
-        "find": "    for (const property of candidates) {\n      const res = await jwt.request<{\n        rows?: Array<{ keys?: string[]; clicks?: number",
-        "replace": "    for (const property of candidates.slice(0, 2)) {\n      const res = await jwt.request<{\n        rows?: Array<{ keys?: string[]; clicks?: number"
+        "find": "    for (const property of candidates) {\n      signal?.throwIfAborted();\n      const res = await jwt.request<{\n        rows?: Array<{ keys?: string[]; clicks?: number",
+        "replace": "    for (const property of candidates.slice(0, 2)) {\n      signal?.throwIfAborted();\n      const res = await jwt.request<{\n        rows?: Array<{ keys?: string[]; clicks?: number"
       }
     ],
     "test": "tests/reports/search/client.test.ts",
@@ -516,12 +516,12 @@
     "why": "The address mask masks only the first address in a message (X5)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
-        "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
-        "replace": ".replace(/\\S+@\\S+/, \"<account>\")"
+        "file": "src/reports/ga/failover.ts",
+        "find": "?#.!'])/gi",
+        "replace": "?#.!'])/i"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
     "expect": "red"
   },
   {
@@ -529,12 +529,12 @@
     "why": "The address mask leaves the domain after the @ (X6)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
-        "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
-        "replace": ".replace(/\\S+@(?=\\S)/g, \"<account>\")"
+        "file": "src/reports/ga/failover.ts",
+        "find": "(?:@|%40)(?:\\[[^\\]\\s]+\\]|[^\\s()<>[\\]{}\",;:=&/?#]*[^\\s()<>[\\]{}\",;:=&/?#.!'])/gi",
+        "replace": "(?:@|%40)/gi"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
     "expect": "red"
   },
   {
@@ -568,12 +568,12 @@
     "why": "A malformed key file's parse error is stored with the text it quoted (Group C)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
-        "find": "  if (e instanceof SyntaxError && /JSON/.test(e.message)) return \"GA key file unreadable\";\n",
-        "replace": ""
+        "file": "src/reports/ga/key.ts",
+        "find": "  } catch {\n    throw new Error(\"GA key file unreadable\");",
+        "replace": "  } catch (e) {\n    throw e;"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts"],
     "expect": "red"
   },
   {
@@ -595,8 +595,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/read.ts",
-        "find": "  const find = (ok: (row: StoredRow) => boolean): number => rows.findIndex(ok);",
-        "replace": "  const find = (_ok: (row: StoredRow) => boolean): number =>\n    rows.findIndex(({ counts }) => measured(counts.traffic as Measured<TrafficCounts> | undefined).value !== null);"
+        "find": "    rows.flatMap((row, i) => (ok(row) ? [i] : [])).slice(0, 2);",
+        "replace": "    rows.flatMap(({ counts }, i) => (void ok, measured(counts.traffic as Measured<TrafficCounts> | undefined).value !== null) ? [i] : []).slice(0, 2);"
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",
@@ -608,8 +608,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/read.ts",
-        "find": "    searchAt: find((row) => {\n      const h = halves(row).search.value;\n      return h !== null && \"daily\" in h;\n    }),",
-        "replace": "    searchAt: find((row) => halves(row).visits.value !== null || halves(row).search.value !== null),"
+        "find": "searchAt: newestTwo((row) => halves(row).search.value !== null),",
+        "replace": "searchAt: newestTwo((row) => halves(row).visits.value !== null || halves(row).search.value !== null),"
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",
@@ -621,8 +621,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/read.ts",
-        "find": "  if (!isPlain(v) || !isCount(v.current) || !isCount(v.previous)) return NOT_IN_ROW;",
-        "replace": "  if (!isPlain(v)) return NOT_IN_ROW;"
+        "find": "  if (!isPlain(v) || !isCount(v.current) || !isCount(v.previous)) return MALFORMED;",
+        "replace": "  if (!isPlain(v)) return MALFORMED;"
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",
@@ -659,12 +659,12 @@
     "why": "The address mask is /@\\S+/g, so the mailbox name survives as john.smith<account> and the exact reason fails (x13)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
-        "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
-        "replace": ".replace(/@\\S+/g, \"<account>\")"
+        "file": "src/reports/ga/failover.ts",
+        "find": "(?:\"[^\"\\r\\n]{1,64}\"|[^\\s()<>[\\]{}\",;:=&/?#]+)(?:@|%40)",
+        "replace": "(?:@|%40)"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
     "expect": "red"
   },
   {
@@ -672,12 +672,12 @@
     "why": "The address mask is /\\S+@[^\\s.]+/g, so the host's tail (.com) is left behind as <account>.com (x12)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
-        "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
-        "replace": ".replace(/\\S+@[^\\s.]+/g, \"<account>\")"
+        "file": "src/reports/ga/failover.ts",
+        "find": "(?:\\[[^\\]\\s]+\\]|[^\\s()<>[\\]{}\",;:=&/?#]*[^\\s()<>[\\]{}\",;:=&/?#.!'])/gi",
+        "replace": "[^\\s.]+/gi"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
     "expect": "red"
   },
   {
@@ -685,12 +685,12 @@
     "why": "The address mask is /\\S+@\\S+|\\S+\\.\\S+/g, so any dotted word (the host name b.com) is masked too (x14)",
     "edits": [
       {
-        "file": "src/fleet-daily/traffic.ts",
-        "find": ".replace(/\\S+@\\S+/g, \"<account>\")",
-        "replace": ".replace(/\\S+@\\S+|\\S+\\.\\S+/g, \"<account>\")"
+        "file": "src/reports/ga/failover.ts",
+        "find": "text.replace(ADDRESS, \"<account>\")",
+        "replace": "text.replace(ADDRESS, \"<account>\").replace(/\\S+\\.\\S+/g, \"<account>\")"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts", "tests/reports/ga/failover.test.ts"],
     "expect": "red"
   },
   {
@@ -699,11 +699,11 @@
     "edits": [
       {
         "file": "src/fleet-daily/traffic.ts",
-        "find": "if (e instanceof SyntaxError && /JSON/.test(e.message)) return \"GA key file unreadable\";",
-        "replace": "if (e instanceof SyntaxError) return \"GA key file unreadable\";"
+        "find": "  const msg = e instanceof Error ?",
+        "replace": "  if (e instanceof SyntaxError) return \"GA key file unreadable\";\n  const msg = e instanceof Error ?"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts"],
     "expect": "red"
   },
   {
@@ -712,11 +712,11 @@
     "edits": [
       {
         "file": "src/fleet-daily/traffic.ts",
-        "find": "if (e instanceof SyntaxError && /JSON/.test(e.message)) return \"GA key file unreadable\";",
-        "replace": "if (e instanceof Error && /JSON/.test(e.message)) return \"GA key file unreadable\";"
+        "find": "  const msg = e instanceof Error ?",
+        "replace": "  if (e instanceof Error && /JSON/.test(e.message)) return \"GA key file unreadable\";\n  const msg = e instanceof Error ?"
       }
     ],
-    "test": "tests/fleet-daily/traffic.test.ts",
+    "test": ["tests/fleet-daily/traffic.test.ts"],
     "expect": "red"
   },
   {
@@ -804,10 +804,75 @@
       {
         "file": "src/fleet-daily/read.ts",
         "find": "sites: i === at.sitesAt,",
-        "replace": "sites: i === at.visitsAt,"
+        "replace": "sites: i === at.visitsAt[0],"
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2098-percent-form",
+    "why": "An address written a%40b.com is stored",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "+)(?:@|%40)",
+        "replace": "+)(?:@)"
+      }
+    ],
+    "test": ["tests/reports/ga/failover.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2098-dot-required",
+    "why": "An address with no dot in its host is stored",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "|[^\\s()<>[\\]{}\",;:=&/?#]*[^\\s()<>[\\]{}\",;:=&/?#.!'])/gi",
+        "replace": "|[^\\s()<>[\\]{}\",;:=&/?#]*\\.[^\\s()<>[\\]{}\",;:=&/?#.!']+)/gi"
+      }
+    ],
+    "test": ["tests/reports/ga/failover.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2098-quoted-name",
+    "why": "A quoted name is stored",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "(?:\"[^\"\\r\\n]{1,64}\"|",
+        "replace": "(?:"
+      }
+    ],
+    "test": ["tests/reports/ga/failover.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2098-bracket-host",
+    "why": "An address at a bracketed host is stored",
+    "edits": [
+      {
+        "file": "src/reports/ga/failover.ts",
+        "find": "(?:\\[[^\\]\\s]+\\]|",
+        "replace": "(?:"
+      }
+    ],
+    "test": ["tests/reports/ga/failover.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2066-one-night-of-series",
+    "why": "The reader keeps each series on one night, so before 6am, with tonight's row left out, the tiles and charts read nothing (#2066)",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "(ok(row) ? [i] : [])).slice(0, 2);",
+        "replace": "(ok(row) ? [i] : [])).slice(0, 1);"
+      }
+    ],
+    "test": "cockpit/tests/overview/traffic-early.ssr.test.ts",
     "expect": "red"
   }
 ]

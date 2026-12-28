@@ -86,6 +86,29 @@ describe("lhciInvocation (which lhci the audit runs)", () => {
     );
   });
 
+  // #2376: satisfiesCaret reads only the ^X.Y.Z form, so any other pin would
+  // never match the installed copy and every run would go to npx unnoticed.
+  describe("the pin must be a caret range (#2376)", () => {
+    const noPackage = () => {
+      throw new Error("Cannot find module '@lhci/cli/package.json'");
+    };
+
+    for (const range of ["0.17.0", "~0.17.0", ">=0.17.0"]) {
+      it(`refuses ${range}, naming the range and the caret requirement`, () => {
+        expect(() => lhciInvocation(CONFIG, noPackage, {}, range)).toThrow(`"${range}"`);
+        expect(() => lhciInvocation(CONFIG, noPackage, {}, range)).toThrow(/caret range/);
+      });
+    }
+
+    it("accepts ^0.17.0 and pins npx to it when the package is not installed", () => {
+      expect(() => lhciInvocation(CONFIG, noPackage, {}, "^0.17.0")).not.toThrow();
+      expect(lhciInvocation(CONFIG, noPackage, {}, "^0.17.0")).toEqual({
+        cmd: "npx",
+        args: ["--yes", "@lhci/cli@^0.17.0", "autorun", `--config=${CONFIG}`],
+      });
+    });
+  });
+
   it("pins LHCI_VERSION to the range package.json declares for @lhci/cli", () => {
     const pkg = JSON.parse(
       readFileSync(new URL("../../package.json", import.meta.url), "utf-8"),

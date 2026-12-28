@@ -2,6 +2,7 @@ import { escapeHtml } from "../util/html.js";
 import { CHECK_CID } from "./maintenance-email/assets/index.js";
 import type { ReportData } from "./types.js";
 import { gaCountVisible } from "./analytics-visible.js";
+import { percentChange } from "./percent-change.js";
 
 /**
  * Shared MJML section builders for the report family of emails (maintenance/testing report,
@@ -135,10 +136,14 @@ export function analyticsTrendLine(
       ? trendLine(TREND_UP, "▲ New this period (0 last period)")
       : trendLine(TREND_NEUTRAL, "Last Period: 0");
   }
-  const pct = Math.round(((cur - prev) / prev) * 100);
+  const change = percentChange(cur, prev);
   const range = `(${fmtUsers(prev)} → ${fmtUsers(cur)})`;
-  if (pct > 0) return trendLine(TREND_UP, `▲ ${pct}% vs ${priorLabel} ${range}`);
-  if (pct < 0) return trendLine(TREND_NEUTRAL, `▼ ${Math.abs(pct)}% vs ${priorLabel} ${range}`);
+  if (change.kind === "up") {
+    return trendLine(TREND_UP, `▲ ${change.pct}% vs ${priorLabel} ${range}`);
+  }
+  if (change.kind === "down") {
+    return trendLine(TREND_NEUTRAL, `▼ ${change.pct}% vs ${priorLabel} ${range}`);
+  }
   return trendLine(TREND_NEUTRAL, `No change vs ${priorLabel} (${fmtUsers(prev)})`);
 }
 
@@ -146,7 +151,7 @@ export function analyticsTrendLine(
 export const LEADS_LABEL = "Leads";
 
 /**
- * The "LEADS" block (P1-127): the client's form leads over the last 30 complete
+ * The "LEADS" block (P1-127): the client's form leads over the report's 30
  * days in big red, then the same trend line the analytics block draws against
  * the 30 before. A lead is a form submission that is not spam and not a
  * newsletter or RSVP signup. A real 0 renders (the operator chose to show

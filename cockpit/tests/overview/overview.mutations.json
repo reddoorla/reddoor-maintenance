@@ -5,8 +5,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "const real = sentRows.filter((r) => !isTestSend(r));",
-        "replace": "const real = sentRows;"
+        "find": "const nonTest = sentRows.filter((r) => !isTestSend(r));",
+        "replace": "const nonTest = sentRows;"
       }
     ],
     "test": "cockpit/tests/overview/view.ssr.test.ts",
@@ -18,8 +18,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "          : String(latestScreen.value.honeypot + latestScreen.value.tooFast),",
-        "replace": "          : String(latestScreen.value.honeypot + latestScreen.value.tooFast + (subs === null ? 0 : tally(subs, status).screened)),"
+        "find": "WHOLE.format(latestScreen.value.honeypot + latestScreen.value.tooFast),",
+        "replace": "WHOLE.format(latestScreen.value.honeypot + latestScreen.value.tooFast + (subs === null ? 0 : tally(subs, status).screened)),"
       }
     ],
     "test": "cockpit/tests/overview/view.ssr.test.ts",
@@ -301,8 +301,8 @@
       },
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "          .map((type) => ({ type, at: nextDueDate(site, reports, type, now) }))",
-        "replace": "          .map((type) => ({ type, at: nextDueDate(site, reports ?? [], type, now) }))"
+        "find": "            at: nextDueDate(site, reports, type, now),",
+        "replace": "            at: nextDueDate(site, reports ?? [], type, now),"
       },
       {
         "file": "cockpit/src/lib/overview/view.ts",
@@ -332,7 +332,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "        : s.nights.length >= OVERVIEW_NIGHTS",
+        "find": "        : snapshot.nights.length >= OVERVIEW_NIGHTS",
         "replace": "        : false"
       }
     ],
@@ -410,7 +410,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "@media (max-width: 640px) {",
+        "find": "@container ov-tables (max-width: 35rem) {",
         "replace": "@media (max-width: 1px) {"
       }
     ],
@@ -423,7 +423,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "@media (max-width: 640px) {",
+        "find": "@container ov-tables (max-width: 35rem) {",
         "replace": "section { overflow-x: hidden; }\n@media (max-width: 1px) {"
       }
     ],
@@ -696,8 +696,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "    return `the latest deploy had failed when last checked (${site.deployCheckedAt ? pacificStamp(site.deployCheckedAt) : \"date not recorded\"}, no check since)`;",
-        "replace": "    return `the latest deploy had failed at the last check, ${site.deployCheckedAt ? pacificStamp(site.deployCheckedAt) : \"date not recorded\"}; not checked since`;"
+        "find": "    return `the latest deploy had failed when last checked (${isTime(site.deployCheckedAt) ? pacificStamp(site.deployCheckedAt) : \"date not recorded\"}, no check since)`;",
+        "replace": "    return `the latest deploy had failed at the last check, ${isTime(site.deployCheckedAt) ? pacificStamp(site.deployCheckedAt) : \"date not recorded\"}; not checked since`;"
       }
     ],
     "test": "cockpit/tests/overview/view.ssr.test.ts",
@@ -865,8 +865,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/view.ts",
-        "find": "isTime(lastRun.counts.run?.startedAt) ?",
-        "replace": "lastRun.counts.run?.startedAt ?"
+        "find": "isTime(lastRun.counts.run?.startedAt)",
+        "replace": "lastRun.counts.run?.startedAt"
       }
     ],
     "test": "cockpit/tests/overview/view.ssr.test.ts",

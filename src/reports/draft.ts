@@ -21,10 +21,11 @@ import { queueDraft, type QueueOutcome } from "./queue.js";
 import { autoTickChecklist } from "./auto-tick.js";
 import { passedAutomatedTests } from "./automated-tests.js";
 import { readGaConfig } from "./ga/config.js";
-import { isForbidden } from "./ga/failover.js";
+import { isForbidden, maskAddresses } from "./ga/failover.js";
 import { searchEnrolled } from "./search-enrolled.js";
 import { fetchReportVisits, measuredHostnames, REPORT_WINDOW_DAYS } from "./ga/client.js";
-import { leadPeriods } from "./lead-periods.js";
+import { leadPeriods, LEADS_TIME_ZONE } from "./lead-periods.js";
+import { reportWindows } from "./ga/window.js";
 import type { WorkDone } from "./work-done.js";
 import { fetchSearchPresence } from "./search/client.js";
 import type { SearchPresence } from "./search/client.js";
@@ -127,6 +128,10 @@ export type DraftOptions = {
    *  recipes) where it is pinned by test, the same division `runFleetWriteBack`
    *  uses for the health mirror. */
   reportMirror?: ReportMirror;
+  /** The read-only lead timestamps for a site (P1-127), used for the LEADS block
+   *  when there is no `reportMirror`: a `--preview --enrich` run reads them here and
+   *  writes nothing. A store's own `leadsForSite` wins when a store is wired. */
+  leadsForSite?: (site: { id: string; url: string }) => Promise<readonly string[]>;
   /** #539 Phase 5: the Websites-row twin of `reportMirror`. Drafting stamps
    *  `Analytics soft-fail at` on the SITE row, which is a different Turso table
    *  and a different mirror. Injected for the same reason — see reportMirror. */
@@ -268,11 +273,10 @@ export async function draftReportForSite(
   // P1-127: leads in the same two windows, from the submissions table. Soft-fails
   // to no LEADS block, like GA. Only the maintenance template (Maintenance and
   // Testing) renders the block.
+  const readLeads = store?.leadsForSite ?? options.leadsForSite;
   const leads =
-    shouldEnrich &&
-    store?.leadsForSite &&
-    (reportType === "Maintenance" || reportType === "Testing")
-      ? await measureLeads(siteRow, () => store.leadsForSite!(siteRow), today)
+    shouldEnrich && readLeads && (reportType === "Maintenance" || reportType === "Testing")
+      ? await measureLeads(siteRow, () => readLeads(siteRow), today)
       : null;
   // R22: counted once here, over this report's own period less its draft day (the mirror moves
   // both ends back one), and stored on the row.
@@ -527,7 +531,8 @@ const NO_ENRICHMENT: Enrichment<never> = { value: null, softFailed: false };
 
 /**
  * Fetch the report's GA "Engaged visits" ({@link fetchReportVisits}: engaged sessions over
- * the last 30 complete days in the property's timezone, and the 30 before), soft-failing
+ * the 30 days that ended the day before yesterday in the property's timezone, and the 30
+ * before), soft-failing
  * to null. The window is fixed, not the report's period: the email says "vs the previous
  * 30 days" whatever the cadence (P1-73). Returns a null value (no enrichment)
  * when GA isn't configured (`GA_SUBJECT` unset) or the site has no GA4 property ID — those are
@@ -553,14 +558,14 @@ export async function fetchGaVisits(
     );
     return { value, softFailed: false };
   } catch (e) {
-    console.warn(`⚠ GA skipped for ${siteRow.name}: ${(e as Error).message}`);
+    console.warn(`⚠ GA skipped for ${siteRow.name}: ${maskAddresses((e as Error).message)}`);
     return { value: null, softFailed: true };
   }
 }
 
 /**
- * P1-127: a site's leads in the report's two 30-day windows ({@link leadPeriods}:
- * the 30 complete Pacific days that ended yesterday, and the 30 before), from
+ * P1-127: a site's leads in the report's two 30-day windows ({@link reportWindows}: the
+ * 30 Pacific days that ended the day before yesterday, and the 30 before), from
  * `read` (the site's lead timestamps). Never throws: a failed read logs one line
  * and returns null, and the report goes out without its LEADS block.
  */
@@ -570,7 +575,7 @@ export async function measureLeads(
   now: Date,
 ): Promise<{ current: number; previous: number } | null> {
   try {
-    const p = leadPeriods(await read(), now);
+    const p = leadPeriods(await read(), now, reportWindows(now, LEADS_TIME_ZONE));
     return { current: p.last30, previous: p.prior30 };
   } catch (e) {
     console.warn(`⚠ leads skipped for ${siteRow.name}: ${(e as Error).message}`);
@@ -708,7 +713,9 @@ export async function fetchSearch(
         : { outcome: "resolved", property: value.property ?? null },
     };
   } catch (e) {
-    console.warn(`⚠ Search presence skipped for ${siteRow.name}: ${(e as Error).message}`);
+    console.warn(
+      `⚠ Search presence skipped for ${siteRow.name}: ${maskAddresses((e as Error).message)}`,
+    );
     return {
       value: null,
       softFailed: true,

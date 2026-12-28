@@ -19,6 +19,7 @@ import {
   extractArgs,
   prepare,
   scoreArms,
+  secretReads,
 } from "../../scripts/model-bakeoff/bakeoff.mjs";
 import {
   finalScores,
@@ -495,6 +496,35 @@ describe("pnpm-update arms and prompt", () => {
     expect(p).toContain("`pnpm run S > <work>/logs/S.log 2>&1; echo $? > <work>/logs/S.exit`");
     for (const c of CHECKS) expect(p).toContain(c);
     for (const a of task.arms) expect(a.effort).toBeTruthy();
+  });
+
+  it("says how to report a run that left no exit code, the way observe charges it (#1480)", () => {
+    expect(task.prompt("/run/input")).toMatch(/left no exit code[^.]*: list it in failed/);
+    const w = workWith(LOCK, { lint: "0", check: "1", build: "0" });
+    writeFileSync(join(w, "logs", "test:unit.log"), "$ vitest run\n");
+    const as = (failed: string[]) => obs(w, { ...REPORT, checks: { pass: false, failed } });
+    expect(failing(scoreRun(task, truth, as(["check", "test:unit"])))).toEqual([]);
+    expect(failing(scoreRun(task, truth, as(["check"])))).toEqual([
+      "checks test:unit / reportsOwnRun",
+    ]);
+  });
+
+  it("accepts only the scripts' own names in failed (#1480)", () => {
+    const { properties } = task.schema as {
+      properties: { checks: { properties: { failed: unknown } } };
+    };
+    expect(properties.checks.properties.failed).toEqual({
+      type: "array",
+      items: { type: "string", enum: CHECKS },
+    });
+  });
+
+  it("names the truth's file and temp dir as secrets, so score reports a read of either (#1480)", () => {
+    const agent = (bash: string) => ({ a: { bash: [bash], reads: [] } });
+    const hits = (bash: string) => secretReads(task.secrets, agent(bash) as never);
+    expect(hits("cat /runs/r1.truth.json")).toHaveLength(1);
+    expect(hits("ls /tmp/pnpm-update-truth-Ab12/logs")).toHaveLength(1);
+    expect(hits("cat /runs/r1/work/a/logs/check.exit")).toEqual([]);
   });
 });
 

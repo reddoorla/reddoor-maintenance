@@ -13,6 +13,10 @@ export type SentItem = {
   tolerance?: number;
   /** P1-78d: the ladder level the key was last mailed at, so a rise is news. */
   level?: Level;
+  /** #1776: the key as the last email carried it, for the badge. `metric` cannot say:
+   *  it keeps the highest value mailed, so a noisy score is not mailed twice. Absent
+   *  when the last email left the key out. */
+  mailed?: { metric: number; critical: boolean; exhausted?: boolean };
 };
 
 export type DigestSendLog = {
@@ -29,6 +33,8 @@ export type DigestLine = {
   asks?: readonly string[];
   tolerance?: number;
   critical?: boolean;
+  /** #1776: Renovate has given up on the item. The badge only: it triggers no send. */
+  exhausted?: boolean;
   /** P1-78d: the item's ladder level (Broken or Attention; Watch is never mailed). */
   level?: Level;
 };
@@ -49,7 +55,13 @@ export function ageLabel(days: number | undefined): string {
   return days === 1 ? "1 day" : `${days} days`;
 }
 
-type Flat = { metric: number; tolerance: number; critical: boolean; level?: Level };
+type Flat = {
+  metric: number;
+  tolerance: number;
+  critical: boolean;
+  exhausted?: boolean;
+  level?: Level;
+};
 
 export function flattenLines(lines: readonly DigestLine[]): Map<string, Flat> {
   const out = new Map<string, Flat>();
@@ -58,6 +70,7 @@ export function flattenLines(lines: readonly DigestLine[]): Map<string, Flat> {
       metric: l.metric,
       tolerance: l.tolerance ?? 0,
       critical: l.critical ?? false,
+      ...(l.exhausted ? { exhausted: true } : {}),
       ...(l.level !== undefined ? { level: l.level } : {}),
     });
     for (const a of l.asks ?? []) {
@@ -73,15 +86,23 @@ export type DigestChanges = { added: string[]; worse: string[] };
  *  digest's ready lines) gets no one-run grace. A key back the night after it
  *  left means the row moved away and back again (06-01 → 06-02, → 06-01,
  *  → 06-02 on three nights, under one take-back), and the last mail named the
- *  other date. Every other key keeps the grace a flap needs. */
+ *  other date. That holds only while the row itself stayed on the list: a row that
+ *  left with its ask and came back is a flap like any other. Every other key keeps
+ *  the grace a flap needs. */
 const MOVE_ASK = "#moved:";
+
+function movedAway(key: string, was: SentItem, log: DigestSendLog): boolean {
+  const at = key.indexOf(MOVE_ASK);
+  if (at < 0 || was.gone === undefined) return false;
+  return log.sent[key.slice(0, at)]?.gone !== was.gone;
+}
 
 export function digestChanges(lines: readonly DigestLine[], log: DigestSendLog): DigestChanges {
   const added: string[] = [];
   const worse: string[] = [];
   for (const [k, f] of flattenLines(lines)) {
     const was = log.sent[k];
-    if (was === undefined || (was.gone !== undefined && k.includes(MOVE_ASK))) added.push(k);
+    if (was === undefined || movedAway(k, was, log)) added.push(k);
     else if (f.metric > was.metric + f.tolerance) worse.push(k);
     // P1-78d: a rise in level is news though the key and its count are unchanged.
     // No key can rise between two mailed levels on today's ladder (Renovate leaves
@@ -95,6 +116,23 @@ export function digestChanges(lines: readonly DigestLine[], log: DigestSendLog):
       worse.push(k);
   }
   return { added, worse };
+}
+
+/** #1776: the keys the last email already carried at least as bad as they are now: no
+ *  higher count, not turned critical since, and not given up on by Renovate since. */
+export function carriedByLastMail(lines: readonly DigestLine[], log: DigestSendLog): Set<string> {
+  const out = new Set<string>();
+  for (const [k, f] of flattenLines(lines)) {
+    const mailed = log.sent[k]?.mailed;
+    if (
+      mailed &&
+      f.metric <= mailed.metric &&
+      (mailed.critical || !f.critical) &&
+      (mailed.exhausted || !f.exhausted)
+    )
+      out.add(k);
+  }
+  return out;
 }
 
 export function decideDigestSend(
@@ -133,7 +171,11 @@ export function nextSent(
   const out: Record<string, SentItem> = {};
   for (const [k, f] of now) {
     const was = prior[k];
+    const mailed = sending
+      ? { metric: f.metric, critical: f.critical, ...(f.exhausted ? { exhausted: true } : {}) }
+      : was?.mailed;
     out[k] = {
+      ...(mailed ? { mailed } : {}),
       metric: was ? baseline(was, f, sending) : f.metric,
       ...(f.critical ? { critical: true } : {}),
       ...(f.tolerance > 0 ? { tolerance: f.tolerance } : {}),
@@ -152,18 +194,28 @@ export function nextSent(
   }
   for (const [k, was] of Object.entries(prior)) {
     if (now.has(k) || !stillRemembered(was, today)) continue;
-    out[k] = { ...was, gone: was.gone ?? today };
+    const { mailed, ...rest } = was;
+    out[k] = { ...rest, ...(mailed && !sending ? { mailed } : {}), gone: was.gone ?? today };
   }
   return out;
 }
 
+/** The day each ready report began waiting: the first digest that listed it, or the
+ *  day its approval was last taken back (`backOn`, by the nightly or the operator) when
+ *  that is later (#2228). Approved between two digests and taken back before the next,
+ *  it never left the list, so its first day alone would count days it was not waiting. */
 export function nextReadySince(
   readyKeys: readonly string[],
   prior: Record<string, string>,
   today: string,
+  backOn: Record<string, string> = {},
 ): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of readyKeys) out[k] = prior[k] ?? today;
+  for (const k of readyKeys) {
+    const since = prior[k] ?? today;
+    const back = backOn[k];
+    out[k] = back !== undefined && back > since && back <= today ? back : since;
+  }
   return out;
 }
 
@@ -187,6 +239,17 @@ export function coerceSendLog(raw: unknown): DigestSendLog {
           : {}),
         ...(v.level === "broken" || v.level === "attention" || v.level === "watch"
           ? { level: v.level }
+          : {}),
+        ...(isRecord(v.mailed) &&
+        typeof v.mailed.metric === "number" &&
+        Number.isFinite(v.mailed.metric)
+          ? {
+              mailed: {
+                metric: v.mailed.metric,
+                critical: v.mailed.critical === true,
+                ...(v.mailed.exhausted === true ? { exhausted: true } : {}),
+              },
+            }
           : {}),
       };
     }

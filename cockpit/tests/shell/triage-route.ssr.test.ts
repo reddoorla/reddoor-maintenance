@@ -7,12 +7,13 @@ import { safeReturnTo } from "../../../src/dashboard/auth/oauth-state.js";
 import { collectUrlResolveAlerts } from "../../../src/alerts/digest-collectors.js";
 import { collectDomainAlerts } from "../../../src/alerts/production-signals.js";
 import { makeWebsiteRow } from "../../../tests/_helpers/website-row.js";
+import { snapshot } from "../overview/fixtures.js";
 
 /**
  * P1-78f: the triage start page moves to /triage (workspace
  * briefs/2026-10-26-p1-78f-triage-route.md), and the digest's fallbacks name it.
  * P1-78g (briefs/2026-10-26-p1-78g-overview.md): the overview takes /, the nav
- * reads Overview · Triage · Sites · Inbox · Audits, and sign-in lands on / again.
+ * reads Overview · Triage · Merges · Sites · Inbox · Audits, and sign-in lands on / again.
  */
 
 async function thrownBy(run: () => unknown): Promise<unknown> {
@@ -25,6 +26,22 @@ async function thrownBy(run: () => unknown): Promise<unknown> {
 }
 
 describe("the triage page lives at /triage; the overview at /", () => {
+  // The layout measures one clock offset per snapshot; the overview hands it on unchanged, so its
+  // page and the bar read the same clock (#2091).
+  it("the overview returns the layout's clockOffsetMs unchanged (#2091)", async () => {
+    const offset = 7 * 60_000 + 250;
+    const data = (await (rootLoad as (e: unknown) => unknown)({
+      url: new URL("https://dash.example/"),
+      params: {},
+      parent: async () => ({
+        snapshot: snapshot({ nights: [], sites: [] }),
+        failure: null,
+        clockOffsetMs: offset,
+      }),
+    })) as { clockOffsetMs: number };
+    expect(data.clockOffsetMs).toBe(offset);
+  });
+
   it("/ renders the overview and never redirects (P1-78g)", async () => {
     // A store failure reaches the overview's own load: it answers with that error,
     // which it could not do if it bounced the request to /triage first.
@@ -67,6 +84,7 @@ describe("the nav", () => {
       // P1-87: How this works sits beside the overview.
       ["How this works", "/how"],
       ["Triage", "/triage"],
+      ["Merges", "/merges"],
       ["Sites", "/fleet"],
       ["Inbox", "/submissions"],
       ["Audits", "/audits"],

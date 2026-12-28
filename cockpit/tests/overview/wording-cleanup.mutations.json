@@ -1,0 +1,509 @@
+[
+  {
+    "id": "1844-stale-score-in-median",
+    "why": "(#1844) a stale Lighthouse score enters the median",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "get(x) !== null && freshWithin(x.lastLighthouseAuditAt, PRODUCTION_STALE_DAYS, now),",
+        "replace": "get(x) !== null,"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1845-earlier-report-type-not-picked",
+    "why": "(#1845) the earlier of two report types is not the one named",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": ".sort((a, b) => dueSortKey(a, now) - dueSortKey(b, now))[0];",
+        "replace": ".sort((a, b) => dueSortKey(b, now) - dueSortKey(a, now))[0];"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1846-stale-probe-named-beside-fresh-fail",
+    "why": "(#1846) a stale URL probe is named beside a fresh page failure",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const urlFresh = urlProbeFresh(site.urlCheckedAt, now);",
+        "replace": "const urlFresh = true;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1850-age-in-utc-days",
+    "why": "(#1850) a Broken age counts UTC days, not Pacific days",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "(Date.parse(`${pacificYmd(now)}T00:00:00Z`) - Date.parse(`${sinceYmd}T00:00:00Z`))",
+        "replace": "(Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`) - Date.parse(`${sinceYmd}T00:00:00Z`))"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1852-bounce-counted-as-sent",
+    "why": "(#1852) a bounced report is counted as sent",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const real = nonTest.filter((r) => r.deliveryStatus !== \"bounced\");",
+        "replace": "const real = nonTest;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1853-overdue-said-as-upcoming",
+    "why": "(#1853) an overdue report is not said as overdue",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "if (days > 0)",
+        "replace": "if (days > 99)"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1854-old-term-name",
+    "why": "(#1854) the leads' share term goes back to Biggest share",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "term: \"Site with the most submissions\",",
+        "replace": "term: \"Biggest share\","
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1855-not-yet-cells-kept",
+    "why": "(#1855) the blank step cells keep 'not yet collected' on /how",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const blank = (x: string): string => (noNight && x === NOT_YET ? \"\" : x);",
+        "replace": "const blank = (x: string): string => x;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1855-page-line-dropped",
+    "why": "(#1855) /how no longer says once that no night is recorded",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/how/+page.svelte",
+        "find": "  {#if v.nightly.noNight}\n    <p>",
+        "replace": "  {#if false}\n    <p>"
+      }
+    ],
+    "test": "cockpit/tests/how/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1856-outcome-repeated-in-last-finished",
+    "why": "(#1856) the outcome is repeated in the last-finished cell",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "`on the night of ${nightLabel(lastRun.night)}`,",
+        "replace": "`on the night of ${nightLabel(lastRun.night)} (ran to the end)`,"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1857-per-site-heading-without-all-time",
+    "why": "(#1857) the per-site heading drops 'all time'",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "<h3 data-term=\"Per site\">Per site, all time</h3>",
+        "replace": "<h3 data-term=\"Per site\">Per site</h3>"
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1859-one-night-counted-not-named",
+    "why": "(#1859) a single missing night is counted, not named",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "? `the night of ${nightLabel(missingNight)} not recorded${newestSaid}`",
+        "replace": "? `${count(missing, \"night\", \"nights\")} not recorded${newestSaid}`"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1860-status-line-ignores-reads",
+    "why": "(#1860) the status line does not change when the reports read fails",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "text: `Reports waiting for your yes: ${UNREADABLE}.`,",
+        "replace": "text: \"Reports waiting for your yes: 0.\","
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-number-typed-in-alt",
+    "why": "(#1861) a number typed into an alt attribute is not caught",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "<h2 id=\"ov-leads\">Leads</h2>",
+        "replace": "<h2 id=\"ov-leads\" alt=\"30 nights\">Leads</h2>"
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1862-notes-joined-with-comma",
+    "why": "(#1862) the reliability notes are joined with a comma",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "notes.join(\"; \")",
+        "replace": "notes.join(\", \")"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1863-vuln-fallback-text",
+    "why": "Unreachable through overviewFromSnapshot: a card item or a held item always exists whenever the site has an open vuln and a fresh audit (probed with ten fixtures: digest empty, no key, no firstFlaggedAt, escalated, waiting, stale). The branch needs item and held both undefined, which the markWaiting/heldVuln pair never leaves together.",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "return `no alert is open for ${n === 1 ? \"it\" : \"them\"}, so see the site's own page`;",
+        "replace": "return `no alert is open for it, so see the site's own page`;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "survives"
+  },
+  {
+    "id": "1907-singular-watch-wording",
+    "why": "(#1907) the singular Watch wording says 'they'",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "so ${it} on Watch; the weekly refresh keeps trying",
+        "replace": "so ${them} on Watch; the weekly refresh keeps trying"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2056-ladder-ok-names-overview-only-section",
+    "why": "(#2056) the OK ladder line drops the overview pointer",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "listed on the overview under Open now",
+        "replace": "listed under Open now"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2068-launching-clause-singular-plural",
+    "why": "(#2068) the launching clauses lose their plural (launchingClauses now carries the count)",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "words: [\"launching site\", \"launching sites\"]",
+        "replace": "words: [\"launching site\", \"launching site\"]"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2449-tile-context-drops-nightly",
+    "why": "(#2449) the engaged visits tile stops saying our nightly is included",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "asOfClause(visits.value.night, expected)} · our nightly included`",
+        "replace": "asOfClause(visits.value.night, expected)}`"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2449-how-entry-drops-nightly",
+    "why": "(#2449) the Engaged visits entry stops saying our nightly is included",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "Our own nightly's visits are included. ",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1855-step-line-hidden-when-no-night",
+    "why": "(#1855) /how hides the whole step line when no night is recorded, so a last-finished time or a reach count is lost",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/how/+page.svelte",
+        "find": ".filter(Boolean)",
+        "replace": ".filter(() => !v.nightly.noNight)"
+      }
+    ],
+    "test": "cockpit/tests/how/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1855-overview-sentence-dropped",
+    "why": "(#1855) the overview loses its one line saying no night is recorded yet",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "{#if v.nightly.noNight}",
+        "replace": "{#if false}"
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1853-no-base-by-pacific-day",
+    "why": "(#1853) a site with no base date reads by the Pacific day, so at 00:30 UTC on the 27th it reads Maintenance, Oct 27 rather than due today",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "  if (!due.based) return `${due.type}, due today`;\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1853-base-date-read-by-utc-day",
+    "why": "(#1853) the day is counted in UTC, so a site with a base date reads due today at 00:30 UTC on the 27th when it is the 26th in Los Angeles",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "(Date.parse(`${pacificYmd(now)}T00:00:00Z`) - Date.parse(`${dueDay}",
+        "replace": "(Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`) - Date.parse(`${dueDay}"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1852-bounced-reads-sent-in-lately",
+    "why": "(#1852) a bounced report is listed in the Lately feed as sent",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "const back = r.deliveryStatus === \"bounced\";",
+        "replace": "const back = false as boolean;"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-reports-sent-bounced-clause",
+    "why": "(#1852) the How we count sentence for Reports sent loses its bounced clause",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "those are counted apart as bounced, since they never reached the client",
+        "replace": "those are counted apart"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-next-report-due-overdue-clause",
+    "why": "(#1853) the How we count sentence for Next report due loses its overdue clause",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "A report past its due day reads as overdue, with how many days it has waited",
+        "replace": "A report past its due day is listed"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-lighthouse-not-checked-clause",
+    "why": "(#1844) the How we count sentence for Lighthouse loses how a stale score reads",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "the middle reads \"not checked lately\"",
+        "replace": "the middle reads \"unknown\""
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-aria-valuetext-dropped",
+    "why": "(#1861) the trend slider drops its aria-valuetext, so a screen reader hears no night",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "aria-valuetext={trendReadout(titles, shown)}",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-how-checks-phrase-stripped",
+    "why": "(#1861) chapter 4 drops 'carries up to N checks' from its Checks per report sentence",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/how/+page.svelte",
+        "find": "Every maintenance report carries up to",
+        "replace": "Every maintenance report has up to"
+      }
+    ],
+    "test": "cockpit/tests/how/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1855-lower-case-not-checked-on-how",
+    "why": "(#1855 minor) /how prints Not checked lately capitalised mid-sentence again",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/how/+page.svelte",
+        "find": "? \"not checked lately\"",
+        "replace": "? \"Not checked lately\""
+      }
+    ],
+    "test": "cockpit/tests/how/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1853-unbased-type-sorted-by-instant",
+    "why": "(#1853 minor) a type with no base date sorts by its instant, so an evening tie goes to the other type",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "return due.based ? due.at.getTime() : Date.parse(`${pacificYmd(now)}T00:00:00Z`);",
+        "replace": "return due.at.getTime();"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-boundnumbers-text-not-read",
+    "why": "(#1861 minor) boundNumbers reads no text node, so every typed number on the page passes",
+    "edits": [
+      {
+        "file": "cockpit/tests/overview/page.ssr.test.ts",
+        "find": "    if (n instanceof TextNode) {\n      runs.push(n.text);",
+        "replace": "    if (n instanceof TextNode) {\n      runs.push(\"\");"
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-reader-attr-aria-label-dropped",
+    "why": "(#1861 minor) aria-label is dropped from the reader attributes",
+    "edits": [
+      {
+        "file": "cockpit/tests/overview/page.ssr.test.ts",
+        "find": "  \"aria-label\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-reader-attr-aria-valuetext-dropped",
+    "why": "(#1861 minor) aria-valuetext is dropped from the reader attributes",
+    "edits": [
+      {
+        "file": "cockpit/tests/overview/page.ssr.test.ts",
+        "find": "  \"aria-valuetext\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-reader-attr-aria-description-dropped",
+    "why": "(#1861 minor) aria-description is dropped from the reader attributes",
+    "edits": [
+      {
+        "file": "cockpit/tests/overview/page.ssr.test.ts",
+        "find": "  \"aria-description\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1861-reader-attr-data-label-dropped",
+    "why": "(#1861 minor) data-label is dropped from the reader attributes",
+    "edits": [
+      {
+        "file": "cockpit/tests/overview/page.ssr.test.ts",
+        "find": "  \"data-label\",\n",
+        "replace": ""
+      }
+    ],
+    "test": "cockpit/tests/overview/page.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1852-bounced-override-event-reads-sent",
+    "why": "(#1852) an override's event line does not say its report bounced",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "`${text}, then bounced`",
+        "replace": "text"
+      }
+    ],
+    "test": "cockpit/tests/overview/view.ssr.test.ts",
+    "expect": "red"
+  }
+]

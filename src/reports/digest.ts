@@ -13,6 +13,7 @@ import {
   collectRenovateAlerts,
   collectCiAlerts,
   collectGitHubSignalsStale,
+  collectSearchConsoleStale,
   collectAnalyticsFailures,
   collectTurnstileGuardrailAlerts,
   collectNotifyBounceAlerts,
@@ -42,6 +43,7 @@ import {
   ageLabel,
   daysBetween,
   decideDigestSend,
+  carriedByLastMail,
   digestChanges,
   nextSent,
   LIGHTHOUSE_WORSE_POINTS,
@@ -101,11 +103,16 @@ function readySection(items: ReadyItem[]): string {
       const age = ageLabel(it.ageDays);
       const ageHtml = age ? ` <span style="color:${GREY}">(waiting ${esc(age)})</span>` : "";
       const m = it.dueMoved;
-      const moveText = m
-        ? m.finished
-          ? `due date moved ${m.from.slice(5)} → ${m.to.slice(5)}, so its approval was taken back`
-          : `its approval was taken back for a due-date move ${m.from.slice(5)} → ${m.to.slice(5)} that did not finish`
-        : null;
+      const move = m ? `${m.from.slice(5)} → ${m.to.slice(5)}` : "";
+      const moveText = !m
+        ? null
+        : m.neverApproved
+          ? m.finished
+            ? `due date moved ${move}`
+            : `a due-date move ${move} did not finish`
+          : m.finished
+            ? `due date moved ${move}, so its approval was taken back`
+            : `its approval was taken back for a due-date move ${move} that did not finish`;
       const movedHtml = moveText ? ` <span style="color:${GREY}">(${esc(moveText)})</span>` : "";
       const ownHtml = it.sendsOnItsOwn
         ? ` <span style="color:${GREY}">(no click needed: sends on its own ${esc(it.sendsOnItsOwn)})</span>`
@@ -312,21 +319,25 @@ function digestSubjectSuffix(input: Parameters<typeof digestSubject>[0]): string
 }
 
 /** P1-78d: the badge says what is news in THIS email, against what the last mail
- *  carried (`changes`, from the send log). Only a standing item is re-badged: a badge
- *  the snapshot set (NEW after a gap, WORSE) stands. An unread log (none stored, or a
- *  failed read) says nothing about what was mailed, so every badge stands. A new ask
- *  under a key (`key#ask`) is news too, as the subject counts it (`touchedBy`). */
+ *  carried (`changes`, from the send log). A new ask under a key (`key#ask`) is news too,
+ *  as the subject counts it (`touchedBy`). The snapshot compares with last night, mailed
+ *  or not, so its own NEW or WORSE is dropped where the last mail carried the item at
+ *  least as bad as it is now (`carried`, #1776), and stands anywhere else: worse than the
+ *  last mail said, or left out of it. An unread log (none stored, corrupt, or a failed
+ *  read) says nothing about what was mailed, so every badge stands. */
 export function badgeFromSendLog(
   items: readonly AttentionItem[],
   changes: { added: readonly string[]; worse: readonly string[] },
+  carried: ReadonlySet<string>,
   logRead: boolean,
 ): AttentionItem[] {
+  if (!logRead) return [...items];
   return items.map((it): AttentionItem => {
-    if (!logRead) return it;
-    if (it.status !== "standing" && it.status !== undefined) return it;
+    const own = it.status !== undefined && it.status !== "standing";
+    if (own && !carried.has(it.key)) return it;
     if (touchedBy(it, changes.added)) return { ...it, status: "new" };
     if (touchedBy(it, changes.worse)) return { ...it, status: "worse" };
-    return it;
+    return own ? { ...it, status: "standing" } : it;
   });
 }
 
@@ -726,6 +737,7 @@ export async function collectAttention(deps: CollectAttentionDeps): Promise<Atte
     ...runCollector("ci", () => collectCiAlerts(websites, deps.baseUrl, now)),
     ...runCollector("github-signals", () => collectGitHubSignalsStale(websites, deps.baseUrl, now)),
     ...runCollector("analytics", () => collectAnalyticsFailures(websites, deps.baseUrl, now)),
+    ...runCollector("search-console", () => collectSearchConsoleStale(websites, deps.baseUrl, now)),
     ...runCollector("turnstile", () =>
       collectTurnstileGuardrailAlerts(websites, deps.baseUrl, now),
     ),
@@ -871,6 +883,7 @@ export async function runDigest(
 
     const readyForYourYes: ReadyItem[] = [];
     const readyKeys: string[] = [];
+    const backOn: Record<string, string> = {};
     // #2157: a ready row's move, as an ask on its line, so a take-back or a
     // later move is news to the send decision though the row's key is not. The
     // take-back's time is part of it: a second take-back for the same move
@@ -886,6 +899,7 @@ export async function runDigest(
       // somewhere usable instead of a 404.
       const slug = siteSlug(site.name);
       readyKeys.push(`ready:${r.id}`);
+      if (r.unapprovedAt !== null) backOn[`ready:${r.id}`] = r.unapprovedAt.slice(0, 10);
       // #2157: named while the row is on either end of the move the nightly
       // took its approval back for: on "to", the move finished; on "from", it
       // did not (the next nightly retries it while the row is still held). A
@@ -905,7 +919,15 @@ export async function runDigest(
         reportType: r.reportType,
         period: r.period ?? "—",
         dashboardUrl: slug ? `${baseUrl}/s/${slug}` : `${baseUrl}${TRIAGE_PATH}`,
-        ...(move && moveEnd !== null ? { dueMoved: { ...move, finished: moveEnd } } : {}),
+        ...(move && moveEnd !== null
+          ? {
+              dueMoved: {
+                ...move,
+                finished: moveEnd,
+                ...(r.unapprovedAt === null ? { neverApproved: true as const } : {}),
+              },
+            }
+          : {}),
         ...(own !== null ? { sendsOnItsOwn: own } : {}),
         ...(own === null && !click ? { blockedOnly: true } : {}),
       });
@@ -934,7 +956,7 @@ export async function runDigest(
     // #609: the prior snapshot is Turso's digest_state row.
     const prior = await (options.digestState?.read ?? readDigestStateFromDb)();
     const dayKey = digestDateKey(today);
-    const diffed = diffAttention(collected, prior, dayKey);
+    const diffed = diffAttention(collected, prior, dayKey, today.toISOString());
     const next = diffed.next;
     // The operator hears about an item only once waiting on its own fix has failed
     // (markWaiting: a vuln Renovate exhausted, or one that outlived its lock-file
@@ -959,7 +981,7 @@ export async function runDigest(
       });
 
     const { log: sendLog, read: sendLogRead } = await readSendLogSafely(options);
-    const readySince = nextReadySince(readyKeys, sendLog.readySince, dayKey);
+    const readySince = nextReadySince(readyKeys, sendLog.readySince, dayKey, backOn);
     readyForYourYes.forEach((it, i) => {
       const since = readySince[readyKeys[i]!];
       if (since) it.ageDays = daysBetween(since, dayKey);
@@ -975,6 +997,7 @@ export async function runDigest(
         metric: it.metric,
         ...(it.kind === "lighthouse" ? { tolerance: LIGHTHOUSE_WORSE_POINTS } : {}),
         ...(it.severity === "critical" ? { critical: true } : {}),
+        ...(it.autoFixExhausted ? { exhausted: true } : {}),
         ...(it.askParts ? { asks: it.askParts } : {}),
         ...(it.level !== undefined ? { level: it.level } : {}),
       })),
@@ -1032,7 +1055,8 @@ export async function runDigest(
     // which also holds the Watch days no mail carried, calls it standing (a Renovate
     // PR mailed for the first time on its 7th day).
     const changes = digestChanges(digestLines, sendLog);
-    const badged = badgeFromSendLog(needsAttention, changes, sendLogRead === "ok");
+    const carried = carriedByLastMail(digestLines, sendLog);
+    const badged = badgeFromSendLog(needsAttention, changes, carried, sendLogRead === "ok");
     const html = renderDigestHtml({ readyForYourYes, needsAttention: badged, submissions });
     const client = options.resend ?? defaultResendClient();
     const to = [operatorEmail()];

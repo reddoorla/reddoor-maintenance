@@ -29,7 +29,7 @@ export function trafficReaders(
 ): TrafficReaders | null {
   if (!cfg || !deps.existsSync(cfg.keyPath)) return null;
   return {
-    visits: (site, range) =>
+    visits: (site, range, signal) =>
       deps.fetchDailyEngaged(
         {
           propertyId: site.ga4PropertyId ?? "",
@@ -38,8 +38,9 @@ export function trafficReaders(
           hostnames: measuredHostnames(site.url),
         },
         range,
+        signal,
       ),
-    search: (site, range) =>
+    search: (site, range, signal) =>
       deps.fetchSearchDaily(
         {
           keyPath: cfg.keyPath,
@@ -48,6 +49,7 @@ export function trafficReaders(
           host: hostnameOf(site.url),
         },
         range,
+        signal,
       ),
   };
 }

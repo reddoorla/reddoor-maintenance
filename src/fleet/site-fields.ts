@@ -10,6 +10,7 @@ import {
   toPrismicModelsVerdict,
   SEVERITY_RANK,
   parseA11ySkippedRoutes,
+  parseStoredPackageList,
   parseSecurityAdvisories,
   parseSecurityLockfileAudit,
   type WebsiteRow,
@@ -118,6 +119,7 @@ export function mapRow(rec: { id: string; fields: Record<string, unknown> }): We
     depsDrifted: (f["Deps Drifted"] as number | undefined) ?? null,
     depsMajorBehind: (f["Deps Major Behind"] as number | undefined) ?? null,
     depsOutdated: (f["Deps Outdated"] as number | undefined) ?? null,
+    depsHeldPackages: parseStoredPackageList(f["Deps Held Packages"]),
     depsMajorOutdated: (f["Deps Major Outdated"] as number | undefined) ?? null,
     securityVulnsCritical: (f["Security Vulns Critical"] as number | undefined) ?? null,
     securityVulnsHigh: (f["Security Vulns High"] as number | undefined) ?? null,
@@ -145,6 +147,7 @@ export function mapRow(rec: { id: string; fields: Record<string, unknown> }): We
     brokenLinks: typeof f["Broken links"] === "number" ? (f["Broken links"] as number) : null,
     browserCheckedAt: (f["Browser checked at"] as string | undefined) ?? null,
     reachableOk: toVerdict(f["Uptime Reachable"]),
+    unreachablePages: (f["Uptime Unreachable"] as string | undefined) ?? null,
     titleMetaOk: toVerdict(f["Titles & Meta OK"]),
     copyIntro: trimToNull(f["Copy — Intro"]),
     copyContact: trimToNull(f["Copy — Contact"]),
@@ -234,6 +237,8 @@ export type BrowserAuditFields = {
   linksOk: boolean | null;
   /** null = no route sampled, not measured (P1-78c). */
   reachableOk: boolean | null;
+  /** The first pages behind a `reachableOk` fail, null when none failed (#1816). */
+  unreachablePages: string | null;
   /** null = no route sampled, not measured (P1-78c). */
   titleMetaOk: boolean | null;
   brokenLinks: number;
@@ -405,6 +410,7 @@ function browserFields(r: BrowserAuditFields): FieldSet {
     // checkedAt); a run that sampled no route stores null, not "fail" (P1-78c), so "site down"
     // never fires on an audit that measured nothing. "Links OK" above is null the same way.
     "Uptime Reachable": passFail(r.reachableOk),
+    "Uptime Unreachable": r.unreachablePages,
     "Titles & Meta OK": passFail(r.titleMetaOk),
   } as FieldSet;
 }

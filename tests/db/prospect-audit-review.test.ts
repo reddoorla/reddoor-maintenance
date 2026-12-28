@@ -133,6 +133,22 @@ describe("W1 — review state of a prospect audit", () => {
     expect(reviewState((await getProspectAuditByToken(db, newer.token))!)).toBe("live");
   });
 
+  it("#2265: tells two rows of the same millisecond apart by insert order", async () => {
+    const db = await fresh();
+    const first = await make(db, "https://acme.test/");
+    const second = await make(db, "https://www.acme.test");
+    await db
+      .updateTable("prospect_audits")
+      .set({ created_at: "2026-01-01T00:00:00.000Z" })
+      .execute();
+    await approveProspectAudit(db, first.token, "Reviewer");
+    await approveProspectAudit(db, second.token, "Reviewer");
+    const swapped = await supersedeProspectAudit(db, second.token, first.token, "Reviewer");
+    expect(swapped.status).toBe("refused");
+    const right = await supersedeProspectAudit(db, first.token, second.token, "Reviewer");
+    expect(right.status).toBe("superseded");
+  });
+
   it("refuses to supersede a draft that never went out: it is withdrawn instead", async () => {
     const db = await fresh();
     const draft = await make(db, "https://acme.test/");

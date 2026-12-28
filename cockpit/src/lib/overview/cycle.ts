@@ -59,7 +59,8 @@ export type CycleView = {
   refresh: { fromIso: string; untilIso: string };
   /** The instant from which this view is wrong, so the page re-reads it at once and
    *  every 2 minutes until a fresh one replaces it: the window's end while running,
-   *  the next start otherwise (P1-87 PR 5a, decision 5). */
+   *  otherwise the next start (P1-87 PR 5a, decision 5) or, when it is sooner, the next
+   *  6am Pacific, when the page starts to read last night's counts (#2066). */
   staleAfterIso: string;
   /** The instant the view was made for, and the end of the run's window: the page
    *  moves the marker with its own clock from these (decision 2). */
@@ -161,21 +162,32 @@ export function untilWords(nextIso: string, nowMs: number): string {
 export function markerAt(view: Pick<CycleView, "next">, lastEndIso: string, nowMs: number): number {
   const from = Date.parse(lastEndIso);
   const to = Date.parse(view.next.startIso);
+  // The window can end at the next start (a late fallback run), leaving no wait to mark.
+  if (!(to > from)) return 1;
   return Math.min(1, Math.max(0, (nowMs - from) / (to - from)));
 }
 
-/** Tonight's run, as the last start at or before `now`. The conductor's start is a daily UTC
+/** The next 6am Pacific after `now`: 13:00 or 14:00 UTC, whichever is 6am that day. */
+function nextSixAm(now: Date): Date {
+  const day = Math.floor(now.getTime() / DAY_MS) * DAY_MS;
+  for (let d = day; ; d += DAY_MS)
+    for (const h of [13, 14]) {
+      const at = new Date(d + h * 3_600_000);
+      if (at > now && clockOf(at) === "6:00am") return at;
+    }
+}
+
+/** The next start strictly after `now`: at the start instant itself the run is the one
+ *  starting, so the next one is the following day's. The conductor's start is a daily UTC
  *  cron (the cron is UTC, so a day is exactly 24 hours). */
-function lastStartOf(now: Date, nextStart: Date): number {
-  const nowMs = now.getTime();
-  return nextStart.getTime() === nowMs ? nowMs : nextStart.getTime() - DAY_MS;
+function nextStartAfter(now: Date): Date {
+  return nextDailyFiring(NIGHTLY_CRON, new Date(now.getTime() + 1));
 }
 
 /** The Pacific calendar date of the night the bar shows at `now` (the night its run was
  *  started on): the row the bar reads for this run. */
 export function runNightOf(now: Date): string {
-  const nextStart = nextDailyFiring(NIGHTLY_CRON, now);
-  return pacificDate(new Date(lastStartOf(now, nextStart)));
+  return pacificDate(new Date(nextStartAfter(now).getTime() - DAY_MS));
 }
 
 /**
@@ -189,11 +201,21 @@ export function cycleView(
   outcomeText: (r: StepResult | null | undefined) => string,
 ): CycleView {
   const nowMs = now.getTime();
-  const nextStart = nextDailyFiring(NIGHTLY_CRON, now);
-  const lastStartMs = lastStartOf(now, nextStart);
-  const lastStart = new Date(lastStartMs);
-  const windowEndMs = lastStartMs + RUN_WINDOW_MINUTES * 60_000;
-  const runNight = pacificDate(lastStart);
+  const nextStart = nextStartAfter(now);
+  // The scheduled start. It stands in when the run's real one, below, is not recorded.
+  const lastStartMs = nextStart.getTime() - DAY_MS;
+  const runNight = pacificDate(new Date(lastStartMs));
+  // The run's real start, when its record is for this night and falls between the cron and
+  // now (a record from another night, a later one, or an earlier one is ignored). GitHub's
+  // fallback can start a run hours after the clock, so the window is timed from it.
+  const recorded = s.nightlyStart;
+  const realMs =
+    recorded !== null && recorded.night === runNight ? Date.parse(recorded.startedAt) : NaN;
+  const startMs =
+    Number.isFinite(realMs) && realMs >= lastStartMs && realMs <= nowMs ? realMs : lastStartMs;
+  const start = new Date(startMs);
+  // Five hours from the start, and never past the next start.
+  const windowEndMs = Math.min(startMs + RUN_WINDOW_MINUTES * 60_000, nextStart.getTime());
   const row = s.nights?.find(
     (n) => n.night === runNight && Object.values(n.counts.steps).some((r) => r != null),
   );
@@ -243,7 +265,7 @@ export function cycleView(
     // enough maintained sites for the step to count as finished (see needFor).
     const tonightEnd = Math.min(windowEndMs, nowMs);
     const tonight = steps.map((step) => {
-      const hit = stampsIn(maintained, step.stamps, lastStartMs, tonightEnd);
+      const hit = stampsIn(maintained, step.stamps, startMs, tonightEnd);
       return hit.newest !== null && hit.sites >= needFor(step, s.nights, maintained.length)
         ? hit.newest
         : null;
@@ -293,7 +315,7 @@ export function cycleView(
           words: "not started yet",
         };
       });
-      line = `Running since ${clockOf(lastStart)} PT · now on ${runningLabel}`;
+      line = `Running since ${clockOf(start)} PT · now on ${runningLabel}`;
     } else {
       built = steps.map((step, i) =>
         i <= k
@@ -309,7 +331,7 @@ export function cycleView(
       line =
         s.nights === null
           ? `The nightly record could not be read · next run starts ${startsAt}`
-          : `The run that started ${dayOf(lastStart)}, ${clockOf(lastStart)} PT has not been recorded · next run starts ${startsAt}`;
+          : `The run that started ${dayOf(start)}, ${clockOf(start)} PT has not been recorded · next run starts ${startsAt}`;
     }
   }
 
@@ -331,7 +353,10 @@ export function cycleView(
     next,
     marker: mode === "running" ? null : markerAt({ next }, windowEndIso, nowMs),
     refresh,
-    staleAfterIso: mode === "running" ? windowEndIso : next.startIso,
+    staleAfterIso:
+      mode === "running"
+        ? windowEndIso
+        : new Date(Math.min(nextStart.getTime(), nextSixAm(now).getTime())).toISOString(),
     nowIso: now.toISOString(),
     windowEndIso,
   };

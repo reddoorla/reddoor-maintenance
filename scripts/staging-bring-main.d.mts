@@ -15,7 +15,7 @@ export interface Options {
  */
 export interface Regression {
   name: string;
-  side: string;
+  side: "main" | "staging";
   had: string;
   merged: string;
 }
@@ -53,6 +53,6 @@ export function satisfies(version: string, range: string): boolean | undefined;
 export function lockfilePackages(text: string): Map<string, string[]>;
 export function lockfileRegressions(
   merged: string,
-  sides: Record<string, string | undefined>,
+  sides: { main?: string | undefined; staging?: string | undefined },
 ): Regression[];
 export function describeRegressions(rs: Regression[], limit?: number): string;

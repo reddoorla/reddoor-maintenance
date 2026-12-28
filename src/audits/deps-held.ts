@@ -44,9 +44,12 @@ export type HoldRules = {
   caps: ReadonlyMap<string, string>;
   /** The site's Node runtime major; null when it cannot be read. */
   nodeMajor: number | null;
+  /** True when an org preset file the site needs could not be read, so `caps` is empty for
+   *  want of it, not because no cap applies (#1953). */
+  presetUnread?: boolean;
 };
 
-export const NO_HOLDS: HoldRules = { caps: new Map(), nodeMajor: null };
+export const NO_HOLDS: HoldRules = { caps: new Map(), nodeMajor: null, presetUnread: false };
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -227,8 +230,10 @@ export function orgPreset(
         preset = null;
       }
       if (!isObject(preset)) {
+        // Stderr, so `--json` stdout stays JSON. The audit command's own output carries the
+        // line the workflow promotes (`formatPresetUnreadLine`, #1953).
         console.warn(
-          `DEPS_PRESET_UNREAD ${presetUrl(file)}: capped packages count as behind this run`,
+          `DEPS_PRESET_UNREAD ${presetUrl(file)}: capped packages count as behind this run, unless the site's last held list carries them`,
         );
         return null;
       }
@@ -343,12 +348,14 @@ const PRESET_DEPTH = 5;
  * preset in `extends` (its own `extends` first), then the config's own rules.
  * Built-in presets (`config:`, `helpers:`, `group:` …) are skipped; a preset in
  * `reddoorla/.github` is read; anything else, or anything unreadable, returns
- * null, because a rule it might hold is unknown.
+ * null, because a rule it might hold is unknown. `onUnread` is called when what
+ * stopped it was an org preset file that could not be read.
  */
 export async function rulesInOrder(
   config: Record<string, unknown>,
   reader: PresetReader,
   depth = 0,
+  onUnread: () => void = () => {},
 ): Promise<unknown[] | null> {
   if (depth > PRESET_DEPTH || unfollowable(config)) return null;
   const rules: unknown[] = [];
@@ -359,8 +366,11 @@ export async function rulesInOrder(
     if (loc.kind !== "file" || loc.repo.toLowerCase() !== ORG_PRESET.repo) return null;
     if (loc.files.length !== 1) return null;
     const preset = await orgPreset(reader, loc.files[0]);
-    if (!isObject(preset)) return null;
-    const inner = await rulesInOrder(preset, reader, depth + 1);
+    if (!isObject(preset)) {
+      onUnread();
+      return null;
+    }
+    const inner = await rulesInOrder(preset, reader, depth + 1, onUnread);
     if (inner === null) return null;
     rules.push(...inner);
   }
@@ -401,8 +411,13 @@ export async function loadHoldRules(
   const site = await siteRenovateConfig(sitePath);
   // Presets are fetched only for a site that extends the org preset.
   if (site === null || !extendsOrgPreset(site)) return { caps: new Map(), nodeMajor };
-  const rules = await rulesInOrder(site, reader);
-  return { caps: rules === null ? new Map() : capsFromRules(rules), nodeMajor };
+  let presetUnread = false;
+  const rules = await rulesInOrder(site, reader, 0, () => (presetUnread = true));
+  return {
+    caps: rules === null ? new Map() : capsFromRules(rules),
+    nodeMajor,
+    presetUnread,
+  };
 }
 
 export function majorOf(version: string): number {

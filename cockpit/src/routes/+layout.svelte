@@ -100,9 +100,12 @@
   <!-- A fresh mount per page, as when every link was a full page load: no
        button's "working…" state or local filter carries over to the next page
        now that navigation stays in the browser (the snapshot). -->
-  {#key data.page ?? data.path}
-    {@render children()}
-  {/key}
+  <!-- One <main> per page: the landmark a screen reader jumps to, and the one axe requires. -->
+  <main>
+    {#key data.page ?? data.path}
+      {@render children()}
+    {/key}
+  </main>
 </Shell>
 
 <style>

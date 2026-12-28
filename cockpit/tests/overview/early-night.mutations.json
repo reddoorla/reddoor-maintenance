@@ -1,0 +1,106 @@
+[
+  {
+    "id": "1-tonight-counted-early",
+    "why": "Tonight's night is read before 6am again",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "nights: snapshot.nights.filter((n) => n.night <= expected)",
+        "replace": "nights: snapshot.nights"
+      }
+    ],
+    "test": "cockpit/tests/overview/early-night.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "2-reader-one-short",
+    "why": "The reader has no row for the charts' first base before 6am",
+    "edits": [
+      {
+        "file": "src/fleet-daily/types.ts",
+        "find": "OVERVIEW_NIGHTS = 33;",
+        "replace": "OVERVIEW_NIGHTS = 32;"
+      }
+    ],
+    "test": "cockpit/tests/overview/early-night.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "3-nightly-view-unfiltered",
+    "why": "The nightly line counts tonight's run before 6am",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "    nightly: nightlyView(s, now),",
+        "replace": "    nightly: nightlyView(snapshot, now),"
+      }
+    ],
+    "test": "cockpit/tests/overview/early-night.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "4-prs-merged-unfiltered",
+    "why": "PRs merged counts tonight's night before 6am",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "    prsMerged: overNights(s.nights,",
+        "replace": "    prsMerged: overNights(snapshot.nights,"
+      }
+    ],
+    "test": "cockpit/tests/overview/early-night.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "5-collected-drops-tonight",
+    "why": "The nights written read one short before 6am",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/view.ts",
+        "find": "          : count(snapshot.nights.length, \"night\", \"nights\"),",
+        "replace": "          : count(s.nights!.length, \"night\", \"nights\"),"
+      }
+    ],
+    "test": "cockpit/tests/overview/early-night.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "6-ladder-unfiltered",
+    "why": "/how reads the ladder's version from tonight's row",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/how/view.ts",
+        "find": "ladderWithSites(nightsToExpected(s, now), now)",
+        "replace": "ladderWithSites(s, now)"
+      }
+    ],
+    "test": "cockpit/tests/overview/early-night.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "7-open-page-keeps-old-night",
+    "why": "A page left open does not re-read at 6am",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "Math.min(nextStart.getTime(), nextSixAm(now).getTime())",
+        "replace": "nextStart.getTime()"
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "8-six-am-by-summer-clock",
+    "why": "6am is taken as 13:00 UTC in winter too",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/cycle.ts",
+        "find": "at > now && clockOf(at) === \"6:00am\"",
+        "replace": "at > now"
+      }
+    ],
+    "test": "cockpit/tests/overview/cycle.ssr.test.ts",
+    "expect": "red"
+  }
+]

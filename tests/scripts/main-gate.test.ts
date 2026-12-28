@@ -41,7 +41,7 @@ afterAll(() => {
  * `stderr` (what `gh api` prints on an HTTP error), and later calls answer.
  * `times: Infinity` never answers.
  */
-type Failure = { times: number; stderr: string };
+type Failure = { times: number; stderr: string; stdout?: string };
 type Read = "commits" | "activity" | "files" | "labels" | "events";
 
 function runGate(
@@ -57,6 +57,7 @@ function runGate(
   for (const [read, f] of Object.entries(opts.fail ?? {})) {
     writeFileSync(join(dir, `fail-${read}-times`), String(f.times === Infinity ? 1e9 : f.times));
     writeFileSync(join(dir, `fail-${read}-stderr`), f.stderr);
+    if (f.stdout !== undefined) writeFileSync(join(dir, `fail-${read}-stdout`), f.stdout);
   }
   const stub = (name: string, body: string) => {
     writeFileSync(join(dir, name), `#!/usr/bin/env bash\n${body}\n`);
@@ -81,6 +82,7 @@ if [ -f "${dir}/fail-$read-times" ]; then
   c=$(( $(cat "${dir}/fail-$read-count" 2>/dev/null || echo 0) + 1 ))
   echo "$c" > "${dir}/fail-$read-count"
   if [ "$c" -le "$(cat "${dir}/fail-$read-times")" ]; then
+    [ -f "${dir}/fail-$read-stdout" ] && cat "${dir}/fail-$read-stdout"
     cat "${dir}/fail-$read-stderr" >&2
     exit 1
   fi
@@ -296,6 +298,69 @@ describe("main-gate — a failed read says which read and why", () => {
   it("says what gh said", () => {
     const r = runGate([created], { fail: { commits: { times: Infinity, stderr: E502 } } });
     expect(r.out).toContain("gh said: gh: Server Error (HTTP 502)");
+  });
+
+  it("names a body-less 504, and retries it", () => {
+    const r = runGate([created], {
+      fail: { labels: { times: Infinity, stderr: "gh: HTTP 504\n" } },
+    });
+    expect(r.out).toContain(
+      "::error::main-gate: could not read the labels of #65: HTTP 504 after 4 tries.",
+    );
+    expect(r.code).toBe(1);
+    expect(r.calls("labels")).toBe(4);
+    expect(r.slept).toBe(2 + 8 + 30);
+  });
+
+  it("retries a secondary rate limit on a 403, whatever the case of the wording", () => {
+    for (const msg of [
+      "gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)\n",
+      "gh: You have exceeded a Secondary Rate Limit. (HTTP 403)\n",
+    ]) {
+      const r = runGate([created], { fail: { labels: { times: 1, stderr: msg } } });
+      expect(r.out, msg).toContain(PASS);
+      expect(r.calls("labels"), msg).toBe(2);
+    }
+  });
+
+  it("retries a jq error as a failure with no HTTP status, and quotes gh's text", () => {
+    // Pins today's behaviour: a broken --jq is not told apart from a dropped connection.
+    const jqError = 'jq: error (at <stdin>:0): tonumber cannot be applied to "abc"\n';
+    const r = runGate([created], { fail: { files: { times: Infinity, stderr: jqError } } });
+    expect(r.out).toContain(
+      "::error::main-gate: could not read the files of #65: no HTTP status after 4 tries.",
+    );
+    expect(r.out).toContain(
+      `gh said: jq: error (at <stdin>:0): tonumber cannot be applied to "abc"`,
+    );
+    expect(r.code).toBe(1);
+    expect(r.calls("files")).toBe(4);
+    expect(r.slept).toBe(2 + 8 + 30);
+  });
+
+  it("passes when the activity read answers on its fourth try inside the lag loop", () => {
+    const r = runGate(["", created], { fail: { activity: { times: 3, stderr: E502 } } });
+    expect(r.out).toContain(PASS);
+    expect(r.code).toBe(0);
+    expect(r.calls("activity")).toBe(5);
+    expect(r.reads).toBe(2);
+    expect(r.slept).toBe(2 + 8 + 30 + 2);
+  });
+
+  it("fails when the events read prints the bot and then exits 1", () => {
+    // Real gh writes the error body to stdout, so `out=` is set by the failed read too.
+    // The gate must not read $out before it has checked the exit status.
+    const r = runGate([created], {
+      fail: {
+        events: { times: Infinity, stderr: "gh: Not Found (HTTP 404)\n", stdout: `${BOT}\n` },
+      },
+    });
+    expect(r.out).not.toContain(PASS);
+    expect(r.out).toContain(
+      "::error::main-gate: could not read the label events of #65: HTTP 404 after 1 try.",
+    );
+    expect(r.code).toBe(1);
+    expect(r.calls("events")).toBe(1);
   });
 });
 

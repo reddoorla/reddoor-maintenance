@@ -12,7 +12,13 @@ export interface Slot {
   /** Stable, document-order key `s{section}.{t|i}{n}` (see `slotKey`). */
   key: string;
   kind: SlotKind;
-  /** Present when kind === "text": the original text-node value. */
+  /**
+   * Present when kind === "text": the export's text-node value as HTML source,
+   * entities kept (`Airport &amp; Hub`). The manifest keeps this form so a seed
+   * that already decodes it does not decode twice after a re-freeze. A seed that
+   * writes the text into Prismic decodes it with `decodeSlotText`, exported from
+   * the `@reddoorla/maintenance/blux` subpath.
+   */
   text?: string;
   /** Present when kind === "image": the assembled (cloudfront) image url. */
   url?: string;

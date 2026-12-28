@@ -558,6 +558,9 @@ function contactPageUnread(crawl: CrawlResult): string | null {
   // Only the links a visitor is shown first, which are the home page's own (its
   // menu included). A link deep in a post is not what the site asks us to read,
   // and counting it made "unread" a claim about the whole site.
+  // Page one is the home page whenever the home page was read. When robots.txt
+  // disallows it, page one still carries the site's menu, and reading no links at
+  // all would call the form missing while a contact page went unread (#2271).
   const home = crawl.pages[0];
   const anchors = home ? (extractOf(home)?.anchors ?? []) : [];
   for (const a of anchors) {

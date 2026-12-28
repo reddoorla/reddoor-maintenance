@@ -61,6 +61,26 @@ describe("scanOutdated", () => {
     });
   });
 
+  it("marks the counts presetUnread only when the holds were read without the org preset (#1953)", async () => {
+    const dir = await siteDir(true);
+    const outdatedJson = JSON.stringify({ typescript: { current: "6.0.2", latest: "7.0.2" } });
+    const run = (holds: {
+      caps: Map<string, string>;
+      nodeMajor: number | null;
+      presetUnread?: boolean;
+    }) =>
+      scanOutdated(
+        dir,
+        spawnStub({ outdated: { code: 1, stdout: outdatedJson, stderr: "" } }).spawn,
+        holds,
+      );
+    expect(await run({ caps: new Map(), nodeMajor: null, presetUnread: true })).toMatchObject({
+      presetUnread: true,
+      behind: ["typescript@6"],
+    });
+    expect(await run({ caps: new Map(), nodeMajor: null })).not.toHaveProperty("presetUnread");
+  });
+
   it("returns zero counts when pnpm outdated reports nothing", async () => {
     const dir = await siteDir(true);
     const { spawn } = spawnStub({ outdated: { code: 0, stdout: "{}", stderr: "" } });

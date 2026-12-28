@@ -412,6 +412,7 @@ describe("the cockpit: button and trigger", () => {
       null,
       NOW,
       buildSiteAlarmContext(failing, [], "", NOW),
+      null,
     ).alarm!;
     expect(view.retest).toEqual({ url: "/api/sites/sonder/retest", audits: ["browser", "domain"] });
 
@@ -428,6 +429,7 @@ describe("the cockpit: button and trigger", () => {
       null,
       NOW,
       buildSiteAlarmContext(a11yOnly, [], "", NOW),
+      null,
     ).alarm!;
     expect(quiet.chips.length).toBeGreaterThan(0);
     expect(quiet.retest).toBeNull();
@@ -446,6 +448,7 @@ describe("only what the run can measure is offered (round 1)", () => {
       null,
       NOW,
       buildSiteAlarmContext(launching, [], "", NOW),
+      null,
     ).alarm;
     expect(view?.retest ?? null).toBeNull();
     const dispatched: string[] = [];

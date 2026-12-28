@@ -519,7 +519,8 @@ const UNSETTLED_PAGE = `<!doctype html>
 
 /** How one throwaway site is served. */
 type SiteConfig = {
-  /** HTML by path, served with the CSP below. `CROSS_ORIGIN` is replaced. */
+  /** HTML by path, served with the CSP below. `CROSS_ORIGIN` is replaced. One that is
+   *  "DROPPED" closes the connection with no answer. */
   pages: Record<string, string>;
   /** Added to the audit through package.json#reddoor.a11yRoutes. */
   a11yRoutes?: string[];
@@ -641,6 +642,10 @@ createServer((req, res) => {
     return;
   }
   const html = pages[path];
+  if (html === "DROPPED") {
+    req.socket.destroy();
+    return;
+  }
   if (html === undefined) {
     res.writeHead(404, { "content-type": "text/plain" });
     res.end("not found");
@@ -649,7 +654,11 @@ createServer((req, res) => {
   setTimeout(() => {
     // A page ending .svg is an image the site serves itself, which img-src
     // 'self' lets load (#2322's hero photo).
-    const type = path.endsWith(".svg") ? "image/svg+xml" : "text/html; charset=utf-8";
+    const type = path.endsWith(".svg")
+      ? "image/svg+xml"
+      : path.endsWith(".js")
+        ? "text/javascript"
+        : "text/html; charset=utf-8";
     res.writeHead(200, { "content-type": type${config.noCsp ? "" : ', "content-security-policy": csp'} });
     res.end(html);
   }, delaysMs[path] ?? 0);
@@ -2885,4 +2894,107 @@ describe("audits/a11y — the scan waits for html[data-hydrated] (#948's residua
     ]);
     expect(contrastNodesByRoute(refusedFirst)).toEqual({ "/hydrates-late": ["#stays-faint"] });
   });
+});
+
+/**
+ * A page that greets a first visit with an intro (reddoorla/julia-johnson#58). Its own page has
+ * the faint text, so only a scan that gets past the intro finds it. It keeps something on every
+ * visit, and once past the intro also as it is left. `/last` names what storage it was given.
+ */
+const SITE_INTRO: SiteConfig = {
+  pages: {
+    "/dev/a11y-fixtures": plainPage("Fixtures"),
+    "/dev/animate-in": plainPage("Animate-in"),
+    "/": plainPage("Home"),
+    "/show": sitePage(
+      "Show",
+      `<p id="text">${T}</p><script>
+        if (localStorage.getItem("intro-seen") === "1") {
+          document.getElementById("text").style.color = "#aaa";
+          localStorage.setItem("home", "opened");
+          addEventListener("pagehide", () => localStorage.setItem("home-left", "1"));
+        } else {
+          for (const key of ["intro", "key", "length"]) localStorage.setItem(key, "played");
+          navigator.serviceWorker.register("/worker.js");
+        }
+      </script>`,
+    ),
+    "/last": sitePage(
+      "Last",
+      `<p style="color: #aaa">${T}</p><script>
+        const keys = Array.from({ length: Storage.prototype.__lookupGetter__("length").call(localStorage) }, (_, i) => Storage.prototype.key.call(localStorage, i));
+        const worker = navigator.serviceWorker.controller ? "worker" : "none";
+        document.querySelector("p").id = [worker, ...keys.sort()].join("-");
+      </script>`,
+    ),
+    "/worker.js": `addEventListener("install", () => skipWaiting()); addEventListener("fetch", (e) => e.respondWith(fetch(e.request)));`,
+  },
+  reddoor: {
+    a11yRoutes: ["/show", { path: "/show", localStorage: { "intro-seen": "1" } }, "/last"],
+  },
+};
+
+describe("audits/a11y — a route scanned with localStorage set (reddoorla/julia-johnson#58)", () => {
+  let site: string;
+  let result: AuditResult | undefined;
+
+  beforeAll(async () => {
+    site = await makeFixtureSite(SITE_INTRO);
+    result = await a11yAudit({ site: { path: site }, spawn: livePlaywright });
+  }, 120_000);
+
+  afterAll(async () => {
+    await rm(site, { recursive: true, force: true });
+  });
+
+  it("scans the page behind the intro, and gives the next route storage as it was", () => {
+    expect(contrastNodesByRoute(result)).toEqual({
+      "/show (localStorage intro-seen=1)": ["#text"],
+      "/last": ["#worker-intro-key-length"],
+    });
+    expect(result?.summary).toContain("across 5 routes");
+  });
+
+  it("sets it on a page of the audit's own, never asking the site for one", async () => {
+    const served = await readFile(join(site, "served.jsonl"), "utf-8");
+    expect(served).toContain('"/show"');
+    expect(served).not.toContain("reddoor-a11y-storage");
+  });
+
+  // Chromium may still be on its way to about:blank after a failed load, and then the restore
+  // fails too. Only sometimes, so here the restore always fails.
+  const restoreFails: SpawnFn = async (cmd, args, opts) => {
+    const path = args.at(-1)!;
+    const spec = await readFile(path, "utf-8");
+    const from = "const seedLocalStorage = ";
+    expect(spec.split(from)).toHaveLength(2);
+    const failing = `${from}async () => async () => { throw new Error("not restored"); };\nvoid `;
+    await writeFile(path, spec.replace(from, failing));
+    return livePlaywright(cmd, args, opts);
+  };
+
+  it.each([
+    [
+      "the load error of such a route, not the failed restore after it",
+      "DROPPED",
+      /ERR_EMPTY_RESPONSE at \S+\/show/,
+    ],
+    ["a restore that failed after a good scan", SITE_INTRO.pages["/show"]!, /not restored/],
+  ])(
+    "reports %s",
+    async (_what, page, summary) => {
+      const path = await makeFixtureSite({
+        pages: { ...SITE_INTRO.pages, "/show": page },
+        reddoor: { a11yRoutes: [{ path: "/show", localStorage: { "intro-seen": "1" } }] },
+      });
+      try {
+        const failed = await a11yAudit({ site: { path }, spawn: restoreFails });
+        expect(failed.status).toBe("fail");
+        expect(failed.summary).toMatch(summary);
+      } finally {
+        await rm(path, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
 });

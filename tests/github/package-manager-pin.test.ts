@@ -240,7 +240,8 @@ function makeDeps(repos: RepoFixture[]): PackageManagerPinDeps {
       if (path === "package.json") return r.packageJson ?? null;
       return r.workflows?.[path] ?? null;
     },
-    listWorkflowPaths: async (repo) => Object.keys(byRepo.get(repo)?.workflows ?? {}),
+    listWorkflowFiles: async (repo) =>
+      Object.keys(byRepo.get(repo)?.workflows ?? {}).map((path) => ({ path })),
   };
 }
 

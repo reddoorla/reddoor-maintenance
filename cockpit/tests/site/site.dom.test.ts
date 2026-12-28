@@ -3,6 +3,7 @@ import { mount, unmount, flushSync } from "svelte";
 import Page from "../../src/routes/s/[slug]/+page.svelte";
 import { buildSiteView, type SiteView } from "../../src/lib/site/view.js";
 import { makeSubmissionRow } from "../../../tests/_helpers/submission-row.js";
+import { reportVersion } from "../../../src/reports/report-version.js";
 import { gatingFields } from "../../../src/reports/checklist.js";
 import { input, pending, reportRow, cleanEvidence, siteRow, type SiteInput } from "./fixtures.js";
 import {
@@ -33,7 +34,7 @@ function json(body: unknown, status = 200): Response {
 /** Mount the page with its load data as the client receives it: serialized and
  *  parsed. JSON is stricter than SvelteKit's devalue, so this proves both. */
 function render(i: SiteInput): HTMLElement {
-  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm);
+  const view = buildSiteView(i.site, i.reports, i.submissions, i.spam, i.now, i.alarm, null);
   const wire = JSON.parse(JSON.stringify(view)) as SiteView;
   expect(wire).toEqual(view);
   app = mount(Page, { target, props: { data: { view: wire } } });
@@ -108,7 +109,14 @@ describe("Approve", () => {
     expect(twins()[1]!.classList.contains("is-loading")).toBe(true);
     expect(twins()[1]!.getAttribute("aria-busy")).toBe("true");
     expect(twins()[0]!.classList.contains("is-loading")).toBe(false);
-    expect(lastCall()).toEqual({ url: "/api/reports/rp/approve", init: { method: "POST" } });
+    expect(lastCall()).toEqual({
+      url: "/api/reports/rp/approve",
+      init: {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ seen: reportVersion(pending({ id: "rp", reportId: "rep_p" })) }),
+      },
+    });
     resolve(json({ ok: true }));
     await settle();
     for (const b of twins()) {
@@ -132,6 +140,18 @@ describe("Approve", () => {
       expect(b.textContent).toBe("Blocked");
       expect(b.title).toBe("recipients: none\nheader: missing");
       expect(b.disabled).toBe(false);
+    }
+  });
+
+  it("a report that changed since the page loaded says so, and only a reload clears it (#1725)", async () => {
+    render(input({ reports: [pending({ id: "rp", reportId: "rep_p" })] }));
+    fetchMock.mockResolvedValueOnce(json({ status: "blocked", reason: "changed" }, 409));
+    twins()[0]!.click();
+    await settle();
+    for (const b of twins()) {
+      expect(b.textContent).toBe("Changed: reload");
+      expect(b.title).toContain("Reload the page and check it again");
+      expect(b.disabled).toBe(true);
     }
   });
 
@@ -218,7 +238,7 @@ describe("Send anyway… (override)", () => {
       init: {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ reason: "client asked" }),
+        body: JSON.stringify({ reason: "client asked", seen: reportVersion(red()) }),
       },
     });
     expect($(".override-status").textContent).toBe("Overridden");
@@ -239,6 +259,10 @@ describe("Send anyway… (override)", () => {
     $("button.override-submit").click();
     await settle();
     expect($(".override-status").textContent).toBe("Reason required");
+    fetchMock.mockResolvedValueOnce(json({ status: "blocked", reason: "changed" }, 409));
+    $("button.override-submit").click();
+    await settle();
+    expect($(".override-status").textContent).toContain("Reload the page and check it again");
     fetchMock.mockRejectedValueOnce(new Error("x"));
     $("button.override-submit").click();
     await settle();
@@ -438,6 +462,25 @@ describe("site details editor", () => {
     });
     expect(body()).toEqual({ field: "maintenanceFreq", value: "Yearly" });
     expect(saved("maintenanceFreq")).toBe(" saved");
+  });
+
+  it("an optional select offers a not-set option, and choosing it posts an empty value", async () => {
+    render(input({ site: siteRow({ planPeriod: "Quarterly" }) }));
+    const s = $<HTMLSelectElement>("#detail-planPeriod");
+    expect($<HTMLOptionElement>('#detail-planPeriod option[value=""]').textContent?.trim()).toBe(
+      "— not set —",
+    );
+    s.value = "";
+    fire(s, "change");
+    await settle();
+    expect(body()).toEqual({ field: "planPeriod", value: "" });
+    expect(saved("planPeriod")).toBe(" saved");
+  });
+
+  it("the not-set option is the selected one while the optional value is unset", () => {
+    render(input());
+    const s = $<HTMLSelectElement>("#detail-billingState");
+    expect(s.selectedOptions[0]?.textContent?.trim()).toBe("— not set —");
   });
 
   it("a checkbox posts its checked state, never its 'on' value", async () => {

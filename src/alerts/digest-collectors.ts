@@ -4,6 +4,7 @@ import { keepsClick, lastUnattendedDay } from "../reports/unattended.js";
 import type { AttentionItem } from "./attention.js";
 import {
   allActionableVulnsTransitive,
+  isDashboardVisible,
   siteSlug,
   ACTIVE_STATUSES,
   isPreLaunch,
@@ -12,6 +13,7 @@ import {
 } from "../fleet/site-row.js";
 import type { ReportRow } from "../reports/report-fields.js";
 import { approveBlockers, type PreflightFinding } from "../reports/preflight.js";
+import { searchEnrolled } from "../reports/search-enrolled.js";
 import { heldUntilDue, sendDayLabel } from "../reports/due.js";
 import type { NotifyBounceCounts } from "../db/submissions.js";
 import { TRIAGE_PATH } from "../dashboard/home-path.js";
@@ -35,6 +37,7 @@ function dashboardUrl(baseUrl: string, siteName: string): string {
  * delivery signals come from other sweeps and are unaffected.
  */
 const GITHUB_SIGNALS_STALE_DAYS = 3;
+const SEARCH_CONSOLE_STALE_DAYS = 3;
 /** The key of the one fleet item that says the sweep itself is behind. */
 export const GITHUB_SIGNALS_STALE_KEY = "github-signals-stale";
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -233,6 +236,9 @@ export function collectPreflightBlocked(
   now: Date = new Date(),
 ): AttentionItem[] {
   const items: AttentionItem[] = [];
+  const visibleSlugs = new Set(
+    [...sitesById.values()].filter(isDashboardVisible).map((w) => siteSlug(w.name)),
+  );
   for (const r of reports) {
     if (!r.draftReady || r.sentAt !== null || r.withdrawnAt !== null) continue;
     // The approved state rides the KEY so a pending→approved escalation with
@@ -261,8 +267,11 @@ export function collectPreflightBlocked(
     if (fails.length === 0) continue;
     const first = fails[0]!;
     const more = fails.length > 1 ? ` (+${fails.length - 1} more)` : "";
+    // #2409: a hidden row whose name slugs like a visible site's has no page of its own
+    // to name: its /s/<slug> is the visible site's. Name it without that link.
     const slug = siteSlug(site.name);
-    const where = slug ? ` on /s/${slug}` : "";
+    const shadowed = !isDashboardVisible(site) && visibleSlugs.has(slug);
+    const where = slug && !shadowed ? ` on /s/${slug}` : "";
     // P1-117: an approved report due later is held to its due date's send (#2153).
     const then = !r.approvedToSend
       ? keepsClick(site, r, reports, now) === null
@@ -275,10 +284,11 @@ export function collectPreflightBlocked(
       key: `preflight:${r.id}:${state}`,
       kind: "preflight",
       siteName: site.name,
+      siteId: site.id,
       title: r.approvedToSend
         ? `Approved ${r.reportType} will fail at send — ${first.check}${more}`
         : `${r.reportType} draft can't be approved — ${first.check}${more}`,
-      url: dashboardUrl(baseUrl, site.name),
+      url: shadowed ? dashboardUrl(baseUrl, "") : dashboardUrl(baseUrl, site.name),
       severity: r.approvedToSend ? "critical" : "warning",
       metric: fails.length,
       ask: `${preflightAsks(fails).join("; ")}${where}, ${then}`,
@@ -923,6 +933,43 @@ export function collectPrismicDriftAlerts(
     });
   }
   return items;
+}
+
+export const SEARCH_CONSOLE_STALE_KEY = "search-console-stale";
+
+/**
+ * #1339. The nightly Search Console re-check is `continue-on-error` and writes nothing when
+ * its control misreads, so a rotated GA key leaves every `no-property` site standing with no
+ * red. One fleet item says so, on the pattern of `github-signals-stale`. Scope is the
+ * re-check's own: a maintained `no-property` row with a readable stamp, still enrolled in
+ * Search Console (the re-check skips an opted-out row and never stamps it again). It stamps
+ * every other row unless its lookup soft-fails, so one row behind the rest is said too. PURE.
+ */
+export function collectSearchConsoleStale(
+  sites: WebsiteRow[],
+  baseUrl: string,
+  now: Date = new Date(),
+): AttentionItem[] {
+  const ages = sites
+    .filter(
+      (s) =>
+        s.status === "maintained" && s.searchConsoleOutcome === "no-property" && searchEnrolled(s),
+    )
+    .map((s) => now.getTime() - Date.parse(s.searchConsoleCheckedAt ?? ""))
+    .filter((ms) => Number.isFinite(ms));
+  const stale = ages.filter((ms) => ms > SEARCH_CONSOLE_STALE_DAYS * MS_PER_DAY).length;
+  if (stale === 0) return [];
+  return [
+    {
+      key: SEARCH_CONSOLE_STALE_KEY,
+      kind: "analytics",
+      siteName: "(fleet)",
+      title: `Search Console re-check has not written in ${SEARCH_CONSOLE_STALE_DAYS} days for ${stale} of ${ages.length} sites with no property, so a property granted since would not show — check fleet-lighthouse's "Re-check Search Console no-property sites to Turso" step`,
+      url: `${baseUrl.replace(/\/$/, "")}${TRIAGE_PATH}`,
+      severity: "warning",
+      metric: stale,
+    },
+  ];
 }
 
 /** The `Accepted Watch Conditions` token that mutes a fresh `url_resolves = 'fail'`

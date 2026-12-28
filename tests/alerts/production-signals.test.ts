@@ -65,8 +65,8 @@ describe("site down (uptime, Broken)", () => {
     expect(level(it!)).toBe("broken");
   });
 
-  // Round 6: one dead sitemap page fails uptime while the homepage answers, and the row
-  // stores no URL, so the title says what was seen and never claims the site is down.
+  // Round 6: one dead sitemap page fails uptime while the homepage answers, so the title
+  // says what was seen and never claims the site is down.
   it("titles what it observed, a sampled page, not 'site down'", () => {
     const [it] = collectUptimeAlerts(
       [site({ reachableOk: "fail", browserCheckedAt: FRESH })],
@@ -74,6 +74,38 @@ describe("site down (uptime, Broken)", () => {
       NOW,
     );
     expect(it!.title).toBe("a sampled page did not answer 2xx or 3xx");
+  });
+
+  it("names the pages the run stored, and stays Broken (#1816)", () => {
+    const [it] = collectUptimeAlerts(
+      [
+        site({
+          reachableOk: "fail",
+          unreachablePages: "https://acme.example/blog/old → 404",
+          browserCheckedAt: FRESH,
+        }),
+      ],
+      BASE,
+      NOW,
+    );
+    expect(it!.title).toBe(
+      "a sampled page did not answer 2xx or 3xx: https://acme.example/blog/old → 404",
+    );
+    expect(it!.key).toBe("uptime:recS");
+    expect(level(it!)).toBe("broken");
+  });
+
+  it("names the first of several pages, so the title stays short enough for a subject line", () => {
+    const title = (unreachablePages: string) =>
+      collectUptimeAlerts(
+        [site({ reachableOk: "fail", unreachablePages, browserCheckedAt: FRESH })],
+        BASE,
+        NOW,
+      )[0]!.title;
+    const first = "a sampled page did not answer 2xx or 3xx: https://acme.example/a → 404";
+    expect(title("https://acme.example/a → 404; https://acme.example/b → 500")).toBe(
+      `${first}, and others`,
+    );
   });
 
   it("an unreachable route never reads healthy: the cockpit card is Broken", () => {
@@ -405,6 +437,11 @@ describe("accessibility (Attention, weekly)", () => {
       [],
     );
     expect(collectA11yAlerts([site({ ...complete, a11yCheckedAt: null })], BASE, NOW)).toEqual([]);
+  });
+
+  it("a run that scanned no route (0 of 0) is not a clean scan: it raises nothing (#1814)", () => {
+    const noRoute = { a11yViolations: 3, a11yRoutesScanned: 0, a11yRoutesTotal: 0 };
+    expect(collectA11yAlerts([site({ ...noRoute, a11yCheckedAt: FRESH })], BASE, NOW)).toEqual([]);
   });
 
   it("a partial run (fewer routes scanned than given) is not measured", () => {

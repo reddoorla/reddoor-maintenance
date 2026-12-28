@@ -7,8 +7,8 @@
  */
 import { sql } from "kysely";
 import type { Db } from "../db/client.js";
-import type { FleetDailyCounts, Measured, TrafficCounts } from "./types.js";
-import { MALFORMED_HALF, OVERVIEW_NIGHTS } from "./types.js";
+import type { DepsSite, FleetDailyCounts, Measured, TrafficCounts } from "./types.js";
+import { MALFORMED_HALF, NO_GA_PROPERTY, NO_SEARCH_PROPERTY, OVERVIEW_NIGHTS } from "./types.js";
 import type { DepsReading, StoredRow } from "./core.js";
 import type { LatestDeps } from "../alerts/production-signals.js";
 
@@ -26,11 +26,16 @@ export async function measure<T>(what: string, read: () => Promise<T>): Promise<
   }
 }
 
-/** The newest rows, newest first: enough for a previous row and a merge target. */
+/** The newest rows, newest first: enough for a previous row and a merge target. A `night`
+ *  that is not `YYYY-MM-DD` (hand-written: `2026-9-30` sorts above every real night as text)
+ *  is left out, so it neither throws on the page nor takes a real night's place (#1868). */
 export async function readRecentRows(db: Db, limit = 7): Promise<StoredRow[]> {
   const rows = await db
     .selectFrom("fleet_daily")
     .select(["night", "counts", "written_at"])
+    .where(
+      sql<boolean>`night glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' and date(night) = night`,
+    )
     .orderBy("night", "desc")
     .limit(limit)
     .execute();
@@ -48,7 +53,18 @@ export async function readRecentRows(db: Db, limit = 7): Promise<StoredRow[]> {
  *  staleness. A week of rows by primary key, so it stays cheap on the request path. Null
  *  before the first reading. */
 export async function readLatestDeps(db: Db): Promise<LatestDeps | null> {
-  const rows = await readRecentRows(db, 7);
+  return latestDepsFrom(await readRecentRows(db, 7));
+}
+
+/** The dependency readings the deps alarm reads, from rows newest first: the newest row
+ *  that holds a reading, under the newest row's night. The writer calls this on tonight's
+ *  row before it is stored, so the cockpit counts what tomorrow's read will see. */
+export function latestDepsFrom(
+  rows: readonly {
+    night: string;
+    counts: { deps?: Measured<{ sites: Record<string, DepsSite> }> };
+  }[],
+): LatestDeps | null {
   const withReading = rows.find((r) => r.counts.deps?.value != null);
   const deps = withReading?.counts.deps?.value;
   return deps ? { night: rows[0]!.night, sites: deps.sites } : null;
@@ -63,12 +79,13 @@ type WithOptionalDaily<T extends { daily: unknown }> = Omit<T, "daily"> & {
   daily?: T["daily"];
 };
 
-/** The traffic block as the overview reads it. Each half's per-day series is on the newest
- *  night that read that half, which may be an older night than the newest row (a newest night
+/** The traffic block as the overview reads it. Each half's per-day series is on the two
+ *  newest nights that read that half (#2066), which may be older than the newest row (a night
  *  whose read failed has none), and the per-site array is on the newest night that read a
- *  half. So a reader finds a series by looking for `daily`, never by taking the first row.
- *  Any night may lack `daily` or `sites`, and a half may be unmeasured, so the page ships
- *  one copy of each series, not one per night (P1-87, PR 6 review rounds 1 and 3). */
+ *  half. A reader takes the newest night whose half has a value, never the first row, and never
+ *  the first with a `daily`: a malformed newest series would pass for the older one (#2104).
+ *  Any night may lack `daily` or `sites`, and a half may be unmeasured, so the page ships two
+ *  copies of each series, not one per night (P1-87, PR 6 review rounds 1 and 3). */
 export type OverviewTraffic = Measured<
   Omit<TrafficCounts, "visits" | "search" | "sites"> & {
     visits: Measured<WithOptionalDaily<NonNullable<TrafficCounts["visits"]["value"]>>>;
@@ -99,9 +116,32 @@ const MALFORMED = { value: null, reason: MALFORMED_HALF } as const;
 /** A block as the reader hands it on: one that is not an object holding `value`
  *  (missing, or hand-written as `{}`) is unmeasured, never passed through to throw
  *  on the page (P1-78h review round 2). */
-function measured<T extends { value: unknown }>(b: T | null | undefined): T | typeof NOT_IN_ROW {
-  return b !== null && typeof b === "object" && "value" in b ? b : NOT_IN_ROW;
+function measured<T extends { value: unknown }>(
+  b: T | null | undefined,
+): T | typeof NOT_IN_ROW | { value: null; reason: string } {
+  if (b === null || typeof b !== "object" || !("value" in b)) return NOT_IN_ROW;
+  // A null block with no string reason (review of #2105): the page's reason is never missing.
+  if (b.value === null) {
+    const reason = (b as { reason?: unknown }).reason;
+    return { value: null, reason: typeof reason === "string" ? reason : "not readable" };
+  }
+  return b;
 }
+
+/** The reasons the traffic block stores that the page may see (#2113). Any other stored string
+ *  is a Google error's text, which stays in the stored row and never reaches the browser. */
+const TRAFFIC_REASONS: ReadonlySet<string> = new Set([
+  "not in this row",
+  "GA not configured",
+  "no site read",
+  NO_GA_PROPERTY,
+  NO_SEARCH_PROPERTY,
+  MALFORMED_HALF,
+]);
+
+/** A traffic reason passed through only when it is one of the fixed set. */
+const fixedReason = (reason: unknown): string =>
+  typeof reason === "string" && TRAFFIC_REASONS.has(reason) ? reason : "not readable";
 
 /** The overview's nights, newest first: `OVERVIEW_NIGHTS` rows by primary key, so it
  *  stays cheap on the request path, as `readLatestDeps` does. Every block the overview
@@ -120,7 +160,7 @@ const isHalf = (h: unknown): h is Record<string, unknown> => isPlain(h) && "valu
 /** A failed half, with its stored reason when it is a string. */
 const unmeasuredHalf = (h: Record<string, unknown>): { value: null; reason: string } => ({
   value: null,
-  reason: typeof h.reason === "string" ? h.reason : "not readable",
+  reason: fixedReason(h.reason),
 });
 
 /** The visits half, normalised: its exact keys as stored, and `daily` only when `keepDaily`
@@ -168,27 +208,31 @@ function trafficValue(traffic: unknown): Record<string, unknown> | null {
   return m.value !== null && isPlain(m.value) ? m.value : null;
 }
 
-/** Which night holds each series: rows come newest first, so the first match is the newest. */
-function seriesNights(rows: StoredRow[]): { visitsAt: number; searchAt: number; sitesAt: number } {
-  const find = (ok: (row: StoredRow) => boolean): number => rows.findIndex(ok);
+/** Which nights hold each series: rows come newest first. A half's series is kept on the two
+ *  newest nights that read that half: before 6am Pacific the page leaves tonight's row out and
+ *  reads the one before, and an open page keeps its snapshot past 6am, so it needs both (#2066).
+ *  Both are kept even when the newest one's `daily` is malformed; the page takes its series from
+ *  the newest night that read the half, never from an older one instead (#2104, traffic.ts). The
+ *  sites sit on one night: no page reads them. */
+function seriesNights(rows: StoredRow[]): {
+  visitsAt: number[];
+  searchAt: number[];
+  sitesAt: number;
+} {
+  const newestTwo = (ok: (row: StoredRow) => boolean): number[] =>
+    rows.flatMap((row, i) => (ok(row) ? [i] : [])).slice(0, 2);
   const halves = (row: StoredRow) => {
     const v = trafficValue(row.counts.traffic);
     return {
-      visits: visitsHalf(v?.visits, true) as { value: Record<string, unknown> | null },
-      search: searchHalf(v?.search, true) as { value: Record<string, unknown> | null },
+      visits: visitsHalf(v?.visits, false) as { value: Record<string, unknown> | null },
+      search: searchHalf(v?.search, false) as { value: Record<string, unknown> | null },
       hasSites: v !== null && Array.isArray(v.sites),
     };
   };
   return {
-    visitsAt: find((row) => {
-      const h = halves(row).visits.value;
-      return h !== null && "daily" in h;
-    }),
-    searchAt: find((row) => {
-      const h = halves(row).search.value;
-      return h !== null && "daily" in h;
-    }),
-    sitesAt: find((row) => {
+    visitsAt: newestTwo((row) => halves(row).visits.value !== null),
+    searchAt: newestTwo((row) => halves(row).search.value !== null),
+    sitesAt: rows.findIndex((row) => {
       const h = halves(row);
       return h.hasSites && (h.visits.value !== null || h.search.value !== null);
     }),
@@ -233,7 +277,7 @@ function overviewTraffic(
   keep: { visits: boolean; search: boolean; sites: boolean },
 ): OverviewTraffic {
   const m = measured(block as Measured<TrafficCounts> | undefined);
-  if (m.value === null) return m as OverviewTraffic;
+  if (m.value === null) return { value: null, reason: fixedReason(m.reason) } as OverviewTraffic;
   if (!isPlain(m.value)) return NOT_IN_ROW;
   const v = m.value;
   return {
@@ -253,8 +297,8 @@ function overviewTraffic(
 
 export async function readOverviewNights(db: Db): Promise<OverviewNight[]> {
   const rows = await readRecentRows(db, OVERVIEW_NIGHTS);
-  // Each half's series, and the sites, sit on the newest night that holds them (review round 3,
-  // Group A): a failed or malformed newest night does not take them from an older one.
+  // Each half's series sits on the two newest nights that read it, and the sites on the newest
+  // that holds them (review round 3, Group A): a failed night does not take them from an older one.
   const at = seriesNights(rows);
   return rows.map(({ night, counts }, i) => {
     const { deps, ...rest } = counts as Partial<FleetDailyCounts>;
@@ -273,8 +317,8 @@ export async function readOverviewNights(db: Db): Promise<OverviewNight[]> {
         events: measured(rest.events),
         prsMerged: measured(rest.prsMerged),
         traffic: overviewTraffic(rest.traffic, {
-          visits: i === at.visitsAt,
-          search: i === at.searchAt,
+          visits: at.visitsAt.includes(i),
+          search: at.searchAt.includes(i),
           sites: i === at.sitesAt,
         }),
         deps:
@@ -334,6 +378,13 @@ export async function readLeads(db: Db): Promise<NonNullable<FleetDailyCounts["l
     .where("status", "in", ["new", "read", "archived"])
     .where("notify_status", "=", "sent")
     .executeTakeFirstOrThrow();
+  // Every lead whose notify_status is `sent` now, whatever its status: no path deletes a submission,
+  // but a bounce flips a sent lead to `bounced`, so this can fall (#1865).
+  const everSent = await db
+    .selectFrom("submissions")
+    .select(sql<number>`count(*)`.as("n"))
+    .where("notify_status", "=", "sent")
+    .executeTakeFirstOrThrow();
   return {
     new: by("new"),
     read: by("read"),
@@ -341,6 +392,7 @@ export async function readLeads(db: Db): Promise<NonNullable<FleetDailyCounts["l
     spamAuto: by("spam_auto"),
     spam: by("spam"),
     notified: Number(notified.n),
+    notifiedEver: Number(everSent.n),
   };
 }
 

@@ -20,7 +20,7 @@
 // chose to wire each once its probe is fixed (workspace
 // decisions/2026-10-27-0131-p1-78c-form-and-smoke-wiring.md).
 import type { AttentionItem } from "./attention.js";
-import { siteSlug, type WebsiteRow } from "../fleet/site-row.js";
+import { a11yRunScannedNoRoute, siteSlug, type WebsiteRow } from "../fleet/site-row.js";
 import type { DepsSite } from "../fleet-daily/types.js";
 import { searchConsoleFreshDays } from "../fleet/search-console-evidence.js";
 import { searchConsoleOptedOut } from "../fleet/opt-outs.js";
@@ -110,8 +110,9 @@ function item(
 }
 
 /** The plan's "site down" row: a fresh uptime fail (every sampled route must answer 2xx/3xx).
- *  One dead sitemap page fails it as surely as a dead homepage, and the row stores no URL, so
- *  the title says what was observed, never "site down". A run that sampled no route stores
+ *  One dead sitemap page fails it as surely as a dead homepage (kept Broken on purpose, #1816),
+ *  so the title names the first page, never "site down"; naming all of them pushes the count
+ *  of other items out of the digest's subject line. A run that sampled no route stores
  *  null, so it never fires. Stamped by the browser audit. */
 export function collectUptimeAlerts(
   sites: WebsiteRow[],
@@ -123,9 +124,18 @@ export function collectUptimeAlerts(
       (s) =>
         s.reachableOk === "fail" && freshWithin(s.browserCheckedAt, PRODUCTION_STALE_DAYS, now),
     )
-    .map((s) =>
-      item(s, baseUrl, "uptime", "uptime", "a sampled page did not answer 2xx or 3xx", "critical"),
-    );
+    .map((s) => {
+      const [first, ...others] = (s.unreachablePages ?? "").split("; ");
+      const page = first ? `: ${first}${others.length > 0 ? ", and others" : ""}` : "";
+      return item(
+        s,
+        baseUrl,
+        "uptime",
+        "uptime",
+        `a sampled page did not answer 2xx or 3xx${page}`,
+        "critical",
+      );
+    });
 }
 
 /** A certificate item's metric: it rises as expiry nears (the cockpit sorts a higher metric
@@ -400,6 +410,7 @@ export function collectA11yAlerts(
       (s) =>
         (s.a11yViolations ?? 0) > 0 &&
         s.a11yRoutesTotal !== null &&
+        !a11yRunScannedNoRoute(s.a11yRoutesTotal) &&
         s.a11yRoutesScanned !== null &&
         s.a11yRoutesScanned >= s.a11yRoutesTotal &&
         freshWithin(s.a11yCheckedAt, A11Y_STALE_DAYS, now),
