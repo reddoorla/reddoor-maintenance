@@ -343,8 +343,10 @@ change, and what happens depends on what was reverted:
 - **A dependency bump: revert it on `staging` too.** The lockfile check reads the
   older version as a put-back. If only the lockfile changed (the usual `^` range),
   `staging` silently keeps the newer version, and the next promotion ships it
-  again. If the range in `package.json` changed too, the job opens an issue. Only
-  an exact pin is carried.
+  again. If the range in `package.json` changed too and the old range still allows
+  the newer version, the job opens an issue. If the old range rules it out (an
+  exact pin, a major), `staging` gets the revert. The silent case is
+  reddoorla/reddoor-maintenance#2522.
 
 **Adding it to a site** (after the operator's yes for that site): first check
 that `staging` requires `ci / ci` (the ruleset above), because the job reads from

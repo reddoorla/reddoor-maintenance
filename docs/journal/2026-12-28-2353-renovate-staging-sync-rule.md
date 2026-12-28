@@ -16,6 +16,6 @@ The staging sync job (R64, rolled out to the staging-flow sites from 2026-12-28)
   `staging`. Review ran it: that holds for source files, but a reverted `^` bump looks to the lockfile check like a
   version put back, so `staging` silently keeps the newer version (`ms` 2.1.3 against `main`'s 2.0.0) and the next
   promotion ships it again. With the `package.json` range changed as well, the job opens an issue. The runbook now
-  says to revert a dependency on `staging` too. The silent case is the job's behaviour, unchanged here.
+  says to revert a dependency on `staging` too. The silent case is the job's behaviour, unchanged here (#2522).
 - **Held sites.** `staging` must require `ci / ci` before a site gets the job. julia-johnson and reddoor-website do
   not require it, and were held.
