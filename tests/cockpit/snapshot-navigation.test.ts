@@ -341,7 +341,11 @@ beforeAll(async () => {
   });
   await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
   origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-  browser = await chromium.launch();
+  // #2520: the browser reaches this server and nothing else. The page's head links stylesheets on
+  // use.typekit.net and fonts.googleapis.com, and `load` waits for them, so one font host that did
+  // not answer cost a test its 30 s `page.goto`. Nothing listens on port 9, so every other host is
+  // refused at once; Chromium never sends loopback to a proxy set this way.
+  browser = await chromium.launch({ args: ["--proxy-server=http://127.0.0.1:9"] });
 }, 300_000);
 
 // #2147: a test's pages close when it ends. Left open until afterAll, every finished test kept a
@@ -2617,6 +2621,19 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     );
   };
 
+  /** Rests the pointer on the window, which pauses the row, and puts the paused row back at its start,
+   *  where link 1 is in the window. The row moves until the pointer lands: a runner that stalled a few
+   *  seconds first (#2520) had moved link 1 out of the window, so the press meant for it landed beside
+   *  it and no drag started. */
+  const restWithLink1InView = async (page: Page) => {
+    await page.locator(".ov-ticker-window").hover();
+    await settledPaused(page);
+    await page.locator(".ov-ticker-run").evaluate((el) => {
+      el.getAnimations()[0]!.currentTime = 0;
+    });
+    await settledPaused(page);
+  };
+
   /** #2147: the row is on the page and the ticker's script has run. The server render already holds
    *  the row, so a count alone can pass before the script attaches its listeners, and a slow runner
    *  then acts on a page that cannot respond (0 listeners counted, a drag that never starts). The
@@ -2672,6 +2689,18 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     for (const c of contexts.splice(0)) await c.close();
     return signedIn(user, options);
   };
+
+  it("loads without the internet: every host but this server is refused at once (#2520)", async () => {
+    const page = await signedIn();
+    const outside: string[] = [];
+    const answered: string[] = [];
+    const other = (url: string) => /^https?:/.test(url) && !url.startsWith(origin);
+    page.on("request", (r) => other(r.url()) && outside.push(r.url()));
+    page.on("response", (r) => other(r.url()) && answered.push(r.url()));
+    await page.goto(`${origin}/`);
+    expect(outside.length, "the page asks other hosts for its fonts").toBeGreaterThan(0);
+    expect(answered, "and none of them answers a test").toEqual([]);
+  });
 
   it("moves, with the seeded sites in its row", async () => {
     const page = await signedIn();
@@ -2994,8 +3023,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
       const href = await link.getAttribute("href");
       expect(href, `link 1 is a link at ${width}px`).toBeTruthy();
-      await page.locator(".ov-ticker-window").hover();
-      await settledPaused(page);
+      await restWithLink1InView(page);
       const box = (await link.boundingBox())!;
       await page.locator(".ov-ticker-window").scrollIntoViewIfNeeded();
       const win = (await page.locator(".ov-ticker-window").boundingBox())!;
@@ -3069,8 +3097,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
       const href = await link.getAttribute("href");
       expect(href, `link 1 is a link at ${width}px`).toBeTruthy();
-      await page.locator(".ov-ticker-window").hover();
-      await settledPaused(page);
+      await restWithLink1InView(page);
       // The point is on the link and inside the window and the screen: a long name is wider
       // than a 390px screen, so its centre can lie off the page.
       const box = (await link.boundingBox())!;
@@ -3187,8 +3214,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     await page.goto(`${origin}/`);
     await tickerReady(page);
     const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
-    await page.locator(".ov-ticker-window").hover();
-    await settledPaused(page);
+    await restWithLink1InView(page);
     const box = (await link.boundingBox())!;
     const win = (await page.locator(".ov-ticker-window").boundingBox())!;
     const left = Math.max(box.x, win.x, 0) + 1;
@@ -3514,8 +3540,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     await tickerReady(page);
     const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
     const href = await link.getAttribute("href");
-    await page.locator(".ov-ticker-window").hover();
-    await settledPaused(page);
+    await restWithLink1InView(page);
     const box = (await link.boundingBox())!;
     const win = (await page.locator(".ov-ticker-window").boundingBox())!;
     const left = Math.max(box.x, win.x, 0) + 1;
@@ -3951,8 +3976,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
         const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
         const href = await link.getAttribute("href");
         expect(href, `link 1 is a link at ${width}px`).toBeTruthy();
-        await page.locator(".ov-ticker-window").hover();
-        await settledPaused(page);
+        await restWithLink1InView(page);
         const box = (await link.boundingBox())!;
         const win = (await page.locator(".ov-ticker-window").boundingBox())!;
         const left = Math.max(box.x, win.x, 0) + 1;
@@ -4234,8 +4258,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
         .addEventListener("dragstart", () => log.push("dragstart"));
     });
     const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
-    await page.locator(".ov-ticker-window").hover();
-    await settledPaused(page);
+    await restWithLink1InView(page);
     const box = (await link.boundingBox())!;
     const win = (await page.locator(".ov-ticker-window").boundingBox())!;
     const left = Math.max(box.x, win.x, 0) + 1;
@@ -4416,8 +4439,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
         .addEventListener("dragstart", () => log.push("dragstart"));
     });
     const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
-    await page.locator(".ov-ticker-window").hover();
-    await settledPaused(page);
+    await restWithLink1InView(page);
     const box = (await link.boundingBox())!;
     const win = (await page.locator(".ov-ticker-window").boundingBox())!;
     const left = Math.max(box.x, win.x, 0) + 1;
@@ -4527,8 +4549,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       `the window's bottom is at the viewport's bottom at ${width}px`,
     ).toBeGreaterThan(898);
     const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
-    await page.locator(".ov-ticker-window").hover();
-    await settledPaused(page);
+    await restWithLink1InView(page);
     const box = (await link.boundingBox())!;
     const win = (await page.locator(".ov-ticker-window").boundingBox())!;
     const left = Math.max(box.x, win.x, 0) + 1;
@@ -4703,8 +4724,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
             `the window's bottom is at the viewport's bottom at ${width}px, run ${run}`,
           ).toBeGreaterThan(898);
           const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
-          await page.locator(".ov-ticker-window").hover();
-          await settledPaused(page);
+          await restWithLink1InView(page);
           const box = (await link.boundingBox())!;
           const win = (await page.locator(".ov-ticker-window").boundingBox())!;
           const left = Math.max(box.x, win.x, 0) + 1;
@@ -4919,8 +4939,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       await page.goto(`${origin}/`);
       await tickerReady(page);
       const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
-      await page.locator(".ov-ticker-window").hover();
-      await settledPaused(page);
+      await restWithLink1InView(page);
       const box = (await link.boundingBox())!;
       const win = (await page.locator(".ov-ticker-window").boundingBox())!;
       const x = (Math.max(box.x, win.x) + Math.min(box.x + box.width, win.x + win.width)) / 2;
@@ -4999,8 +5018,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       const link = page.locator(".ov-ticker-list:not(.copy) > li:nth-child(1) a");
       const href = await link.getAttribute("href");
       expect(href, `link 1 is a link at ${width}px`).toBeTruthy();
-      await page.locator(".ov-ticker-window").hover();
-      await settledPaused(page);
+      await restWithLink1InView(page);
       const box = (await link.boundingBox())!;
       const win = (await page.locator(".ov-ticker-window").boundingBox())!;
       const left = Math.max(box.x, win.x, 0) + 1;

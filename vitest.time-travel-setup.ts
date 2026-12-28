@@ -26,8 +26,8 @@ import { installTimeTravel } from "./vitest.time-travel.js";
  *
  * ## Known gap
  *
- * A test that calls `vi.useRealTimers()` or resets timer mocks in its own hooks reverts to
- * the real clock and is therefore invisible to this guard. So is anything inside the test
+ * A test that calls `vi.setSystemTime()` without `vi.useFakeTimers()` reverts to the real clock
+ * at its next `vi.useRealTimers()`, and is invisible to this guard from there. So is anything inside the test
  * files that exec `dist/cli/bin.js` in a subprocess — a separate process does not inherit
  * a faked clock. This guard narrows the window; it does not close it.
  */
@@ -42,7 +42,7 @@ if (!raw || !Number.isFinite(days) || days <= 0) {
   );
 }
 
-// Only `Date` is faked (#1171). The default fakes every scheduler, and Playwright hands
+// Only `Date` moves (#1171). Vitest's fake timers fake every scheduler by default, and Playwright hands
 // each CDP and in-process message off on `setImmediate`, so a browser launched under it
 // could stall on its first `page.evaluate` forever. "Today" is all this shim moves.
 const target = installTimeTravel(days);
