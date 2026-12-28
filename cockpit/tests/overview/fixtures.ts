@@ -164,6 +164,7 @@ export function snapshot(over: Partial<CockpitSnapshot> = {}): CockpitSnapshot {
     audits: [],
     deps: null,
     nights: [],
+    nightlyStart: null,
     ...over,
   };
 }

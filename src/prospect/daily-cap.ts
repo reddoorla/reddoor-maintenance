@@ -31,7 +31,7 @@
  *  DISTINCT urls. One authenticated session could dispatch ~30/minute against
  *  30 hostnames indefinitely, and one audit is structurally an Opus call plus
  *  up to 28 Sonnet calls with up to 112 billed web searches, a 20-page double
- *  crawl, a 3-pass Lighthouse and a PDF render, inside a billed Actions job.
+ *  crawl and a 3-pass Lighthouse, inside a billed Actions job.
  *
  *  25/day is far above real use (this is one operator clicking a button) and far
  *  below a number that could quietly cost hundreds. A cap that never binds in

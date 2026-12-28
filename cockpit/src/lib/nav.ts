@@ -8,6 +8,7 @@ export const NAV_ITEMS: ReadonlyArray<{
   { href: "/", label: "Overview", match: (p) => p === "/" },
   { href: "/how", label: "How this works", match: (p) => p === "/how" },
   { href: "/triage", label: "Triage", match: (p) => p === "/triage" },
+  { href: "/merges", label: "Merges", match: (p) => p === "/merges" },
   { href: "/fleet", label: "Sites", match: (p) => p === "/fleet" || p.startsWith("/s/") },
   { href: "/submissions", label: "Inbox", match: (p) => p === "/submissions" },
   { href: "/audits", label: "Audits", match: (p) => p === "/audits" },

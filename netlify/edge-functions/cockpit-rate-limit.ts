@@ -25,6 +25,13 @@ export default (_request: Request, context: EdgeContext): Promise<Response> => c
 // as Basic auth, so this is also the bound on guessing it there, where the page
 // rule declared 60 and the endpoints 20 to 120 (none of which applied).
 //
+// `/api/audit-report/*` is called by reddoorla.com's server, once per report
+// view and uncached, so its "IP" is that server's and every reader of every
+// report shares its 120 (#1474). Kept: a report goes to one prospect, so 120
+// views a minute is far past any real traffic, and the 128-bit token, not this
+// rule, is what stops guessing. If reports ever go out in bulk, that shared
+// budget is the first thing to hit, as a 500 on the website.
+//
 // A literal: Netlify reads this config statically, not by
 // running the module.
 export const config = {
