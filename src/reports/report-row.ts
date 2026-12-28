@@ -157,7 +157,8 @@ export const REDATED_BY_LIKE = `${REDATED_BY} %`;
  * #2157 (the operator, 2026-11-21: "Re-draft on new date"). When the nightly
  * moves an approved early draft to its cycle's new due date, it takes the
  * approval back with this as its `unapproved_by`, so the digest can say why the
- * report is waiting on him again.
+ * report is waiting on him again. A re-dated draft nobody had approved takes the
+ * same mark with no `unapprovedAt` (#2225).
  */
 export function redatedBy(from: string, to: string): string {
   return `${REDATED_BY} ${from} → ${to}`;

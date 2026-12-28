@@ -25,6 +25,7 @@ import { readFileSync, mkdtempSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLOCK_UTC, nightStart } from "../../scripts/nightly-conductor.mjs";
+import { nightCockpit } from "../../scripts/pm-cockpit.mjs";
 
 const PLANNED = [
   "fleet-db-backup.yml",
@@ -357,6 +358,20 @@ describe("a full night", () => {
     expect(c.leads.value?.new).toBe(3);
   });
 
+  it("a re-run started after the next clock still replaces its own night, never adds one", async () => {
+    await write(NIGHT_RUN, FULL_LOG);
+    // Re-run at 11:20pm PT the next evening, whose own clock was missed: the attempt starts
+    // in the next night, but the run was created in this one, and that names its row.
+    const out = await write(
+      { ...NIGHT_RUN, attempt: 2, startedAt: "2026-10-27T06:20:00Z" },
+      FULL_LOG,
+      {},
+      new Date("2026-10-27T07:00:00Z"),
+    );
+    expect(out).toEqual({ action: "wrote", night: "2026-10-25" });
+    expect((await only()).run.attempt).toBe(2);
+  });
+
   it("counts leads by status and the notified real ones", async () => {
     await write(NIGHT_RUN, FULL_LOG);
     expect((await only()).leads).toEqual({
@@ -464,6 +479,23 @@ describe("the runs that are not a full night", () => {
     );
     expect(out.action).toBe("none");
     expect(await rows()).toEqual(before);
+  });
+
+  it("the guard's skip run writes nothing when the night has no row yet", async () => {
+    // The clock's run finished, but the write of its row failed; then the fallback skips all.
+    const out = await write(
+      {
+        ...NIGHT_RUN,
+        id: 9002,
+        createdAt: "2026-10-26T07:19:00Z",
+        startedAt: "2026-10-26T07:19:02Z",
+        event: "schedule",
+        conclusion: "success",
+      },
+      SKIP_LOG,
+    );
+    expect(out.action).toBe("none");
+    expect(await rows()).toEqual([]);
   });
 
   it("a guard run that dispatches what the clock's dispatch failed on merges, never replaces the night", async () => {
@@ -1008,6 +1040,37 @@ describe("the next night", () => {
 });
 
 describe("the dependency lists", () => {
+  it("counts a package that crosses 90 days tonight as deps-far in tonight's row", async () => {
+    // Beta is never read, so it cannot cross 90 days; Alpha's kit@2 and vite@5 are first read
+    // on 2026-07-01, and tonight is 116 nights later.
+    await exec(
+      "UPDATE site_health SET deps_behind_packages = NULL, deps_behind_packages_at = NULL WHERE site_id = 'recB'",
+    );
+    await write(
+      {
+        ...NIGHT_RUN,
+        id: 8001,
+        createdAt: "2026-07-01T06:07:05Z",
+        startedAt: "2026-07-01T06:07:10Z",
+      },
+      FULL_LOG,
+      {},
+      new Date("2026-07-02T08:20:00Z"),
+    );
+    const now = new Date("2026-10-26T08:20:00Z");
+    await writeFleetDaily({
+      db,
+      github: github({}, { [NIGHT_RUN.id]: FULL_LOG }),
+      run: NIGHT_RUN,
+      planned: PLANNED,
+      // The real cockpit, given the night's own readings as the writer passes them.
+      cockpit: (deps) => nightCockpit(db, now, deps),
+      now,
+    });
+    const tonight = (await rows()).find((r) => r.night === "2026-10-25")!.counts;
+    expect(tonight.signals.value!["deps-far"]).toBe(1);
+  });
+
   it("stores tonight's list, and null for a site whose stamp did not advance", async () => {
     await write(NIGHT_RUN, FULL_LOG);
     const deps = (await only()).deps.value!;
@@ -1463,6 +1526,43 @@ describe("a run cut before its summary", () => {
     );
     expect(out.action).toBe("none");
     expect(await rows()).toEqual(before);
+  });
+
+  it.each([3, 8])(
+    "a guard run cut after %i skips writes nothing when the night has no row",
+    async (n) => {
+      const cut = logOf(
+        [
+          "NIGHTLY_CONDUCTOR_PLAN total=8",
+          ...PLANNED.slice(0, n).map(
+            (f, i) =>
+              `NIGHTLY ${f} skipped: run ${101 + i} (created 2026-10-26T06:07:13Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)`,
+          ),
+        ],
+        "",
+      );
+      const out = await write({ ...CUT, id: 9024, event: "schedule" }, cut);
+      expect(out.action).toBe("none");
+      expect(await rows()).toEqual([]);
+    },
+  );
+
+  it("a run cut after skips and one dispatch is still written when the night has no row", async () => {
+    const cut = logOf(
+      [
+        "NIGHTLY_CONDUCTOR_PLAN total=8",
+        "NIGHTLY fleet-db-backup.yml skipped: run 101 (created 2026-10-26T06:07:13Z) was dispatched by the conductor this night (since 2026-10-26T06:07:00Z)",
+        "NIGHTLY fleet-prismic-drift.yml dispatched run=502 at=2026-10-26T08:40:50Z",
+      ],
+      "",
+    );
+    const out = await write({ ...CUT, id: 9025, event: "schedule" }, cut);
+    expect(out).toEqual({ action: "wrote", night: "2026-10-25" });
+    expect((await only()).steps["fleet-prismic-drift.yml"]).toEqual({
+      outcome: "running",
+      runId: 502,
+      conclusion: null,
+    });
   });
 
   it("a guard run cut after three skips writes nothing, and leaves the night as it was", async () => {

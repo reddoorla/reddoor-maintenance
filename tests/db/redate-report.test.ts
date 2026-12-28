@@ -107,7 +107,7 @@ describe("storeRedatedBody's preview header (2026-12-16)", () => {
 
   it("replaces the header with the body when the write matches", async () => {
     await seed({ preview_header: new Uint8Array([1, 1]) });
-    const NEW = new Uint8Array([2, 2, 2]);
+    const NEW = { bytes: new Uint8Array([2, 2, 2]), plateAt: null };
     expect(await storeRedatedBody(db, REPORT, to("2026-06-02"), "<p>06-02</p>", ANY, NEW)).toBe(
       true,
     );
@@ -117,14 +117,10 @@ describe("storeRedatedBody's preview header (2026-12-16)", () => {
   it("leaves the header as it was when the write is refused", async () => {
     await seed({ preview_header: new Uint8Array([1, 1]), approved_to_send: 1 });
     expect(
-      await storeRedatedBody(
-        db,
-        REPORT,
-        to("2026-06-02"),
-        "<p>06-02</p>",
-        ANY,
-        new Uint8Array([2]),
-      ),
+      await storeRedatedBody(db, REPORT, to("2026-06-02"), "<p>06-02</p>", ANY, {
+        bytes: new Uint8Array([2]),
+        plateAt: null,
+      }),
     ).toBe(false);
     expect(await header()).toEqual([1, 1]);
   });
@@ -222,13 +218,14 @@ describe("storeRedatedBody after a take-back that missed (another run's, or his 
     expect(await stored()).toEqual({ dueOn: "2026-06-03", html: "<p>06-03</p>" });
   });
 
-  it("stores where there is no mark at all (#2157 round 6)", async () => {
+  it("a row nobody approved takes the move's mark, and no take-back time (#2225)", async () => {
     // SQL's `NULL NOT LIKE …` is not true, so the null case needs its own term.
     await seed({ unapproved_by: null });
     expect(
       await storeRedatedBody(db, REPORT, to("2026-06-03"), "<p>06-03</p>", { by: B, ours: false }),
     ).toBe(true);
-    expect(await mark()).toBeNull();
+    expect(await mark()).toBe(B);
+    expect((await getReportById(db, REPORT))?.unapprovedAt).toBeNull();
     expect(await stored()).toEqual({ dueOn: "2026-06-03", html: "<p>06-03</p>" });
   });
 
@@ -276,7 +273,7 @@ describe("bindRedateDeps: the nightly's re-date wiring over Turso", () => {
       async (d) => ({
         getReport: (id) => getReportById(d, id),
         getSite: async () => site,
-        loadHeaderPlate: async () => new Uint8Array([1]),
+        loadHeaderPlate: async () => ({ bytes: new Uint8Array([1]), generatedAt: null }),
         render: async (_s, r) => {
           if (approveMidRender) {
             await d

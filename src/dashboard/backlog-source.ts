@@ -62,6 +62,20 @@ async function lastWritten(token: string, doFetch: typeof fetch): Promise<string
   }
 }
 
+/** `load`, asked at most once in `ms`: callers in between get the same answer, or
+ *  the same wait. The read spends the token the nightly clocks share (#2244). */
+export function atMostEvery<T>(
+  ms: number,
+  load: () => Promise<T>,
+  now: () => number = Date.now,
+): () => Promise<T> {
+  let last: { at: number; value: Promise<T> } | null = null;
+  return () => {
+    if (last === null || now() - last.at >= ms) last = { at: now(), value: load() };
+    return last.value;
+  };
+}
+
 export async function loadBacklogPanel(deps: {
   token: string | undefined;
   fetch?: typeof fetch;

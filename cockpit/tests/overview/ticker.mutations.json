@@ -88,7 +88,7 @@
       },
       {
         "file": "cockpit/src/lib/overview/ticker.ts",
-        "find": "      href: slug === undefined || slug === \"\" ? null : `/s/${slug}`,",
+        "find": "      href: slug === undefined || slug.trim() === \"\" ? null : `/s/${slug}`,",
         "replace": "      href: `/s/${siteSlug(site.name)}`,"
       }
     ],
@@ -132,8 +132,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "<div class=\"ov-ticker-run\" class:paused style=",
-        "replace": "<div class=\"ov-ticker-run\" style="
+        "find": "class={[\"ov-ticker-run\", { paused }]} style=",
+        "replace": "class=\"ov-ticker-run\" style="
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],
@@ -371,8 +371,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/ticker.ts",
-        "find": "  if (value === null || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}/.test(value)) return null;",
-        "replace": "  if (value === null) return null;"
+        "find": "  const written = /^(\\d{4})-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(?=(Z|[+-]\\d{2}:\\d{2})$)/.exec(",
+        "replace": "  const written = /^(\\d{4})-\\d{2}-\\d{2}T?\\d*/.exec("
       }
     ],
     "test": ["cockpit/tests/overview/ticker.ssr.test.ts"],
@@ -384,8 +384,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/ticker.ts",
-        "find": "  return d.toISOString().slice(0, 10) === value.slice(0, 10) ? d : null;",
-        "replace": "  return d;"
+        "find": "  return local.toISOString().slice(0, 10) === value.slice(0, 10) ? new Date(ms) : null;",
+        "replace": "  return new Date(ms);"
       }
     ],
     "test": ["cockpit/tests/overview/ticker.ssr.test.ts"],
@@ -410,7 +410,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/ticker.ts",
-        "find": "slug === undefined || slug === \"\"",
+        "find": "slug === undefined || slug.trim() === \"\"",
         "replace": "slug === undefined"
       }
     ],
@@ -483,19 +483,6 @@
     "expect": "red"
   },
   {
-    "id": "35-pause-baseline-without-animation-wait",
-    "why": "r2 E (the race): the pause test takes its baseline with no wait for the animation to report paused, so a frame still in flight reads as a row that never stopped. Expected to survive, but it is a race: the one-frame race failed in CI once at f554677c, red 3 of 3 in the round-4 fixer's runs and red 1 of 7 in round 5's, so the full run's exit can flip on it. The wait stays as the fix; a red here is the race reproducing.",
-    "edits": [
-      {
-        "file": "tests/cockpit/snapshot-navigation.test.ts",
-        "find": "    await settledPaused(page);\n    const paused = await transform(page);",
-        "replace": "    const paused = await transform(page);"
-      }
-    ],
-    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
-    "expect": "survives"
-  },
-  {
     "id": "38-hover-pause-keyed-on-the-list",
     "why": "r3 C (X11): the hover pause is keyed on the real list, so a pointer on the window's padding no longer stops the row",
     "edits": [
@@ -540,8 +527,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (!(from instanceof Node) || !el?.contains(from)) still = !pressed();",
-        "replace": "      if (!(from instanceof Node) || !el?.contains(from)) still = true;"
+        "find": "still = still || !pressed();",
+        "replace": "still = true;"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -737,11 +724,11 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "    const onKey = () => {\n      requestAnimationFrame(recheck);\n    };\n",
-        "replace": "    const onKey = () => {};\n"
+        "find": "        setOver(dragType, false);\n      }\n      requestAnimationFrame(recheck);\n",
+        "replace": "        setOver(dragType, false);\n      }\n"
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -776,8 +763,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "    const onLeave = (e: PointerEvent) => {\n      if (e.pointerType !== \"touch\") finePointerOver = false;\n      requestAnimationFrame(recheck);\n    };",
-        "replace": "    const onLeave = (e: PointerEvent) => {\n      if (e.pointerType !== \"touch\") finePointerOver = false;\n    };"
+        "find": "      setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n",
+        "replace": "      setOver(e.pointerType, false);\n"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -828,31 +815,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (finePointerOver) return;",
-        "replace": "      if (finePointerOver || el.matches(\":hover\")) return;"
-      }
-    ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
-    "expect": "red"
-  },
-  {
-    "id": "63-page-wide-type-back",
-    "why": "r7 C.1: the flag is set from the document's pointerover and pointerdown only, from the last non-touch-or-touch pointer (the page-wide type, no pointermove, no window events). A mouse that rests after a touch is no longer seen. Red: route 1 (the mouse resting on link 1 through a touch swipe and a Shift)",
-    "edits": [
-      {
-        "file": "cockpit/src/routes/+page.svelte",
-        "find": "    const onFinePointer = (e: PointerEvent) => {\n      if (e.pointerType !== \"touch\") finePointerOver = true;\n    };",
-        "replace": "    const onFinePointer = (e: PointerEvent) => {\n      finePointerOver = e.pointerType !== \"touch\";\n    };"
-      },
-      {
-        "file": "cockpit/src/routes/+page.svelte",
-        "find": "    el?.addEventListener(\"pointerover\", onFinePointer);\n    el?.addEventListener(\"pointerenter\", onFinePointer);\n    el?.addEventListener(\"pointermove\", onFinePointer);",
-        "replace": "    document.addEventListener(\"pointerover\", onFinePointer);\n    document.addEventListener(\"pointerdown\", onFinePointer);"
-      },
-      {
-        "file": "cockpit/src/routes/+page.svelte",
-        "find": "      el?.removeEventListener(\"pointerover\", onFinePointer);\n      el?.removeEventListener(\"pointerenter\", onFinePointer);\n      el?.removeEventListener(\"pointermove\", onFinePointer);",
-        "replace": "      document.removeEventListener(\"pointerover\", onFinePointer);\n      document.removeEventListener(\"pointerdown\", onFinePointer);"
+        "find": "      if (over.size > 0) return;",
+        "replace": "      if (over.size > 0 || el.matches(\":hover\")) return;"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -877,24 +841,24 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (e.pointerType !== \"touch\") finePointerOver = false;\n",
-        "replace": ""
+        "find": "      setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n",
+        "replace": "      requestAnimationFrame(recheck);\n"
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   },
   {
     "id": "66-flag-set-by-touch",
-    "why": "r7 C.4: a touch sets the flag as a mouse does, so a touch's leftover :hover and its presence keep the row moving. Red: the touch press in the window, then a Tab within 200 ms (round 6's B.2)",
+    "why": "r7 C.4, retargeted: a touch sets an entry as a mouse does. Since #2132 a touch that leaves clears its own, so only a touch drag dropped inside shows it: red on #2135's test",
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (e.pointerType !== \"touch\") finePointerOver = true;",
-        "replace": "      finePointerOver = true;"
+        "find": "if (isOver && type !== \"touch\") over.add(type);",
+        "replace": "if (isOver) over.add(type);"
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -903,11 +867,11 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (finePointerOver) return;\n",
+        "find": "      if (over.size > 0) return;\n",
         "replace": ""
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -925,28 +889,28 @@
   },
   {
     "id": "70-dragend-does-not-settle",
-    "why": "r8 C.3: dragend does not settle the flag from the drop point, so a drag released outside keeps the flag it had from the leave suppressed during the drag. Red: the drag released outside (B.2), which presses Shift before Chromium's hover update",
+    "why": "r8 C.3, retargeted for #2132: dragend does not settle the entry from the drop point. Red in the DOM on the touch drag and on the drops inside",
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "        finePointerOver = drop !== null && el !== undefined && el.contains(drop);",
-        "replace": "        void drop;"
+        "find": "      setOver(dragType, drop !== null && el !== undefined && el.contains(drop));",
+        "replace": "      void drop;"
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   },
   {
     "id": "71-dragend-settles-true",
-    "why": "r8 C.3: dragend settles the flag true wherever the drop lands. Red: the drag released outside and a Shift at once (r10 B.3, the count test: 0 of 10 still at each width, against the threshold of at least 5)",
+    "why": "r8 C.3, retargeted for #2134: dragend settles the entry true wherever the drop lands. Red in the DOM on the drops outside",
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "        finePointerOver = drop !== null && el !== undefined && el.contains(drop);",
-        "replace": "        finePointerOver = true;"
+        "find": "      setOver(dragType, drop !== null && el !== undefined && el.contains(drop));",
+        "replace": "      setOver(dragType, true);"
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -968,11 +932,11 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (e.pointerType !== \"touch\") finePointerOver = true;",
-        "replace": "      if (e.pointerType === \"mouse\") finePointerOver = true;"
+        "find": "if (isOver && type !== \"touch\") over.add(type);",
+        "replace": "if (isOver && type === \"mouse\") over.add(type);"
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -981,24 +945,29 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      if (e.pointerType !== \"touch\") finePointerOver = false;",
-        "replace": "      if (e.pointerType === \"mouse\") finePointerOver = false;"
+        "find": "      setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n",
+        "replace": "      if (e.pointerType === \"mouse\") setOver(e.pointerType, false);\n      requestAnimationFrame(recheck);\n"
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   },
   {
     "id": "76-doc-listener-never-armed",
-    "why": "r9 C.1: the drag's end never arms the document listener, so after a drag the first move out leaves the flag as the drop set it, and the row stays still-blocked under a pointer that has left. Red: B.1 (the drop inside, then the mouse out).",
+    "why": "r9 C.1: the drag's end never arms the document listener, so after a drag the first move out leaves the flag as the drop set it, and the row stays still-blocked under a pointer that has left. Red: B.1 (the drop inside, then the mouse out). Since #2138 the drag's start arms it too, so both are dropped here.",
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      armDoc();\n",
-        "replace": ""
+        "find": "      armDoc();\n      requestAnimationFrame(recheck);\n    };\n    const recheck",
+        "replace": "      requestAnimationFrame(recheck);\n    };\n    const recheck"
+      },
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      dragSource = e.target as Node;\n      armDoc();\n",
+        "replace": "      dragSource = e.target as Node;\n"
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   },
   {
@@ -1007,38 +976,38 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      finePointerOver = el !== undefined && el.contains(e.target as Node);\n",
-        "replace": "      finePointerOver = true;\n"
+        "find": "      setOver(dragType, el !== undefined && el.contains(e.target as Node));\n      disarmDoc();\n      requestAnimationFrame(recheck);\n",
+        "replace": "      setOver(dragType, true);\n      disarmDoc();\n      requestAnimationFrame(recheck);\n"
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   },
   {
     "id": "78-doc-listener-ignores-pointermove",
-    "why": "r9 C.3, measured: the document listener registers pointerover only. Survives the full snapshot-navigation file (70 of 70 green): Chromium sends pointerover to the element under the pointer on the first move into it, so the listener still settles the flag on that move. No test can see the difference in this browser.",
+    "why": "#2134: the page listener hears pointermove only, because a pointerover after a drag may be a stale hover. Without it nothing settles the flag after a drag",
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      document.addEventListener(\"pointermove\", onDocPointer, true);\n",
+        "find": "      document.addEventListener(\"pointermove\", onDocMove, true);\n",
         "replace": ""
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
-    "expect": "survives"
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
   },
   {
     "id": "79-doc-listener-not-disarmed",
-    "why": "equivalent (r9 C.4; re-measured r10 at the bar of 5: survived): a page listener left armed after its first event only sets the flag to whether the window contains the next pointer event's target, which the window's own pointerover/pointerleave already say. Its red at the bar of 8 was the stale-hover flake, not a kill",
+    "why": "r9 C.4, red since #2134: a page listener left armed keeps the window's own pointerover unbelieved, and settles the flag again from every move",
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      finePointerOver = el !== undefined && el.contains(e.target as Node);\n      disarmDoc();\n",
-        "replace": "      finePointerOver = el !== undefined && el.contains(e.target as Node);\n"
+        "find": "      setOver(dragType, el !== undefined && el.contains(e.target as Node));\n      disarmDoc();\n      requestAnimationFrame(recheck);\n",
+        "replace": "      setOver(dragType, el !== undefined && el.contains(e.target as Node));\n      requestAnimationFrame(recheck);\n"
       }
     ],
-    "test": "tests/cockpit/snapshot-navigation.test.ts",
-    "expect": "survives"
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
   },
   {
     "id": "80-doc-listener-not-removed",
@@ -1085,8 +1054,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      finePointerOver = el !== undefined && el.contains(e.target as Node);\n      disarmDoc();\n      requestAnimationFrame(recheck);\n",
-        "replace": "      finePointerOver = el !== undefined && el.contains(e.target as Node);\n      disarmDoc();\n"
+        "find": "      setOver(dragType, el !== undefined && el.contains(e.target as Node));\n      disarmDoc();\n      requestAnimationFrame(recheck);\n",
+        "replace": "      setOver(dragType, el !== undefined && el.contains(e.target as Node));\n      disarmDoc();\n"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -1111,11 +1080,336 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "      finePointerOver = false;\n      disarmDoc();\n      requestAnimationFrame(recheck);\n",
-        "replace": "      finePointerOver = false;\n      disarmDoc();\n"
+        "find": "      if (dragging) return;\n      disarmDoc();\n      requestAnimationFrame(recheck);\n",
+        "replace": "      if (dragging) return;\n      disarmDoc();\n"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "88-one-flag-for-every-pointer",
+    "why": "#2132: one flag again: any pointer that leaves clears the one that rests",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      else over.delete(type);",
+        "replace": "      else over.clear();"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "89-stale-hover-believed",
+    "why": "#2134: the pointerover Chromium sends after a drop, with no move, sets the flag",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (docArmed && e.pointerType === dragType && e.type !== \"pointermove\") return;\n",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "90-every-hover-ignored-after-a-drag",
+    "why": "#2134: a pointerover of any other pointer is ignored too while the listener is armed",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (docArmed && e.pointerType === dragType && e.type !== \"pointermove\") return;",
+        "replace": "      if (docArmed && e.type !== \"pointermove\") return;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "91-drag-always-a-mouse",
+    "why": "#2135: a drop is counted as a mouse's, whatever pressed",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      pressType = e.pointerType;\n",
+        "replace": "      pressType = \"mouse\";\n"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "92-touch-settles-the-listener",
+    "why": "#2137: any pointer's move settles and disarms the page listener, a touch's too",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (e.pointerType !== dragType) return;\n",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "94-recheck-mid-drag",
+    "why": "#2138: a re-check may still the row in the middle of a drag",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (!el || still || dragging || pressed()) return;",
+        "replace": "      if (!el || still || pressed()) return;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "95-lost-dragend-sticks",
+    "why": "#2138: a drag whose dragend never comes never ends",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (e.pointerType !== dragType) return;\n      dragging = false;\n",
+        "replace": "      if (e.pointerType !== dragType) return;\n"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "96-tab-in-a-held-press-moves-the-row",
+    "why": "#2126: a Tab during a press held in the still list lets the row move",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "still = still || !pressed();",
+        "replace": "still = !pressed();"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "97-recheck-ignores-a-press",
+    "why": "#2125: the re-check does not refuse during a press, so a key stills the row under a finger",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (!el || still || dragging || pressed()) return;",
+        "replace": "      if (!el || still || dragging) return;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "98-hover-read-at-mount",
+    "why": "#2133: the mount reads :hover, so a mouse that has not moved since the page loaded, or a touch's leftover hover, counts as over the row",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "    const over = new Set<string>();\n",
+        "replace": "    const over = new Set<string>();\n    if (el?.matches(\":hover\")) over.add(\"mouse\");\n"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "99-reason-said-twice",
+    "why": "#2118: a reason an item and the watch reasons both give is counted twice",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/ticker.ts",
+        "find": "  const uniq = [...new Set(candidates)];",
+        "replace": "  const uniq = [...candidates];"
+      }
+    ],
+    "test": ["cockpit/tests/overview/ticker.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "100-zone-not-needed",
+    "why": "#2122: a time with no zone is read in the server's own",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/ticker.ts",
+        "find": "  const written = /^(\\d{4})-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(?=(Z|[+-]\\d{2}:\\d{2})$)/.exec(",
+        "replace": "  const written = /^(\\d{4})-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(?=(|Z|[+-]\\d{2}:\\d{2})$)/.exec("
+      }
+    ],
+    "test": ["cockpit/tests/overview/ticker.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "101-year-0-believed",
+    "why": "#2122: a year before Netlify is a deploy date",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/ticker.ts",
+        "find": " || Number(written[1]) < 2014",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/ticker.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "102-offset-day-in-utc",
+    "why": "#2122: the day is checked in UTC, so a deploy at 8pm Pacific is refused",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/ticker.ts",
+        "find": "  const local = new Date(`${written[0]}Z`);",
+        "replace": "  const local = new Date(ms);"
+      }
+    ],
+    "test": ["cockpit/tests/overview/ticker.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "103-blank-slug-links",
+    "why": "#2123: a slug of one space makes a link",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/ticker.ts",
+        "find": "slug.trim() === \"\"",
+        "replace": "slug === \"\""
+      }
+    ],
+    "test": ["cockpit/tests/overview/ticker.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "104-still-list-does-not-wrap",
+    "why": "#2119: under reduced motion the list stays on one line, and its window cuts the rest off",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "    white-space: normal;\n    min-width: 0;\n    overflow-wrap: anywhere;\n  }\n  .ov-ticker-list.copy {\n    display: none;\n  }\n  .ov-ticker-pause {",
+        "replace": "    min-width: 0;\n  }\n  .ov-ticker-list.copy {\n    display: none;\n  }\n  .ov-ticker-pause {"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "105-off-page-drop-keeps-the-mouse",
+    "why": "(review round 1) a drop off the page leaves the entry as it was, so the row moves under the focus for good",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      setOver(dragType, drop !== null && el !== undefined && el.contains(drop));",
+        "replace": "      if (inView) setOver(dragType, drop !== null && el !== undefined && el.contains(drop));"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "106-a-later-press-takes-the-drag-over",
+    "why": "(review round 1) a tap after a mouse's drag changes whose move the page listener waits for",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      pressType = e.pointerType;\n",
+        "replace": "      pressType = dragType = e.pointerType;\n"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "108-removed-link-never-ends-its-drag",
+    "why": "(review round 1) a drag whose link a refresh removed never ends",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "if (dragging && !dragSource?.isConnected) {",
+        "replace": "if (dragging && dragSource === null) {"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "109-offset-day-as-written",
+    "why": "#2122: the time as written is dated, not its instant: 10:00+09:00 on Oct 21 is Oct 20 Pacific",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/ticker.ts",
+        "find": "value.slice(0, 10) ? new Date(ms) : null",
+        "replace": "value.slice(0, 10) ? local : null"
+      }
+    ],
+    "test": ["cockpit/tests/overview/ticker.ssr.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "110-second-drag-orphans-the-first",
+    "why": "(review round 2) a touch's drag takes the page listener from the mouse, whose entry then never clears",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (docArmed && dragType !== pressType) setOver(dragType, false);\n",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "111-any-press-ends-the-drag",
+    "why": "(review round 2) a tap while a mouse drags ends the drag, and its timer stills the row under it",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (e.pointerType === dragType) dragging = false;",
+        "replace": "      dragging = false;"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "112-removed-link-keeps-its-pointer",
+    "why": "(review round 2) a removed link's drag ends but its pointer stays over the row, in a browser that sent no leave",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "        dragging = false;\n        setOver(dragType, false);\n",
+        "replace": "        dragging = false;\n"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "113-new-press-leaves-a-lost-drag",
+    "why": "(review round 2) a drag whose dragend was lost outlives the next press, whose timer then never stills the row",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (e.pointerType === dragType) dragging = false;\n",
+        "replace": ""
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "114-page-mouseout-ends-the-wait-mid-drag",
+    "why": "(review round 3) a mouseout during a drag drops the page listener, so a drag whose dragend is lost never ends",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/+page.svelte",
+        "find": "      if (dragging) return;\n      disarmDoc();",
+        "replace": "      disarmDoc();"
+      }
+    ],
+    "test": ["cockpit/tests/overview/page-ticker.dom.test.ts"],
     "expect": "red"
   }
 ]

@@ -26,7 +26,7 @@ import { isVerifiedSenderAddress } from "../forms/sender.js";
 export const SITE_STATUS_OPTIONS: readonly string[] = [...CANONICAL_STATUSES];
 export const FREQ_OPTIONS = ["None", "Monthly", "Quarterly", "Yearly"] as const;
 /** What a site's billing is doing. "Not billed" is an answer (Reddoor's own site);
- *  a site nobody has filled in stays NULL and shows "— select —". */
+ *  a site nobody has filled in stays NULL and shows "— not set —". */
 export const BILLING_STATE_OPTIONS = ["Not billed", "Paid up", "Behind", "On hold"] as const;
 
 /**
@@ -80,6 +80,9 @@ export type EditableField = {
   kind: FieldKind;
   options?: readonly string[];
   maxLen?: number;
+  /** An enum whose empty value is a clear: the column is nullable and NULL means
+   *  nobody has said. Only such a field offers a "not set" choice. */
+  optional?: true;
 };
 
 /**
@@ -115,8 +118,13 @@ export const EDITABLE_SITE_FIELDS: Record<string, EditableField> = {
   // has a field here, on the operator's word (2026-12-23).
   planName: { column: "Plan name", kind: "text", maxLen: 200 },
   planAddons: { column: "Plan add-ons", kind: "list", maxLen: 500 },
-  planPeriod: { column: "Plan period", kind: "enum", options: FREQ_OPTIONS },
-  billingState: { column: "Billing state", kind: "enum", options: BILLING_STATE_OPTIONS },
+  planPeriod: { column: "Plan period", kind: "enum", options: FREQ_OPTIONS, optional: true },
+  billingState: {
+    column: "Billing state",
+    kind: "enum",
+    options: BILLING_STATE_OPTIONS,
+    optional: true,
+  },
   // #539 Phase 4 — the fields the design lists as "the eight nothing renders
   // today". Kinds follow the column types: `maintenance day`/`testing day`
   // are dates, `Notify Routing` holds JSON, the rest are single-line text.
@@ -185,6 +193,8 @@ export function normalizeFieldValue(f: EditableField, raw: string): CellValue | 
   if (v.length > 2000) return null;
   switch (f.kind) {
     case "enum":
+      // An optional enum's empty value clears the cell to NULL (field-map stores "" as NULL).
+      if (v === "" && f.optional) return "";
       return f.options!.includes(v) ? v : null;
     case "email":
       return v === "" ? "" : EMAIL_RE.test(v) ? v : null;

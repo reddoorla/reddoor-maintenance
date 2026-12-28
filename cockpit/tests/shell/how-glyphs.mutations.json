@@ -1,0 +1,15 @@
+[
+  {
+    "id": "1-how-heading-warning-glyph",
+    "why": "A warning glyph in a /how heading is an icon, which the guide does not allow",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/how/+page.svelte",
+        "find": "<h2 id=\"how-wrong\">Problems are sorted",
+        "replace": "<h2 id=\"how-wrong\">⚠ Problems are sorted"
+      }
+    ],
+    "test": "cockpit/tests/shell/style-guide.ssr.test.ts",
+    "expect": "red"
+  }
+]

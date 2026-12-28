@@ -221,7 +221,7 @@ export function planAuditWrite(args: {
 
   const deps = results.find((r) => r.audit === "deps");
   if (deps && hasDepsCounts(deps)) {
-    const counts = depsCountsFromResult(deps);
+    const counts = depsCountsFromResult(deps, target.depsHeldPackages);
     audits.deps = counts;
     writes.push({ audit: "deps", counts });
   }

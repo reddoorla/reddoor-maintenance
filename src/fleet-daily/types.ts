@@ -6,13 +6,12 @@
  * `null` with a reason beside it, never `0`.
  */
 
-/** How many nights the overview reads (`readOverviewNights`), newest first: 30 nights
- *  for its windows, the one before them that their first delta is taken from, and
- *  tonight's row when it is already written (before 6am Pacific). The first screen
- *  leaves tonight's row out, so 32 keeps its 30-night windows whole (review round 4,
- *  M1). Here, not in read.ts, so the cockpit's page code can say "at least 32" without
- *  importing the database reader. */
-export const OVERVIEW_NIGHTS = 32;
+/** How many nights the overview reads (`readOverviewNights`), newest first: the charts'
+ *  31 nights, the one before them that their first delta is taken from, and tonight's
+ *  row when it is already written (before 6am Pacific). The page leaves tonight's row
+ *  out until 6am (#2066), so 33 keeps the charts whole all day. Here, not in read.ts, so
+ *  the cockpit's page code can say "at least 33" without importing the database reader. */
+export const OVERVIEW_NIGHTS = 33;
 
 /** Why a site has no visits or no search reading of its own: the writer stores these and the
  *  reader keeps them (#2113). */

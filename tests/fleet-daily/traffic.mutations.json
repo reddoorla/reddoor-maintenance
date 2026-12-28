@@ -135,7 +135,7 @@
     "edits": [
       {
         "file": "src/fleet-daily/read.ts",
-        "find": "        traffic: overviewTraffic(rest.traffic, {\n          visits: i === at.visitsAt,\n          search: i === at.searchAt,\n          sites: i === at.sitesAt,\n        }),",
+        "find": "        traffic: overviewTraffic(rest.traffic, {\n          visits: at.visitsAt.includes(i),\n          search: at.searchAt.includes(i),\n          sites: i === at.sitesAt,\n        }),",
         "replace": "        traffic: undefined,"
       }
     ],
@@ -595,8 +595,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/read.ts",
-        "find": "  const find = (ok: (row: StoredRow) => boolean): number => rows.findIndex(ok);",
-        "replace": "  const find = (_ok: (row: StoredRow) => boolean): number =>\n    rows.findIndex(({ counts }) => measured(counts.traffic as Measured<TrafficCounts> | undefined).value !== null);"
+        "find": "    rows.flatMap((row, i) => (ok(row) ? [i] : [])).slice(0, 2);",
+        "replace": "    rows.flatMap(({ counts }, i) => (void ok, measured(counts.traffic as Measured<TrafficCounts> | undefined).value !== null) ? [i] : []).slice(0, 2);"
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",
@@ -608,8 +608,8 @@
     "edits": [
       {
         "file": "src/fleet-daily/read.ts",
-        "find": "searchAt: find((row) => halves(row).search.value !== null),",
-        "replace": "searchAt: find((row) => halves(row).visits.value !== null || halves(row).search.value !== null),"
+        "find": "searchAt: newestTwo((row) => halves(row).search.value !== null),",
+        "replace": "searchAt: newestTwo((row) => halves(row).visits.value !== null || halves(row).search.value !== null),"
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",
@@ -804,7 +804,7 @@
       {
         "file": "src/fleet-daily/read.ts",
         "find": "sites: i === at.sitesAt,",
-        "replace": "sites: i === at.visitsAt,"
+        "replace": "sites: i === at.visitsAt[0],"
       }
     ],
     "test": "tests/fleet-daily/read-overview.test.ts",
@@ -860,6 +860,19 @@
       }
     ],
     "test": ["tests/reports/ga/failover.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "2066-one-night-of-series",
+    "why": "The reader keeps each series on one night, so before 6am, with tonight's row left out, the tiles and charts read nothing (#2066)",
+    "edits": [
+      {
+        "file": "src/fleet-daily/read.ts",
+        "find": "(ok(row) ? [i] : [])).slice(0, 2);",
+        "replace": "(ok(row) ? [i] : [])).slice(0, 1);"
+      }
+    ],
+    "test": "cockpit/tests/overview/traffic-early.ssr.test.ts",
     "expect": "red"
   }
 ]

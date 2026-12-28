@@ -1,0 +1,80 @@
+[
+  {
+    "id": "reply-limit-M1-no-race",
+    "why": "take the limit away: a hung read holds the submission for ever",
+    "edits": [
+      {
+        "file": "src/forms/prismic.ts",
+        "find": "await Promise.race([run({ fetchOptions: { signal: controller.signal } }), limit])",
+        "replace": "await run({ fetchOptions: { signal: controller.signal } })"
+      }
+    ],
+    "test": "tests/forms/prismic-reply.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "reply-limit-M2-no-abort",
+    "why": "the hung request is never ended, and later reads wait on it",
+    "edits": [
+      {
+        "file": "src/forms/prismic.ts",
+        "find": "      controller.abort();\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/forms/prismic-reply.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "reply-limit-M3-no-signal-settings",
+    "why": "the settings read is not given the signal",
+    "edits": [
+      {
+        "file": "src/forms/prismic.ts",
+        "find": "client.getSingle(opts.settingsType ?? \"form_replies\", params)",
+        "replace": "client.getSingle(opts.settingsType ?? \"form_replies\", {} as typeof params)"
+      }
+    ],
+    "test": "tests/forms/prismic-reply.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "reply-limit-M4-no-signal-event",
+    "why": "the event read is not given the signal",
+    "edits": [
+      {
+        "file": "src/forms/prismic.ts",
+        "find": "opts.eventUid as string, params)",
+        "replace": "opts.eventUid as string, {} as typeof params)"
+      }
+    ],
+    "test": "tests/forms/prismic-reply.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "reply-limit-M5-long-limit",
+    "why": "the limit outlasts the platform",
+    "edits": [
+      {
+        "file": "src/forms/prismic.ts",
+        "find": "REPLY_COPY_READ_LIMIT_MS = 2000",
+        "replace": "REPLY_COPY_READ_LIMIT_MS = 60_000"
+      }
+    ],
+    "test": "tests/forms/prismic-reply.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "reply-limit-M6-timer-left",
+    "why": "the timer outlives a read that answered",
+    "edits": [
+      {
+        "file": "src/forms/prismic.ts",
+        "find": "    clearTimeout(timer);\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/forms/prismic-reply.test.ts",
+    "expect": "red"
+  }
+]

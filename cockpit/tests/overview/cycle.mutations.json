@@ -525,8 +525,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/cycle.ts",
-        "find": "    staleAfterIso: mode === \"running\" ? windowEndIso : next.startIso,",
-        "replace": "    staleAfterIso: next.startIso,"
+        "find": "mode === \"running\"\n        ? windowEndIso",
+        "replace": "false\n        ? windowEndIso"
       }
     ],
     "test": ["cockpit/tests/overview/cycle.ssr.test.ts"],
@@ -538,8 +538,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/cycle.ts",
-        "find": "    staleAfterIso: mode === \"running\" ? windowEndIso : next.startIso,",
-        "replace": "    staleAfterIso: mode === \"running\" || mode === \"recorded\" ? windowEndIso : next.startIso,"
+        "find": "mode === \"running\"\n        ? windowEndIso",
+        "replace": "mode === \"running\" || mode === \"recorded\"\n        ? windowEndIso"
       }
     ],
     "test": ["cockpit/tests/overview/cycle.ssr.test.ts"],

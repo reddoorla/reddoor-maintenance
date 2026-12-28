@@ -1,0 +1,15 @@
+[
+  {
+    "id": "1-select-drops-16px",
+    "why": "The Goal select loses its 16px rule, so iOS zooms on focus",
+    "edits": [
+      {
+        "file": "cockpit/src/routes/audits/audits.css",
+        "find": ".run-form input[type=\"text\"],\n.run-form select {",
+        "replace": ".run-form input[type=\"text\"] {"
+      }
+    ],
+    "test": "cockpit/tests/audits/run-form-controls.ssr.test.ts",
+    "expect": "red"
+  }
+]

@@ -122,7 +122,7 @@
     "edits": [
       {
         "file": "src/dashboard/fleet-cockpit.ts",
-        "find": " && it.key !== GITHUB_SIGNALS_STALE_KEY",
+        "find": "      it.key !== GITHUB_SIGNALS_STALE_KEY &&\n",
         "replace": ""
       }
     ],

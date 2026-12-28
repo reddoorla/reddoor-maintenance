@@ -35,9 +35,9 @@ export async function storeHeaderImage(
   // and the send renders from the plate stored at send time. Clear it on the
   // site's unsent reports, so their preview falls back to this plate rather than
   // show a header the send will not attach; the next draft or Refresh preview
-  // stores the exact one again. Sent reports keep whatever they hold; the
-  // send does not write one, so a report whose header was cleared while it
-  // waited to send previews the site's current plate afterwards (#2407).
+  // stores the exact one again, and a render that was under way stores none
+  // (`headerOfCurrentPlate` in fleet-state.ts). The send stores the header it
+  // attached, so a sent report keeps its own (#2407).
   await db
     .updateTable("reports")
     .set({ preview_header: null })
@@ -45,6 +45,18 @@ export async function storeHeaderImage(
     .where("sent_at", "is", null)
     .where("preview_header", "is not", null)
     .execute();
+}
+
+/** The type of an image stored without one, from its first bytes: a browser shows
+ *  no `application/octet-stream` picture (#2407). */
+function sniffImageType(b: Uint8Array): string {
+  const starts = (...sig: number[]) => sig.every((x, i) => b[i] === x);
+  if (starts(0x89, 0x50, 0x4e, 0x47)) return "image/png";
+  if (starts(0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (starts(0x47, 0x49, 0x46, 0x38)) return "image/gif";
+  if (starts(0x52, 0x49, 0x46, 0x46) && String.fromCharCode(...b.slice(8, 12)) === "WEBP")
+    return "image/webp";
+  return "application/octet-stream";
 }
 
 /**
@@ -88,7 +100,7 @@ export async function loadHeaderImage(db: Db, siteId: string): Promise<StoredHea
   return {
     bytes,
     filename: row.header_image_filename ?? "header-image",
-    contentType: row.header_image_type ?? "application/octet-stream",
+    contentType: row.header_image_type ?? sniffImageType(bytes),
     generatedAt: row.header_image_generated_at ?? null,
   };
 }
