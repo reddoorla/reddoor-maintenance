@@ -39,3 +39,22 @@ export function proxyReexecEnv(env) {
   if (!proxy || env.NODE_USE_ENV_PROXY === "1") return null;
   return { ...env, NODE_USE_ENV_PROXY: "1" };
 }
+
+/**
+ * Exit once `p` settles: a failure goes to `onError` and sets the exit code to 1, and the
+ * process then ends when its event loop empties. A handle that stays open after `p` settles
+ * (google-auth-library's token POST has no timeout) would hold the loop, so a timer
+ * `fallbackMs` later exits it with the code. The timer is unref'd, so a normal run ends on
+ * its own before it fires. Exiting at once would cut off output still being written (a pipe
+ * is asynchronous past 64 KB), so the fallback waits for the flush.
+ */
+export function exitWhenSettled(p, { fallbackMs, onError }) {
+  return p
+    .catch((e) => {
+      onError(e);
+      process.exitCode = 1;
+    })
+    .finally(() => {
+      setTimeout(() => process.exit(process.exitCode ?? 0), fallbackMs).unref();
+    });
+}

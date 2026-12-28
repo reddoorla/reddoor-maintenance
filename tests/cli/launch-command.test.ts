@@ -57,6 +57,7 @@ describe("cli/launch readinessDeps", () => {
         seen.push(url);
         return { status: 200, url, body: "", netlify: true };
       },
+      readNetlifyDomains: null,
       readSearch: async () => ({ ok: true, propertyFound: true, property: null }),
       readPrismicRepository: async () => null,
       readSweepWorkflow: async () => "",

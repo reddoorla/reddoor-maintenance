@@ -10,7 +10,12 @@ import {
   GATE_FIXTURES_ENV,
   type A11yRoute,
 } from "../configs/playwright-a11y.js";
-import { readSiteConfig, readsPlaceholderPrismicRepo } from "./util/site-config.js";
+import { seedLocalStorage } from "./util/seed-storage.js";
+import {
+  readSiteConfig,
+  readsPlaceholderPrismicRepo,
+  type A11yRouteEntry,
+} from "./util/site-config.js";
 import { ANALYTICS_REQUEST, refuseRequests } from "../util/analytics-block.js";
 import { defaultSpawn, type SpawnResult } from "./util/spawn.js";
 import { installSiteDeps } from "./util/install-site.js";
@@ -18,7 +23,12 @@ import type { AuditContext } from "./util/inject.js";
 import { portInUse, spawnOutput, withPortRetry } from "../util/port-retry.js";
 import { revealBelowFold, type RevealPass } from "./util/reveal-below-fold.js";
 import { freezeMotion } from "./util/freeze-motion.js";
-import { HYDRATED_EXPR, HYDRATION_TIMEOUT_MS } from "./util/hydration-wait.js";
+import {
+  HYDRATION_TIMEOUT_MS,
+  isHydrated,
+  waitForMarker,
+  type MarkerWait,
+} from "./util/hydration-wait.js";
 import {
   contrastUnmeasuredHelp,
   ruleErroredHelp,
@@ -35,7 +45,9 @@ import {
   restoreTextPaint,
   samePixels,
   ownTextRegions,
+  forceTextPaint,
   screenEqualNode,
+  scrollToOwnText,
   type EqualVerdict,
 } from "./util/contrast-equal.js";
 import { readAxeResults } from "./util/axe-results.js";
@@ -68,7 +80,8 @@ type AxeViolation = {
   route: string;
   help?: string;
   helpUrl?: string;
-  nodes?: Array<{ html?: string; target?: string[] }>;
+  /** `unconfirmed`: a `contrast-equal` node the pixel check could not run on (#2330). */
+  nodes?: Array<{ html?: string; target?: string[]; unconfirmed?: "unresolved" | "error" }>;
   /** On a `client-error`: the first URL in the error's stack, or null when it
    *  names none — so the artifact says where the error came from. */
   source?: string | null;
@@ -88,10 +101,19 @@ export type SkippedRoute = {
 /** One route's reveal pass (#100), as the spec records it in the artifact. */
 export type RevealRecord = RevealPass & { route: string };
 
-/** How the scan of one route waited for hydration: on the marker, until the
- *  cap ran out ("settled"), or not at all, because an earlier route had already
- *  shown the site does not write the marker. */
-export type HydrationWait = { route: string; wait: "marker" | "settled" | "not-waited" };
+/** How the scan of one route waited for hydration, and for how long: see
+ *  {@link MarkerWait}, or "not-waited", because an earlier route had already
+ *  shown the site does not write the marker. `late` marks a route whose marker
+ *  was there only once its scan had ended, so the site does write it and this
+ *  route may have been scanned before it hydrated (#1932). */
+export type HydrationWait = {
+  route: string;
+  wait: MarkerWait["wait"] | "not-waited";
+  /** Absent in an artifact written by a spec from before this field existed. */
+  ms?: number;
+  error?: string;
+  late?: true;
+};
 
 /** Violation nodes inside cross-origin frames that one scanned route did not
  *  count (#100 review): how many, and under which rules. */
@@ -152,7 +174,29 @@ export type EqualRatioVisible = {
  *  the site's own Prismic-backed routes, and only while the site carries the
  *  starter sentinel. `sourceAbsent` is set only on a built-in fixture that this
  *  site's `src/routes` tree has no directory for (#900). */
-type SpecRoute = A11yRoute & { placeholder404Ok?: true; sourceAbsent?: true };
+type SpecRoute = A11yRoute & {
+  placeholder404Ok?: true;
+  sourceAbsent?: true;
+  /** What to store before the page loads: see `A11yRouteEntry`. */
+  localStorage?: Record<string, string>;
+};
+
+/** How many characters of a stored value a route's name shows. */
+const STORED_VALUE_SHOWN = 40;
+
+/** A site's route as the spec sees it. The path is its name, because the spec tags each finding
+ *  with it; one with stored values adds them, since the same path may be listed without. */
+function siteSpecRoute(entry: A11yRouteEntry): SpecRoute {
+  if (typeof entry === "string") return { path: entry, name: entry };
+  const stored = Object.entries(entry.localStorage).map(([key, value]) => {
+    const shown =
+      value.length > STORED_VALUE_SHOWN ? `${value.slice(0, STORED_VALUE_SHOWN)}…` : value;
+    return `${key}=${shown}`;
+  });
+  // On one line, as the summary it is printed in is.
+  const values = stored.join(", ").replace(/\s+/g, " ");
+  return { ...entry, name: `${entry.path} (localStorage ${values})` };
+}
 
 /** The only reason this audit currently accepts a non-200 for. It is written
  *  into the artifact by the spec and reproduced verbatim in the summary, so the
@@ -486,6 +530,8 @@ const hideTextPaint = ${hideTextPaint.toString()};
 const restoreTextPaint = ${restoreTextPaint.toString()};
 const samePixels = ${samePixels.toString()};
 const ownTextRegions = ${ownTextRegions.toString()};
+const scrollToOwnText = ${scrollToOwnText.toString()};
+const forceTextPaint = ${forceTextPaint.toString()};
 const screenEqualNode = ${screenEqualNode.toString()};
 // Measured, see EQUAL_PIXEL_TOLERANCE in src/audits/util/contrast-equal.ts.
 const EQUAL_PIXEL_TOLERANCE = ${EQUAL_PIXEL_TOLERANCE};
@@ -523,7 +569,9 @@ const ABOUT_BLANK_TIMEOUT_MS = 10_000;
 // string: Playwright evals a string predicate inside the page, and the
 // starter's CSP has no 'unsafe-eval', so a string is refused in milliseconds
 // and the wait returns at once without having waited.
-const isHydrated = () => ${HYDRATED_EXPR};
+const isHydrated = ${isHydrated.toString()};
+const waitForMarker = ${waitForMarker.toString()};
+const seedLocalStorage = ${seedLocalStorage.toString()};
 const HYDRATION_TIMEOUT_MS = ${HYDRATION_TIMEOUT_MS};
 const SKIP_REASON = ${JSON.stringify(PLACEHOLDER_SKIP_REASON)};
 const ABSENT_FIXTURE_SKIP_REASON = ${JSON.stringify(ABSENT_FIXTURE_SKIP_REASON)};
@@ -567,7 +615,9 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
   // A site writes the marker on every route (its root layout) or on none.
   // Once a route has hit the cap with no marker seen anywhere, the site is
   // taken not to write it, and later routes are not waited for: it pays the
-  // cap once per run, not once per route.
+  // cap once per run, not once per route. A route that hydrated only after the
+  // cap (a cold first load) shows its marker by the end of its scan, and the
+  // waiting is back on from the next route (#1932).
   let markerSeen = false;
   let settledWithoutMarker = false;
   // One entry per scanned route: violation nodes inside cross-origin frames
@@ -653,10 +703,12 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
     });
   });
 
-  for (const { path, name, placeholder404Ok, sourceAbsent } of pages) {
+  for (const { path, name, placeholder404Ok, sourceAbsent, localStorage: stored } of pages) {
     currentRoute = name;
     currentOrigin = originOf(path);
+    let restoreStorage = null;
     try {
+      if (stored) restoreStorage = await seedLocalStorage(page, currentOrigin, stored);
       const response = await page.goto(path);
       const status = response ? response.status() : null;
       // A route that does not exist is a config problem, not a markup one. The
@@ -709,17 +761,17 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
       // root layout's onMount to write html[data-hydrated], which comes after
       // every child has mounted. Capped, and never thrown: a site that does
       // not write the marker cannot be told from one that has not hydrated
-      // yet, so the cap is its settle. If a marker site's first route never
-      // hydrates, its later routes go unwaited, as every route was before.
-      let wait = "not-waited";
+      // yet, so the cap is its settle. A refused wait settles nothing about
+      // the site, so later routes are still waited for.
+      const waitStart = Date.now();
+      let waited = { wait: "not-waited" };
       if (markerSeen || !settledWithoutMarker) {
-        wait = await page
-          .waitForFunction(isHydrated, null, { timeout: HYDRATION_TIMEOUT_MS })
-          .then(() => "marker", () => "settled");
+        waited = await waitForMarker(page, isHydrated, HYDRATION_TIMEOUT_MS);
       }
-      if (wait === "marker") markerSeen = true;
-      if (wait === "settled") settledWithoutMarker = true;
-      hydration.push({ route: name, wait });
+      if (waited.wait === "marker") markerSeen = true;
+      if (waited.wait === "settled") settledWithoutMarker = true;
+      const hydrationWait = { route: name, ...waited, ms: Date.now() - waitStart };
+      hydration.push(hydrationWait);
       // Snap CSS transitions/animations to their resting state before axe runs.
       // AnimateIn-style fixtures transition opacity 0->1; sampling mid-transition
       // makes axe compute color-contrast against semi-transparent text, yielding a
@@ -879,9 +931,11 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
         const verdict = await screenEqualNode(page, n.target, {
           resolveTargetElement,
           hideTextPaint,
+          forceTextPaint,
           restoreTextPaint,
           samePixels,
           ownTextRegions,
+          scrollToOwnText,
           inflate: inflateSync,
           tolerance: EQUAL_PIXEL_TOLERANCE,
           timeout: EQUAL_SHOT_TIMEOUT_MS,
@@ -889,7 +943,7 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
         equalCheckMs += Date.now() - checkStarted;
         if (verdict === "drawn" || verdict === "unsettled" || verdict === "overflow") {
           equalRatioVisible.push({ route: name, target: n.target, reason: verdict });
-        } else equal.push(n);
+        } else equal.push(verdict === "invisible" ? n : { ...n, unconfirmed: verdict });
       }
       // Findings derived from axe's incomplete results. They are the site's on
       // the same terms as axe's own violations, so they go through the same
@@ -966,7 +1020,7 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
                 ? contrastEqualHelp(v.nodes)
                 : v.help,
           helpUrl: v.helpUrl,
-          nodes: v.nodes.map((n) => ({ html: n.html, target: n.target })),
+          nodes: v.nodes.map((n) => ({ html: n.html, target: n.target, unconfirmed: n.unconfirmed })),
         });
       }
       // Coverage as a NUMBER, not a boolean. The unit that matters is nodes --
@@ -976,12 +1030,22 @@ test("a11y + hydration across configured routes", async ({ page, baseURL }) => {
       const counts = {};
       for (const r of results.passes ?? []) counts[r.id] = (r.nodes ?? []).length;
       measured.push({ route: name, ruleNodes: counts });
+      if (hydrationWait.wait !== "marker" && (await page.evaluate(isHydrated).catch(() => false))) {
+        markerSeen = true;
+        hydrationWait.late = true;
+      }
+    } catch (error) {
+      // The run ends here, so there is no later route to restore for, and a restore that
+      // failed too would hide this error.
+      restoreStorage = null;
+      throw error;
     } finally {
       // Say whose this route's errors were while its frames can still be read,
       // then end on about:blank, so an error that route A's timers or pending
       // work throw late can never be charged to route B.
       await settleErrors();
       await page.goto("about:blank", { timeout: ABOUT_BLANK_TIMEOUT_MS }).catch(() => {});
+      if (restoreStorage) await restoreStorage();
     }
   }
 
@@ -1195,6 +1259,27 @@ export function describeReveals(reveals: RevealRecord[]): string {
 }
 
 /**
+ * The hydration clause of the summary (#1932): the routes that may have been
+ * scanned before they hydrated, on a site known to write the marker, and every
+ * route whose wait the page refused. Information, never a status change. A site
+ * that shows no marker anywhere cannot be told from one without it, so it gets
+ * no clause and keeps its line byte-for-byte.
+ */
+export function describeHydration(waits: HydrationWait[]): string {
+  const writesMarker = waits.some((w) => w.wait === "marker" || w.late === true);
+  const early = waits
+    .filter((w) => w.wait === "refused" || (writesMarker && w.wait !== "marker"))
+    .map((w) => {
+      if (w.wait === "refused") return `${w.route} (wait refused: ${w.error ?? "no reason given"})`;
+      if (w.wait === "not-waited") return `${w.route} (not waited for)`;
+      return `${w.route} (not hydrated after ${w.ms ?? "?"} ms)`;
+    });
+  if (early.length === 0) return "";
+  const routes = early.length === 1 ? "1 route" : `${early.length} routes`;
+  return `${routes} may have been scanned before hydrating: ${early.join(", ")}`;
+}
+
+/**
  * The frame clause of the summary: violation nodes inside cross-origin frames
  * that were not counted against the site. Information, never a status change —
  * but never silent either, because a filter nobody can see is how coverage
@@ -1341,8 +1426,6 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
     // only fixtures let a critical `image-alt` violation ship to five production
     // pages with CI green; it is opt-in because the audit runs with
     // --fail-on-violations and most of the fleet has pre-existing debt.
-    // The route path doubles as its name — the spec tags each violation with
-    // `route: name`, so it has to identify the page.
     const {
       a11yRoutes: siteRoutes,
       gateServer,
@@ -1402,9 +1485,8 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
         ...fixture,
         ...(absentFixtures.has(fixture.path) ? { sourceAbsent: true as const } : {}),
       })),
-      ...(siteRoutes ?? []).map((path) => ({
-        path,
-        name: path,
+      ...(siteRoutes ?? []).map((entry) => ({
+        ...siteSpecRoute(entry),
         ...(placeholderRepo ? { placeholder404Ok: true as const } : {}),
       })),
     ];
@@ -1516,6 +1598,9 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
     const frameNote = describeFrameNodesDropped(
       Array.isArray(artifact.frameNodesDropped) ? artifact.frameNodesDropped : [],
     );
+    const hydrationNote = describeHydration(
+      Array.isArray(artifact.hydration) ? artifact.hydration : [],
+    );
     // A blend mode axe cannot compute is axe's gap, not the site's defect, so
     // it never fails; but contrast went unmeasured there, so it warns.
     const blendNote = describeBlendUnmeasured(
@@ -1593,7 +1678,7 @@ export async function a11yAudit(ctx: AuditContext): Promise<AuditResult> {
       (status === "pass"
         ? `a11y: 0 violations across ${scanned} (${smokeNote})`
         : `a11y: ${artifact.totalViolations} violations across ${scanned}${named ? ` — ${named}` : ""}`) +
-      [guardNote, revealNote, thirdPartyNote, blendNote, equalNote, frameNote]
+      [guardNote, revealNote, hydrationNote, thirdPartyNote, blendNote, equalNote, frameNote]
         .filter((note) => note.length > 0)
         .map((note) => `; ${note}`)
         .join("");

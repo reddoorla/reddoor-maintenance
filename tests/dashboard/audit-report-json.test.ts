@@ -469,6 +469,59 @@ describe("audit-report-json — W1 drafts, withdrawn and superseded reports", ()
     expect((await getProspectAuditByToken(db, token))!.opened_at).toBeNull();
   });
 
+  it("#2263: the edit bearer alone, without the header, does not stamp opened_at", async () => {
+    process.env.TURSO_DATABASE_URL = ":memory:";
+    process.env.PROSPECT_EDIT_TOKEN = EDIT_TOKEN;
+    const db = await openDb(readDbConfig());
+    const { token } = await draft(db);
+    await approveProspectAudit(db, token, "tester");
+    const bearerOnly = new Request("https://ops.reddoor.test/api/audit-report/x", {
+      headers: { authorization: `Bearer ${EDIT_TOKEN}` },
+    });
+    expect((await auditReportJson(bearerOnly, ctxFor(token))).status).toBe(200);
+    expect((await getProspectAuditByToken(db, token))!.opened_at).toBeNull();
+  });
+
+  it("#2283: a reader's copy has no run record and no unread answers; the editor's and the row do", async () => {
+    process.env.TURSO_DATABASE_URL = ":memory:";
+    process.env.PROSPECT_EDIT_TOKEN = EDIT_TOKEN;
+    const db = await openDb(readDbConfig());
+    const answer = (kind: string) => ({ kind, snippet: "s", fullAnswer: `${kind} whole` });
+    const stored = JSON.stringify({
+      url: "https://acme.example/",
+      probes: { ok: true, data: { answers: ["branded", "category", "competitor"].map(answer) } },
+      run: { stages: {}, totalCostUsd: 0.42 },
+    });
+    const { token } = await createApproved(db, {
+      url: "https://acme.example/",
+      business: null,
+      resultJson: stored,
+    });
+    const reportFor = async (r: Request) =>
+      ((await (await auditReportJson(r, ctxFor(token))).json()) as { report: unknown }).report;
+
+    expect(await reportFor(req())).toEqual({
+      url: "https://acme.example/",
+      probes: {
+        ok: true,
+        data: {
+          answers: [
+            answer("branded"),
+            { kind: "category", snippet: "s" },
+            { kind: "competitor", snippet: "s" },
+          ],
+        },
+      },
+    });
+    expect(await reportFor(asEditor())).toEqual(JSON.parse(stored));
+    // The header is not a credential: the website sends it for any edit cookie.
+    const headerOnly = new Request("https://ops.reddoor.test/api/audit-report/x", {
+      headers: { "x-reddoor-edit-session": "1" },
+    });
+    expect(await reportFor(headerOnly)).toEqual(await reportFor(req()));
+    expect((await getProspectAuditByToken(db, token))!.result_json).toBe(stored);
+  });
+
   it("follows a chain of supersedes to the newest live report", async () => {
     process.env.TURSO_DATABASE_URL = ":memory:";
     const db = await openDb(readDbConfig());

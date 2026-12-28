@@ -3,7 +3,9 @@ import { join } from "node:path";
 import type { AuditResult } from "../types.js";
 import type { AuditContext } from "./util/inject.js";
 import { defaultSpawn, isSpawnTimeout } from "./util/spawn.js";
+import { readSiteConfig } from "./util/site-config.js";
 import { siteLabel } from "../util/site.js";
+import { readTextIfExists } from "../util/fs.js";
 import { hasSmokeResult } from "./smoke-fields.js";
 import { PORT_ATTEMPTS, portInUse, spawnOutput, withPortRetry } from "../util/port-retry.js";
 
@@ -166,7 +168,9 @@ export function buildFailureTail(stdout: string, stderr: string): string {
  * marker) is neither: the site may well have a suite, so it is a measurement
  * that broke, never "not applicable" (#1605).
  */
-async function smokeScriptState(sitePath: string): Promise<"no" | string | { build: boolean }> {
+async function smokeScriptState(
+  sitePath: string,
+): Promise<"no" | string | { build: boolean; suite: string }> {
   let raw: string;
   try {
     raw = await readFile(join(sitePath, "package.json"), "utf-8");
@@ -176,12 +180,55 @@ async function smokeScriptState(sitePath: string): Promise<"no" | string | { bui
   }
   try {
     const pkg = JSON.parse(raw) as { scripts?: Record<string, string> };
-    return typeof pkg.scripts?.["test:smoke"] === "string"
-      ? { build: typeof pkg.scripts.build === "string" }
+    const suite = pkg.scripts?.["test:smoke"];
+    return typeof suite === "string"
+      ? { build: typeof pkg.scripts?.build === "string", suite }
       : "no";
   } catch (err) {
     return `package.json unparseable — ${String(err)}`;
   }
+}
+
+/** The Playwright config names Playwright itself looks for. */
+const PLAYWRIGHT_CONFIGS = ["ts", "js", "mts", "mjs", "cts", "cjs"].map(
+  (ext) => `playwright.config.${ext}`,
+);
+
+/**
+ * True when the suite's own server makes the build, so a build before it is a
+ * second one (#1801): the site is on `reddoor.gateServer: "preview"` (or the
+ * REDDOOR_GATE_SERVER override) and takes the shared config's `webServer`,
+ * which runs `npm run build && npm run preview`. A config with a `webServer`
+ * of its own is not that: the smoke-suite template's serves `vite dev` on
+ * REDDOOR_SMOKE_PORT whatever the gate server is, and builds nothing. Nor is a
+ * `test:smoke` that names a config of its own: which one it loads is not read here.
+ */
+async function suiteBuildsSite(sitePath: string, suite: string): Promise<boolean> {
+  if (/\s(?:-c|--config\b)/.test(suite)) return false;
+  const fromEnv = process.env.REDDOOR_GATE_SERVER;
+  const gate =
+    fromEnv === "preview" || fromEnv === "dev"
+      ? fromEnv
+      : (await readSiteConfig(sitePath)).gateServer;
+  if (gate !== "preview") return false;
+  for (const name of PLAYWRIGHT_CONFIGS) {
+    const config = await readTextIfExists(join(sitePath, name));
+    if (config === null) continue;
+    return config.includes("configs/playwright-a11y") && !config.includes("webServer");
+  }
+  return false;
+}
+
+/** Playwright's own words when the suite's server command exited before any test ran. */
+const SERVER_EXITED = /Process from config\.webServer (?:was not able to start|exited early)/;
+
+/** The suite's server command is `build && preview`. Only vite's own build error says the
+ *  build half failed; a preview that crashes, or answers 500 until Playwright gives up, is
+ *  a site that built and cannot be served, which is the suite's verdict. So is a build
+ *  step of the site's own that fails around vite, or a build that hangs: Playwright prints
+ *  the same lines for those as for a bad preview. */
+function serverBuildFailed(output: string): boolean {
+  return SERVER_EXITED.test(output) && output.includes("error during build:");
 }
 
 async function hasNodeModules(sitePath: string): Promise<boolean> {
@@ -312,7 +359,11 @@ export async function smokeAudit(ctx: AuditContext): Promise<AuditResult> {
   // block skips itself, so a build buys nothing, and a local `reddoor-maint
   // audit` runs a11y beside smoke on the same checkout, whose build (with its
   // fixtures flag) would race this one into one `.svelte-kit/output` (review).
-  if (script.build && process.env.CI) {
+  //
+  // Not when the suite's own server makes that build (#1801).
+  const serverBuilds =
+    script.build && !!process.env.CI && (await suiteBuildsSite(site.path, script.suite));
+  if (script.build && process.env.CI && !serverBuilds) {
     let build;
     try {
       build = await spawn("pnpm", ["build"], { cwd: site.path, timeoutMs: SMOKE_BUILD_TIMEOUT_MS });
@@ -390,6 +441,17 @@ export async function smokeAudit(ctx: AuditContext): Promise<AuditResult> {
       site: label,
       status: "fail",
       summary: `${SMOKE_UNMEASURED_PREFIX} — port ${lastPort} was already in use on all ${PORT_ATTEMPTS} attempts; no verdict, prior stored value preserved`,
+    };
+  }
+
+  // The build moved into the suite's server, so a build that fails there is still no
+  // verdict on the suite, as when the audit makes it.
+  if (serverBuilds && raw.code !== 0 && serverBuildFailed(spawnOutput(raw))) {
+    return {
+      audit: "smoke",
+      site: label,
+      status: "fail",
+      summary: `${SMOKE_UNMEASURED_PREFIX} — the build the suite's server makes failed — ${buildFailureTail(raw.stdout, raw.stderr)}; prior stored value preserved`,
     };
   }
 

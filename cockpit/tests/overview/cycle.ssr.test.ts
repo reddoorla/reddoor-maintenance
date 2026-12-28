@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { overviewFromSnapshot } from "../../src/lib/overview/view.js";
-import { RUN_WINDOW_MINUTES, untilWords, type CycleView } from "../../src/lib/overview/cycle.js";
+import {
+  markerAt,
+  RUN_WINDOW_MINUTES,
+  untilWords,
+  type CycleView,
+} from "../../src/lib/overview/cycle.js";
 import { NIGHTLY_STEPS } from "../../src/lib/overview/view.js";
 import { NIGHTLIES } from "../../../scripts/nightly-conductor.mjs";
 import { makeWebsiteRow } from "../../../tests/_helpers/website-row.js";
@@ -483,19 +488,28 @@ describe("the bar's stale time, site counting and night order are pinned (P1-87 
     );
   });
 
-  it("staleAfterIso once recorded is the next start", () => {
+  it("staleAfterIso once recorded, before 6am, is 6am Pacific, when the page's night moves on (#2066)", () => {
     const v = cycle(
       snapshot({ nights: [night("2026-10-26")], sites: [] }),
       new Date("2026-10-27T09:00:00.000Z"),
     );
     expect(v.mode).toBe("recorded");
-    expect(v.staleAfterIso).toBe("2026-10-28T06:07:00.000Z");
+    expect(v.staleAfterIso).toBe("2026-10-27T13:00:00.000Z");
   });
 
-  it("staleAfterIso when unrecorded is the next start", () => {
+  it("staleAfterIso from 6am is the next start, on either side of a clock change", () => {
+    const stale = (night_: string, at: string) =>
+      cycle(snapshot({ nights: [night(night_)], sites: [] }), new Date(at)).staleAfterIso;
+    expect(stale("2026-10-26", "2026-10-27T13:00:00.000Z")).toBe("2026-10-28T06:07:00.000Z");
+    // Nov 1 is the day the clock goes back: 5:59am and 6am PST are 13:59Z and 14:00Z.
+    expect(stale("2026-10-31", "2026-11-01T13:59:00.000Z")).toBe("2026-11-01T14:00:00.000Z");
+    expect(stale("2026-10-31", "2026-11-01T14:00:00.000Z")).toBe("2026-11-02T06:07:00.000Z");
+  });
+
+  it("staleAfterIso when unrecorded, before 6am, is 6am Pacific too", () => {
     const v = cycle(snapshot({ nights: [] }), new Date("2026-10-27T12:30:00.000Z"));
     expect(v.mode).toBe("unrecorded");
-    expect(v.staleAfterIso).toBe("2026-10-28T06:07:00.000Z");
+    expect(v.staleAfterIso).toBe("2026-10-27T13:00:00.000Z");
   });
 
   it("one site stamping two of Site checks' fields does not count: the step needs two sites", () => {
@@ -623,5 +637,147 @@ describe("tonight's stamps end at the window's end (P1-87 PR 5a, round 3)", () =
     expect(v.steps[3]!.short).toBe("Security");
     expect(v.steps[3]!.state).toBe("none");
     expect(v.steps[3]!.words).toBe("not recorded");
+  });
+});
+
+/**
+ * P1-87 PR 5a, review round 4 (#2090): at exactly the run's start instant the run is the one
+ * starting, and the next run is the following day's, so "Running since" and "Next run" never
+ * both say "starting now".
+ */
+describe("the bar at the exact start instant (P1-87 PR 5a, #2090)", () => {
+  it("at 06:07:00.000Z the run has just started, and the next run is the following day's", () => {
+    const start = new Date("2026-10-27T06:07:00.000Z");
+    const v = cycle(snapshot({ nights: [], sites: [] }), start);
+    expect(v.mode).toBe("running");
+    expect(v.line).toBe("Running since 11:07pm PT · now on Backup or CMS check");
+    expect(v.next.startIso).toBe("2026-10-28T06:07:00.000Z");
+    expect(v.next.startsAt).toBe("11:07pm PT");
+    expect(v.marker).toBeNull();
+    expect(v.refresh.fromIso).toBe(start.toISOString());
+  });
+
+  it("1 ms before the start, the run is still the previous night's and the next start is this instant", () => {
+    const v = cycle(snapshot({ nights: [], sites: [] }), new Date("2026-10-27T06:06:59.999Z"));
+    expect(v.next.startIso).toBe("2026-10-27T06:07:00.000Z");
+    expect(v.line).toBe(
+      "The run that started Oct 25, 11:07pm PT has not been recorded · next run starts 11:07pm PT",
+    );
+  });
+});
+
+/**
+ * #2087: the run's real start. The clock fires at 06:07Z, but GitHub's fallback can start a
+ * run hours later. Winter dates, so the Pacific clock is PST (UTC-8).
+ */
+describe("the run's real start, from its recorded start (#2087)", () => {
+  // The fallback started 02:17Z on the 27th: its cron was the 26th's 06:07Z, a night the 25th names.
+  const FALLBACK = { night: "2026-12-25", startedAt: "2026-12-27T02:17:00.000Z" };
+  const AT = new Date("2026-12-27T03:00:00.000Z");
+  const UNRECORDED =
+    "The run that started Dec 25, 10:07pm PT has not been recorded · next run starts 10:07pm PT";
+
+  it("a fallback run that started 02:17Z is running at 03:00Z, timed from its real start", () => {
+    const v = cycle(snapshot({ nights: [], nightlyStart: FALLBACK, sites: [site("recA")] }), AT);
+    expect(v.mode).toBe("running");
+    expect(v.line.startsWith("Running since 6:17pm PT · now on ")).toBe(true);
+    expect(v.marker).toBeNull();
+  });
+
+  it("the window ends at the next 06:07Z, never past it, and the page re-reads until then", () => {
+    const v = cycle(snapshot({ nights: [], nightlyStart: FALLBACK, sites: [site("recA")] }), AT);
+    expect(v.windowEndIso).toBe("2026-12-27T06:07:00.000Z");
+    expect(v.staleAfterIso).toBe("2026-12-27T06:07:00.000Z");
+    expect(v.refresh).toEqual({
+      fromIso: AT.toISOString(),
+      untilIso: "2026-12-27T06:07:00.000Z",
+    });
+  });
+
+  it("a stamp from before the real start does not count, though it is after the cron", () => {
+    const v = cycle(
+      snapshot({
+        nights: [],
+        nightlyStart: FALLBACK,
+        sites: [site("recA", { prismicModelsCheckedAt: "2026-12-26T20:00:00.000Z" })],
+      }),
+      AT,
+    );
+    expect(v.steps[1]!.state).not.toBe("done");
+  });
+
+  it("a stamp from after the real start counts, with its time", () => {
+    const v = cycle(
+      snapshot({
+        nights: [],
+        nightlyStart: FALLBACK,
+        sites: [site("recA", { prismicModelsCheckedAt: "2026-12-27T02:30:00.000Z" })],
+      }),
+      AT,
+    );
+    expect(v.steps[1]!.state).toBe("done");
+    expect(v.steps[1]!.words).toBe("finished at 6:30pm PT");
+  });
+
+  it("once the row lands, the bar is recorded", () => {
+    const v = cycle(
+      snapshot({ nights: [night("2026-12-25")], nightlyStart: FALLBACK, sites: [site("recA")] }),
+      AT,
+    );
+    expect(v.mode).toBe("recorded");
+  });
+
+  it("a start for another night, one in the future, and one before the scheduled start are all ignored", () => {
+    const others = [
+      { night: "2026-12-24", startedAt: "2026-12-27T02:17:00.000Z" },
+      { night: "2026-12-25", startedAt: "2026-12-27T04:00:00.000Z" },
+      { night: "2026-12-25", startedAt: "2026-12-26T05:00:00.000Z" },
+    ];
+    for (const nightlyStart of others) {
+      const v = cycle(snapshot({ nights: [], nightlyStart, sites: [site("recA")] }), AT);
+      expect(v.mode).toBe("unrecorded");
+      expect(v.line).toBe(UNRECORDED);
+    }
+  });
+
+  it("a clock run that started 40 minutes late is still running at 5h20m after its cron", () => {
+    const late = { night: "2026-12-25", startedAt: "2026-12-26T06:47:00.000Z" };
+    const at = new Date("2026-12-26T11:27:00.000Z");
+    const v = cycle(snapshot({ nights: [], nightlyStart: late, sites: [site("recA")] }), at);
+    expect(v.mode).toBe("running");
+    expect(v.line.startsWith("Running since 10:47pm PT · now on ")).toBe(true);
+    expect(v.windowEndIso).toBe("2026-12-26T11:47:00.000Z");
+  });
+
+  it("without the late start, the same clock run is not recorded at 5h20m after its cron", () => {
+    const at = new Date("2026-12-26T11:27:00.000Z");
+    const v = cycle(snapshot({ nights: [], sites: [site("recA")] }), at);
+    expect(v.mode).toBe("unrecorded");
+  });
+
+  it("an unrecorded run names its real start, not the cron's, when a start for its night is recorded", () => {
+    const late = { night: "2026-12-25", startedAt: "2026-12-26T06:47:00.000Z" };
+    const v = cycle(
+      snapshot({ nights: [], nightlyStart: late, sites: [site("recA")] }),
+      new Date("2026-12-26T11:50:00.000Z"),
+    );
+    expect(v.mode).toBe("unrecorded");
+    expect(v.line).toBe(
+      "The run that started Dec 25, 10:47pm PT has not been recorded · next run starts 10:07pm PT",
+    );
+  });
+
+  it("a start exactly at now counts: the run is timed from it, and is running", () => {
+    const atNow = { night: "2026-12-25", startedAt: "2026-12-27T03:00:00.000Z" };
+    const v = cycle(snapshot({ nights: [], nightlyStart: atNow, sites: [site("recA")] }), AT);
+    expect(v.mode).toBe("running");
+    expect(v.line.startsWith("Running since 7:00pm PT · now on ")).toBe(true);
+  });
+
+  it("markerAt with the window's end equal to the next start is 1, never NaN", () => {
+    const next = { startIso: "2026-12-27T06:07:00.000Z", startsAt: "10:07pm PT" };
+    const m = markerAt({ next }, "2026-12-27T06:07:00.000Z", Date.parse("2026-12-27T05:00:00Z"));
+    expect(m).toBe(1);
+    expect(Number.isNaN(m)).toBe(false);
   });
 });

@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { defaultSpawn, type SpawnFn } from "../audits/util/spawn.js";
 import type { ExistingRuleset, RulesetPayload, RulesetRule } from "./rulesets.js";
 import type {
+  OpenPull,
   PosterEvent,
   RequiredCheck,
   WorkflowFile,
   WorkflowRun,
+  WorkflowState,
 } from "../audits/actions-gate.js";
 
 /** Aggregate CI state of a PR's head commit, normalized from GitHub's rollup. */
@@ -51,6 +53,11 @@ export function assertUrlSegment(kind: "branch" | "path", value: string): void {
     );
   }
 }
+
+/** A branch that passed `assertUrlSegment`, as a query value: `&` and `+` mean
+ *  something there, so `release&x` would read `release`. */
+const queryBranch = (branch: string): string =>
+  branch.replace(/[&+]/g, (c) => encodeURIComponent(c));
 
 /** Map GitHub's `statusCheckRollup.state` enum to our normalized CiState. */
 function mapRollupState(state: string | null | undefined): CiState {
@@ -174,6 +181,13 @@ export type GitHub = {
    *  A clean 404 is the answer `{present: false}` — any OTHER failure throws,
    *  because "couldn't check" must never read as "healthy" downstream. */
   workflowHealth: (repo: string, filename: string) => Promise<WorkflowHealth>;
+  /** workflowHealth without its second read: registered, and in what state. */
+  workflowState: (repo: string, filename: string) => Promise<WorkflowState>;
+  /** Every open PR into `base` (paginated), with its head commit. */
+  openPullsInto: (repo: string, base: string) => Promise<OpenPull[]>;
+  /** The name of every check run on one commit (paginated), any state. Any
+   *  failure throws, unlike checkContextObserved. */
+  checkRunNames: (repo: string, sha: string) => Promise<string[]>;
   /** Renovate's own Dependency Dashboard issue, which is the only place it
    *  reports branches it has DECIDED TO STOP MANAGING. workflowHealth answers
    *  "did Renovate run?"; this answers "was it allowed to do anything?" — a
@@ -203,12 +217,7 @@ export type GitHub = {
    *  gap. Every other failure THROWS: "I could not read it" arriving
    *  downstream as "there is no pin" is the silent-green collapse these
    *  sweeps exist to kill. */
-  repoTextFile: (repo: string, path: string) => Promise<string | null>;
-  /** Paths of every file in `.github/workflows`, or `[]` when the directory is
-   *  absent (a repo may legitimately have no workflows). Used to find the
-   *  `pnpm/action-setup` steps that pin a pnpm `version:` input — see
-   *  parsePnpmActionSetupPins for why the file must be PARSED, not grepped. */
-  listWorkflowPaths: (repo: string) => Promise<string[]>;
+  repoTextFile: (repo: string, path: string, ref?: string) => Promise<string | null>;
   /** What requires CI on ONE branch — the Renovate base-branch check (#892).
    *  `null` when the branch does not exist, which is an ANSWER: Renovate cannot
    *  merge into a branch that is not there. `rules` is GitHub's own evaluation
@@ -229,7 +238,7 @@ export type GitHub = {
   /** Files directly in `.github/workflows` with their git blob sha, or `[]`
    *  when the directory is absent. The sha is what P1-140 compares against the
    *  main-gate template. */
-  listWorkflowFiles: (repo: string) => Promise<WorkflowFile[]>;
+  listWorkflowFiles: (repo: string, ref?: string) => Promise<WorkflowFile[]>;
   /** One workflow file's newest COMPLETED runs of one event (one page of 30),
    *  newest first. `startup_failure` runs are completed runs, so they are in
    *  this list. Every failure throws: registration is workflowHealth's read. */
@@ -544,6 +553,50 @@ export function makeGitHub(deps: { token: string; spawn?: SpawnFn }): GitHub {
       await rm(dir, { recursive: true, force: true });
     }
   }
+
+  /** GitHub's own evaluation of the rulesets that bind one branch: each row the
+   *  `jq` prints as `<text>\t<id or nothing>`. A missing branch answers `200
+   *  []`, so any failure is an unreadable repo, and throws naming `caller`. */
+  const branchRules = async (caller: string, repo: string, branch: string, jq: string) => {
+    const r = await spawn(
+      "gh",
+      ["api", "--paginate", `repos/${repo}/rules/branches/${branch}?per_page=100`, "--jq", jq],
+      { env, timeoutMs: 60_000 },
+    );
+    if (r.code !== 0) {
+      throw new Error(`${caller}(${repo}:${branch}) rules failed: ${r.stderr.trim()}`);
+    }
+    return r.stdout
+      .split("\n")
+      .filter((l) => l.trim().length > 0)
+      .map((l) => {
+        const tab = l.lastIndexOf("\t");
+        const id = tab === -1 ? NaN : Number(l.slice(tab + 1).trim() || NaN);
+        return {
+          text: tab === -1 ? l.trim() : l.slice(0, tab),
+          id: Number.isSafeInteger(id) && id > 0 ? id : null,
+        };
+      });
+  };
+  /** spawn-direct: 404 (a file not registered as a workflow) is an expected
+   *  ANSWER. Everything else throws: an unreadable workflow must surface as
+   *  unverified. */
+  const registeredState = async (
+    caller: string,
+    repo: string,
+    filename: string,
+  ): Promise<WorkflowState> => {
+    const wf = await spawn(
+      "gh",
+      ["api", `repos/${repo}/actions/workflows/${filename}`, "--jq", ".state"],
+      { env, timeoutMs: 60_000 },
+    );
+    if (wf.code !== 0) {
+      if (/HTTP 404/.test(wf.stderr)) return { present: false };
+      throw new Error(`${caller}(${repo}/${filename}) failed: ${wf.stderr.trim()}`);
+    }
+    return { present: true, state: wf.stdout.trim() };
+  };
 
   return {
     async openPullRequest(repo, pr) {
@@ -976,14 +1029,20 @@ export function makeGitHub(deps: { token: string; spawn?: SpawnFn }): GitHub {
       }
       return r.stdout.split("\n").filter((l) => l.trim().length > 0).length;
     },
-    async repoTextFile(repo, path) {
+    async repoTextFile(repo, path, ref) {
       assertUrlSegment("path", repo);
       assertUrlSegment("path", path);
+      if (ref !== undefined) assertUrlSegment("branch", ref);
       // spawn-direct: a 404 is the expected ANSWER "this file is not there",
       // and only that. Anything else throws (see the type's contract).
       const r = await spawn(
         "gh",
-        ["api", `repos/${repo}/contents/${path}`, "--jq", '.content // ""'],
+        [
+          "api",
+          `repos/${repo}/contents/${path}${ref === undefined ? "" : `?ref=${queryBranch(ref)}`}`,
+          "--jq",
+          '.content // ""',
+        ],
         { env, timeoutMs: 60_000 },
       );
       if (r.code !== 0) {
@@ -995,27 +1054,6 @@ export function makeGitHub(deps: { token: string; spawn?: SpawnFn }): GitHub {
       const encoded = r.stdout.replace(/\s+/g, "");
       if (encoded.length === 0) return "";
       return Buffer.from(encoded, "base64").toString("utf-8");
-    },
-    async listWorkflowPaths(repo) {
-      assertUrlSegment("path", repo);
-      const r = await spawn(
-        "gh",
-        [
-          "api",
-          `repos/${repo}/contents/.github/workflows`,
-          "--jq",
-          '.[] | select(.type=="file") | .path',
-        ],
-        { env, timeoutMs: 60_000 },
-      );
-      if (r.code !== 0) {
-        if (/HTTP 404/.test(r.stderr)) return [];
-        throw new Error(`listWorkflowPaths(${repo}) failed: ${r.stderr.trim()}`);
-      }
-      return r.stdout
-        .split("\n")
-        .map((l) => l.trim())
-        .filter((l) => l.endsWith(".yml") || l.endsWith(".yaml"));
     },
     async branchRequiredChecks(repo, branch) {
       assertUrlSegment("path", repo);
@@ -1057,68 +1095,36 @@ export function makeGitHub(deps: { token: string; spawn?: SpawnFn }): GitHub {
               ]),
             ]
           : [];
-      const r = await spawn(
-        "gh",
-        [
-          "api",
-          "--paginate",
-          `repos/${repo}/rules/branches/${branch}?per_page=100`,
-          "--jq",
-          '.[] | "\\(.type)\\t\\(.ruleset_id // "")"',
-        ],
-        { env, timeoutMs: 60_000 },
+      const rows = await branchRules(
+        "branchRequiredChecks",
+        repo,
+        branch,
+        '.[] | "\\(.type)\\t\\(.ruleset_id // "")"',
       );
-      if (r.code !== 0) {
-        throw new Error(`branchRequiredChecks(${repo}:${branch}) rules failed: ${r.stderr.trim()}`);
-      }
-      const rules = r.stdout
-        .split("\n")
-        .map((l) => l.trim())
-        .filter((l) => l.length > 0)
-        .map((l): BranchRule => {
-          const tab = l.indexOf("\t");
-          const type = tab === -1 ? l : l.slice(0, tab);
-          const id = tab === -1 ? NaN : Number(l.slice(tab + 1).trim() || NaN);
-          return Number.isSafeInteger(id) && id > 0 ? { type, ruleset_id: id } : { type };
-        });
+      const rules = rows.map(({ text, id }): BranchRule =>
+        id === null ? { type: text } : { type: text, ruleset_id: id },
+      );
       return { rules, classicContexts };
     },
     async requiredStatusChecks(repo, branch) {
       assertUrlSegment("path", repo);
       assertUrlSegment("branch", branch);
-      const r = await spawn(
-        "gh",
-        [
-          "api",
-          "--paginate",
-          `repos/${repo}/rules/branches/${branch}?per_page=100`,
-          "--jq",
-          '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]? | "\\(.context)\\t\\(.integration_id // "")"',
-        ],
-        { env, timeoutMs: 60_000 },
+      const rows = await branchRules(
+        "requiredStatusChecks",
+        repo,
+        branch,
+        '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]? | "\\(.context)\\t\\(.integration_id // "")"',
       );
-      if (r.code !== 0) {
-        throw new Error(`requiredStatusChecks(${repo}:${branch}) failed: ${r.stderr.trim()}`);
-      }
-      return r.stdout
-        .split("\n")
-        .filter((l) => l.trim().length > 0)
-        .map((l): RequiredCheck => {
-          const tab = l.lastIndexOf("\t");
-          const id = Number(l.slice(tab + 1).trim() || NaN);
-          return {
-            context: l.slice(0, tab),
-            integrationId: Number.isSafeInteger(id) && id > 0 ? id : null,
-          };
-        });
+      return rows.map(({ text, id }): RequiredCheck => ({ context: text, integrationId: id }));
     },
-    async listWorkflowFiles(repo) {
+    async listWorkflowFiles(repo, ref) {
       assertUrlSegment("path", repo);
+      if (ref !== undefined) assertUrlSegment("branch", ref);
       const r = await spawn(
         "gh",
         [
           "api",
-          `repos/${repo}/contents/.github/workflows`,
+          `repos/${repo}/contents/.github/workflows${ref === undefined ? "" : `?ref=${queryBranch(ref)}`}`,
           "--jq",
           '.[] | select(.type=="file") | "\\(.path)\\t\\(.sha)"',
         ],
@@ -1146,7 +1152,7 @@ export function makeGitHub(deps: { token: string; spawn?: SpawnFn }): GitHub {
           "api",
           `repos/${repo}/actions/workflows/${file}/runs?status=completed&event=${event}&per_page=30`,
           "--jq",
-          "[.workflow_runs[] | {conclusion, createdAt: .created_at, url: .html_url, headBranch: .head_branch}]",
+          "[.workflow_runs[] | {conclusion, createdAt: .created_at, url: .html_url, headBranch: .head_branch, headRepo: .head_repository.full_name}]",
         ],
         { env, timeoutMs: 60_000 },
       );
@@ -1155,19 +1161,10 @@ export function makeGitHub(deps: { token: string; spawn?: SpawnFn }): GitHub {
       }
       return JSON.parse(r.stdout.trim() || "[]") as WorkflowRun[];
     },
+    workflowState: (repo, filename) => registeredState("workflowState", repo, filename),
     async workflowHealth(repo, filename) {
-      // spawn-direct for the workflow GET: 404 (file not registered as a
-      // workflow) is an expected ANSWER, not an error. Everything else throws —
-      // per the contract, an unreadable workflow must surface as unverified.
-      const wf = await spawn(
-        "gh",
-        ["api", `repos/${repo}/actions/workflows/${filename}`, "--jq", ".state"],
-        { env, timeoutMs: 60_000 },
-      );
-      if (wf.code !== 0) {
-        if (/HTTP 404/.test(wf.stderr)) return { present: false };
-        throw new Error(`workflowHealth(${repo}/${filename}) failed: ${wf.stderr.trim()}`);
-      }
+      const wf = await registeredState("workflowHealth", repo, filename);
+      if (!wf.present) return wf;
       // status=success: filter to runs that actually CONCLUDED success. Without
       // it, a schedule whose every run fails (revoked App key, broken config)
       // reads as hours-fresh forever while zero updates flow.
@@ -1177,7 +1174,37 @@ export function makeGitHub(deps: { token: string; spawn?: SpawnFn }): GitHub {
         "--jq",
         '.workflow_runs[0].created_at // ""',
       ]);
-      return { present: true, state: wf.stdout.trim(), lastSuccessAt: runs.trim() || null };
+      return { ...wf, lastSuccessAt: runs.trim() || null };
+    },
+    async openPullsInto(repo, base) {
+      assertUrlSegment("path", repo);
+      assertUrlSegment("branch", base);
+      const out = await gh([
+        "api",
+        "--paginate",
+        `repos/${repo}/pulls?state=open&base=${queryBranch(base)}&per_page=100`,
+        "--jq",
+        '.[] | "\\(.number)\\t\\(.head.sha)"',
+      ]);
+      return out
+        .split("\n")
+        .filter((l) => l.trim().length > 0)
+        .map((l) => {
+          const [number, headSha] = l.trim().split("\t") as [string, string];
+          return { number: Number(number), headSha };
+        });
+    },
+    async checkRunNames(repo, sha) {
+      assertUrlSegment("path", repo);
+      assertUrlSegment("path", sha);
+      const out = await gh([
+        "api",
+        "--paginate",
+        `repos/${repo}/commits/${sha}/check-runs?per_page=100`,
+        "--jq",
+        ".check_runs[].name",
+      ]);
+      return out.split("\n").filter((l) => l.length > 0);
     },
     async dependencyDashboard(repo) {
       // Every open Dependency Dashboard, not just the first: the App-identity

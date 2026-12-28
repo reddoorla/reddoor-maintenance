@@ -84,6 +84,20 @@ describe("detectAuditEvents — cert_renewed", () => {
     expect(events[0]!.type).toBe("cert_renewed");
     expect(events[0]!.id).toBe("cert_renewed:recSITE:2026-06-25");
   });
+  // #1909: Netlify renews at about 30 days left, so a reading of exactly 30 is the usual one.
+  it.each([
+    [30, 1],
+    [35, 1],
+    [36, 0],
+  ])("a renewal from %i days left to 89 records %i event(s)", (before, count) => {
+    expect(
+      detectAuditEvents(
+        site({ certDaysRemaining: before }),
+        { domain: { certDaysRemaining: 89, checkedAt: AT } },
+        AT,
+      ),
+    ).toHaveLength(count);
+  });
   it("does NOT fire on healthy → healthy (80 → 90)", () => {
     expect(
       detectAuditEvents(

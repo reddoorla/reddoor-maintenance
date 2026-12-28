@@ -9,3 +9,7 @@ export function sleep(ms: number): Promise<void>;
 export function proxyReexecEnv(
   env: Record<string, string | undefined>,
 ): Record<string, string | undefined> | null;
+export function exitWhenSettled(
+  p: Promise<unknown>,
+  opts: { fallbackMs: number; onError: (e: unknown) => void },
+): Promise<void>;

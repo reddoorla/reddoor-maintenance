@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { SpawnFn } from "./util/spawn.js";
 import {
   RENOVATE_CONFIG_FILES,
@@ -44,9 +44,12 @@ export type HoldRules = {
   caps: ReadonlyMap<string, string>;
   /** The site's Node runtime major; null when it cannot be read. */
   nodeMajor: number | null;
+  /** True when an org preset file the site needs could not be read, so `caps` is empty for
+   *  want of it, not because no cap applies (#1953). */
+  presetUnread?: boolean;
 };
 
-export const NO_HOLDS: HoldRules = { caps: new Map(), nodeMajor: null };
+export const NO_HOLDS: HoldRules = { caps: new Map(), nodeMajor: null, presetUnread: false };
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -227,8 +230,10 @@ export function orgPreset(
         preset = null;
       }
       if (!isObject(preset)) {
+        // Stderr, so `--json` stdout stays JSON. The audit command's own output carries the
+        // line the workflow promotes (`formatPresetUnreadLine`, #1953).
         console.warn(
-          `DEPS_PRESET_UNREAD ${presetUrl(file)}: capped packages count as behind this run`,
+          `DEPS_PRESET_UNREAD ${presetUrl(file)}: capped packages count as behind this run, unless the site's last held list carries them`,
         );
         return null;
       }
@@ -343,12 +348,14 @@ const PRESET_DEPTH = 5;
  * preset in `extends` (its own `extends` first), then the config's own rules.
  * Built-in presets (`config:`, `helpers:`, `group:` …) are skipped; a preset in
  * `reddoorla/.github` is read; anything else, or anything unreadable, returns
- * null, because a rule it might hold is unknown.
+ * null, because a rule it might hold is unknown. `onUnread` is called when what
+ * stopped it was an org preset file that could not be read.
  */
 export async function rulesInOrder(
   config: Record<string, unknown>,
   reader: PresetReader,
   depth = 0,
+  onUnread: () => void = () => {},
 ): Promise<unknown[] | null> {
   if (depth > PRESET_DEPTH || unfollowable(config)) return null;
   const rules: unknown[] = [];
@@ -359,8 +366,11 @@ export async function rulesInOrder(
     if (loc.kind !== "file" || loc.repo.toLowerCase() !== ORG_PRESET.repo) return null;
     if (loc.files.length !== 1) return null;
     const preset = await orgPreset(reader, loc.files[0]);
-    if (!isObject(preset)) return null;
-    const inner = await rulesInOrder(preset, reader, depth + 1);
+    if (!isObject(preset)) {
+      onUnread();
+      return null;
+    }
+    const inner = await rulesInOrder(preset, reader, depth + 1, onUnread);
     if (inner === null) return null;
     rules.push(...inner);
   }
@@ -401,8 +411,13 @@ export async function loadHoldRules(
   const site = await siteRenovateConfig(sitePath);
   // Presets are fetched only for a site that extends the org preset.
   if (site === null || !extendsOrgPreset(site)) return { caps: new Map(), nodeMajor };
-  const rules = await rulesInOrder(site, reader);
-  return { caps: rules === null ? new Map() : capsFromRules(rules), nodeMajor };
+  let presetUnread = false;
+  const rules = await rulesInOrder(site, reader, 0, () => (presetUnread = true));
+  return {
+    caps: rules === null ? new Map() : capsFromRules(rules),
+    nodeMajor,
+    presetUnread,
+  };
 }
 
 export function majorOf(version: string): number {
@@ -424,17 +439,13 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** The newest published version inside `range`, from the registry via
- *  `pnpm view` (npm semver, the versioning Renovate applies to an npm range).
- *  Null on any failure, or for a regex `allowedVersions`, which this does not
- *  evaluate. */
-export async function newestAllowed(
+/** One `pnpm view` of the versions inside `range`; null when it failed or named none. */
+async function viewNewest(
   pkg: string,
   range: string,
   sitePath: string,
   spawn: SpawnFn,
 ): Promise<string | null> {
-  if (range.startsWith("/") || range.startsWith("!/")) return null;
   try {
     const res = await spawn("pnpm", ["view", `${pkg}@${range}`, "version", "--json"], {
       cwd: sitePath,
@@ -450,6 +461,31 @@ export async function newestAllowed(
   } catch {
     return null;
   }
+}
+
+/** The newest published version inside `range`, from the registry via
+ *  `pnpm view` (npm semver, the versioning Renovate applies to an npm range).
+ *  Null for a regex `allowedVersions`, which this does not evaluate, and when the
+ *  registry gave no version, tried twice, 2 s apart. That prints one
+ *  `DEPS_CAP_UNREAD <site> <package>` line (#1956): the package counts as behind for
+ *  the night, and its first-seen night restarts, with nothing else to say why. */
+export async function newestAllowed(
+  pkg: string,
+  range: string,
+  sitePath: string,
+  spawn: SpawnFn,
+): Promise<string | null> {
+  if (range.startsWith("/") || range.startsWith("!/")) return null;
+  const first = await viewNewest(pkg, range, sitePath, spawn);
+  if (first !== null) return first;
+  await sleep(2_000);
+  const second = await viewNewest(pkg, range, sitePath, spawn);
+  if (second === null) {
+    console.warn(
+      `DEPS_CAP_UNREAD ${basename(sitePath)} ${pkg}: \`pnpm view ${pkg}@${range}\` gave no version, twice (the registry did not answer, or nothing is published in that range), so it counts as behind this run`,
+    );
+  }
+  return second;
 }
 
 /** Why a package a major behind is held, or null when it is really behind. */

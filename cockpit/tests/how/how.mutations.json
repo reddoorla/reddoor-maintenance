@@ -262,8 +262,8 @@
       },
       {
         "file": "cockpit/src/lib/how/how.css",
-        "find": "  box-sizing: border-box;\n",
-        "replace": ""
+        "find": ".how-flow li {\n  position: relative;\n  box-sizing: border-box;\n",
+        "replace": ".how-flow li {\n  position: relative;\n"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -384,8 +384,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/how/how.css",
-        "find": "  content: \"\";\n",
-        "replace": "  content: none;\n"
+        "find": ".how-flow li + li::before {\n  /* An arrowhead drawn with two borders, never a glyph (the cockpit's style rule). */\n  content: \"\";",
+        "replace": ".how-flow li + li::before {\n  /* An arrowhead drawn with two borders, never a glyph (the cockpit's style rule). */\n  content: none;"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -423,8 +423,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/how/how.css",
-        "find": ".how-ladder li.broken {\n  border-top-color: var(--broken-fill);",
-        "replace": ".how-ladder li.broken {\n  border-top-color: var(--ink);"
+        "find": ".how-ladder > li.broken {\n  border-top-color: var(--broken-fill);",
+        "replace": ".how-ladder > li.broken {\n  border-top-color: var(--ink);"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -449,8 +449,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/how/+page.svelte",
-        "find": "{#if i > 0}<span aria-hidden=\"true\">{\" ·\"}",
-        "replace": "{#if i > 0}<span aria-hidden=\"true\">{\"\"}"
+        "find": "<span aria-hidden=\"true\">\n          {\" ·\"}\n        </span>{\" \"}{/if}{l.label}",
+        "replace": "<span aria-hidden=\"true\">\n          {\"\"}\n        </span>{\" \"}{/if}{l.label}"
       }
     ],
     "test": "cockpit/tests/how/page.ssr.test.ts",
@@ -462,8 +462,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/how/+page.svelte",
-        "find": "><span class=\"how-step-n\">{s.n}</span><span aria-hidden=\"true\">{\" ·\"}</span>",
-        "replace": ">"
+        "find": "<span class=\"how-step-n\">{s.n}</span><span aria-hidden=\"true\">{\" ·\"}</span>{\" \"}<span",
+        "replace": "<span"
       }
     ],
     "test": "cockpit/tests/how/page.ssr.test.ts",
@@ -566,8 +566,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/how/+page.svelte",
-        "find": "{#if v.reports.lighthouseAsOf}<span class=\"muted\"\n        >, from audits as old as {v.reports.lighthouseAsOf}</span\n      >{/if}",
-        "replace": "<span class=\"muted\">, from audits as old as {v.reports.lighthouseAsOf}</span>"
+        "find": "{#if v.reports.lighthouseAsOf}<span class=\"muted\">\n        , from audits as old as {v.reports.lighthouseAsOf}\n      </span>{/if}",
+        "replace": "<span class=\"muted\">\n        , from audits as old as {v.reports.lighthouseAsOf}\n      </span>"
       }
     ],
     "test": "cockpit/tests/how/page.ssr.test.ts",
@@ -605,8 +605,8 @@
     "edits": [
       {
         "file": "cockpit/src/lib/how/how.css",
-        "find": "  grid-template-columns: repeat(2, 1fr);\n",
-        "replace": "  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));\n"
+        "find": "repeat(2, minmax(0, 1fr))",
+        "replace": "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))"
       }
     ],
     "test": "tests/cockpit/snapshot-navigation.test.ts",
@@ -631,8 +631,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/how/+page.svelte",
-        "find": "{#if i > 0}<span aria-hidden=\"true\">{\" ·\"}</span\n        >{\" \"}{/if}",
-        "replace": "{#if i > 0}<span aria-hidden=\"true\">{\" · \"}</span\n        >{/if}"
+        "find": "<span aria-hidden=\"true\">\n          {\" ·\"}\n        </span>{\" \"}{/if}{l.label}",
+        "replace": "<span aria-hidden=\"true\">\n          {\" · \"}\n        </span>{/if}{l.label}"
       }
     ],
     "test": "cockpit/tests/how/page.ssr.test.ts",
@@ -657,8 +657,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/how/+page.svelte",
-        "find": "{#if i > 0}<span aria-hidden=\"true\">{\" ·\"}</span\n        >{\" \"}{/if}",
-        "replace": "{#if i > 0}<span>{\" ·\"}</span\n        >{\" \"}{/if}"
+        "find": "<span aria-hidden=\"true\">\n          {\" ·\"}\n        </span>{\" \"}{/if}{l.label}",
+        "replace": "<span>\n          {\" ·\"}\n        </span>{\" \"}{/if}{l.label}"
       }
     ],
     "test": "cockpit/tests/how/page.ssr.test.ts",
@@ -670,7 +670,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/how/how.css",
-        "find": "    grid-template-columns: repeat(4, 1fr);\n",
+        "find": "    grid-template-columns: repeat(4, minmax(0, 1fr));\n",
         "replace": ""
       }
     ],
@@ -735,7 +735,7 @@
     "edits": [
       {
         "file": "cockpit/src/lib/how/how.css",
-        "find": "@media (max-width: 30rem) {\n  .how-ladder {\n    grid-template-columns: 1fr;\n  }\n}\n",
+        "find": "@media (max-width: 30rem) {\n  .how-ladder {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}\n",
         "replace": ""
       }
     ],

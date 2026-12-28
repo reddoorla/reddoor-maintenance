@@ -44,8 +44,8 @@
     "edits": [
       {
         "file": "cockpit/src/routes/+page.svelte",
-        "find": "{#if c.fail > 0}",
-        "replace": "{#if c.fail >= 0}"
+        "find": "{#if c.fail > 0}\n            <a class=\"ov-check-link\"",
+        "replace": "{#if c.fail >= 0}\n            <a class=\"ov-check-link\""
       }
     ],
     "test": "cockpit/tests/overview/page.ssr.test.ts",

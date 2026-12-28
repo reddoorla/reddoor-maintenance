@@ -467,3 +467,22 @@ describe("classify", () => {
     for (const s of [401, 403, 429, 500, 503, null]) expect(classify(s)).toBe("unverified");
   });
 });
+
+describe("#2271 — a home page we did not read is not page one", () => {
+  const services = page("https://acme.example/services", { links: [], social: {} });
+
+  it("leaves the icon and the share image unmeasured, and asks for neither", async () => {
+    const routes = { ...GOOD, "https://acme.example/favicon.ico": { status: 404 } };
+    const { checks, asked } = await run(routes, crawl({ pages: [services], homeUrl: null }));
+    for (const key of ["favicon-served", "og-image-served", "og-image-size", "logo-served"])
+      expect(byKey(checks, key)?.status, key).toBe("unmeasured");
+    expect(asked).not.toContain("https://acme.example/favicon.ico");
+  });
+
+  it("finds the home page by address when it is not first", async () => {
+    const pages = [services, page("https://acme.example/")];
+    const { checks } = await run(GOOD, crawl({ pages, homeUrl: "https://acme.example/" }));
+    expect(byKey(checks, "favicon-served")?.evidence).toBe("the declared icon is served");
+    expect(byKey(checks, "og-image-served")?.status).toBe("pass");
+  });
+});

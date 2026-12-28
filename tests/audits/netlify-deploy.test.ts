@@ -3,6 +3,8 @@ import {
   checkNetlifyDeploy,
   netlifyDeployAudit,
   defaultNetlifyDeployDeps,
+  isFailedState,
+  isReadyState,
   type NetlifyDeployDeps,
   type NetlifyDeployFetch,
 } from "../../src/audits/netlify-deploy.js";
@@ -27,6 +29,22 @@ function deps(over: Partial<NetlifyDeployDeps> = {}): NetlifyDeployDeps {
 }
 
 const site = { path: "/tmp/acme", name: "acme", netlifyId: "site-123" };
+
+describe("deploy state predicates", () => {
+  // #1926: `collectDeployAlerts` lowercases, so a stored "Error" raised the deploy reason
+  // while the re-test, which reads these, called it not measured.
+  it("read a state in any case", () => {
+    expect(isReadyState("Ready")).toBe(true);
+    expect(isFailedState("Error")).toBe(true);
+    expect(isFailedState("REJECTED")).toBe(true);
+  });
+  it("read neither for a missing or in-flight state", () => {
+    for (const s of [null, "", "building"]) {
+      expect(isReadyState(s)).toBe(false);
+      expect(isFailedState(s)).toBe(false);
+    }
+  });
+});
 
 describe("checkNetlifyDeploy", () => {
   it("treats a deps throw as { ok: false } (couldn't read — never propagates)", async () => {

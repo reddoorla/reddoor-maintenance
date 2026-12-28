@@ -1,0 +1,158 @@
+[
+  {
+    "id": "path-check-removed",
+    "why": "the editor route check is gone, so /preview loads",
+    "edits": [
+      {
+        "file": "src/client/analytics.ts",
+        "find": "  if (loc.pathname !== undefined && EDITOR_ROUTE.test(loc.pathname)) return \"editor-route\";\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/client/analytics.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "path-regex-loses-boundary",
+    "why": "the regex matches /previews, which must still load",
+    "edits": [
+      {
+        "file": "src/client/analytics.ts",
+        "find": "const EDITOR_ROUTE = /^\\/(preview|slice-simulator)(\\/|$)/;",
+        "replace": "const EDITOR_ROUTE = /^\\/(preview|slice-simulator)/;"
+      }
+    ],
+    "test": "tests/client/analytics.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "helper-keeps-line-comments",
+    "why": "a // line that names initAnalytics( counts again",
+    "edits": [
+      {
+        "file": "src/audits/analytics.ts",
+        "find": "      if (t.startsWith(\"//\")) return \"\";",
+        "replace": "      if (t.startsWith(\"//\")) return line;"
+      }
+    ],
+    "test": "tests/audits/analytics.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "helper-drops-whole-line-after-close",
+    "why": "a real call after a block comment's close on the same line is lost",
+    "edits": [
+      {
+        "file": "src/audits/analytics.ts",
+        "find": "        return close >= 0 ? t.slice(close + 2) : \"\";",
+        "replace": "        return \"\";"
+      }
+    ],
+    "test": "tests/audits/analytics.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "helper-applied-to-svelte",
+    "why": "a .svelte line comment naming initAnalytics( stops failing closed",
+    "edits": [
+      {
+        "file": "src/audits/analytics.ts",
+        "find": "      if (INIT_ANALYTICS.test(markup ? text : withoutCommentLines(text))) {",
+        "replace": "      if (INIT_ANALYTICS.test(withoutCommentLines(text))) {"
+      }
+    ],
+    "test": "tests/audits/analytics.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "kit3-import-not-switched",
+    "why": "the kit 3 hook still imports ClientInit from @sveltejs/kit",
+    "edits": [
+      {
+        "file": "src/recipes/analytics-tag/template.ts",
+        "find": "    opts.kitMajor !== null && opts.kitMajor >= 3 ? \"@sveltejs/kit/hooks\" : \"@sveltejs/kit\";",
+        "replace": "    \"@sveltejs/kit\";"
+      }
+    ],
+    "test": "tests/recipes/analytics-tag.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "kit3-config-not-scanned",
+    "why": "a kit 3 sveltekit.config.js or vite.config.ts with a custom hooks.client is not refused",
+    "edits": [
+      {
+        "file": "src/recipes/analytics-tag/index.ts",
+        "find": "kit3 ? KIT3_CONFIG_FILES : [SVELTE_CONFIG_RELATIVE]",
+        "replace": "[SVELTE_CONFIG_RELATIVE]"
+      }
+    ],
+    "test": "tests/recipes/analytics-tag.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "kit3-csp-note-dropped",
+    "why": "the kit 3 site gets no CSP note at all",
+    "edits": [
+      {
+        "file": "src/recipes/analytics-tag/index.ts",
+        "find": "        ? kit3CspPlan(configs)",
+        "replace": "        ? ({ kind: \"none\" } as CspEditPlan)"
+      }
+    ],
+    "test": "tests/recipes/analytics-tag.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "helper-cuts-at-last-close",
+    "why": "a call between two comments on one line is dropped",
+    "edits": [
+      {
+        "file": "src/audits/analytics.ts",
+        "find": "t.indexOf(\"*/\", t.startsWith(\"/*\") ? 2 : 0)",
+        "replace": "t.lastIndexOf(\"*/\")"
+      }
+    ],
+    "test": "tests/audits/analytics.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "kit3-factory-gets-hosts",
+    "why": "a createKitConfig site is told to write out a directive, which drops the baseline",
+    "edits": [
+      {
+        "file": "src/recipes/analytics-tag/index.ts",
+        "find": "handAdd: factory",
+        "replace": "handAdd: false"
+      }
+    ],
+    "test": "tests/recipes/analytics-tag.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "kit3-csp-substring",
+    "why": "a cspNonce, or csp: false, reads as a policy",
+    "edits": [
+      {
+        "file": "src/recipes/analytics-tag/index.ts",
+        "find": "/\\bcsp\\b(?!\\s*:\\s*(?:false|undefined)\\b)/",
+        "replace": "/csp/"
+      }
+    ],
+    "test": "tests/recipes/analytics-tag.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "kit3-already-anywhere",
+    "why": "an analytics option outside csp reads as the policy already allowing the tag",
+    "edits": [
+      {
+        "file": "src/recipes/analytics-tag/index.ts",
+        "find": "/\\bcsp\\s*:\\s*\\{[^}]*\\banalytics\\s*:\\s*true\\b/",
+        "replace": "/\\banalytics\\s*:\\s*true\\b/"
+      }
+    ],
+    "test": "tests/recipes/analytics-tag.test.ts",
+    "expect": "red"
+  }
+]

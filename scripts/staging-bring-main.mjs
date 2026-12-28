@@ -308,12 +308,11 @@ const overrideTarget = (key) => {
   return at > 0 ? [key.slice(0, at), key.slice(at + 1)] : [key, undefined];
 };
 
-/** `npm:@preact/compat@^17` under `react` → true; `npm:cookie@^0.7.0` under `cookie` → false. */
-const aliasOfAnother = (name, specifier) => {
-  if (!specifier.startsWith("npm:")) return false;
-  const rest = specifier.slice(4);
-  const at = rest.indexOf("@", 1);
-  return (at > 0 ? rest.slice(0, at) : rest) !== name;
+/** The package an override key pins: its last `>` part with the version range cut off (`parent@1>uuid@<2` is uuid). */
+const overrideName = (key) => {
+  let start = 0;
+  for (const m of key.matchAll(new RegExp(PARENT.source, "g"))) start = m.index + 2;
+  return overrideTarget(key.slice(start))[0];
 };
 
 const stripPeers = (v) => String(v).split("(")[0];
@@ -323,7 +322,7 @@ const stripPeers = (v) => String(v).split("(")[0];
  * `npm:` alias of another package, as pnpm 9 writes it) is bar's.
  */
 const resolved = (key, v) => {
-  const s = stripPeers(v);
+  const s = stripPeers(v).replace(/^\//, "");
   const at = s.lastIndexOf("@");
   return !parseVersion(s) && at > 0 && parseVersion(s.slice(at + 1))
     ? [s.slice(0, at), s.slice(at + 1)]
@@ -342,7 +341,8 @@ const splitKey = (k) => [k.slice(0, k.lastIndexOf("@")), k.slice(k.lastIndexOf("
  * resolved, keyed by the snapshot (peer variant and all) and, as `~name@version`, across all
  * its variants, peers left out; `copies`: package → the versions it has snapshots for;
  * `overrides`: each top-level override that is not scoped under a parent (`a>b` pins b only
- * under a), with the selector its key carries. Non-semver resolutions are left out.
+ * under a), with the selector its key carries; `names`: the package of every override key, scoped
+ * or not. Non-semver resolutions are left out.
  */
 function lockfileGraph(text) {
   const g = {
@@ -351,13 +351,17 @@ function lockfileGraph(text) {
     deps: new Map(),
     copies: new Map(),
     overrides: [],
+    names: new Set(),
   };
   const parent = (child, p) => g.parents.set(child, [...(g.parents.get(child) ?? []), p]);
   for (const d of docs(text)) {
     for (const [key, range] of Object.entries(d.overrides ?? {}))
-      if (typeof range === "string" && !PARENT.test(key)) {
-        const [name, selector] = overrideTarget(key);
-        g.overrides.push({ name, selector, range });
+      if (typeof range === "string") {
+        g.names.add(overrideName(key));
+        if (!PARENT.test(key)) {
+          const [name, selector] = overrideTarget(key);
+          g.overrides.push({ name, selector, range });
+        }
       }
     // pnpm 12 writes its own env (packageManagerDependencies, configDependencies) as a first
     // document; pnpm 10 and older write the project alone. Key importers by that role, not by
@@ -431,6 +435,8 @@ const lineOf = (v) => {
   return p ? (p.t[0] > 0 ? `${p.t[0]}` : `0.${p.t[1]}`) : undefined;
 };
 
+const majorOf = (v) => parseVersion(v).t[0];
+
 const newest = (vs) => vs.reduce((a, b) => (a && compareVersions(a, b) >= 0 ? a : b), undefined);
 const oldest = (vs) => vs.reduce((a, b) => (a && compareVersions(a, b) <= 0 ? a : b), undefined);
 
@@ -454,10 +460,15 @@ function byLine(pkgs) {
  * still has that importer (same role, pnpm 12's env or the project, and path) or package
  * snapshot (the same peer variant, else all variants of that `name@version`), what it resolves
  * the name to now must be at least the side's version. A dependent the merged lockfile no
- * longer has says nothing (nothing depends on that copy now: `cssesc` once
- * `postcss-selector-parser` 7.2.0 dropped it). Not a regression either: a version the merged
- * importer's own range rejects (P1-106 moved `@types/node` from 25 to 24 on purpose; an `npm:`
- * alias of another package does not count), or one an override (not scoped under a parent) whose selector
+ * longer has is looked up in its line: the newer copies there, else the newest lower copy (a
+ * put-back, held to the side's major), and says nothing when no copy is left in its line (nothing
+ * depends on that copy now: `cssesc` once `postcss-selector-parser` 7.2.0 dropped it). A
+ * dependency that drops a major under a bumped dependent is a regression unless an override names
+ * the package, or the alias key the dependent gave it, in either lockfile. A lower-major
+ * resolution the side already held under that same copy of the dependent is kept by the merge, so it is not listed.
+ * A put-back reached only through a dependent the merge put back is listed only beside that
+ * dependent. Not a regression either: a version the merged
+ * importer's own range rejects (P1-106 moved `@types/node` from 25 to 24 on purpose), or one an override (not scoped under a parent) whose selector
  * covers it pins lower. Peer edges are skipped: a peer follows the site's own choice, which its
  * importer edge checks. A version with no dependent on record (a lockfile with no snapshots, or
  * a version reached only as a peer) falls back to its line, a major or `0.minor`: the newest
@@ -465,12 +476,22 @@ function byLine(pkgs) {
  * lockfile no longer has is gone. Versions that are not semver (`file:`, `link:`, a tarball)
  * are not compared.
  * @param {string} merged
- * @param {Record<string, string | undefined>} sides
+ * @param {{ main?: string, staging?: string }} sides
  */
 export function lockfileRegressions(merged, sides) {
   const now = byLine(lockfilePackages(merged));
   const m = lockfileGraph(merged);
   const out = new Map();
+  // a put-back reached only through a dependent the merge put back: listed beside that dependent,
+  // and only once it is listed, so it never decides the refusal by itself (#2025)
+  const nested = new Map();
+  const pinnedBy = (name, had) =>
+    m.overrides.some(
+      (o) =>
+        o.name === name &&
+        (o.selector === undefined || satisfies(had, o.selector) === true) &&
+        satisfies(had, o.range) === false,
+    );
   for (const [side, text] of Object.entries(sides)) {
     if (text === undefined) continue;
     const g = lockfileGraph(text);
@@ -482,6 +503,7 @@ export function lockfileRegressions(merged, sides) {
           let lower;
           for (const p of ps) {
             let to;
+            let through;
             if (p.importer) {
               // under the key the side held it by (`foo: npm:bar@^1` is bar's edge, held by foo);
               // if the merge dropped that key or points it elsewhere, under every key there that
@@ -496,14 +518,8 @@ export function lockfileRegressions(merged, sides) {
                 .filter(
                   (e) =>
                     parseVersion(e.version) &&
-                    // a range that rejects the side's version is a downgrade on purpose. An `npm:`
-                    // alias of another package ranges over that package, so it excuses nothing
-                    // here; pnpm writes one as `pkg@version`, so this guards hand-written input
-                    !(
-                      e.specifier !== undefined &&
-                      !aliasOfAnother(name, e.specifier) &&
-                      satisfies(had, e.specifier) === false
-                    ),
+                    // a range that rejects the side's version is a downgrade on purpose
+                    !(e.specifier !== undefined && satisfies(had, e.specifier) === false),
                 )
                 .map((e) => e.version);
               if (!tos.length) continue;
@@ -519,22 +535,58 @@ export function lockfileRegressions(merged, sides) {
                 // that is not semver (a `file:` tarball, a git commit) has no line.
                 const [dep, depVersion] = splitKey(p.base);
                 if (!parseVersion(depVersion)) continue;
-                got = (m.copies.get(dep) ?? [])
+                const copies = m.copies.get(dep) ?? [];
+                const overridden = [name, p.key].some((k) => m.names.has(k) || g.names.has(k));
+                // a line change is a range change, except down a major when no override names the
+                // dependency under its package or its edge's key: a dependent whose range spans two
+                // majors may truly ask for the lower one, and the refusal says so (#2025). A resolution
+                // the side already held under this same copy was kept by the merge, so it is no put-back.
+                got = copies
                   .filter(
                     (v) =>
                       parseVersion(v) &&
                       lineOf(v) === lineOf(depVersion) &&
                       compareVersions(v, depVersion) > 0,
                   )
-                  .flatMap((v) => m.deps.get(`~${dep}@${v}`)?.get(at) ?? [])
-                  .filter((v) => lineOf(v) === lineOf(had));
+                  .flatMap((v) => {
+                    const held = g.deps.get(`~${dep}@${v}`)?.get(at) ?? [];
+                    return (m.deps.get(`~${dep}@${v}`)?.get(at) ?? []).filter(
+                      (x) =>
+                        lineOf(x) === lineOf(had) ||
+                        (majorOf(x) < majorOf(had) && !overridden && !held.includes(x)),
+                    );
+                  });
+                // the dependent was itself put back (rolldown 1.3.0 became 1.2.16 on 2026-11-10,
+                // with its own dependency one minor lower): the merged copy in its line that
+                // replaced it is what its dependency is held to, within the side's major
+                if (!got.length && !copies.includes(depVersion)) {
+                  const replaced = newest(
+                    copies.filter(
+                      (v) =>
+                        parseVersion(v) &&
+                        lineOf(v) === lineOf(depVersion) &&
+                        compareVersions(v, depVersion) < 0,
+                    ),
+                  );
+                  got = (m.deps.get(`~${dep}@${replaced}`)?.get(at) ?? []).filter(
+                    (v) => majorOf(v) === majorOf(had),
+                  );
+                  through = `${side}\0${dep}\0${depVersion}`;
+                }
                 if (!got.length) continue;
               }
               // the lowest: a variant that kept the side's version must not hide one that did not
               to = oldest(got);
             }
-            if (compareVersions(to, had) < 0 && (!lower || compareVersions(to, lower) < 0))
-              lower = to;
+            if (compareVersions(to, had) < 0) {
+              if (through) {
+                const key = `${side}\0${name}\0${had}`;
+                const c = nested.get(key) ?? { name, side, had, merged: to, dependents: new Set() };
+                if (compareVersions(to, c.merged) < 0) c.merged = to;
+                c.dependents.add(through);
+                nested.set(key, c);
+              } else if (!lower || compareVersions(to, lower) < 0) lower = to;
+            }
           }
           if (!ps.length && had === top) {
             const got = now.get(name)?.get(line);
@@ -542,15 +594,20 @@ export function lockfileRegressions(merged, sides) {
             if (best && compareVersions(best, had) < 0) lower = best;
           }
           if (!lower) continue;
-          const pinned = m.overrides.some(
-            (o) =>
-              o.name === name &&
-              (o.selector === undefined || satisfies(had, o.selector) === true) &&
-              satisfies(had, o.range) === false,
-          );
-          if (!pinned) out.set(`${side}\0${name}\0${had}`, { name, side, had, merged: lower });
+          if (!pinnedBy(name, had))
+            out.set(`${side}\0${name}\0${had}`, { name, side, had, merged: lower });
         }
       }
+  }
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [key, c] of nested) {
+      if (out.has(key) || ![...c.dependents].some((d) => out.has(d))) continue;
+      if (pinnedBy(c.name, c.had)) continue;
+      out.set(key, { name: c.name, side: c.side, had: c.had, merged: c.merged });
+      grew = true;
+    }
   }
   return [...out.values()].sort((a, b) =>
     a.name < b.name
@@ -681,12 +738,21 @@ export function bringMain(o) {
             skipped.push({ side, reason: `${side} has no ${LOCKFILE}` });
             continue;
           }
-          if (
-            git(wt, ["diff", "--cached", "--quiet", sha, "--", ...RESOLUTION_INPUTS]).code !== 0
-          ) {
+          const differ = mustGit(wt, [
+            "diff",
+            "--cached",
+            "--name-only",
+            "-z",
+            sha,
+            "--",
+            ...RESOLUTION_INPUTS,
+          ])
+            .split("\0")
+            .filter(Boolean);
+          if (differ.length) {
             skipped.push({
               side,
-              reason: `the merged package.json files (or patches/, pnpm-workspace.yaml, .npmrc, .pnpmfile) are not ${side}'s`,
+              reason: `the merged ${differ.join(", ")} ${differ.length === 1 ? "is" : "are"} not ${side}'s`,
             });
             continue;
           }
@@ -778,7 +844,12 @@ if (isMain(import.meta.url)) {
       ].join(" ");
       console.error(
         `stopped: pnpm's merge of ${LOCKFILE} put back versions a side already had: ` +
-          `${describeRegressions(r.regressions)}. ${tried} Nothing was made; this lockfile is a human's ` +
+          `${describeRegressions(r.regressions)}. ${tried} A put-back may be a dependent that pins an older ` +
+          "patch on purpose: a v9 lockfile records no ranges for a transitive dependent, so this cannot tell " +
+          "that from a put-back here, and each one is checked by hand with the runbook's exit-2 steps. " +
+          "A put-back to a lower major may be a dependent whose range spans both majors, asking for that major " +
+          "on purpose: check that dependent's own range before accepting it, or name the package in an override. " +
+          "Nothing was made; this lockfile is a human's " +
           '(docs/runbooks/staging-flow.md, "Promotion, each time").',
       );
       code = 2;

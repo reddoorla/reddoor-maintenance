@@ -83,8 +83,8 @@
     "edits": [
       {
         "file": "src/audits/write-audits.ts",
-        "find": "if (sites.length * 4 > of) reasons.push(`${line} (>25%)`);",
-        "replace": "if (sites.length * 4 > of) warnings.push(`${line} (>25%)`);"
+        "find": "if (sites.length > 1 && sites.length * 4 > of) reasons.push(`${line} (>25%)`);",
+        "replace": "if (sites.length > 1 && sites.length * 4 > of) warnings.push(`${line} (>25%)`);"
       }
     ],
     "test": "tests/cli/audit-write-back-wiring.test.ts",

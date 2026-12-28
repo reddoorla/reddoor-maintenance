@@ -87,6 +87,15 @@ export type FreshnessEnv = {
   listen: (event: "visibilitychange" | "focus", handler: () => void) => () => void;
 };
 
+/** Whether the page's nightly bar is inside its refresh window, where it re-reads the snapshot
+ *  itself (#2086). Set by the overview on mount and cleared on unmount, as `setOwnWrite` is. */
+let inBarWindow: (() => boolean) | null = null;
+
+/** Set, or with `null` clear, the bar's window check. */
+export function setBarWindow(inWindow: (() => boolean) | null): void {
+  inBarWindow = inWindow;
+}
+
 export type FreshnessController = {
   /** Remove the interval and the listeners. */
   stop: () => void;
@@ -163,6 +172,9 @@ export function startFreshness(
         return;
       }
       if (result === "newer") {
+        // The bar's own re-read, inside its window, brings this data in; nothing is decided, so a
+        // check after the window asks again.
+        if (inBarWindow?.()) return;
         done = true;
         onNewer();
       } else if (result === "signed-out") {

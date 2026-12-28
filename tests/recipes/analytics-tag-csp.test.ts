@@ -164,13 +164,18 @@ describe("the client hook it writes", () => {
     const out = hooksClientTemplate({
       measurementId: 'G-AAA"BBB',
       productionHost: 'ex"ample.com',
+      kitMajor: 2,
     });
     expect(out).toContain('"G-AAA\\"BBB"');
     expect(out).toContain('"ex\\"ample.com"');
   });
 
   it("uses SvelteKit's init export, not a bare side effect", () => {
-    const out = hooksClientTemplate({ measurementId: "G-AAAAAAAAAA", productionHost: "x.com" });
+    const out = hooksClientTemplate({
+      measurementId: "G-AAAAAAAAAA",
+      productionHost: "x.com",
+      kitMajor: 2,
+    });
     expect(out).toContain("export const init: ClientInit");
     expect(out).toContain('from "@reddoorla/maintenance/client"');
   });

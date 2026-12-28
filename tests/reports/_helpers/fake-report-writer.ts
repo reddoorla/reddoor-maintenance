@@ -55,13 +55,13 @@ export function makeFakeReportWriter(seed: ReportRow[] = []): FakeReportWriter {
     forSite: async (siteId) => rows.filter((r) => r.siteId === siteId),
     body: async (id, html, previewHeader) => {
       bodies.push({ id, html });
-      bodyHeaders.push(previewHeader ?? null);
+      bodyHeaders.push(previewHeader?.bytes ?? null);
     },
     // A stand-in header naming what it was made for, so a test can tell a header
     // made for the wrong site or report type from the right one.
     previewHeader: async (siteId, reportType) => {
       previewHeaderCalls.push({ siteId, reportType });
-      return new Uint8Array(Buffer.from(`${siteId}:${reportType}`));
+      return { bytes: new Uint8Array(Buffer.from(`${siteId}:${reportType}`)), plateAt: null };
     },
     patch: async (id, patch: ReportMirrorPatch) => {
       patches.push({ id, patch });

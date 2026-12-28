@@ -4,6 +4,9 @@
  * windows come from the night, a failed read is null with its reason and never 0, and
  * one site's failure never fails the block.
  */
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { NoPropertyForSubjectError } from "../../src/reports/search/client.js";
 import {
@@ -12,6 +15,7 @@ import {
   type TrafficReaders,
   type TrafficSiteInput,
 } from "../../src/fleet-daily/traffic.js";
+import { readServiceAccountKey } from "../../src/reports/ga/key.js";
 import type { TrafficWindow } from "../../src/fleet-daily/types.js";
 
 const NIGHT = "2026-11-16";
@@ -39,13 +43,7 @@ const site = (id: string, extra: Partial<TrafficSiteInput> = {}): TrafficSiteInp
 });
 
 /** Readers that answer every site the same way, unless `per` says otherwise. */
-function readers(opts: {
-  visits?: (s: TrafficSiteInput, r: TrafficWindow) => Promise<Map<string, number>>;
-  search?: (
-    s: TrafficSiteInput,
-    r: TrafficWindow,
-  ) => Promise<Map<string, { clicks: number; impressions: number }>>;
-}): TrafficReaders {
+function readers(opts: Partial<TrafficReaders>): TrafficReaders {
   return {
     visits: opts.visits ?? (async (_s, r) => flat(r, 2)),
     search:
@@ -258,16 +256,19 @@ describe("readTraffic", () => {
   });
 
   // Review round 2, Group C: a JSON parse error quotes part of the key file, so a malformed
-  // key file stores the fixed reason, never the text the parser quoted.
+  // key file stores the fixed reason, never the text the parser quoted. The reader of the key
+  // file says so itself (#2102).
   it("a key file that is not valid JSON stores the fixed reason, never the text it quoted", async () => {
+    const keyFile = join(mkdtempSync(join(tmpdir(), "ga-key-")), "key.json");
+    writeFileSync(keyFile, '{"private_key": FAKEKEYMAT}', "utf-8");
+    expect(() => JSON.parse(readFileSync(keyFile, "utf-8"))).toThrow(/FAKE/);
     const out = await readTraffic(
       [site("alpha")],
       NIGHT,
       readers({
         search: async () => {
-          throw new SyntaxError(
-            `Unexpected token 'F', ..."ate_key": FAKEKEYMAT"... is not valid JSON`,
-          );
+          readServiceAccountKey(keyFile);
+          return new Map();
         },
       }),
     );
@@ -275,8 +276,22 @@ describe("readTraffic", () => {
     expect(out.search.reason ?? "").not.toContain("FAKE");
   });
 
-  // Review round 3, Group B (minors 3 and 5): only a SyntaxError whose message says JSON is the
-  // key file's. Any other error keeps its message, so a real reason is never replaced.
+  // #2102: a truncated API body is not the key file's fault, so it keeps its own message.
+  it("a JSON SyntaxError from an API response keeps its message", async () => {
+    const out = await readTraffic(
+      [site("alpha")],
+      NIGHT,
+      readers({
+        search: async () => {
+          throw new SyntaxError("Unexpected end of JSON input");
+        },
+      }),
+    );
+    expect(out.sites[0]!.search).toEqual({ value: null, reason: "Unexpected end of JSON input" });
+  });
+
+  // Review round 3, Group B (minors 3 and 5): any other error keeps its message, so a real
+  // reason is never replaced.
   it("a plain error that mentions JSON keeps its message", async () => {
     const out = await readTraffic(
       [site("alpha")],
@@ -492,6 +507,35 @@ describe("readTraffic: the review's assembly cases", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(settled).toBe(true);
       expect((await pending).sites[0]!.search.reason).toMatch(/timed out after 30 s/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fires a timed-out read's signal, and leaves an answered one's alone (#2097)", async () => {
+    vi.useFakeTimers();
+    try {
+      const signals: Record<string, AbortSignal> = {};
+      const pending = readTraffic(
+        [site("alpha", { url: "", searchConsoleProperty: "sc-domain:alpha.example" })],
+        NIGHT,
+        readers({
+          visits: (_s, _r, signal) => {
+            signals.visits = signal;
+            return new Promise(() => {});
+          },
+          search: async (_s, _r, signal) => {
+            signals.search = signal;
+            return new Map();
+          },
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(signals.visits!.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(signals.visits!.aborted).toBe(true);
+      expect(signals.search!.aborted).toBe(false);
     } finally {
       vi.useRealTimers();
     }

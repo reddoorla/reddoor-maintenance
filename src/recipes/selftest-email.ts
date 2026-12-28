@@ -35,6 +35,8 @@ export type SelftestEmailDeps = {
   dryRun?: boolean;
   /** Single timestamp driving the window + completedOn. */
   now?: Date;
+  /** The site's lead timestamps for the LEADS block (P1-127). Absent, no block. */
+  leadsForSite?: (site: { id: string; url: string }) => Promise<readonly string[]>;
 };
 
 export type SelftestEmailSiteResult =
@@ -105,7 +107,11 @@ export async function selftestEmail(deps: SelftestEmailDeps): Promise<SelftestEm
       const withHeadline = await applyReportTypeHeadline(plate, type);
       const header = await prepareHeaderImage(withHeadline);
       const slug = siteSlug(w.name);
-      const reportData = await buildReportDataForSite(w, type, now, { scores, header });
+      const reportData = await buildReportDataForSite(w, type, now, {
+        scores,
+        header,
+        ...(deps.leadsForSite ? { leadsForSite: deps.leadsForSite } : {}),
+      });
       const { html, attachments, subject } = await renderReportEmail(reportData, {
         header,
         cidName: `${slug}-header`,

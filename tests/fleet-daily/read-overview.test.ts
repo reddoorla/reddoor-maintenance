@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb, type Db } from "../../src/db/client.js";
-import { readOverviewNights } from "../../src/fleet-daily/read.js";
+import { OVERVIEW_NIGHTS, readLeads, readOverviewNights } from "../../src/fleet-daily/read.js";
 import { readTraffic } from "../../src/fleet-daily/traffic.js";
 
 /**
@@ -38,6 +38,16 @@ describe("readOverviewNights guards every block it reads", () => {
     expect(n!.counts.run).toBeNull();
     for (const block of ["coverage", "screenouts", "events", "prsMerged", "deps"] as const)
       expect(n!.counts[block]).toEqual({ value: null, reason: "not in this row" });
+  });
+
+  it("a night that is not YYYY-MM-DD is left out, and takes no real night's place (#1868)", async () => {
+    for (const bad of ["2026-9-30", "9999-99-99", "2026-02-30", "2026-19-39", "zzz"])
+      await put(bad, {});
+    const real = Array.from({ length: OVERVIEW_NIGHTS }, (_, i) =>
+      new Date(Date.UTC(2026, 10, 16) - i * 86_400_000).toISOString().slice(0, 10),
+    );
+    for (const night of real) await put(night, {});
+    expect((await readOverviewNights(db)).map((n) => n.night)).toEqual(real);
   });
 
   it("the blocks the trends read are guarded too (P1-78h)", async () => {
@@ -227,9 +237,9 @@ describe("readOverviewNights guards every block it reads", () => {
     expect(n!.counts.traffic.value).not.toHaveProperty("sites");
   });
 
-  // Review round 1, Group F: the page ships one night's per-day series and per-site array,
-  // not 32 of them. The older nights keep their totals, windows and counts.
-  it("the older traffic rows drop the daily series and the per-site array; the newest keeps both", async () => {
+  // Review round 1, Group F: the page ships two nights' per-day series (#2066: before 6am it reads
+  // the second) and one per-site array, not 33. The older nights keep their totals and windows.
+  it("the traffic rows past the two newest drop the daily series; only the newest keeps the sites", async () => {
     const window = { startDate: "2026-10-18", endDate: "2026-11-16" };
     const block = (n: number) => ({
       visits: {
@@ -256,12 +266,17 @@ describe("readOverviewNights guards every block it reads", () => {
       sites: [{ siteId: "acme", visits: { value: { current: n, previous: 1 } } }],
     });
     await put("2026-11-16", { traffic: { value: block(9) } });
-    await put("2026-11-15", { traffic: { value: block(7) } });
-    const [newer, older] = await readOverviewNights(db);
+    await put("2026-11-15", { traffic: { value: block(8) } });
+    await put("2026-11-14", { traffic: { value: block(7) } });
+    const [newer, second, older] = await readOverviewNights(db);
     const nt = newer!.counts.traffic.value!;
     expect(nt.sites).toHaveLength(1);
     expect(nt.visits.value!.daily).toHaveLength(1);
     expect(nt.search.value!.daily).toHaveLength(1);
+    const st = second!.counts.traffic.value!;
+    expect(st).not.toHaveProperty("sites");
+    expect(st.visits.value!.daily).toEqual([{ date: "2026-11-16", visits: 8 }]);
+    expect(st.search.value!.daily).toEqual([{ date: "2026-11-14", clicks: 8, impressions: 80 }]);
     const ot = older!.counts.traffic.value!;
     expect(ot).not.toHaveProperty("sites");
     expect(ot.visits.value).not.toHaveProperty("daily");
@@ -395,13 +410,16 @@ describe("readOverviewNights keeps the traffic series whole on the newest row wi
     await put("2026-11-16", { traffic: failed });
     await put("2026-11-15", { traffic: { value: block(7) } });
     await put("2026-11-14", { traffic: { value: block(5) } });
-    const [newer, before, twoBack] = await readOverviewNights(db);
+    await put("2026-11-13", { traffic: { value: block(3) } });
+    const [newer, before, second, threeBack] = await readOverviewNights(db);
     expect(newer!.counts.traffic).toEqual(failed);
     const bt = before!.counts.traffic.value!;
     expect(bt.visits.value!.daily).toHaveLength(1);
     expect(bt.search.value!.daily).toHaveLength(1);
     expect(bt.sites).toHaveLength(1);
-    const tt = twoBack!.counts.traffic.value!;
+    expect(second!.counts.traffic.value!.visits.value!.daily).toHaveLength(1);
+    expect(second!.counts.traffic.value!.search.value!.daily).toHaveLength(1);
+    const tt = threeBack!.counts.traffic.value!;
     expect(tt).not.toHaveProperty("sites");
     expect(tt.visits.value).not.toHaveProperty("daily");
     expect(tt.search.value).not.toHaveProperty("daily");
@@ -466,7 +484,11 @@ describe("readOverviewNights normalises each half, and places each series on the
     const unconfigured = await readTraffic([acme], "2026-11-16", null);
     await put("2026-11-16", { traffic: { value: unconfigured } });
     await put("2026-11-15", { traffic: { value: block(7) } });
-    const [newer, before] = await readOverviewNights(db);
+    await put("2026-11-14", { traffic: { value: block(5) } });
+    const [newer, before, second] = await readOverviewNights(db);
+    // The unread night takes neither of the two places.
+    expect(second!.counts.traffic.value!.visits.value!.daily).toHaveLength(1);
+    expect(second!.counts.traffic.value!.search.value!.daily).toHaveLength(1);
     const nt = newer!.counts.traffic.value!;
     expect(nt.visits).toEqual(unconfigured.visits);
     expect(nt.search).toEqual(unconfigured.search);
@@ -500,35 +522,75 @@ describe("readOverviewNights normalises each half, and places each series on the
     expect(before!.counts.traffic.value!.sites).toHaveLength(1);
   });
 
-  it("each half's series is on the newest night that read that half", async () => {
+  // The page reads the newest night that read the half, so this reads as malformed there
+  // (traffic.ssr.test.ts); the older night's copy is for before 6am (#2066).
+  it("a newest half whose daily is malformed carries none, and the night before keeps its own (#2104)", async () => {
+    const newest = block(9);
+    (newest.visits.value as Record<string, unknown>).daily = "x";
+    (newest.search.value as Record<string, unknown>).daily = null;
+    await put("2026-11-16", { traffic: { value: newest } });
+    await put("2026-11-15", { traffic: { value: block(7) } });
+    await put("2026-11-14", { traffic: { value: block(5) } });
+    const [a, b, c] = (await readOverviewNights(db)).map((n) => n.counts.traffic.value!);
+    expect(a!.visits.value!.current).toBe(9);
+    // The malformed night was read, so it holds one of the two places.
+    expect(c!.visits.value).not.toHaveProperty("daily");
+    expect(c!.search.value).not.toHaveProperty("daily");
+    expect(a!.visits.value).not.toHaveProperty("daily");
+    expect(a!.search.value).not.toHaveProperty("daily");
+    expect(b!.visits.value!.daily).toEqual([{ date: "2026-11-16", visits: 7 }]);
+    expect(b!.search.value!.daily).toEqual([{ date: "2026-11-14", clicks: 7, impressions: 70 }]);
+  });
+
+  it("each half's series is on the two newest nights that read that half", async () => {
     const failedSearch = { value: null, reason: "search read failed" };
     // Review round 4, Group A (major 3): both rows carry sites, of different lengths.
+    // #2107: each site carries both halves, as the writer stores them.
     const twoSites = [
-      { siteId: "acme", visits: { value: { current: 9, previous: 1 } } },
-      { siteId: "beta", visits: { value: { current: 4, previous: 0 } } },
+      { siteId: "acme", visits: { value: { current: 9, previous: 1 } }, search: block(9).search },
+      { siteId: "beta", visits: { value: { current: 4, previous: 0 } }, search: block(9).search },
     ];
     await put("2026-11-16", {
       traffic: { value: { visits: block(9).visits, search: failedSearch, sites: twoSites } },
     });
     await put("2026-11-15", { traffic: { value: block(7) } });
-    const [newer, before] = await readOverviewNights(db);
+    await put("2026-11-14", { traffic: { value: block(5) } });
+    const [newer, before, third] = await readOverviewNights(db);
     const nt = newer!.counts.traffic.value!;
     expect(nt.visits.value!.daily).toHaveLength(1);
-    expect(nt.search).toEqual(failedSearch);
-    expect(nt.sites).toHaveLength(2);
+    // #2113: "search read failed" is free text, so it reads as not readable.
+    expect(nt.search).toEqual({ value: null, reason: "not readable" });
+    // The per-site search half keeps its clicks and impressions only.
+    const siteSearch = { value: { clicks: 9, impressions: 90 } };
+    expect(nt.sites).toEqual([
+      { siteId: "acme", visits: { value: { current: 9, previous: 1 } }, search: siteSearch },
+      { siteId: "beta", visits: { value: { current: 4, previous: 0 } }, search: siteSearch },
+    ]);
     const bt = before!.counts.traffic.value!;
-    expect(bt.visits.value).not.toHaveProperty("daily");
+    expect(bt.visits.value!.daily).toHaveLength(1);
     expect(bt.search.value!.daily).toHaveLength(1);
     expect(bt).not.toHaveProperty("sites");
+    const tt = third!.counts.traffic.value!;
+    expect(tt.visits.value).not.toHaveProperty("daily");
+    expect(tt.search.value!.daily).toHaveLength(1);
   });
 
   // Review round 4, Group A (major 3), the mirror: the newest night read search and failed visits,
-  // so the sites are on it. The night before keeps the visits series, and loses the sites and search series.
+  // so the sites are on it. The night before keeps both series (two nights a half), and loses the sites.
   it("a newest night that read search and failed visits holds the sites, and the night before does not", async () => {
-    const failedVisits = { value: null, reason: "GA not configured" };
+    // #2107: the writer stores "no site read" for one failed half, and each site carries both.
+    const failedVisits = { value: null, reason: "no site read" };
     const newestSites = [
-      { siteId: "acme", search: { value: { clicks: 3, impressions: 30 } } },
-      { siteId: "beta", search: { value: { clicks: 1, impressions: 5 } } },
+      {
+        siteId: "acme",
+        visits: { value: { current: 3, previous: 2 } },
+        search: { value: { clicks: 3, impressions: 30 } },
+      },
+      {
+        siteId: "beta",
+        visits: { value: { current: 1, previous: 0 } },
+        search: { value: { clicks: 1, impressions: 5 } },
+      },
     ];
     await put("2026-11-16", {
       traffic: { value: { visits: failedVisits, search: block(9).search, sites: newestSites } },
@@ -538,10 +600,10 @@ describe("readOverviewNights normalises each half, and places each series on the
     const nt = newer!.counts.traffic.value!;
     expect(nt.visits).toEqual(failedVisits);
     expect(nt.search.value!.daily).toHaveLength(1);
-    expect(nt.sites).toHaveLength(2);
+    expect(nt.sites).toEqual(newestSites);
     const bt = before!.counts.traffic.value!;
     expect(bt.visits.value!.daily).toHaveLength(1);
-    expect(bt.search.value).not.toHaveProperty("daily");
+    expect(bt.search.value!.daily).toHaveLength(1);
     expect(bt).not.toHaveProperty("sites");
   });
 
@@ -622,6 +684,20 @@ describe("readOverviewNights normalises each half, and places each series on the
     },
   );
 
+  it("an older row's failed visits half with the writer's no-GA4 reason keeps it", async () => {
+    await put("2026-11-16", { traffic: { value: block(9) } });
+    await put("2026-11-15", {
+      traffic: {
+        value: { visits: { value: null, reason: "no GA4 property" }, search: NOT_IN_ROW },
+      },
+    });
+    const [, older] = await readOverviewNights(db);
+    expect(older!.counts.traffic.value!.visits).toEqual({
+      value: null,
+      reason: "no GA4 property",
+    });
+  });
+
   // A stored failed half keeps its reason, on the newest row and on an older one.
   it("an older row's failed visits half keeps its stored reason", async () => {
     await put("2026-11-16", { traffic: { value: block(9) } });
@@ -674,5 +750,172 @@ describe("readOverviewNights normalises each half, and places each series on the
     const [, older] = await readOverviewNights(db);
     expect(older!.counts.traffic).toEqual(NOT_IN_ROW);
     expect(JSON.stringify(older!.counts.traffic)).not.toContain('"0"');
+  });
+});
+
+// #2105, #2113 (1), #2106: a block or half stored with no string reason, or with a reason the
+// writer never stores, reads as a fixed reason; a count below 0 is malformed, not dropped.
+describe("readOverviewNights keeps only the fixed reasons, and reads a missing one as not readable", () => {
+  let dir: string;
+  let db: Db;
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "overview-reasons-"));
+    db = await openDb({ url: `file:${join(dir, "db.sqlite")}` });
+  });
+  afterEach(async () => {
+    await db.destroy();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const put = (night: string, counts: unknown) =>
+    db
+      .insertInto("fleet_daily")
+      .values({ night, counts: JSON.stringify(counts), written_at: `${night}T07:00:00.000Z` })
+      .execute();
+  const NOT_READABLE = { value: null, reason: "not readable" };
+  const window = { startDate: "2026-10-18", endDate: "2026-11-16" };
+  const block = (n: number) => ({
+    visits: {
+      value: {
+        current: n,
+        previous: n - 1,
+        currentWindow: window,
+        previousWindow: window,
+        sitesRead: 2,
+        sitesWithProperty: 2,
+        daily: [{ date: "2026-11-16", visits: n }],
+      },
+    },
+    search: {
+      value: {
+        clicks: n,
+        impressions: n * 10,
+        window,
+        sitesRead: 1,
+        sitesWithProperty: 1,
+        daily: [{ date: "2026-11-14", clicks: n, impressions: n * 10 }],
+      },
+    },
+  });
+
+  // #2105: a null block with no reason, or a non-string one, is not passed through.
+  it("a null block with no reason, or a non-string one, reads as not readable", async () => {
+    await put("2026-11-16", {
+      coverage: { value: null },
+      leads: { value: null, reason: 42 },
+      traffic: { value: null },
+    });
+    const [n] = await readOverviewNights(db);
+    expect(n!.counts.coverage).toEqual(NOT_READABLE);
+    expect(n!.counts.leads).toEqual(NOT_READABLE);
+    expect(n!.counts.traffic).toEqual(NOT_READABLE);
+  });
+
+  // #2105: the other blocks keep the string reason they store.
+  it("a null block with a string reason keeps it on the blocks other than traffic", async () => {
+    await put("2026-11-16", { coverage: { value: null, reason: "never read" } });
+    const [n] = await readOverviewNights(db);
+    expect(n!.counts.coverage).toEqual({ value: null, reason: "never read" });
+  });
+
+  // #2113 (1): a stored reason that is not one of the fixed set never reaches the page.
+  it("a traffic half, block or site half with a free-text reason reads as not readable", async () => {
+    const leak = "traffic: Request failed for ga4 with 403 Forbidden";
+    await put("2026-11-16", {
+      traffic: {
+        value: {
+          visits: { value: null, reason: leak },
+          search: block(1).search,
+          sites: [
+            { siteId: "acme", visits: { value: null, reason: leak }, search: NOT_IN_ROW_LIKE },
+          ],
+        },
+      },
+    });
+    const [n] = await readOverviewNights(db);
+    const t = n!.counts.traffic.value!;
+    expect(t.visits).toEqual(NOT_READABLE);
+    expect(t.search.value).not.toBeNull();
+    expect(t.sites).toEqual([{ siteId: "acme", visits: NOT_READABLE, search: NOT_IN_ROW_LIKE }]);
+    expect(JSON.stringify(n!.counts.traffic)).not.toContain("Forbidden");
+  });
+
+  it("a traffic block whose whole reason is free text reads as not readable", async () => {
+    await put("2026-11-16", { traffic: { value: null, reason: "secret" } });
+    const [n] = await readOverviewNights(db);
+    expect(n!.counts.traffic).toEqual(NOT_READABLE);
+  });
+
+  // #2106: a failed half whose reason is not a string reads as not readable.
+  it("an older row's failed visits half with a non-string reason reads as not readable", async () => {
+    await put("2026-11-16", { traffic: { value: block(9) } });
+    await put("2026-11-15", {
+      traffic: { value: { visits: { value: null, reason: 5 }, search: NOT_IN_ROW_LIKE } },
+    });
+    const [, older] = await readOverviewNights(db);
+    expect(older!.counts.traffic.value!.visits).toEqual(NOT_READABLE);
+  });
+
+  // #2106: a count below 0 is a bad reading (malformed), and the night before keeps its series.
+  // The issue asked for "not in this row"; the reader's own rule (P1-87 PR 7a) is that a half
+  // the row carries that is not a reading is malformed, so that is what is pinned.
+  it("a newest visits count below 0 is malformed, and the night before keeps its daily series", async () => {
+    await put("2026-11-16", {
+      traffic: {
+        value: {
+          visits: { value: { current: -1, previous: 0 } },
+          search: NOT_IN_ROW_LIKE,
+        },
+      },
+    });
+    await put("2026-11-15", { traffic: { value: block(7) } });
+    const [newer, before] = await readOverviewNights(db);
+    expect(newer!.counts.traffic.value!.visits).toEqual({
+      value: null,
+      reason: "malformed reading",
+    });
+    expect(before!.counts.traffic.value!.visits.value!.daily).toHaveLength(1);
+  });
+});
+
+const NOT_IN_ROW_LIKE = { value: null, reason: "not in this row" } as const;
+
+// #1865: `notified` keeps its meaning (a sent lead still new, read or archived). `notifiedEver`
+// counts every sent lead whatever its status, so it only rises: a lead later marked spam or
+// restored leaves `notified` and not `notifiedEver`.
+describe("readLeads counts the sent-on total whatever the status (#1865)", () => {
+  let dir: string;
+  let db: Db;
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "overview-leads-"));
+    db = await openDb({ url: `file:${join(dir, "db.sqlite")}` });
+  });
+  afterEach(async () => {
+    await db.destroy();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const sub = (id: string, status: string, notify_status: string) =>
+    db
+      .insertInto("submissions")
+      .values({
+        id,
+        site_id: "acme",
+        form_type: "contact",
+        name: "Pat",
+        email: `${id}@example.com`,
+        message: "hi",
+        status,
+        notify_status,
+        submitted_at: "2026-11-16T10:00:00.000Z",
+      } as never)
+      .execute();
+
+  it("notified leaves a lead marked spam, and notifiedEver keeps it", async () => {
+    await sub("a", "new", "sent");
+    await sub("b", "read", "sent");
+    await sub("c", "spam", "sent");
+    await sub("d", "new", "failed");
+    const l = await readLeads(db);
+    expect(l.notified).toBe(2);
+    expect(l.notifiedEver).toBe(3);
   });
 });

@@ -60,11 +60,14 @@ describe("fleet-daily workflow: the traffic block's GA key", () => {
     expect(printfAt).toBeGreaterThan(guardAt);
   });
 
-  // Review round 2, Group C: the key file is never world-readable: umask 077 is the first
-  // line inside the guard's if, before the printf that creates the file.
-  it("sets umask 077 as the first line inside the guard, before the key is written", () => {
+  // Review round 2, Group C: the key file is never world-readable: umask 077 comes before
+  // the printf that creates the file.
+  it("sets umask 077 before the key is written, in a subshell that ends with the write (#2101)", () => {
     const script = withoutComments(stepRunScript(workflow, WRITE_STEP));
-    expect(script).toMatch(/if \[ -n "\$GA_SA_KEY_JSON" \]; then\n\s*umask 077\n\s*printf/);
+    expect(script).toMatch(
+      /if \[ -n "\$GA_SA_KEY_JSON" \]; then\n\s*\(\n\s*umask 077\n\s*printf [^\n]*\n\s*\)\n/,
+    );
+    expect(script.match(/umask/g)).toHaveLength(1);
   });
 
   // Group C: the key's text leaves the writer's environment once the file is written.
@@ -85,5 +88,26 @@ describe("fleet-daily workflow: the traffic block's GA key", () => {
 
   it("keeps the 15-minute timeout", () => {
     expect(workflow).toMatch(/timeout-minutes: 15/);
+  });
+});
+
+// #1769 item 6: a third queued run must not cancel a pending one, so the queue holds up to
+// 100 pending runs, and a running write is never cancelled.
+describe("fleet-daily workflow: the concurrency queue", () => {
+  it("queues pending runs (queue: max) and never cancels a running one", () => {
+    const block = /^concurrency:\n((?:[ \t]+.*\n?)*)/m.exec(workflow)?.[1] ?? "";
+    expect(block).toMatch(/^\s+group: fleet-daily\s*$/m);
+    expect(block).toMatch(/^\s+cancel-in-progress: false\s*$/m);
+    expect(block).toMatch(/^\s+queue: max\s*$/m);
+  });
+});
+
+// Review round 1, item 8: the header describes what the writer does, so it cannot name the
+// 24-hour window the --only rule no longer uses.
+describe("fleet-daily workflow: the header describes the writer", () => {
+  it("names the night an --only run merges into, not a 24-hour window", () => {
+    const header = workflow.split("\non:")[0]!;
+    expect(header).not.toMatch(/24 h/);
+    expect(header).toMatch(/night its own clock names/);
   });
 });

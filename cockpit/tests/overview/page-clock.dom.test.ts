@@ -65,7 +65,9 @@ describe("the nightly bar's page clock (P1-87 PR 5a)", () => {
   async function mountPage(view: ReturnType<typeof overviewFromSnapshot>) {
     refuseMethodCalls();
     const { default: Page } = await import("../../src/routes/+page.svelte");
-    app = mount(Page, { target, props: { data: { view } as never } });
+    // The layout's offset for this snapshot: the server's clock against this one (#2091).
+    const clockOffsetMs = Date.parse(view.cycle.nowIso) - Date.now();
+    app = mount(Page, { target, props: { data: { view, clockOffsetMs } as never } });
     flushSync();
     return app;
   }
@@ -159,9 +161,12 @@ describe("the nightly bar's page clock (P1-87 PR 5a)", () => {
       new Date("2026-10-27T12:00:00.000Z"),
     );
     expect(view.cycle.mode).toBe("recorded");
-    expect(view.cycle.staleAfterIso).toBe("2026-10-28T06:07:00.000Z");
+    expect(view.cycle.staleAfterIso).toBe("2026-10-27T13:00:00.000Z");
     await mountPage(view);
     await vi.advanceTimersByTimeAsync(5 * MIN);
     expect(invalidate).not.toHaveBeenCalled();
+    // Left open past 6am Pacific, it re-reads: last night's counts are read from then (#2066).
+    await vi.advanceTimersByTimeAsync(60 * MIN);
+    expect(invalidate).toHaveBeenCalledWith("cockpit:snapshot");
   });
 });

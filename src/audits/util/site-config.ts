@@ -1,6 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+/**
+ * One `a11yRoutes` entry: a path, or a path with what to put in localStorage before the page
+ * loads. The second is for a page that shows a first-time visitor something else, like an intro
+ * (reddoorla/julia-johnson#58): the audit is always a first-time visitor, so it never saw the
+ * page itself.
+ */
+export type A11yRouteEntry = string | { path: string; localStorage: Record<string, string> };
+
 export type SiteConfig = {
   /** Override URL the lighthouse audit hits. Sites without the default
    * `/dev/a11y-fixtures` dev route set this to their homepage. */
@@ -13,7 +21,7 @@ export type SiteConfig = {
    * real routes everywhere at once would red every repo. A site adopts this once
    * its routes are clean. Omitted (never `[]`) when unset or unusable.
    */
-  a11yRoutes?: string[];
+  a11yRoutes?: A11yRouteEntry[];
   /**
    * Which server the hydration smoke runs against: `"dev"` (the default —
    * `vite dev`) or `"preview"` (a real `vite build`, served by `vite preview`).
@@ -46,6 +54,25 @@ export type SiteConfig = {
    */
   absentFixtures?: string[];
 };
+
+/** One raw `a11yRoutes` entry, or null when it names no path. A value that is not a string is
+ *  stored as its JSON, as a site's own `JSON.stringify` would write it. An object with nothing
+ *  to store is its path alone. */
+function a11yRouteEntry(raw: unknown): A11yRouteEntry | null {
+  if (typeof raw === "string") return raw.trim() || null;
+  if (!raw || typeof raw !== "object") return null;
+  const { path, localStorage } = raw as { path?: unknown; localStorage?: unknown };
+  if (typeof path !== "string" || path.trim() === "") return null;
+  if (!localStorage || typeof localStorage !== "object" || Array.isArray(localStorage)) {
+    return path.trim();
+  }
+  const items = Object.entries(localStorage).map(([key, value]): [string, string] => [
+    key,
+    typeof value === "string" ? value : JSON.stringify(value),
+  ]);
+  if (items.length === 0) return path.trim();
+  return { path: path.trim(), localStorage: Object.fromEntries(items) };
+}
 
 /**
  * Read per-site overrides from `package.json#reddoor`. Returns `{}` on any
@@ -80,10 +107,7 @@ export async function readSiteConfig(sitePath: string): Promise<SiteConfig> {
     // would become `page.goto(null)` inside the generated spec and fail the whole
     // audit for a typo. An all-junk list leaves the key omitted, so the caller's
     // "no routes configured" branch is the same shape as "key absent".
-    const clean = routes
-      .filter((r): r is string => typeof r === "string")
-      .map((r) => r.trim())
-      .filter((r) => r.length > 0);
+    const clean = routes.map(a11yRouteEntry).filter((r): r is A11yRouteEntry => r !== null);
     if (clean.length > 0) out.a11yRoutes = clean;
   }
   // Anything but the two known values reads as absent. This string reaches a

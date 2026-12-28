@@ -23,6 +23,8 @@ import {
   collectCiAlerts,
   collectGitHubSignalsStale,
   GITHUB_SIGNALS_STALE_KEY,
+  collectSearchConsoleStale,
+  SEARCH_CONSOLE_STALE_KEY,
   collectAnalyticsFailures,
   collectTurnstileGuardrailAlerts,
   collectNotifyBounceAlerts,
@@ -52,7 +54,15 @@ import {
 } from "../alerts/production-signals.js";
 import { diffAttention, type DigestSnapshot } from "../alerts/digest-state.js";
 import { markWaiting } from "../alerts/waiting.js";
-import { LEVEL_RANK, levelOf, withLevels, worstLevel, type Level } from "../alerts/ladder.js";
+import {
+  daysFlagged,
+  LEVEL_RANK,
+  levelOf,
+  RENOVATE_ATTENTION_DAYS,
+  withLevels,
+  worstLevel,
+  type Level,
+} from "../alerts/ladder.js";
 import { relativeTimeFromNow } from "./relative-time.js";
 import { isNetlifyAppUrl } from "../util/url.js";
 import {
@@ -318,8 +328,8 @@ export function assignTier(
   // able to accept. The Netlify keys deliberately avoid the no-custom-domain
   // keys ("netlify", "on netlify", …), which would otherwise mute both at once.
   // The reasons say what cannot happen, not which code path runs: a blank repo
-  // skips at prepare ("no repoUrl or gitRepo"), a whitespace one throws there
-  // ("unsafe gitRepo") — both unmeasured. Both readers trim `netlify_id` to null,
+  // skips at prepare ("no repoUrl or gitRepo"). Both readers trim `git_repo` and
+  // `netlify_id` to null,
   // so the deploy audit skips; were a raw " " ever to reach it, the API read
   // would fail and write nothing, which "cannot read" still describes.
   if (site.status === "maintained" && !site.gitRepo?.trim()) {
@@ -614,8 +624,8 @@ const NEEDS_YOU_GROUP_RANK: Record<NeedsYouGroup, number> = {
  * ladder: Broken, Attention (fix this week) or Watch. Its items are named worst
  * first; a Watch card names its watch reasons. A vulnerability that reaches the card
  * has failed its wait (or could not be dated), so it is Attention, never a red card
- * in the watch group. Order: broken → attention → watch → approval; within broken,
- * critical-first; then site name.
+ * in the watch group. Order: broken → attention → watch → approval; within broken and
+ * attention, critical-first; then age; then site name.
  */
 export function buildNeedsYouFeed(model: CockpitModel): NeedsYouItem[] {
   type Acc = {
@@ -661,7 +671,9 @@ export function buildNeedsYouFeed(model: CockpitModel): NeedsYouItem[] {
       );
       for (const it of worstFirst) {
         a.reasons.push(it.title);
-        if (it.severity === "critical") a.hasCritical = true;
+        // Never from a Watch item: a critical vuln Renovate is still fixing must not lift
+        // an Attention row above an older one (#1773).
+        if (it.severity === "critical" && itemLevel(it) !== "watch") a.hasCritical = true;
       }
       raise(a, card.tier);
       // The age of each level's oldest item: a Broken row is as old as its oldest
@@ -721,7 +733,10 @@ export function buildNeedsYouFeed(model: CockpitModel): NeedsYouItem[] {
   items.sort((x, y) => {
     if (NEEDS_YOU_GROUP_RANK[x.group] !== NEEDS_YOU_GROUP_RANK[y.group])
       return NEEDS_YOU_GROUP_RANK[x.group] - NEEDS_YOU_GROUP_RANK[y.group];
-    if (x.group === "broken" && x.hasCritical !== y.hasCritical) return x.hasCritical ? -1 : 1;
+    // Critical first inside Broken and Attention (#1773): an Attention row is not older
+    // news than a critical one just because its items were flagged earlier.
+    if (x.group !== "watch" && x.group !== "approval" && x.hasCritical !== y.hasCritical)
+      return x.hasCritical ? -1 : 1;
     // Then by age, oldest first: a dated row before an undated one.
     if (x.since !== y.since) {
       if (x.since === null) return 1;
@@ -790,6 +805,7 @@ function collectFleetAttentionItems(
     ...collectCiAlerts(sites, baseUrl, now),
     // O02-11. Counted over the whole roster, as the digest does, so the two agree.
     ...collectGitHubSignalsStale(deadLetterSites, baseUrl, now),
+    ...collectSearchConsoleStale(deadLetterSites, baseUrl, now),
     ...collectAnalyticsFailures(sites, baseUrl, now),
     ...collectTurnstileGuardrailAlerts(sites, baseUrl, now),
     ...collectNotifyBounceAlerts(sites, notifyBounces, baseUrl),
@@ -879,7 +895,8 @@ export function buildSiteAlarmContext(
 ): SiteAlarmContext {
   const sites = [site];
   const sitesById = new Map([[site.id, site]]);
-  // The fleet-wide `url-probe-stale`, `github-signals-stale` and `registration-unknown` are
+  // The fleet-wide `url-probe-stale`, `github-signals-stale`, `search-console-stale` and
+  // `registration-unknown` are
   // about the sweep, not this site: they belong to no site's page, as they belong to no
   // card on the cockpit.
   const raw = collectFleetAttentionItems(
@@ -897,6 +914,7 @@ export function buildSiteAlarmContext(
     (it) =>
       it.key !== "url-probe-stale" &&
       it.key !== GITHUB_SIGNALS_STALE_KEY &&
+      it.key !== SEARCH_CONSOLE_STALE_KEY &&
       it.key !== REGISTRATION_UNKNOWN_KEY,
   );
   const { next } = diffAttention(raw, priorSnapshot, now.toISOString().slice(0, 10));
@@ -916,6 +934,18 @@ export function buildSiteAlarmContext(
     setup,
   } = assignTier(site, items, now);
   return { tier, items, watchReasons, watchAcceptKeys, acceptedReasons, setup };
+}
+
+/** #1774: a red Renovate PR rises from Watch to Attention on its 7th day with no change in
+ *  its count, so the diff calls it standing. The cockpit marks that day "worse", as
+ *  markWaiting does for a vuln whose wait fails. Not in `withLevels`, which the digest shares:
+ *  its badges mean "since the last mail", and the item's first mail is NEW there (P1-78d). */
+function risenToday(it: AttentionItem, now: Date): AttentionItem {
+  return it.kind === "renovate" &&
+    it.status === "standing" &&
+    daysFlagged(it.firstFlaggedAt, now) === RENOVATE_ATTENTION_DAYS
+    ? { ...it, status: "worse" }
+    : it;
 }
 
 /**
@@ -1020,22 +1050,33 @@ export function buildCockpitModel(
     markWaiting(diffed.tagged, diffed.next, now, Object.keys(priorSnapshot).length > 0),
     diffed.next,
     now,
-  ).map(undated);
+  )
+    .map((it) => risenToday(it, now))
+    .map(undated);
 
   // Group by siteName (the collectors set siteName from the row). This relies on the
   // fleet-wide name→slug uniqueness invariant the /s/<slug> lookup already assumes; if
   // two visible sites ever shared a name they'd share a card. Acceptable for slice 1.
+  // #2409: an item that names its site row (siteId) goes to the card with that id, never
+  // to a card that only shares its name; the rest group by name, as before.
   const bySite = new Map<string, AttentionItem[]>();
+  const byId = new Map<string, AttentionItem[]>();
+  // Two buckets, one order: a card lists its items as they were collected.
+  const collectedAt = new Map(tagged.map((it, i) => [it, i]));
   for (const it of tagged) {
     if (it.waiting === true) continue;
-    const bucket = bySite.get(it.siteName);
-    if (bucket) bucket.push(it);
-    else bySite.set(it.siteName, [it]);
+    const bucket = it.siteId !== undefined ? byId : bySite;
+    const key = it.siteId ?? it.siteName;
+    const list = bucket.get(key);
+    if (list) list.push(it);
+    else bucket.set(key, [it]);
   }
 
   const cards: SiteCard[] = visible.map((site) => {
-    const collected = (bySite.get(site.name) ?? []).sort(
-      (a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity],
+    const collected = [...(bySite.get(site.name) ?? []), ...(byId.get(site.id) ?? [])].sort(
+      (a, b) =>
+        SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+        collectedAt.get(a)! - collectedAt.get(b)!,
     );
     // A launch-period card carries only the piercing alarms: muted pre-launch noise
     // must not ride into the chips or the needs-you feed when a genuine alarm flips
@@ -1109,7 +1150,10 @@ export function buildCockpitModel(
   // so this is exactly the set that the siteName grouping above dropped on the
   // floor — today, the `(unknown site: <slug>)` dead letters.
   const cardedNames = new Set(cards.map((c) => c.site.name));
-  const cardless = tagged.filter((it) => !cardedNames.has(it.siteName));
+  const cardedIds = new Set(cards.map((c) => c.site.id));
+  const cardless = tagged.filter((it) =>
+    it.siteId !== undefined ? !cardedIds.has(it.siteId) : !cardedNames.has(it.siteName),
+  );
 
   const summary: CockpitSummary = {
     broken: cards.filter((c) => c.tier === "broken").length,

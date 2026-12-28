@@ -34,6 +34,14 @@ describe("redatedBy / redatedMove (#2157)", () => {
     expect(redatedMove({ unapprovedBy: "Reddoor" })).toBeNull();
     expect(redatedMove({ unapprovedBy: null })).toBeNull();
     expect(redatedMove({ unapprovedBy: "nightly: due date moved soon" })).toBeNull();
+    // The whole mark or nothing, as the SQL pattern reads it from the start.
+    expect(redatedMove({ unapprovedBy: `${unapprovedBy} (note)` })).toBeNull();
+    expect(redatedMove({ unapprovedBy: `x ${unapprovedBy}` })).toBeNull();
+  });
+
+  it("reads a hand-typed date without its zeros (#2228)", () => {
+    const unapprovedBy = redatedBy("2026-6-1", "2026-06-03");
+    expect(redatedMove({ unapprovedBy })).toEqual({ from: "2026-6-1", to: "2026-06-03" });
     expect(redatedMove({ unapprovedBy: "nightly: due date moved 2026-06-01 → later" })).toBeNull();
   });
 });

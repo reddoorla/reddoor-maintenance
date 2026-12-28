@@ -89,9 +89,11 @@ jobs:
           # The write gate's own verdict (#1605), computed by fleetWriteGate in
           # write-audits.ts so five workflows cannot drift apart. It reds on what the
           # counts above cannot see: a site that measured nothing (deps would not
-          # install, no lockfile), a site the run resolved that never reached
-          # write-back, a failure that recurs every night (no row to write to), and
-          # one audit that measured nothing across more than a quarter of the fleet.
+          # install, no lockfile) once its stored result is ten days old, a failure
+          # that recurs every night (no row to write to), one audit that measured
+          # nothing across more than a quarter of the fleet, and sites that never
+          # reached write-back, once they and the unwritten ones pass a quarter.
+          # Short of those it warns (#1649).
           # It runs before the bare counts below: a fleet whose deps would not install
           # also reads `wrote=0`, and "check the Turso creds" would send triage the
           # wrong way.

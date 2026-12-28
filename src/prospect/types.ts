@@ -328,6 +328,10 @@ export type CrawlResult = {
   sidecarErrors: { robots: string | null; llms: string | null; sitemap: string | null };
   /** Lower-cased homepage response headers (security-header check input). */
   homeHeaders: Record<string, string>;
+  /** The home page's address in `pages`, or null when it is not among them
+   *  because robots.txt disallows it or it is a login or system address. Absent on reports stored before #2271,
+   *  where the first page is the home page. Read it with `homePageOf`. */
+  homeUrl?: string | null;
   pages: PageCapture[];
 };
 

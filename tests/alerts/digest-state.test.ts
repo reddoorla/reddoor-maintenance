@@ -25,6 +25,18 @@ describe("diffAttention", () => {
     expect(next["vuln:rec1"]).toEqual({ metric: 2, firstFlaggedAt: TODAY });
   });
 
+  it("stamps the run's instant on a new item and carries it, never on a key without one (#1798)", () => {
+    const at = "2026-06-11T15:00:00.000Z";
+    const first = diffAttention([item()], {}, TODAY, at).next;
+    expect(first["vuln:rec1"]!.firstFlaggedTs).toBe(at);
+    const later = diffAttention([item()], first, "2026-06-12", "2026-06-12T07:40:00.000Z").next;
+    expect(later["vuln:rec1"]!.firstFlaggedTs).toBe(at);
+    const old = { "vuln:rec1": { metric: 2, firstFlaggedAt: "2026-06-01" } };
+    expect(diffAttention([item()], old, TODAY, at).next["vuln:rec1"]).not.toHaveProperty(
+      "firstFlaggedTs",
+    );
+  });
+
   it("tags an item whose metric rose above prior as WORSE and KEEPS the original firstFlaggedAt", () => {
     const prior: DigestSnapshot = { "vuln:rec1": { metric: 2, firstFlaggedAt: "2026-06-01" } };
     const { tagged, next } = diffAttention([item({ key: "vuln:rec1", metric: 5 })], prior, TODAY);

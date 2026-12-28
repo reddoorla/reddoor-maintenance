@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { loadBacklogPanel } from "../../src/dashboard/backlog-source.js";
+import { atMostEvery, loadBacklogPanel } from "../../src/dashboard/backlog-source.js";
 
 /** P1-111: the request-time read of the workspace's BACKLOG.md. The text is invented. */
 const MD = [
@@ -23,6 +23,26 @@ function stub(contents: Response | Error, commits: Response = Response.json([]))
   }) as unknown as typeof globalThis.fetch;
   return { fetch, calls };
 }
+
+describe("atMostEvery (#2244)", () => {
+  it("asks once a period, shares the wait, and asks again after it", async () => {
+    let now = 1_000;
+    let release!: (n: number) => void;
+    const load = vi.fn(() => new Promise<number>((r) => (release = r)));
+    const get = atMostEvery(60_000, load, () => now);
+    const [a, b] = [get(), get()];
+    release(1);
+    expect(await Promise.all([a, b])).toEqual([1, 1]);
+    now += 59_999;
+    expect(await get()).toBe(1);
+    expect(load).toHaveBeenCalledOnce();
+    now += 1;
+    const c = get();
+    release(2);
+    expect(await c).toBe(2);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("loadBacklogPanel", () => {
   it("reads BACKLOG.md raw from the workspace's default branch with the token, and its last commit time", async () => {

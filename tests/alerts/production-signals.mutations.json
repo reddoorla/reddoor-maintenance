@@ -293,8 +293,8 @@
     "edits": [
       {
         "file": "src/dashboard/fleet-cockpit.ts",
-        "find": "  ).map(undated);",
-        "replace": "  );"
+        "find": "    .map((it) => risenToday(it, now))\n    .map(undated);",
+        "replace": "    .map((it) => risenToday(it, now));"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
@@ -306,7 +306,7 @@
     "edits": [
       {
         "file": "scripts/pm-cockpit.mts",
-        "find": "  if (isCockpitOnly(it)) return { text: it.title, day: null, how: null };\n",
+        "find": "  if (isCockpitOnly(it)) return { text: it.title, day: null, how: null, cockpitOnly: true };\n",
         "replace": ""
       }
     ],
@@ -332,8 +332,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "        : stored -\n          Math.max(0, Math.floor((now.getTime() - Date.parse(s.domainCheckedAt!)) / MS_PER_DAY));",
-        "replace": "        : stored;"
+        "find": "    : stored - Math.max(0, Math.floor((now.getTime() - Date.parse(checkedAt)) / MS_PER_DAY));",
+        "replace": "    : stored;"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
@@ -436,8 +436,8 @@
     "edits": [
       {
         "file": "scripts/pm-cockpit.mts",
-        "find": "  const deps = await readLatestDeps(db);",
-        "replace": "  const deps = null;"
+        "find": "deps: deps === undefined ? await readLatestDeps(db) : deps,",
+        "replace": "deps: null,"
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
@@ -475,7 +475,7 @@
     "edits": [
       {
         "file": "src/reports/digest.ts",
-        "find": "  } catch (e) {\n    console.warn(`\u26a0 fleet_daily dependency readings unavailable: ${(e as Error).message}`);\n    return null;\n  }",
+        "find": "  } catch (e) {\n    console.warn(`⚠ fleet_daily dependency readings unavailable: ${(e as Error).message}`);\n    return null;\n  }",
         "replace": "  } finally {\n  }"
       }
     ],
@@ -553,8 +553,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "        s.a11yRoutesTotal !== null &&\n",
-        "replace": ""
+        "find": "        s.a11yRoutesTotal !== null &&\n        !a11yRunScannedNoRoute(s.a11yRoutesTotal) &&\n        s.a11yRoutesScanned !== null &&\n        s.a11yRoutesScanned >= s.a11yRoutesTotal &&\n",
+        "replace": "        !a11yRunScannedNoRoute(s.a11yRoutesTotal) &&\n        s.a11yRoutesScanned !== null &&\n        s.a11yRoutesScanned >= (s.a11yRoutesTotal ?? 0) &&\n"
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
@@ -644,8 +644,8 @@
     "edits": [
       {
         "file": "src/audits/browser.ts",
-        "find": "return summary.desktopOk && summary.mobileOk &&",
-        "replace": "return summary.mobileOk &&"
+        "find": "summary.desktopOk === true &&",
+        "replace": "true &&"
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
@@ -657,8 +657,8 @@
     "edits": [
       {
         "file": "src/audits/browser.ts",
-        "find": "return summary.desktopOk && summary.mobileOk &&",
-        "replace": "return summary.desktopOk &&"
+        "find": "summary.mobileOk === true &&",
+        "replace": ""
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
@@ -683,8 +683,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "Math.max(0, Math.floor((now.getTime() - Date.parse(s.domainCheckedAt!)) / MS_PER_DAY))",
-        "replace": "Math.floor((now.getTime() - Date.parse(s.domainCheckedAt!)) / MS_PER_DAY)"
+        "find": "Math.max(0, Math.floor((now.getTime() - Date.parse(checkedAt)) / MS_PER_DAY))",
+        "replace": "Math.floor((now.getTime() - Date.parse(checkedAt)) / MS_PER_DAY)"
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
@@ -813,8 +813,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "\"a sampled page did not answer 2xx or 3xx\", \"critical\"),",
-        "replace": "\"a sampled page did not answer 2xx or 3xx\", \"warning\"),"
+        "find": "3xx${page}`,\n        \"critical\",",
+        "replace": "3xx${page}`,\n        \"warning\","
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
@@ -826,8 +826,8 @@
     "edits": [
       {
         "file": "scripts/pm-cockpit.mts",
-        "find": "  return cockpitFromInputs(await loadCockpitInputs(db, now), now);",
-        "replace": "  return cockpitFromInputs({ ...(await loadCockpitInputs(db, now)), deps: null }, now);"
+        "find": "  return cockpitFromInputs(await loadCockpitInputs(db, now, deps), now);",
+        "replace": "  return cockpitFromInputs({ ...(await loadCockpitInputs(db, now, deps)), deps: null }, now);"
       }
     ],
     "test": "tests/alerts/production-signals-wiring.test.ts",
@@ -865,8 +865,8 @@
     "edits": [
       {
         "file": "src/audits/a11y.ts",
-        "find": "skippedRoutes.filter((r) => DECLARED_SKIP_REASONS.has(r.reason)).length",
-        "replace": "skippedRoutes.length"
+        "find": "(r) => DECLARED_SKIP_REASONS.has(r.reason) && !undeclaredSkip(r),",
+        "replace": "() => true,"
       }
     ],
     "test": "tests/audits/a11y.test.ts",
@@ -904,8 +904,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "\"a sampled page did not answer 2xx or 3xx\",",
-        "replace": "\"site down\","
+        "find": "`a sampled page did not answer 2xx or 3xx${page}`",
+        "replace": "`site down${page}`"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
@@ -917,8 +917,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "accessibility finding${",
-        "replace": "accessibility violation${"
+        "find": "accessibility finding${n === 1 ? \"\" : \"s\"}`,",
+        "replace": "accessibility violation${n === 1 ? \"\" : \"s\"}`,"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",
@@ -995,8 +995,8 @@
     "edits": [
       {
         "file": "src/alerts/production-signals.ts",
-        "find": "accessibility finding${n === 1 ? \"\" : \"s\"}",
-        "replace": "accessibility finding${n === 1 ? \"s\" : \"s\"}"
+        "find": "accessibility finding${n === 1 ? \"\" : \"s\"}`,",
+        "replace": "accessibility finding${n === 1 ? \"s\" : \"s\"}`,"
       }
     ],
     "test": "tests/alerts/production-signals.test.ts",

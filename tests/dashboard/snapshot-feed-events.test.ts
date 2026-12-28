@@ -145,3 +145,38 @@ describe("loadCockpitSnapshot — a merge just before the week still hides the d
     expect(snap.gaps).toEqual([]);
   });
 });
+
+describe("loadCockpitSnapshot — the newest backup rehearsal survives a busy week (P1-87 minors, #2205)", () => {
+  let dir: string;
+  let db: Db;
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "snapshot-rehearsal-"));
+    db = await openDb({ url: `file:${join(dir, "fleet.db")}` });
+    // The week's one rehearsal, then 25 merges newer than it: the merges fill the 20-row read.
+    await recordFleetEvent(db, {
+      ...ev("rehearsal", "2026-11-16T05:00:00.000Z", "backup_verified"),
+      siteId: null,
+      siteName: null,
+    });
+    for (let i = 0; i < 25; i++)
+      await recordFleetEvent(
+        db,
+        ev(
+          `merge-${i}`,
+          `2026-11-16T${String(6 + (i % 12)).padStart(2, "0")}:${String(i).padStart(2, "0")}:00.000Z`,
+          "pr_automerged",
+        ),
+      );
+  });
+  afterEach(async () => {
+    await db.destroy();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("feedEvents keeps the rehearsal though twenty newer events fill the read", async () => {
+    const snap = await loadCockpitSnapshot(db, NOW, "https://dash");
+    expect(snap.feedEvents.map((e) => e.id)).toContain("rehearsal");
+    expect(snap.feedEvents.filter((e) => e.type === "backup_verified")).toHaveLength(1);
+    expect(snap.gaps).toEqual([]);
+  });
+});

@@ -1,12 +1,15 @@
 /**
  * #647: the send batch's sent-stamp mirror (`report --send-ready`) hands
- * `mirrorReportPatch`'s row count to `mirrorWrite`, so a stamp for a report row
+ * `stampReportSent`'s row count to `mirrorWrite`, so a stamp for a report row
  * Turso never held is `missed` rather than a green no-op. `mirrorWrite`'s own
  * behaviour on a `false` result is proven in `tests/db/mirror-write.test.ts`;
  * this suite pins only the WIRING — that the closure the CLI builds actually
  * surfaces the count.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import sharp from "sharp";
 import {
   mirrorHealthFields,
@@ -50,10 +53,13 @@ const { openDb: realOpenDb } =
   await vi.importActual<typeof import("../../src/db/client.js")>("../../src/db/client.js");
 import { runReportCommand } from "../../src/cli/commands/report.js";
 
+let tmp: string;
 beforeEach(() => {
   captured = null;
   results.length = 0;
+  tmp = mkdtempSync(join(tmpdir(), "send-ready-"));
 });
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 describe("report --send-ready: the sent-stamp mirror surfaces the row count", () => {
   it("resolves true for a row Turso holds and false for one it never did", async () => {
@@ -64,19 +70,25 @@ describe("report --send-ready: the sent-stamp mirror surfaces the row count", ()
     await runReportCommand(undefined, { sendReady: true });
     expect(captured?.reportSentMirror).toBeTypeOf("function");
 
-    await captured!.reportSentMirror("recHELD", new Date("2026-09-15T00:00:00Z"), "msg_1");
-    await captured!.reportSentMirror("recGHOST", new Date("2026-09-15T00:00:00Z"), null);
+    const at = new Date("2026-09-15T00:00:00Z");
+    await captured!.reportSentMirror("recHELD", at, "msg_1", new Uint8Array([6, 6]));
+    await captured!.reportSentMirror("recGHOST", at, null, null);
     expect(results).toEqual([true, false]);
 
     const stamped = await db
       .selectFrom("reports")
-      .select(["sent_at", "resend_message_id"])
+      .select(["sent_at", "resend_message_id", "preview_header"])
       .where("id", "=", "recHELD")
       .executeTakeFirst();
-    expect(stamped).toEqual({ sent_at: "2026-09-15T00:00:00.000Z", resend_message_id: "msg_1" });
+    expect(stamped).toMatchObject({
+      sent_at: "2026-09-15T00:00:00.000Z",
+      resend_message_id: "msg_1",
+    });
+    // The header the email carried is the one its preview keeps (#2407).
+    expect([...new Uint8Array(stamped!.preview_header!)]).toEqual([6, 6]);
   });
 
-  it("the stamp never touches Delivery status, and the 409 replay keeps the original message id", async () => {
+  it("the 409 replay keeps the original message id and its delivery status", async () => {
     const db = await realOpenDb({ url: ":memory:" });
     vi.mocked(openDb).mockResolvedValue(db);
     await mirrorReportInsert(db, {
@@ -89,7 +101,7 @@ describe("report --send-ready: the sent-stamp mirror surfaces the row count", ()
     });
 
     await runReportCommand(undefined, { sendReady: true });
-    await captured!.reportSentMirror("recLANDED", new Date("2026-09-16T00:00:00Z"), null);
+    await captured!.reportSentMirror("recLANDED", new Date("2026-09-16T00:00:00Z"), null, null);
 
     const row = await db
       .selectFrom("reports")
@@ -101,6 +113,36 @@ describe("report --send-ready: the sent-stamp mirror surfaces the row count", ()
       resend_message_id: "msg_original",
       delivery_status: "delivered",
     });
+  });
+});
+
+describe("report --send-ready: a report sent again", () => {
+  it("starts the delivery status again, so the first send's bounce does not stand", async () => {
+    const db = await realOpenDb({ url: ":memory:" });
+    vi.mocked(openDb).mockResolvedValue(db);
+    await mirrorReportInsert(db, {
+      id: "recRESENT",
+      fields: {
+        "Report ID": "R5",
+        "Delivery status": "bounced",
+        "Resend message ID": "msg_first",
+      },
+    });
+
+    await runReportCommand(undefined, { sendReady: true });
+    await captured!.reportSentMirror(
+      "recRESENT",
+      new Date("2026-09-16T00:00:00Z"),
+      "msg_second",
+      null,
+    );
+
+    const row = await db
+      .selectFrom("reports")
+      .select(["resend_message_id", "delivery_status"])
+      .where("id", "=", "recRESENT")
+      .executeTakeFirst();
+    expect(row).toEqual({ resend_message_id: "msg_second", delivery_status: "pending" });
   });
 });
 
@@ -210,7 +252,9 @@ describe("report --send-ready: a clean due Maintenance report is approved over T
     ).approved_to_send;
 
   it("refreshes, approves and queues a clean one", async () => {
-    const db = await realOpenDb({ url: ":memory:" });
+    // A file, not ":memory:": the refresh stores in a transaction, and libsql gives an
+    // in-memory database a new, empty connection after one.
+    const db = await realOpenDb({ url: `file:${join(tmp, "fleet.db")}` });
     vi.spyOn(db, "destroy").mockResolvedValue(undefined);
     vi.mocked(openDb).mockResolvedValue(db);
     await seed(db, null);

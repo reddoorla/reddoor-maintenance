@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   ageLabel,
+  carriedByLastMail,
   coerceSendLog,
   daysBetween,
   decideDigestSend,
@@ -148,6 +149,14 @@ describe("day sequences (P1-20 review round 2)", () => {
     expect(replay([there, back, there, there])).toEqual(["first", "added", "added", "skip"]);
   });
 
+  it("a due-date move's ask that left with its row for one run is a flap, not news (#2230)", () => {
+    const moved = [
+      line("ready:r1", 1, ["moved:2026-06-01→2026-06-02@2026-09-19T06:10:00.000Z"]),
+      line("other"),
+    ];
+    expect(replay([moved, [line("other")], moved])).toEqual(["first", "skip", "skip"]);
+  });
+
   it("a fixed ask part that comes back after two runs is news; after one it is not", () => {
     const withAsk = [line("p", 1, ["set Report recipients (To)"])];
     const without = [line("p", 1, ["add a Header image"])];
@@ -256,6 +265,14 @@ describe("ages", () => {
       ),
     ).toEqual({ "ready:a": "2026-09-18", "ready:b": "2026-09-29" });
   });
+
+  it("counts from the day the approval came back, when that is later (#2228)", () => {
+    const since = (back: string) =>
+      nextReadySince(["ready:a"], { "ready:a": "2026-09-18" }, "2026-09-29", { "ready:a": back });
+    expect(since("2026-09-27")).toEqual({ "ready:a": "2026-09-27" });
+    expect(since("2026-09-10")).toEqual({ "ready:a": "2026-09-18" });
+    expect(since("2026-10-02")).toEqual({ "ready:a": "2026-09-18" });
+  });
 });
 
 describe("coerceSendLog", () => {
@@ -278,6 +295,48 @@ describe("coerceSendLog", () => {
       sent: { a: { metric: 2, gone: "2026-10-01" }, d: { metric: 1 } },
       readySince: { x: "d" },
     });
+  });
+});
+
+describe("carriedByLastMail (#1776)", () => {
+  const night = (log: DigestSendLog, lines: DigestLine[], sending: boolean): DigestSendLog => ({
+    ...log,
+    sent: nextSent(log.sent, lines, "2026-09-21", sending),
+  });
+
+  it("holds a key the last mail carried at least as bad, through nights that mailed nothing", () => {
+    const quiet = night(sent([line("a", 3)]), [line("a", 2)], false);
+    expect([...carriedByLastMail([line("a", 3)], quiet)]).toEqual(["a"]);
+    expect([...carriedByLastMail([line("a", 4)], quiet)]).toEqual([]);
+    expect([...carriedByLastMail([line("a", 3)], night(quiet, [], false))]).toEqual(["a"]);
+  });
+
+  it("leaves out a key the last mail carried lower, or not at all", () => {
+    const lower = night(sent([line("a", 3)]), [line("a", 2)], true);
+    expect([...carriedByLastMail([line("a", 3)], lower)]).toEqual([]);
+    const without = night(sent([line("a", 3)]), [], true);
+    expect(without.sent.a).toBeDefined();
+    expect([...carriedByLastMail([line("a", 3)], without)]).toEqual([]);
+  });
+
+  it("leaves out a key that has turned critical since", () => {
+    const log = sent([line("vulns", 1)]);
+    expect([...carriedByLastMail([{ ...line("vulns", 1), critical: true }], log)]).toEqual([]);
+  });
+
+  it("leaves out a critical key Renovate has given up on since", () => {
+    const vulns = { ...line("vulns", 2), critical: true };
+    const log = sent([vulns]);
+    expect([...carriedByLastMail([{ ...vulns, exhausted: true }], log)]).toEqual([]);
+    const stored = coerceSendLog(JSON.parse(JSON.stringify(sent([{ ...vulns, exhausted: true }]))));
+    expect([...carriedByLastMail([{ ...vulns, exhausted: true }], stored)]).toEqual(["vulns"]);
+  });
+
+  it("survives the store, and garbage in it does not", () => {
+    const log = sent([line("a", 3)]);
+    expect(coerceSendLog(JSON.parse(JSON.stringify(log)))).toEqual(log);
+    const bad = { ...log, sent: { a: { metric: 3, mailed: { metric: "3" } } } };
+    expect(coerceSendLog(bad).sent.a).toEqual({ metric: 3 });
   });
 });
 

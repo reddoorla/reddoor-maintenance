@@ -367,7 +367,7 @@ Each audit is `(ctx) => Promise<AuditResult>` and is exported from the package e
 | `deps`            | Diffs site's `package.json` against `src/configs/baseline-versions.ts`. Surfaces deps that drift from the canonical version map.                                                                                                                                                                                                                                                                                                                                                     |
 | `lighthouse`      | Runs `@lhci/cli autorun` using the canonical `lighthouserc.json`. Hits `/dev/a11y-fixtures` by default; sites without that route can set `package.json#reddoor.lighthouseUrl` to override.                                                                                                                                                                                                                                                                                           |
 | `a11y`            | Spawns Playwright + `@axe-core/playwright` against the two canonical fixture routes. A site can add its own real routes with `package.json#reddoor.a11yRoutes` (see below) — opt-in, because this audit gates CI.                                                                                                                                                                                                                                                                    |
-| `security`        | GitHub Dependabot alerts, dev dependencies included, for a site with a GitHub repo and a token. When that answer shows no alert on the root lockfile, or `pnpm-lock.yaml` holds more than one YAML document (GitHub cannot read those), `pnpm audit --json` (dev dependencies included) runs too. With no repo, no token or a failed read, `pnpm audit --json --prod` replaces it. Either falls through to `npm audit` when pnpm can't run (missing lockfile, error envelope, etc.). |
+| `security`        | GitHub Dependabot alerts, dev dependencies included, for a site with a GitHub repo and a token. When that answer shows no alert on the root lockfile, or `pnpm-lock.yaml` holds more than one YAML document (GitHub once missed those), `pnpm audit --json` (dev dependencies included) runs too. With no repo, no token or a failed read, `pnpm audit --json --prod` replaces it. Either falls through to `npm audit` when pnpm can't run (missing lockfile, error envelope, etc.). |
 | `lint`            | ESLint + Prettier using the canonical configs (re-exported via `@reddoorla/maintenance/configs/eslint` and `@reddoorla/maintenance/configs/prettier`).                                                                                                                                                                                                                                                                                                                               |
 | `domain`          | DNS resolution and TLS certificate expiry of the deployed URL's host.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `browser`         | Playwright across desktop engines and mobile devices, plus a link check, against the deployed URL.                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -405,6 +405,17 @@ A site opts in to having its own routes scanned as well:
 These are scanned **in addition to** the fixtures, and each violation is reported
 against the route path so it is attributable. Junk entries are dropped; an absent
 or unusable key leaves the audit behaving exactly as before.
+
+The audit is always a first-time visitor. Where a first visit gets something else,
+like an intro, list the page a second time with what the site stores once it is seen:
+
+```jsonc
+"a11yRoutes": ["/", { "path": "/", "localStorage": { "intro-seen": "1" } }]
+```
+
+The values are stored before the page loads and taken out again before the next
+route. The entry reads as `/ (localStorage intro-seen=1)` in the results; one that
+reads as `/` alone had nothing to store, so check its spelling.
 
 It is opt-in rather than automatic on purpose. The shared CI workflow runs this
 audit with `--fail-on-violations`, and most of the fleet carries pre-existing
@@ -626,7 +637,7 @@ Nothing is written and nothing is sent.
    - **draft preview →** — the rendered HTML, served from Turso (`GET /api/reports/:id/preview`). It is the draft-time render; the send re-renders with the current commentary.
    - A **Commentary** box on Maintenance and Testing reports (`POST /api/reports/:id/commentary`, refused once the report is sent), and **refresh preview**, which re-renders the stored body in Actions (`report-rerender.yml`) so the preview shows the edit.
    - A preflight chip and the resolved recipients (To + CC).
-   - **Approve** — `POST /api/reports/:id/approve` sets `approved_to_send` and stamps who and when. It does not send. It refuses, with the reasons, a report whose send would fail (no resolvable recipient, no header plate, no scores) or whose health gate is not clear; a health-red report offers **Send anyway…** instead, which requires a written reason and is logged as an override.
+   - **Approve** — `POST /api/reports/:id/approve` sets `approved_to_send` and stamps who and when. It does not send. It refuses, with the reasons, a report whose send would fail (no resolvable recipient, no header plate, no scores) or whose health gate is not clear, and one whose numbers or date changed since the page was opened (reload and look again); a health-red report offers **Send anyway…** instead, which requires a written reason and is logged as an override.
 
    GA users and search figures are fetched at draft time, not typed in.
 

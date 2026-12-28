@@ -50,11 +50,13 @@ const READY_STATES: ReadonlySet<string> = new Set(["ready"]);
 /** States that mean the build actually failed — the "needs attention" case. */
 const FAILED_STATES: ReadonlySet<string> = new Set(["error", "failed", "rejected"]);
 
+// Compared in lower case, as `collectDeployAlerts` does (#1926): a stored "Error" raised the
+// deploy reason while the re-test read it as not measured.
 export function isReadyState(state: string | null): boolean {
-  return state !== null && READY_STATES.has(state);
+  return state !== null && READY_STATES.has(state.toLowerCase());
 }
 export function isFailedState(state: string | null): boolean {
-  return state !== null && FAILED_STATES.has(state);
+  return state !== null && FAILED_STATES.has(state.toLowerCase());
 }
 
 /**

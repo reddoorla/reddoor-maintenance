@@ -10,6 +10,7 @@
  *  record's attachment is deliberately not imported), so equivalence with
  *  mapRow is not the contract — "null until the Phase 3 writer lands" is.
  */
+import { storeHeaderImage } from "../../src/db/header-images.js";
 import { describe, it, expect } from "vitest";
 import { openDb } from "../../src/db/client.js";
 import type { RawRecord } from "../../src/db/field-map.js";
@@ -24,6 +25,7 @@ import {
   mirrorReportPatch,
   mirrorReportInsert,
   storeRenderedHtml,
+  stampReportSent,
   storeChecklistEvidence,
   storeLighthouseScores,
   storeGaVisits,
@@ -149,6 +151,7 @@ const RICH: RawRecord = {
     "Broken links": 0,
     "Browser checked at": "2026-08-23T06:30:00.000Z",
     "Uptime Reachable": "pass",
+    "Uptime Unreachable": "https://acme.example/old → 404",
     "Titles & Meta OK": "pass",
     "Smoke OK": "pass",
     "Last Smoke At": "2026-08-23T07:00:00.000Z",
@@ -184,6 +187,7 @@ const WEIRD: RawRecord = {
     Status: "wat", // unknown status value — must round-trip verbatim, not vanish
     "maintenence freq": "Fortnightly", // unrecognized → "None" on BOTH sides
     "Netlify ID": "  padded-id  ", // trimToNull applies on BOTH sides
+    "Git repo": "  reddoorla/weird  ", // the same (#2364): the sweeps refuse a padded value
     "Copy — Intro": "   ", // whitespace-only → null on both sides
     "Notify Routing": "{not json", // malformed → null on both sides
     "Security advisories": "also not json", // malformed → null on both sides
@@ -236,6 +240,15 @@ describe("fleet-state read layer ≡ mapRow (the Phase 2 equivalence instrument)
 
   it("weird record: coercion edges match (unknown enums, padded strings, bad JSON, the third Prismic state)", async () => {
     await expectEquivalent(WEIRD);
+    const db = await seeded([WEIRD]);
+    expect((await getSiteBySlug(db, "weird-site"))?.gitRepo).toBe("reddoorla/weird");
+  });
+
+  it("reads the stored held list, for the site page and the next write-back (#1953)", async () => {
+    const db = await seeded([RICH]);
+    expect((await getSiteBySlug(db, "acme-gallery"))?.depsHeldPackages).toEqual(["typescript@6"]);
+    const bare = await seeded([SPARSE]);
+    expect((await getSiteBySlug(bare, "bare-site"))?.depsHeldPackages).toBeNull();
   });
 
   it("getSiteBySlug returns null for an unknown slug", async () => {
@@ -763,7 +776,7 @@ describe("storeChecklistEvidence (#890)", () => {
   const insert = async (
     db: Awaited<ReturnType<typeof seeded>>,
     id: string,
-    over: { approved_to_send?: number; sent_at?: string | null } = {},
+    over: { approved_to_send?: number; sent_at?: string | null; withdrawn_at?: string } = {},
   ) =>
     db
       .insertInto("reports")
@@ -822,11 +835,12 @@ describe("storeChecklistEvidence (#890)", () => {
     expect([after.searchFoundPage1, after.searchPosition]).toEqual([null, null]);
   });
 
-  it("refuses an approved or a sent row, leaving it as it was", async () => {
+  it("refuses an approved, a sent or a withdrawn row, leaving it as it was", async () => {
     const db = await seeded([RICH]);
     await insert(db, "recEV2", { approved_to_send: 1 });
     await insert(db, "recEV3", { sent_at: "2026-09-20T09:23:00.000Z" });
-    for (const id of ["recEV2", "recEV3"]) {
+    await insert(db, "recEVW", { withdrawn_at: "2026-09-19T17:00:00.000Z" });
+    for (const id of ["recEV2", "recEV3", "recEVW"]) {
       const before = (await getReportById(db, id))!;
       expect(await storeChecklistEvidence(db, id, before.checklist, EVIDENCE)).toBe(false);
       expect((await getReportById(db, id))!.autoEvidence).toEqual(before.autoEvidence);
@@ -839,7 +853,7 @@ describe("storeLighthouseScores (P1-34)", () => {
   const insert = async (
     db: Awaited<ReturnType<typeof seeded>>,
     id: string,
-    over: { approved_to_send?: number; sent_at?: string | null } = {},
+    over: { approved_to_send?: number; sent_at?: string | null; withdrawn_at?: string } = {},
   ) =>
     db
       .insertInto("reports")
@@ -867,11 +881,12 @@ describe("storeLighthouseScores (P1-34)", () => {
     expect((await getReportById(db, "recLH1"))!.lighthouse).toEqual(LIVE);
   });
 
-  it("refuses an approved or a sent row, leaving it as it was", async () => {
+  it("refuses an approved, a sent or a withdrawn row, leaving it as it was", async () => {
     const db = await seeded([RICH]);
     await insert(db, "recLH2", { approved_to_send: 1 });
     await insert(db, "recLH3", { sent_at: "2026-09-20T09:23:00.000Z" });
-    for (const id of ["recLH2", "recLH3"]) {
+    await insert(db, "recLHW", { withdrawn_at: "2026-09-19T17:00:00.000Z" });
+    for (const id of ["recLH2", "recLH3", "recLHW"]) {
       expect(await storeLighthouseScores(db, id, LIVE)).toBe(false);
       expect((await getReportById(db, id))!.lighthouse).toEqual({
         performance: 93,
@@ -888,7 +903,7 @@ describe("storeGaVisits (P1-73)", () => {
   const insert = async (
     db: Awaited<ReturnType<typeof seeded>>,
     id: string,
-    over: { approved_to_send?: number; sent_at?: string | null } = {},
+    over: { approved_to_send?: number; sent_at?: string | null; withdrawn_at?: string } = {},
   ) =>
     db
       .insertInto("reports")
@@ -915,11 +930,12 @@ describe("storeGaVisits (P1-73)", () => {
     expect([row.gaUsersCurrent, row.gaUsersPrevious]).toEqual([217, 206]);
   });
 
-  it("refuses an approved or a sent row, leaving it as it was", async () => {
+  it("refuses an approved, a sent or a withdrawn row, leaving it as it was", async () => {
     const db = await seeded([RICH]);
     await insert(db, "recGA2", { approved_to_send: 1 });
     await insert(db, "recGA3", { sent_at: "2026-09-20T09:23:00.000Z" });
-    for (const id of ["recGA2", "recGA3"]) {
+    await insert(db, "recGAW", { withdrawn_at: "2026-09-19T17:00:00.000Z" });
+    for (const id of ["recGA2", "recGA3", "recGAW"]) {
       expect(await storeGaVisits(db, id, VISITS)).toBe(false);
       const row = (await getReportById(db, id))!;
       expect([row.gaUsersCurrent, row.gaUsersPrevious]).toEqual([906, 898]);
@@ -932,7 +948,7 @@ describe("storeLeadCounts (P1-127)", () => {
   const insert = async (
     db: Awaited<ReturnType<typeof seeded>>,
     id: string,
-    over: { approved_to_send?: number; sent_at?: string | null } = {},
+    over: { approved_to_send?: number; sent_at?: string | null; withdrawn_at?: string } = {},
   ) =>
     db
       .insertInto("reports")
@@ -959,15 +975,49 @@ describe("storeLeadCounts (P1-127)", () => {
     expect([row.leadsCurrent, row.leadsPrevious]).toEqual([7, 4]);
   });
 
-  it("refuses an approved or a sent row, leaving it as it was", async () => {
+  it("refuses an approved, a sent or a withdrawn row, leaving it as it was", async () => {
     const db = await seeded([RICH]);
     await insert(db, "recL2", { approved_to_send: 1 });
     await insert(db, "recL3", { sent_at: "2026-09-20T09:23:00.000Z" });
-    for (const id of ["recL2", "recL3"]) {
+    await insert(db, "recLW", { withdrawn_at: "2026-09-19T17:00:00.000Z" });
+    for (const id of ["recL2", "recL3", "recLW"]) {
       expect(await storeLeadCounts(db, id, LEADS)).toBe(false);
       const row = (await getReportById(db, id))!;
       expect([row.leadsCurrent, row.leadsPrevious]).toEqual([3, 1]);
     }
+  });
+});
+
+describe("stampReportSent", () => {
+  const status = async (current: string, stamped: string | null) => {
+    const db = await seeded([RICH]);
+    await db
+      .insertInto("reports")
+      .values({
+        id: "recST",
+        site_id: "recRICH",
+        report_id: "ST",
+        report_type: "Maintenance",
+        draft_ready: 1,
+        approved_to_send: 1,
+        send_override: 0,
+        resend_message_id: "msg_first",
+        delivery_status: current,
+      })
+      .execute();
+    expect(await stampReportSent(db, "recST", "2026-12-26T17:00:00.000Z", stamped)).toBe(true);
+    const row = (await getReportById(db, "recST"))!;
+    expect(row.sentAt).toBe("2026-12-26T17:00:00.000Z");
+    return [row.resendMessageId, row.deliveryStatus];
+  };
+
+  it("starts the delivery status again for a new message, so a resend after a bounce can read delivered", async () => {
+    expect(await status("bounced", "msg_second")).toEqual(["msg_second", "pending"]);
+  });
+
+  it("keeps the webhook's status when the same message is stamped again", async () => {
+    expect(await status("bounced", "msg_first")).toEqual(["msg_first", "bounced"]);
+    expect(await status("delivered", null)).toEqual(["msg_first", "delivered"]);
   });
 });
 
@@ -985,6 +1035,26 @@ describe("storeRenderedHtml", () => {
         send_override: 0,
       })
       .execute();
+
+  it("a refresh stores only on the unsent row that still has the due date it rendered with (#2222)", async () => {
+    const db = await seeded([RICH]);
+    await insert(db, "recRPT_D");
+    const store = (html: string, dueOn: string | null) =>
+      storeRenderedHtml(db, "recRPT_D", html, null, { dueOn });
+    const body = async () => (await getReportPreview(db, "recRPT_D"))?.html;
+    const set = (patch: { due_on?: string; sent_at?: string }) =>
+      db.updateTable("reports").set(patch).where("id", "=", "recRPT_D").execute();
+
+    expect(await store("undated", null)).toBe(true);
+    await set({ due_on: "2026-06-02" });
+    expect(await store("stale, no date", null)).toBe(false);
+    expect(await store("stale, old date", "2026-06-05")).toBe(false);
+    expect(await body()).toBe("undated");
+    expect(await store("current", "2026-06-02")).toBe(true);
+    await set({ sent_at: "2026-06-02T16:00:00.000Z" });
+    expect(await store("after the send", "2026-06-02")).toBe(false);
+    expect(await body()).toBe("current");
+  });
 
   it("stores a freshly rendered body where the preview route reads it", async () => {
     const db = await seeded([RICH]);
@@ -1008,7 +1078,10 @@ describe("storeRenderedHtml", () => {
   it("stores the header beside the body, and the preview read returns both with the site", async () => {
     const db = await seeded([RICH]);
     await insert(db, "recRPT_P");
-    await storeRenderedHtml(db, "recRPT_P", "<html>b</html>", new Uint8Array([7, 7, 7]));
+    await storeRenderedHtml(db, "recRPT_P", "<html>b</html>", {
+      bytes: new Uint8Array([7, 7, 7]),
+      plateAt: null,
+    });
     const p = await getReportPreview(db, "recRPT_P");
     expect(p?.html).toBe("<html>b</html>");
     expect(p?.siteId).toBe("recRICH");
@@ -1018,9 +1091,42 @@ describe("storeRenderedHtml", () => {
   it("a body stored without a header clears the old one, so no stale image sits beside it", async () => {
     const db = await seeded([RICH]);
     await insert(db, "recRPT_P2");
-    await storeRenderedHtml(db, "recRPT_P2", "<html>1</html>", new Uint8Array([7]));
+    await storeRenderedHtml(db, "recRPT_P2", "<html>1</html>", {
+      bytes: new Uint8Array([7]),
+      plateAt: null,
+    });
     await storeRenderedHtml(db, "recRPT_P2", "<html>2</html>");
     expect((await getReportPreview(db, "recRPT_P2"))?.previewHeader).toBeNull();
+  });
+
+  it("a header made from a plate the site no longer holds is not stored; the body is (#2407)", async () => {
+    const db = await seeded([RICH]);
+    await insert(db, "recRPT_P5");
+    const plate = (generatedAt: string) =>
+      storeHeaderImage(db, "recRICH", {
+        bytes: new Uint8Array([1]),
+        filename: "h.png",
+        contentType: "image/png",
+        generatedAt,
+      });
+    const render = (plateAt: string | null, html: string) =>
+      storeRenderedHtml(db, "recRPT_P5", html, { bytes: new Uint8Array([9]), plateAt });
+    const P1 = "2026-10-01T00:00:00.000Z";
+    const P2 = "2026-10-02T00:00:00.000Z";
+    const shown = async () => {
+      const p = await getReportPreview(db, "recRPT_P5");
+      return [p?.html, p?.previewHeader && [...p.previewHeader]];
+    };
+    await plate(P1);
+    await render(P1, "from P1");
+    expect(await shown()).toEqual(["from P1", [9]]);
+    await plate(P2);
+    await render(P1, "started on P1");
+    expect(await shown()).toEqual(["started on P1", null]);
+    await render(null, "started with none");
+    expect(await shown()).toEqual(["started with none", null]);
+    await render(P2, "from P2");
+    expect(await shown()).toEqual(["from P2", [9]]);
   });
 
   it("the preview read is null for a report with no body, and for an unknown id", async () => {
@@ -1033,7 +1139,10 @@ describe("storeRenderedHtml", () => {
   it("a re-mirror of the row keeps the stored header", async () => {
     const db = await seeded([RICH]);
     await insert(db, "recRPT_P4");
-    await storeRenderedHtml(db, "recRPT_P4", "<html>b</html>", new Uint8Array([5]));
+    await storeRenderedHtml(db, "recRPT_P4", "<html>b</html>", {
+      bytes: new Uint8Array([5]),
+      plateAt: null,
+    });
     await mirrorReportInsert(db, { id: "recRPT_P4", fields: { "Report ID": "RH" } });
     expect([...((await getReportPreview(db, "recRPT_P4"))?.previewHeader ?? [])]).toEqual([5]);
   });

@@ -79,6 +79,7 @@ describe("report-rerender workflow gate", () => {
       lookup: "resolved",
       ga: "refreshed",
       gaChange: "906/898→217/206",
+      leadsChange: null,
     });
     expect((await runGate({ out: `${real}\n` })).code).toBe(0);
   });
@@ -107,6 +108,7 @@ describe("report-rerender workflow gate", () => {
       lookup: "not-run",
       ga: "skipped",
       gaChange: null,
+      leadsChange: null,
     });
     expect((await runGate({ out: `${refused}\n`, exit: 0 })).code).not.toBe(0);
   });

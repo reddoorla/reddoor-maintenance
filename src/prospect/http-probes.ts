@@ -1,6 +1,7 @@
 import { isPrivateOrLoopbackHost } from "../util/url.js";
 import { pacedEach, sleep as defaultSleep } from "./crawl.js";
 import { canonicalizeUrl, resolveNavigable } from "./journey.js";
+import { homePageOf } from "./pages.js";
 import type { CrawlResult, PageCapture, PageExtract } from "./types.js";
 
 /**
@@ -313,15 +314,17 @@ export async function probeHttp(crawl: CrawlResult, deps: HttpProbeDeps): Promis
     }
   };
 
-  const home = crawl.pages[0];
+  const home = homePageOf(crawl, crawl.pages);
   const homeExtract = home ? extractOf(home) : null;
 
   // ---- The icon a tab actually gets -------------------------------------
-  {
+  // Not asked when the home page was not read: it may declare an icon elsewhere,
+  // and `/favicon.ico` alone would then say there is none (#2271).
+  if (home) {
     const declared = homeExtract?.links?.find((l) =>
       /(^|\s)(icon|shortcut icon|apple-touch-icon)(\s|$)/i.test(l.rel ?? ""),
     );
-    const href = declared?.href ? resolveNavigable(declared.href, home?.url ?? origin) : null;
+    const href = declared?.href ? resolveNavigable(declared.href, home.url) : null;
     const url = href ?? `${origin}/favicon.ico`;
     const res = await ask(url, { method: "GET", rangeBytes: 2048 });
     if (res) {
@@ -522,9 +525,10 @@ export async function probeHttp(crawl: CrawlResult, deps: HttpProbeDeps): Promis
   }
 
   // ---- The image that appears when the site is shared ----------------------
-  {
+  // As the icon: an unread home page is no evidence that it declares no image.
+  if (home) {
     const declared = homeExtract?.social?.["og:image"] ?? null;
-    const url = declared ? resolveNavigable(declared, home?.url ?? origin) : null;
+    const url = declared ? resolveNavigable(declared, home.url) : null;
     if (!url) {
       out.ogImage = null;
     } else {

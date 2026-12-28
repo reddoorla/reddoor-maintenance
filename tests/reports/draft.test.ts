@@ -497,6 +497,28 @@ describe("draftReportForSite", () => {
       expect(fields["GA users (prev period)"]).toBeUndefined();
     });
 
+    it("masks an address Google's error quotes: these lines reach public Actions logs (#2096)", async () => {
+      process.env.GA_SUBJECT = "reports@reddoorla.com";
+      const quoting = new Error("7 PERMISSION_DENIED: reports@reddoorla.com cannot read this");
+      vi.mocked(fetchReportVisits).mockRejectedValue(quoting);
+      vi.mocked(fetchSearchPresence).mockRejectedValue(quoting);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await draftReportForSite(
+          siteFixture({ ga4PropertyId: "471880366", searchQuery: "acme" }),
+          "Maintenance",
+          NO_HEADER,
+        );
+        const lines = warn.mock.calls.map((c) => String(c[0]));
+        for (const prefix of ["⚠ GA skipped", "⚠ Search presence skipped"]) {
+          const line = lines.find((l) => l.startsWith(prefix));
+          expect(line).toContain("7 PERMISSION_DENIED: <account> cannot read this");
+        }
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it("skips GA (never calls the API) when the site has no property ID", async () => {
       process.env.GA_SUBJECT = "tucker@reddoorla.com";
 
@@ -576,6 +598,14 @@ describe("draftReportForSite", () => {
       ],
       ["errors", new Error("backend error"), "Search Console unavailable this run"],
       [
+        "is switched off for our project",
+        Object.assign(new Error("Forbidden"), {
+          status: 403,
+          response: { data: { error: { errors: [{ reason: "accessNotConfigured" }] } } },
+        }),
+        "Search Console unavailable this run",
+      ],
+      [
         "rejects the key itself",
         Object.assign(new Error("invalid_grant: Invalid JWT Signature."), { status: 400 }),
         "Search Console unavailable this run",
@@ -585,7 +615,8 @@ describe("draftReportForSite", () => {
       vi.mocked(fetchSearchPresence).mockRejectedValue(error);
       await draftReportForSite(siteFixture({ searchQuery: "acme" }), "Maintenance", NO_HEADER);
       const ev = JSON.parse(writer.inserts[0]!.fields["Checklist auto-evidence"] as string);
-      expect(ev["Maint: Google Indexed"]).toMatchObject({ result: "unknown", note });
+      expect(ev["Maint: Google Indexed"].result).toBe("unknown");
+      expect(ev["Maint: Google Indexed"].note).toContain(`${note}: `);
     });
 
     it("flags a 'search' soft-failure when the Search API errors", async () => {
@@ -1025,7 +1056,9 @@ describe("draftReportForSite", () => {
       expect(fields["Maint: Google Indexed"]).toBeUndefined();
       const ev = JSON.parse(fields["Checklist auto-evidence"] as string);
       expect(ev["Maint: Google Indexed"].result).toBe("unknown");
-      expect(ev["Maint: Google Indexed"].note).toBe("No Search Console property matched this site");
+      expect(ev["Maint: Google Indexed"].note).toContain(
+        "No Search Console property matched this site: ",
+      );
     });
 
     it("stores no search fields when no Search Console property matched, so the column is NULL (P1-19)", async () => {
@@ -1381,5 +1414,53 @@ describe("draftReportForSite — leads (P1-127)", () => {
     });
     await draftReportForSite(siteFixture(), "Launch", NO_HEADER);
     expect(read).toBe(false);
+  });
+
+  // #2287: a `--preview --enrich` run reads the leads through the option (no store is
+  // wired), and a plain preview reads none and writes nothing.
+  it("a preview with enrichment reads leads through the option, and writes nothing", async () => {
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = await mkdtemp(join(tmpdir(), "draft-leads-"));
+    const asked: Array<{ id: string; url: string }> = [];
+    try {
+      const result = await draftReportForSite(siteFixture(), "Maintenance", {
+        previewOnly: true,
+        enrich: true,
+        previewPath: join(dir, "preview.html"),
+        leadsForSite: async (s) => {
+          asked.push(s);
+          return [ago(3), ago(5), ago(40)];
+        },
+      });
+      expect(asked).toHaveLength(1);
+      expect(result.html).toContain(">2 Leads<");
+      expect(result.reportRow).toBeNull();
+      expect(writer.inserts).toHaveLength(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a plain preview reads no leads", async () => {
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = await mkdtemp(join(tmpdir(), "draft-leads-"));
+    let read = false;
+    try {
+      await draftReportForSite(siteFixture(), "Maintenance", {
+        previewOnly: true,
+        previewPath: join(dir, "preview.html"),
+        leadsForSite: async () => {
+          read = true;
+          return [];
+        },
+      });
+      expect(read).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

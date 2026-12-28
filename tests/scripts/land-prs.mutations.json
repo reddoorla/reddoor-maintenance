@@ -108,8 +108,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "if (!takeOne(valueLeft, t) && !assertion) continue;",
-        "replace": "if (!assertion) continue;"
+        "find": "      const guessed = takeOne(valueLeft, t);",
+        "replace": "      const guessed = false;"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
@@ -550,8 +550,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "    if (buckets.some((b) => b === \"pass\" || b === \"skipping\")) continue;",
-        "replace": "    if (buckets.some((b) => b === \"pass\" || b === \"skipping\" || b === \"pending\")) continue;"
+        "find": "decisive.some((c) => c.bucket === \"pass\") : found.length > 0;",
+        "replace": "decisive.some((c) => c.bucket === \"pass\" || c.bucket === \"pending\") : found.length > 0;"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
@@ -563,8 +563,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "    if (buckets.some((b) => b === \"pass\" || b === \"skipping\")) continue;",
-        "replace": "    if (buckets.some((b) => b === \"pass\" || b === \"skipping\" || b === \"fail\")) continue;"
+        "find": "decisive.some((c) => c.bucket === \"pass\") : found.length > 0;",
+        "replace": "decisive.some((c) => c.bucket === \"pass\" || c.bucket === \"fail\") : found.length > 0;"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
@@ -615,8 +615,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "    if (!all.includes(c)) all.push(c);",
-        "replace": "    all.push(c);"
+        "find": "if (!out.some((o) => o.context === r.context && o.appId === r.appId)) out.push(r);",
+        "replace": "out.push(r);"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
@@ -654,7 +654,7 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "  return brings ? mb : null;",
+        "find": "  return toBase.shas.find((sha) => !mainOnly.has(sha)) ?? null;",
         "replace": "  return null;"
       }
     ],
@@ -732,8 +732,8 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "  const toHead = `compare/${BRING_MAIN_FROM}...${head}`;",
-        "replace": "  const toHead = `compare/${BRING_MAIN_BASE}...${head}`;"
+        "find": "const toBase = await comparedCommits(ctx, BRING_MAIN_BASE, head);",
+        "replace": "const toBase = await comparedCommits(ctx, BRING_MAIN_FROM, head);"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
@@ -758,12 +758,389 @@
     "edits": [
       {
         "file": "scripts/land-prs.mjs",
-        "find": "  if (typeof mb !== \"string\" || !/^[0-9a-f]{40}$/.test(mb)) {",
-        "replace": "  if (typeof mb !== \"string\" || !/^[0-9a-f]{40}$/.test(mb)) {\n    return null;"
+        "find": "  if (brings === undefined) {",
+        "replace": "  if (false) {"
       }
     ],
     "test": "tests/scripts/land-prs.test.ts",
     "expect": "red",
     "why": "A compare answer with no merge base would read as \"brings nothing\" and squash."
+  },
+  {
+    "id": "R1-A1-commented-dropped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    for (const c of shifts.commented) takeOne(addedLeft, matchKey(c));",
+        "replace": "    // commented dropped"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "An assertion removed and re-added inside a block comment must still be flagged (#1822 review round 1)."
+  },
+  {
+    "id": "R1-A2-dead-dropped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    for (const d of shifts.dead) takeOne(liveLeft, matchKey(d));",
+        "replace": "    // dead dropped"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A skip that was only commented out on the old side backs no added skip."
+  },
+  {
+    "id": "R1-A3-contents-at-main",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "`contents/${encoded}?ref=${sha}`",
+        "replace": "`contents/${encoded}?ref=main`"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "The head text is read at the PR head sha, not at main."
+  },
+  {
+    "id": "R1-A4-rebuild-no-old-index",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    if (out.length !== oldIdx) return null;",
+        "replace": "    // no old-index check"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A hunk whose old start the rebuilt text does not reach must not rebuild."
+  },
+  {
+    "id": "R1-A5-rebuild-no-new-count",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    if (next - at !== h.newCount) return null;",
+        "replace": "    // no new-count check"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A hunk whose new count is wrong must not rebuild."
+  },
+  {
+    "id": "R1-A6-rebuild-no-tail",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  while (next < lines.length) out.push(lines[next++]);\n  return out.join(\"\\n\");",
+        "replace": "  return out.join(\"\\n\");"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "The lines after the last hunk are part of the old text."
+  },
+  {
+    "id": "R1-A7-no-coverage-check",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "      if (l.oldNo !== undefined && !t.before[l.oldNo - 1]) return null;",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A states input that does not cover the patch is not used."
+  },
+  {
+    "id": "R1-A8-tsx-as-ts",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "if (/\\.[cm]?tsx$/i.test(name)) return ts.ScriptKind.TSX;",
+        "replace": "if (/\\.[cm]?tsx$/i.test(name)) return ts.ScriptKind.TS;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "In a .tsx file `<T>(` is JSX, so a TS-kind parse would read it as a cast and wrongly give states."
+  },
+  {
+    "id": "R1-A9-closer-guard-dropped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "        !text.trim().startsWith(\"*/\")",
+        "replace": "        true"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A context line starting with a closer hides nothing and is not the wrapped line (round 7)."
+  },
+  {
+    "id": "R1-A10-config-counts-as-set",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    const removedCounts = lineCounts(r.removed);",
+        "replace": "    const removedCounts = new Map(r.removed.map((t) => [t, 1]));"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A config line removed twice and re-added twice is two matches, not one."
+  },
+  {
+    "id": "R1-A11-no-base64-check",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "if (body?.encoding !== \"base64\" || typeof body.content !== \"string\") return null;",
+        "replace": "if (typeof body?.content !== \"string\") return null;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Only text GitHub gives as base64 is read; a file labelled otherwise is read from its patch."
+  },
+  {
+    "id": "R1-A12-jsx-not-nulled",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (jsx) return null;",
+        "replace": "  // jsx read"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A file with JSX gets no parser states, and reads as on main."
+  },
+  {
+    "id": "R1-A13-snapshot-exempt-as-main",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "const exactlyWholly = (s) => s.start === s.end && s.start !== \"code\";",
+        "replace": "const exactlyWholly = (s) => s.start === s.end && s.start !== \"code\" && !s.snapshot;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2: replaces the round-1 entry, whose find named holdsCall (deleted). Restores the snapshot exemption: an inline snapshot line re-adds a removed value elsewhere."
+  },
+  {
+    "id": "R2-A17-any-removed-takes-snapshot-count",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "if (exact && valueText(exact.before[oldNos[i] - 1]) && takeOne(templateLeft, matchKey(t)))",
+        "replace": "if (takeOne(templateLeft, matchKey(t)))"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 1: a removed plain value line takes an added snapshot line's count, so a value parked in an inline snapshot re-adds it."
+  },
+  {
+    "id": "R2-A18-matcher-part-dropped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "(matcher ||",
+        "replace": "("
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 2: a matcher on any receiver (`ctx.expect(x).toEqual({`, `(expect(x)).toEqual({`) is an opener past its first line."
+  },
+  {
+    "id": "R2-A19-assert-chain-part-dropped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "ASSERTION_CALLEE.test(callee.getText(sf)))",
+        "replace": "false)"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 2: `t.assert.deepEqual(x, {` and `assert.deepEqual<Foo>(x, {` are openers past their first line."
+  },
+  {
+    "id": "R2-A20-closing-line-not-a-value",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "for (let k = first + 1; k <= last; k++) value[k] = true;",
+        "replace": "for (let k = first + 1; k < last; k++) value[k] = true;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 3: the closing line of a multi-line assertion is a value, and the last line is the one that changes in the pinned case."
+  },
+  {
+    "id": "R2-A21-jsx-self-closing-not-jsx",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "ts.isJsxSelfClosingElement(c) || ",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 3: a file whose only JSX is `<A/>` gets parser states, and reads as code where it is JSX."
+  },
+  {
+    "id": "R2-A22-jsx-fragment-not-jsx",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": " || ts.isJsxFragment(c)",
+        "replace": ""
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 2 finding 3: a file whose only JSX is `<></>` gets parser states, and reads as code where it is JSX."
+  },
+  {
+    "id": "R1-A14-line-at-from-ts",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  const lineAt = (pos) => {",
+        "replace": "  const lineAtTs = (pos) => sf.getLineAndCharacterOfPosition(pos).line;\n  const lineAt = (pos) => {\n    if (lineAtTs(pos) >= 0) return lineAtTs(pos);"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "The arrays break at LF only; TypeScript breaks at U+2028 and a lone CR too (item 3)."
+  },
+  {
+    "id": "R1-A15-parse-not-caught",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  } catch {\n    return null;\n  }\n  // JSX text",
+        "replace": "  } finally {\n  }\n  // JSX text"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "A file too deep for the parser is read as on main, not thrown (item 5)."
+  },
+  {
+    "id": "R1-A16-guess-dropped-in-exact",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "      const value = guessed || (exact !== null && exactValue(exact.before[oldNos[i] - 1]));",
+        "replace": "      const value = exact !== null ? exactValue(exact.before[oldNos[i] - 1]) : guessed;"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "The guess is kept beside the parser: a value under any receiver stays a value (item 2)."
+  },
+  {
+    "id": "R1-A17-added-file-rebuilt",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "    const before =\n      after === null ? null : f.status === \"added\" ? \"\" : rebuildBefore(after, f.patch);",
+        "replace": "    const before =\n      after === null ? null : f.status === \"added\" ? null : rebuildBefore(after, f.patch);"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "survives",
+    "why": "An added file has no old text; a mutant that drops it reads the states of nothing. EQUIVALENT: no flag depends on the states of an added file (it has no removed or context line), so this mutant changes no reason."
+  },
+  {
+    "id": "B1-skipped-wins-over-cancel",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "decisive.length > 0 ? decisive.some((c) => c.bucket === \"pass\") : found.length > 0;",
+        "replace": "found.some((c) => c.bucket === \"pass\" || c.bucket === \"skipping\");"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "#2043 item 8: a skipped run beside a cancelled one of the same name and app must not meet the requirement."
+  },
+  {
+    "id": "B2-cancelled-names-not-deduped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "...new Set(unmet.filter((u) => u.state === \"cancel\").map((u) => `\\`${u.name}\\``)),",
+        "replace": "...unmet.filter((u) => u.state === \"cancel\").map((u) => `\\`${u.name}\\``),"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "#2043 item 10: a name two requirements share is named once in the stop."
+  },
+  {
+    "id": "B3-dry-run-names-not-deduped",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "const named = [...new Set(holds.map((r) => `\\`${r.context}\\``))].join(\", \");",
+        "replace": "const named = holds.map((r) => `\\`${r.context}\\``).join(\", \");"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "#2044 item 10: a required check two apps both require is named once in the dry-run."
+  },
+  {
+    "id": "B4-listing-count-unchecked",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (shas.length !== total) {",
+        "replace": "  if (false) {"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "#2360 item 10: a listing of more commits than its total_commits count is not the comparison it describes."
+  },
+  {
+    "id": "B5-non-sha-accepted",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "  if (shas.some((sha) => !/^[0-9a-f]{40}$/.test(String(sha)))) {",
+        "replace": "  if (false) {"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "#2360 item 10: a listed commit that is not a 40-hex sha stops the run."
+  },
+  {
+    "id": "R3-A23-only-snapshot-text-re-adds",
+    "edits": [
+      {
+        "file": "scripts/land-prs.mjs",
+        "find": "const valueText = (s) => exactValue(s) &&",
+        "replace": "const valueText = (s) => s.snapshot &&"
+      }
+    ],
+    "test": "tests/scripts/land-prs.test.ts",
+    "expect": "red",
+    "why": "Round 3 finding 1: a template value of any other matcher, moved unchanged with its test, is flagged."
   }
 ]

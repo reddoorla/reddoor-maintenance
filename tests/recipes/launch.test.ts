@@ -457,6 +457,22 @@ describe("recipes/launch", () => {
     expect(audited.map((s) => s.deployedUrl)).toEqual(["https://acme.example.com/en/"]);
   });
 
+  it("stops before writing anything when a category was not measured, never storing it as 0 (#1662)", async () => {
+    const unmeasured = lighthouseResult();
+    delete (unmeasured.details as { summary: Record<string, number> }).summary.performance;
+    const result = await launch(siteOf(), {
+      ...deps(websitesSeed()),
+      audit: async () => [unmeasured],
+    });
+    expect(result.complete).toBe(false);
+    expect(result.steps.at(-1)).toMatchObject({
+      name: "audit",
+      result: { kind: "error", message: expect.stringContaining("did not measure performance") },
+    });
+    expect(writer.inserts).toHaveLength(0);
+    expect(writer.patches).toHaveLength(0);
+  });
+
   for (const failure of ["throws", "returns no real scores"] as const) {
     it(`never falls back to the checkout when the live audit ${failure} (#1056)`, async () => {
       const seed = websitesSeed();

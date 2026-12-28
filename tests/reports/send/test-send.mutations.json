@@ -148,8 +148,8 @@
     "edits": [
       {
         "file": "src/cli/commands/report.ts",
-        "find": "  if ((opts.positionals?.length ?? 0) > 1) {",
-        "replace": "  if ((opts.positionals?.length ?? 0) > 99) {"
+        "find": "words.length > 1 || afterDashes.length > 0",
+        "replace": "false"
       }
     ],
     "test": "tests/cli/report-test-send.test.ts",
@@ -218,6 +218,58 @@
       }
     ],
     "test": "tests/cli/report-test-send.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1931-positionals-unwired",
+    "why": "#1931: bin.ts no longer hands over every word, so `clean except the footer` records clean",
+    "edits": [
+      {
+        "file": "src/cli/bin.ts",
+        "find": "            positionals: cli.args.map(String),\n",
+        "replace": ""
+      }
+    ],
+    "test": "tests/cli/report-test-words.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1931-after-dashes",
+    "why": "#1931: words after `--` are dropped, not refused",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "opts[\"--\"] ?? []",
+        "replace": "([] as string[])"
+      }
+    ],
+    "test": "tests/cli/report-test-words.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1931-one-word-after-dashes",
+    "why": "#1931: one word after `--` is dropped, not refused",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "words.length > 1 || afterDashes.length > 0",
+        "replace": "words.length > 1"
+      }
+    ],
+    "test": "tests/cli/report-test-words.test.ts",
+    "expect": "red"
+  },
+  {
+    "id": "1931-streak-word",
+    "why": "#1931: `--test-streak extra` prints the streak",
+    "edits": [
+      {
+        "file": "src/cli/commands/report.ts",
+        "find": "positional !== undefined || opts.testStreak !== true",
+        "replace": "positional !== undefined"
+      }
+    ],
+    "test": "tests/cli/report-test-words.test.ts",
     "expect": "red"
   }
 ]

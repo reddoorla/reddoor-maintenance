@@ -6,13 +6,17 @@
  * `null` with a reason beside it, never `0`.
  */
 
-/** How many nights the overview reads (`readOverviewNights`), newest first: 30 nights
- *  for its windows, the one before them that their first delta is taken from, and
- *  tonight's row when it is already written (before 6am Pacific). The first screen
- *  leaves tonight's row out, so 32 keeps its 30-night windows whole (review round 4,
- *  M1). Here, not in read.ts, so the cockpit's page code can say "at least 32" without
- *  importing the database reader. */
-export const OVERVIEW_NIGHTS = 32;
+/** How many nights the overview reads (`readOverviewNights`), newest first: the charts'
+ *  31 nights, the one before them that their first delta is taken from, and tonight's
+ *  row when it is already written (before 6am Pacific). The page leaves tonight's row
+ *  out until 6am (#2066), so 33 keeps the charts whole all day. Here, not in read.ts, so
+ *  the cockpit's page code can say "at least 33" without importing the database reader. */
+export const OVERVIEW_NIGHTS = 33;
+
+/** Why a site has no visits or no search reading of its own: the writer stores these and the
+ *  reader keeps them (#2113). */
+export const NO_GA_PROPERTY = "no GA4 property";
+export const NO_SEARCH_PROPERTY = "no Search Console property";
 
 /** The reason a traffic half carries when the row holds it but its value is not a valid reading
  *  (P1-87 PR 7a, review round 1). Shared with the cockpit, which words it as malformed. */
@@ -28,8 +32,9 @@ export type StepResult =
   /** The conductor stopped waiting (`still … after N min`). The next night's
    *  write fills in the conclusion on this row. */
   | { outcome: "running"; runId: number; conclusion: null }
-  /** The 12-hour guard found the conductor had already dispatched it. */
-  | { outcome: "skipped"; runId: number | null; conclusion: null }
+  /** The guard found the conductor had already dispatched it this night. Its run's
+   *  conclusion is filled in by the next night's write, as a `running` step's is. */
+  | { outcome: "skipped"; runId: number | null; conclusion: string | null }
   /** The dispatch itself failed, so no run exists. Recorded, never dropped. */
   | { outcome: "failed"; runId: null; conclusion: "dispatch-failed"; error: string };
 
@@ -89,6 +94,8 @@ export type FleetDailyCounts = {
     spamAuto: number;
     spam: number;
     notified: number;
+    /** Every lead whose notify_status is `sent` now, whatever its status (#1865). A bounce flips a sent lead to `bounced`, so it can fall. */
+    notifiedEver?: number;
   }>;
   /** `spam_screenouts`, all time: honeypot and too-fast only, never `marked_spam`. */
   screenouts: Measured<{ honeypot: number; tooFast: number }>;

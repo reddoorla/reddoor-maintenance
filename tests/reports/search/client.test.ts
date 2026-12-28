@@ -14,7 +14,6 @@ vi.mock("google-auth-library", () => ({
 import {
   fetchSearchDaily,
   fetchSearchPresence,
-  propertyCovers,
   readIndexing,
   resolvePropertyCandidates,
   pickBrandQuery,
@@ -793,6 +792,42 @@ describe("fetchSearchDaily", () => {
     expect(request).toHaveBeenCalledTimes(3);
   });
 
+  it("asks no further candidate or subject once its caller has given up (#2097)", async () => {
+    const late = new AbortController();
+    request
+      .mockResolvedValueOnce(
+        ok({ siteEntry: [{ siteUrl: "sc-domain:x.com" }, { siteUrl: "https://x.com/" }] }),
+      )
+      .mockImplementationOnce(async () => {
+        late.abort(new Error("read timed out after 30 s"));
+        return ok({ rows: [] });
+      });
+    await expect(
+      fetchSearchDaily(
+        { keyPath, subjects: ["a@x.com", "b@x.com"], host: "x.com" },
+        range,
+        late.signal,
+      ),
+    ).rejects.toThrow("timed out");
+    expect(request).toHaveBeenCalledTimes(2); // sites.list and the first candidate only
+
+    // With no recorded property, the next subject would list its sites first.
+    request.mockClear();
+    const refused = new AbortController();
+    request.mockImplementationOnce(async () => {
+      refused.abort(new Error("read timed out after 30 s"));
+      throw Object.assign(new Error("Forbidden"), { status: 403 });
+    });
+    await expect(
+      fetchSearchDaily(
+        { keyPath, subjects: ["a@x.com", "b@x.com"], host: "x.com" },
+        range,
+        refused.signal,
+      ),
+    ).rejects.toThrow("timed out");
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("throws on a 500 from the first candidate, without falling through to the next", async () => {
     request
       .mockResolvedValueOnce(
@@ -854,7 +889,8 @@ describe("URL Inspection: is the home page in the index (R18)", () => {
     expect(out.position).toBe(2);
     expect(out.indexing).toEqual({
       state: "unknown",
-      detail: "URL Inspection failed: You do not own this site",
+      detail:
+        "URL Inspection failed: You do not own this site: give the reports account access to the property as a user",
     });
   });
 
@@ -897,21 +933,48 @@ describe("URL Inspection: is the home page in the index (R18)", () => {
     );
   });
 
-  it.each<[string, boolean]>([
-    ["sc-domain:acme.com", true],
-    ["SC-DOMAIN:ACME.COM", true],
-    ["https://acme.com/", true],
-    ["https://www.acme.com/", false],
-    ["http://acme.com/", false],
-    ["https://acme.com/blog/", false],
-    ["https://old-acme.com/", false],
-    ["sc-domain:me.com", false],
-  ])("%s covers https://acme.com/: %s", (property, covers) => {
-    expect(propertyCovers(property, "https://acme.com/")).toBe(covers);
+  it("says so when Google gives no coverage state, and names no canonical that is the page's own", () => {
+    const read = (over: object) =>
+      readIndexing(
+        { inspectionResult: { indexStatusResult: { verdict: "NEUTRAL", ...over } } },
+        "https://acme.com/",
+      ).detail;
+    expect(read({ coverageState: "" })).toBe("no reason given");
+    expect(read({})).toBe("no reason given");
+    expect(read({ coverageState: "Crawled", googleCanonical: "https://acme.com/" })).toBe(
+      "Crawled",
+    );
   });
 
-  it("a Domain property covers its subdomains", () => {
-    expect(propertyCovers("sc-domain:acme.com", "https://shop.acme.com/")).toBe(true);
+  it("asks the next account when one is refused the inspection (#2456)", async () => {
+    const refused = Object.assign(new Error("You do not own this site"), { status: 403 });
+    const subjects = ["a@x.com", "b@x.com"];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    request
+      .mockResolvedValueOnce(ok({ rows: [{ position: 2 }] }))
+      .mockRejectedValueOnce(refused)
+      .mockResolvedValueOnce(ok({ rows: [{ position: 2 }] }))
+      .mockResolvedValueOnce(inspection({ verdict: "PASS" }));
+    const second = await fetchSearchPresence({ ...q, subjects }, start, end);
+    expect(second.indexing!.state).toBe("indexed");
+
+    // Every account refused, the second before it read anything: the first one's position stands.
+    request
+      .mockResolvedValueOnce(ok({ rows: [{ position: 2 }] }))
+      .mockRejectedValueOnce(refused)
+      .mockRejectedValueOnce(refused);
+    const none = await fetchSearchPresence({ ...q, subjects }, start, end);
+    expect(none).toMatchObject({ position: 2, indexing: { state: "unknown" } });
+
+    // Not a refusal: the next account would get the same answer, so it is not asked.
+    request.mockClear();
+    request
+      .mockResolvedValueOnce(ok({ rows: [{ position: 2 }] }))
+      .mockRejectedValueOnce(new Error("backend error for ops@example.com"));
+    const down = await fetchSearchPresence({ ...q, subjects }, start, end);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(down.indexing!.detail).toBe("URL Inspection failed: backend error for <account>");
+    warn.mockRestore();
   });
 
   // Beachfront: the row is the apex, the one readable property is `www`, and `www` redirects.
@@ -927,7 +990,7 @@ describe("URL Inspection: is the home page in the index (R18)", () => {
       expect(out.position).toBe(2);
       expect(out.indexing).toEqual({
         state: "unknown",
-        detail: `the Search Console property ${property} does not cover https://acme.com/, so Google cannot be asked about it`,
+        detail: `the Search Console property ${property} does not cover https://acme.com/, so Google cannot be asked about it: set the site's Search Console property to one that does`,
       });
     },
   );

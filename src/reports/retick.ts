@@ -1,5 +1,6 @@
 import type { WebsiteRow } from "../fleet/site-row.js";
 import type { ReportRow } from "./report-fields.js";
+import { searchEnrolled } from "./search-enrolled.js";
 import { autoTickChecklist, type AutoTickSignals, type EvidenceRecord } from "./auto-tick.js";
 
 const GOOGLE_INDEXED = "Maint: Google Indexed";
@@ -44,7 +45,9 @@ function searchColumns(value: NonNullable<AutoTickSignals["search"]["value"]>): 
  * Re-derive an unsent, unapproved report's evidence from the site's current health.
  *
  * Google Indexed is an inline Search Console signal, so without `search` it is kept
- * exactly as drafted (#929), unless the site has opted out of Search Console. With `search` (the refresh ran the draft's own
+ * exactly as drafted (#929), unless the site has opted out of Search Console, or has
+ * stopped opting out since: a stored n/a passes the send gate, so it cannot outlive the
+ * opt-out it stands for (#2456). With `search` (the refresh ran the draft's own
  * `fetchSearch`), a measured result replaces it, but an `unknown` never replaces a
  * stored pass or fail: a soft-fail or an unwired environment is not evidence that
  * the earlier verdict was wrong.
@@ -65,10 +68,19 @@ export function retickEvidence(
   const autoEvidence: Record<string, EvidenceRecord> = { ...stored };
   const changed: string[] = [];
   let columns: SearchColumns | null = null;
-  for (const [field, record] of fresh) {
+  for (const [field, measured] of fresh) {
+    let record = measured;
     if (field === GOOGLE_INDEXED) {
-      // An opt-out is the site's own state, so it lands without a query.
-      if (!search && record.result !== "n/a") continue;
+      // An opt-out, taken or dropped, is the site's own state, so it lands without a query.
+      if (!search && record.result !== "n/a") {
+        if (stored[field]?.result !== "n/a") continue;
+        if (searchEnrolled(site)) {
+          record = {
+            ...record,
+            note: "Google has not been asked since this site went back on Search Console: press “refresh preview”",
+          };
+        }
+      }
       if (record.result === "unknown" && isVerdict(stored[field])) continue;
     }
     if (sameRecord(stored[field], record)) continue;

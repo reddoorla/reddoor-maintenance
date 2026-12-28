@@ -212,6 +212,16 @@ describe("the AEO/SEO block in the upsell's slot (the operator's pick (a), 11-25
     expect(html).toContain('href="mailto:info@reddoorla.com"');
   });
 
+  it("says 'your site' in place of a blank name, and leaves any other name as it is", async () => {
+    for (const blank of ["", "   "]) {
+      const { html } = await renderReportHtml(data("Maintenance", { siteName: blank }));
+      expect(html).toContain("How does your site show up on Google");
+      expect(html).not.toContain("{site}");
+    }
+    const { html } = await renderReportHtml(data("Maintenance", { siteName: " Brown & Co " }));
+    expect(html).toContain("How does  Brown &amp; Co  show up on Google");
+  });
+
   it("sits after LEADS, where the blurred image was, and after the checklist", async () => {
     const { html } = await renderReportHtml(
       data("Maintenance", {

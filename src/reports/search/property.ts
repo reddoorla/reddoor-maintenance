@@ -18,3 +18,19 @@ export function normalizeSearchConsoleProperty(raw: string): string | null {
   if (!HOST.test(url.hostname)) return null;
   return url.href.endsWith("/") ? url.href : `${url.href}/`;
 }
+
+/** Whether `property` answers for `url`: a Domain property for its host and every subdomain,
+ *  a URL-prefix one only for addresses under its prefix, so the `www` one does not cover the
+ *  apex and the `/blog/` one does not cover the home page. False for an address that does not
+ *  parse. */
+export function propertyCovers(property: string, url: string): boolean {
+  const p = property.trim();
+  try {
+    const page = new URL(url);
+    if (!/^sc-domain:/i.test(p)) return page.href.startsWith(new URL(p).href);
+    const domain = p.slice("sc-domain:".length).trim().toLowerCase();
+    return page.hostname === domain || page.hostname.endsWith(`.${domain}`);
+  } catch {
+    return false;
+  }
+}
