@@ -739,7 +739,7 @@ export function quoteSupportsClaim(
   // stands AS the name, with the capitalised or suffix words that run on from it
   // ("Acme Design Group"). The name is not excluded anywhere else: "Acme Dental
   // places dental implants" still shares "dental" with "We place dental implants".
-  const wordsOf = (t: string): ScannedWord[] => {
+  const wordsOf = (t: string, withRunOn = true): ScannedWord[] => {
     const all = scanWords(t);
     const kept: ScannedWord[] = [];
     let i = 0;
@@ -753,7 +753,7 @@ export function quoteSupportsClaim(
         continue;
       }
       i = end;
-      while (i < all.length && runsOn(all[i])) i += 1;
+      while (withRunOn && i < all.length && runsOn(all[i])) i += 1;
     }
     return kept;
   };
@@ -806,6 +806,12 @@ export function quoteSupportsClaim(
     return { words: out, names };
   };
 
+  // "A medical device studio based in Boise, Idaho" shares two words with any
+  // passage about medical devices, and the passage need never name Boise.
+  // Only the name itself is left out here: in "Acme Medical, Boise, ID" the town
+  // would go with the words that run on from it.
+  if (!namesPlace(placeOf(claim), wordsOf(quote, false))) return false;
+
   const c = tokens(claim);
   const q = tokens(quote);
   let shared = 0;
@@ -828,6 +834,33 @@ export function quoteSupportsClaim(
   // shared word is not two.
   for (const n of c.names) if (q.names.has(n)) return true;
   return false;
+}
+
+/** Words that open or close many place names and identify none of them. */
+const PLACE_FILLER = new Set(
+  "new san santa los las el la north south east west fort ft saint st mount mt port lake city county".split(
+    " ",
+  ),
+);
+
+/** The words of the place a claim puts a business in ("based in Boise, Idaho" is
+ *  Boise), or none. Only the part before a comma: the town is the claim. */
+function placeOf(claim: string): string[] {
+  const m =
+    /\b(?:based|located|headquartered)\s+in\s+((?:(?:St|Ft|Mt)\.\s+)?[A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)*)/.exec(
+      claim,
+    );
+  return m === null ? [] : scanWords(m[1] ?? "").map((w) => w.lower);
+}
+
+/** Whether a passage names the place: one of its own words, capitalised, or its
+ *  initials ("LA"). Initials it does not know ("NYC") read as not named, which
+ *  makes a verdict `unverified` and never a false claim. */
+function namesPlace(place: string[], passage: ScannedWord[]): boolean {
+  const telling = place.filter((w) => !PLACE_FILLER.has(w));
+  if (telling.length === 0) return true;
+  const initials = place.length > 1 ? place.map((w) => w.charAt(0).toUpperCase()).join("") : null;
+  return passage.some((w) => (w.capitalised && telling.includes(w.lower)) || w.raw === initials);
 }
 
 type TokenSet = { words: Set<string>; names: Set<string> };

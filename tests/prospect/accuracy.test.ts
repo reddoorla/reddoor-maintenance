@@ -571,6 +571,79 @@ describe("quoteSupportsClaim — a related passage is not a supporting one", () 
     expect(quoteSupportsClaim("They accept Medicaid.", "We are a Medicaid provider.")).toBe(true);
   });
 
+  // reddoorla/reddoor-website#399 item 4: "based in Boise, Idaho" was printed as
+  // backed by a passage that shared the trade and never named the place.
+  it.each([
+    [
+      "Acme Medical is a medical device branding studio based in Boise, Idaho.",
+      "We build medical device branding for growing manufacturers.",
+    ],
+    [
+      "Acme Medical is a medical device branding studio headquartered in Boise, Idaho.",
+      "Medical device branding for clients throughout Idaho.",
+    ],
+    [
+      "Acme is a food packaging studio located in New York.",
+      "New ideas in packaging for new food products.",
+    ],
+    [
+      "Acme is a food packaging studio based in Mobile, Alabama.",
+      "Food packaging for mobile kitchens.",
+    ],
+    [
+      "Acme is a food packaging studio based in St. Louis.",
+      "Packaging for food producers and their retailers.",
+    ],
+  ])("%s is not supported by a passage that never names the place", (claim, quote) => {
+    expect(quoteSupportsClaim(claim, quote)).toBe(false);
+  });
+
+  it("a business named after its town does not name the town as its place", () => {
+    expect(
+      quoteSupportsClaim(
+        "Boise Roofing repairs commercial roofs and is based in Boise.",
+        "Boise Roofing repairs commercial roofs.",
+        "Boise Roofing",
+      ),
+    ).toBe(false);
+  });
+
+  it("a town written straight after the business's name is still the town", () => {
+    expect(
+      quoteSupportsClaim(
+        "Acme Medical is a device packaging studio based in Boise, Idaho.",
+        "Device packaging by Acme Medical, Boise, ID 83702",
+        "Acme Medical",
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "Acme Medical is a medical device branding studio based in Boise, Idaho.",
+      "Our Boise studio builds medical device branding.",
+    ],
+    [
+      "Acme is a food packaging studio based in Los Angeles.",
+      "An LA studio for food packaging design systems.",
+    ],
+    [
+      "Acme is a food packaging studio located in New York City.",
+      "A New York packaging studio for food producers.",
+    ],
+    [
+      "Acme is a packaging studio based in St. Louis, Missouri.",
+      "PACKAGING STUDIO, 12 MAIN STREET, ST. LOUIS, MO",
+    ],
+    // Not a place: nothing extra is asked of the passage.
+    [
+      "Acme pricing is based on packaging volume and delivery distance.",
+      "Pricing depends on packaging volume.",
+    ],
+  ])("%s is supported by: %s", (claim, quote) => {
+    expect(quoteSupportsClaim(claim, quote)).toBe(true);
+  });
+
   it("rejects a quote with nothing of the claim in it at all", () => {
     expect(
       quoteSupportsClaim("Acme is open on Saturdays.", "Our team has served the region."),
