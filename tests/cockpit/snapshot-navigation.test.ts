@@ -3390,7 +3390,8 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       await page.locator(".ov-ticker-window").scrollIntoViewIfNeeded();
       // The row is paused where the link is inside, and the point is read again once it stands: a row
       // that moved on between the reading and the tap put the tap beside the link after a stall of
-      // half a second (#2520).
+      // half a second (#2520). Until the link is inside, each look moves the row on by a second: at
+      // 390px link 2 is inside for 5.6 s of a 29 s lap, and a stall across them outlasted the poll.
       const heldPoint = () =>
         page.evaluate(async (n) => {
           const read = () => {
@@ -3408,9 +3409,12 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
               y: (a.top + a.bottom) / 2,
             };
           };
-          const moving = read();
-          if (!moving.inside) return moving;
           const row = document.querySelector(".ov-ticker-run")!.getAnimations()[0]!;
+          const moving = read();
+          if (!moving.inside) {
+            row.currentTime = Number(row.currentTime) + 1000;
+            return moving;
+          }
           row.pause();
           await row.ready;
           const held = read();
