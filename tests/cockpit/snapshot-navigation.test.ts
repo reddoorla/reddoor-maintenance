@@ -2636,12 +2636,12 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
 
   /** For a synthetic pen, whose hover pauses nothing: holds the row at its start, where link 1 is in
    *  the window, until the returned release. It sets the animation's rate, not its play state, which
-   *  stays the page's own (#2520). */
+   *  stays the page's own (#2520). Only at the start: a hover that pauses a row held at rate 0
+   *  anywhere else draws it back at its start, under the press. */
   const holdRowAtStart = async (page: Page) => {
     const rate = (r: number) =>
       page.locator(".ov-ticker-run").evaluate((el, to) => {
-        const row = el.getAnimations()[0];
-        if (!row) return;
+        const row = el.getAnimations()[0]!;
         row.playbackRate = to;
         if (to === 0) row.currentTime = 0;
       }, r);
@@ -3388,29 +3388,42 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       // The window and the link must be on the screen and the link wholly inside the window before the
       // tap: the row moves past the link, and a tap off the screen tests nothing.
       await page.locator(".ov-ticker-window").scrollIntoViewIfNeeded();
-      const point = () =>
-        page.evaluate((n) => {
-          const a = document
-            .querySelector(`.ov-ticker-list:not(.copy) > li:nth-child(${n}) a`)!
-            .getBoundingClientRect();
-          const w = document.querySelector(".ov-ticker-window")!.getBoundingClientRect();
-          const inWindow =
-            a.left >= w.left && a.right <= w.right && a.top >= w.top && a.bottom <= w.bottom;
-          const onScreen =
-            a.left >= 0 && a.right <= innerWidth && a.top >= 0 && a.bottom <= innerHeight;
-          return {
-            inside: inWindow && onScreen,
-            x: (a.left + a.right) / 2,
-            y: (a.top + a.bottom) / 2,
+      // The row is paused where the link is inside, and the point is read again once it stands: a row
+      // that moved on between the reading and the tap put the tap beside the link after a stall of
+      // half a second (#2520).
+      const heldPoint = () =>
+        page.evaluate(async (n) => {
+          const read = () => {
+            const a = document
+              .querySelector(`.ov-ticker-list:not(.copy) > li:nth-child(${n}) a`)!
+              .getBoundingClientRect();
+            const w = document.querySelector(".ov-ticker-window")!.getBoundingClientRect();
+            const inWindow =
+              a.left >= w.left && a.right <= w.right && a.top >= w.top && a.bottom <= w.bottom;
+            const onScreen =
+              a.left >= 0 && a.right <= innerWidth && a.top >= 0 && a.bottom <= innerHeight;
+            return {
+              inside: inWindow && onScreen,
+              x: (a.left + a.right) / 2,
+              y: (a.top + a.bottom) / 2,
+            };
           };
+          const moving = read();
+          if (!moving.inside) return moving;
+          const row = document.querySelector(".ov-ticker-run")!.getAnimations()[0]!;
+          row.pause();
+          await row.ready;
+          const held = read();
+          if (!held.inside) row.play();
+          return held;
         }, n);
+      let p = { inside: false, x: 0, y: 0 };
       await expect
-        .poll(async () => (await point()).inside, {
+        .poll(async () => (p = await heldPoint()).inside, {
           message: `link ${n} comes into the window on screen at ${width}px`,
           timeout: 15_000,
         })
         .toBe(true);
-      const p = await point();
       await page.touchscreen.tap(p.x, p.y);
       await expect
         .poll(() => page.url().endsWith(href!), {

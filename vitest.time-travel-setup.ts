@@ -28,9 +28,10 @@ import { installTimeTravel } from "./vitest.time-travel.js";
  *
  * A test that calls `vi.setSystemTime()` without `vi.useFakeTimers()` reverts to the real
  * clock at its next `vi.useRealTimers()`, and is invisible to this guard from there. A
- * `vi.spyOn(Date, "now")` with no mock value reads the real clock too. So does anything
- * inside the test files that exec `dist/cli/bin.js` in a subprocess — a separate process
- * does not inherit a faked clock. This guard narrows the window; it does not close it.
+ * `vi.spyOn(Date, "now")` with no mock value reads the real clock too, and so does an
+ * `Intl.DateTimeFormat` asked to format no date. So does anything inside the test files
+ * that exec `dist/cli/bin.js` in a subprocess — a separate process does not inherit a
+ * faked clock. This guard narrows the window; it does not close it.
  */
 const raw = process.env.REDDOOR_TIME_TRAVEL_DAYS?.trim();
 const days = Number(raw);
