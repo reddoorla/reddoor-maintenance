@@ -18,6 +18,39 @@ describe("renovateConfigCompliant", () => {
     expect(renovateConfigCompliant(file([STAGING, ORG]))).toBe(true);
   });
 
+  // The rule docs/runbooks/staging-flow.md "Adding it to a site" has every sync-job site add.
+  const SYNC_RULE = {
+    matchManagers: ["github-actions"],
+    matchPackageNames: ["reddoorla/reddoor-maintenance"],
+    enabled: false,
+  };
+  const withRules = (packageRules: unknown, presets = [ORG, STAGING]) =>
+    renovateConfigCompliant(file(presets, { packageRules }));
+
+  it("accepts the staging sync job's no-pin rule, with or without a description", () => {
+    expect(withRules([SYNC_RULE])).toBe(true);
+    expect(withRules([{ description: "Do not pin it.", ...SYNC_RULE }])).toBe(true);
+    expect(withRules([SYNC_RULE], [ORG])).toBe(true); // a site without the staging-flow preset
+  });
+
+  it("is still drift for any other packageRules", () => {
+    expect(withRules([])).toBe(false);
+    expect(withRules(SYNC_RULE)).toBe(false); // not an array
+    expect(withRules([null])).toBe(false);
+    expect(withRules([SYNC_RULE, SYNC_RULE])).toBe(false);
+    expect(withRules([{ ...SYNC_RULE, enabled: true }])).toBe(false);
+    expect(withRules([{ ...SYNC_RULE, automerge: true }])).toBe(false);
+    expect(withRules([{ ...SYNC_RULE, matchManagers: ["npm"] }])).toBe(false);
+    expect(withRules([{ ...SYNC_RULE, matchPackageNames: ["satori"] }])).toBe(false);
+    expect(
+      withRules([{ ...SYNC_RULE, matchPackageNames: ["reddoorla/reddoor-maintenance", "x"] }]),
+    ).toBe(false);
+    expect(withRules([SYNC_RULE], ["config:recommended"])).toBe(false);
+    expect(
+      renovateConfigCompliant(file([ORG], { packageRules: [SYNC_RULE], automerge: true })),
+    ).toBe(false);
+  });
+
   it("is still drift for anything else", () => {
     expect(renovateConfigCompliant(file([STAGING]))).toBe(false); // org preset missing
     expect(renovateConfigCompliant(file([ORG, "config:recommended"]))).toBe(false);

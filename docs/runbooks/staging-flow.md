@@ -63,7 +63,7 @@ that fails on every read, the gate can run about five minutes before it fails.
 | `main-gate` as a required check on `main`                                  | the `jq` edit below                                                                                                         | the operator, **after** the first promotion                              |
 | Renovate preset                                                            | `renovate-staging-flow.json` in `reddoorla/.github` ([the patch](../patches/2026-10-12-github-renovate-staging-flow.patch)) | the operator, once, for the whole fleet                                  |
 | `extends` in the repo's `renovate.json`                                    | `"extends": ["github>reddoorla/.github:renovate-config", "github>reddoorla/.github:renovate-staging-flow"]`                 | a worker, by PR into `staging`, **after** the preset exists              |
-| `staging-sync` workflow (one trial site so far)                            | [`staging-flow/staging-sync.yml`](staging-flow/staging-sync.yml), copied to `.github/workflows/staging-sync.yml`            | a worker, by PR into `staging`; it runs from the next promotion on       |
+| `staging-sync` workflow                                                    | [`staging-flow/staging-sync.yml`](staging-flow/staging-sync.yml), copied to `.github/workflows/staging-sync.yml`            | a worker, by PR into `staging`; it runs from the next promotion on       |
 
 `sync-configs` can carry the workflow file but not the rulesets, the Netlify
 setting or the order below, so this is a runbook rather than a template there.
@@ -285,8 +285,11 @@ setting or the order below, so this is a runbook rather than a template there.
 ## The sync job
 
 A site with `.github/workflows/staging-sync.yml` does the bring-main steps above
-by itself. alamo-anatomy is the trial site; the rest of the fleet waits for the
-operator.
+by itself. alamo-anatomy was the trial site; on 2026-12-28 the operator said yes
+to rolling it out to the staging-flow sites (R64). Which sites have it, wait or
+are held is in the home base's
+`briefs/2026-12-28-r64-staging-sync-rollout/sites.md`. A site's job starts at the
+promotion that carries the file to `main`.
 
 - **When.** On every push to `main` (a Renovate merge, a promotion), and by hand
   from the site's Actions tab.
@@ -331,10 +334,25 @@ the issue. Close any `staging-sync/…` PR still open. A red run with no issue
 means a checkout failed, GitHub refused the issue, or the workflow could not
 start. Run it again; if it is red again, read the run's page.
 
-**Adding it to a site** (after the operator's yes for that site): copy the file,
-and add this to the site's `renovate.json`. It calls the shared workflow at
-`@main` so that a fix here needs no PR per site, and Renovate would otherwise pin
-it to a commit:
+**A revert made on `main` alone** is brought into `staging` like any other
+change, and what happens depends on what was reverted:
+
+- **Source files** that merge cleanly: `staging` gets the revert, with no issue.
+  To take something off production and keep it on `staging`, put it back on
+  `staging` once the job has run (erp-industrial#128 did both in one PR).
+- **A dependency bump: revert it on `staging` too.** The lockfile check reads the
+  older version as a put-back. If only the lockfile changed (the usual `^` range),
+  `staging` silently keeps the newer version, and the next promotion ships it
+  again. If the range in `package.json` changed too and the old range still allows
+  the newer version, the job opens an issue. If the old range rules it out (an
+  exact pin, a major), `staging` gets the revert. The silent case is
+  reddoorla/reddoor-maintenance#2522.
+
+**Adding it to a site** (after the operator's yes for that site): first check
+that `staging` requires `ci / ci` (the ruleset above), because the job reads from
+there which check to wait for. Then copy the file, and add this to the site's
+`renovate.json`. It calls the shared workflow at `@main` so that a fix here needs
+no PR per site, and Renovate would otherwise pin it to a commit:
 
 ```json
 "packageRules": [
