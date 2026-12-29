@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomInt } from "node:crypto";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -147,15 +148,19 @@ const require_ = createRequire(import.meta.url);
 const viteDir = dirname(require_.resolve("vite/package.json"));
 const viteBin = join(viteDir, "bin", "vite.js");
 
-function freePort(): Promise<number> {
-  return new Promise((done, fail) => {
-    const s = createServer();
-    s.once("error", fail);
-    s.listen(0, "127.0.0.1", () => {
-      const { port } = s.address() as { port: number };
-      s.close(() => done(port));
+/** A free port below the range the system hands out (32768 up on Linux, 49152 up on macOS), so no
+ *  other test's `listen(0)` or outgoing connection can take it before vite binds it (#2520). */
+async function freePort(): Promise<number> {
+  for (let tries = 0; tries < 50; tries++) {
+    const port = randomInt(20_000, 30_000);
+    const free = await new Promise<boolean>((done) => {
+      const s = createServer();
+      s.once("error", () => done(false));
+      s.listen(port, "localhost", () => s.close(() => done(true)));
     });
-  });
+    if (free) return port;
+  }
+  throw new Error("no free port in 20000 to 29999 after 50 tries");
 }
 
 /** A minimal real vite project, using maintenance's own vite. */
@@ -178,27 +183,28 @@ function realSite(): string {
 
 function start(command: string, cwd: string): { child: ChildProcess; output: () => string } {
   let out = "";
-  const child = spawn(command, { cwd, shell: true, detached: true, stdio: "pipe" });
+  // Vite colours the port inside its URL when CI is set, which would split the text upOrExited reads.
+  const env = { ...process.env, NO_COLOR: "1", FORCE_COLOR: undefined };
+  const child = spawn(command, { cwd, env, shell: true, detached: true, stdio: "pipe" });
   child.stdout?.on("data", (d) => (out += String(d)));
   child.stderr?.on("data", (d) => (out += String(d)));
   children.push(child);
   return { child, output: () => out };
 }
 
-/** 200 from `url`, or the child's exit, whichever comes first. */
+/** Up once this server has printed its own URL and answers 200 there, or its exit, whichever comes
+ *  first. An answer alone is not enough: another process on the port gives one too, and the negative
+ *  control then read "up" from a server vite never started (#2520). */
 async function upOrExited(
-  url: string,
-  child: ChildProcess,
+  port: number,
+  { child, output }: ReturnType<typeof start>,
   ms: number,
 ): Promise<"up" | "exited" | "timeout"> {
+  const url = `http://localhost:${port}/`;
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) return "exited";
-    try {
-      if ((await fetch(url)).status === 200) return "up";
-    } catch {
-      // not listening yet
-    }
+    if (output().includes(url) && (await fetch(url).catch(() => null))?.status === 200) return "up";
     await new Promise((r) => setTimeout(r, 200));
   }
   return child.exitCode !== null ? "exited" : "timeout";
@@ -217,7 +223,7 @@ describe("configs/playwright-a11y — the gate's dev server beside a running `vi
         `node ${JSON.stringify(viteBin)} dev --port ${devPort} --strictPort`,
         root,
       );
-      expect(await upOrExited(`http://localhost:${devPort}/`, mine.child, 30_000)).toBe("up");
+      expect(await upOrExited(devPort, mine, 30_000)).toBe("up");
 
       const gatePort = await freePort();
       const mod = await loadConfigIn(root, undefined, String(gatePort));
@@ -228,14 +234,12 @@ describe("configs/playwright-a11y — the gate's dev server beside a running `vi
       const unlocked = command.replace(" --bypass-lock", "");
       expect(unlocked).not.toContain("--bypass-lock");
       const blocked = start(unlocked, root);
-      expect(await upOrExited(`http://localhost:${gatePort}/`, blocked.child, 30_000)).toBe(
-        "exited",
-      );
+      expect(await upOrExited(gatePort, blocked, 30_000)).toBe("exited");
       expect(blocked.output()).toContain("Pass --bypass-lock");
 
       // The config's own command comes up beside the developer's server.
       const gate = start(command, root);
-      expect(await upOrExited(`http://localhost:${gatePort}/`, gate.child, 30_000)).toBe("up");
+      expect(await upOrExited(gatePort, gate, 30_000)).toBe("up");
       // ...and the developer's server is still the one it was.
       expect(mine.child.exitCode).toBeNull();
       expect((await fetch(`http://localhost:${devPort}/`)).status).toBe(200);
