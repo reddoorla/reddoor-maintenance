@@ -25,9 +25,8 @@ describe.runIf(Boolean(raw))("time-travel guard — the shim actually moved the 
     const shiftMs = Date.now() - vi.getRealSystemTime();
     const shiftDays = shiftMs / MS_PER_DAY;
 
-    // Generous tolerance: the suite takes minutes to run and `shouldAdvanceTime` lets the
-    // faked clock tick, so the delta drifts slightly. An unapplied shim reads ~0 days,
-    // which is nowhere near the target — this distinguishes those two cases and no more.
+    // Generous tolerance: an unapplied shim reads ~0 days, which is nowhere near the
+    // target — this distinguishes those two cases and no more.
     expect(shiftDays).toBeGreaterThan(days - 1);
     expect(shiftDays).toBeLessThan(days + 1);
   });
