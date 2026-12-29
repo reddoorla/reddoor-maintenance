@@ -590,6 +590,8 @@ describe("quoteSupportsClaim — a related passage is not a supporting one", () 
       "Based in Boise, Idaho, Acme builds medical device packaging.",
       "We build medical device packaging.",
     ],
+    ["Located in Boise, Acme builds device packaging.", "We build device packaging."],
+    ["Headquartered in Boise, Acme builds device packaging.", "We build device packaging."],
     [
       "Acme is a food packaging studio based in The Woodlands, Texas.",
       "The food packaging people.",
@@ -620,6 +622,8 @@ describe("quoteSupportsClaim — a related passage is not a supporting one", () 
   it.each([
     ["Implants and sedation at our office in Portland, Oregon.", true],
     ["Implants and sedation at Portland Dental, Portland, OR 97201", true],
+    ["Implants and sedation at our Portland dental office.", true],
+    ["We care for families in Portland. Dental implants and sedation are our focus.", true],
     ["Portland Dental offers implants and sedation.", false],
   ])("a practice named after its town, and the passage %s", (quote, supported) => {
     expect(
@@ -671,6 +675,13 @@ describe("quoteSupportsClaim — a related passage is not a supporting one", () 
       "Food packaging from a D.C. studio.",
     ],
     ["Acme is a food packaging studio based in D.C.", "Food packaging. Washington, DC"],
+    ["Acme is a food packaging studio based in DC.", "Food packaging from a D.C. studio."],
+    [
+      "Acme is a food packaging studio based in Washington DC.",
+      "Food packaging from a D.C. studio.",
+    ],
+    ["Acme is a food packaging studio based in Southern California.", "Food packaging. Irvine, CA"],
+    ["Acme is a food packaging studio based in Montreal.", "Food packaging, designed in Montréal."],
     // Not a place: nothing extra is asked of the passage.
     [
       "Acme pricing is based on packaging volume and delivery distance.",

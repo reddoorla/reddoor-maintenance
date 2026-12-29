@@ -721,6 +721,8 @@ export function quoteSupportsClaim(
 ): boolean {
   const ownWords = ownNameWords(ownName);
   const suffixed = SUFFIX_WORDS.has(scanWords(ownName).at(-1)?.lower ?? "");
+  const namedSuffix = (w: ScannedWord | undefined): boolean =>
+    w !== undefined && SUFFIX_WORDS.has(w.lower) && w.capitalised && !w.opensSentence;
   const runsOn = (w: ScannedWord | undefined): boolean =>
     w !== undefined && (SUFFIX_WORDS.has(w.lower) || (w.capitalised && !w.opensSentence));
   // The name as it stands in a text, with "and" allowed between its words where
@@ -749,7 +751,7 @@ export function quoteSupportsClaim(
       if (w === undefined) break;
       const end = nameEndAt(all, i);
       // "Portland Dental" is stripped to "portland": without its suffix that is the town.
-      if (end < 0 || (!withRunOn && suffixed && !SUFFIX_WORDS.has(all[end]?.lower ?? ""))) {
+      if (end < 0 || (!withRunOn && suffixed && !namedSuffix(all[end]))) {
         kept.push(w);
         i += 1;
         continue;
@@ -846,7 +848,7 @@ const PLACE_FILLER = new Set(
 );
 
 /** Places written short as often as in full ("TX", "NY", "NYC", "DC"). A claim that
- *  names only one of these is left to the shared-word bar: reading "Austin, TX" as
+ *  names only one of these, or a part of one ("Southern California"), is left to the shared-word bar: reading "Austin, TX" as
  *  not Texas would tell a business its own address does not say where it is. */
 const WRITTEN_SHORT = new Set(
   (
@@ -875,7 +877,7 @@ function placeOf(claim: string): string[] {
 /** Whether a passage names the place: one of its own words, capitalised, or its
  *  initials ("LA"). A passage with no capitals at all may name it in lower case. */
 function namesPlace(place: string[], passage: ScannedWord[]): boolean {
-  if (WRITTEN_SHORT.has(place.join(" "))) return true;
+  if (place.some((_, i) => WRITTEN_SHORT.has(place.slice(i).join(" ")))) return true;
   const telling = place.filter((w) => !PLACE_FILLER.has(w));
   if (telling.length === 0) return true;
   const initials = place.length > 1 ? place.map((w) => w.charAt(0).toUpperCase()).join("") : null;
