@@ -571,6 +571,126 @@ describe("quoteSupportsClaim — a related passage is not a supporting one", () 
     expect(quoteSupportsClaim("They accept Medicaid.", "We are a Medicaid provider.")).toBe(true);
   });
 
+  // reddoorla/reddoor-website#399 item 4: "based in Boise, Idaho" was printed as
+  // backed by a passage that shared the trade and never named the place.
+  it.each([
+    [
+      "Acme Medical is a medical device branding studio based in Boise, Idaho.",
+      "We build medical device branding for growing manufacturers.",
+    ],
+    [
+      "Acme Medical is a medical device branding studio headquartered in Boise, Idaho.",
+      "Medical device branding for clients throughout Idaho.",
+    ],
+    [
+      "Acme is a food packaging studio located in New Haven.",
+      "New ideas in packaging for new food products.",
+    ],
+    [
+      "Based in Boise, Idaho, Acme builds medical device packaging.",
+      "We build medical device packaging.",
+    ],
+    ["Located in Boise, Acme builds device packaging.", "We build device packaging."],
+    ["Headquartered in Boise, Acme builds device packaging.", "We build device packaging."],
+    [
+      "Acme is a food packaging studio based in The Woodlands, Texas.",
+      "The food packaging people.",
+    ],
+    ["Acme is a food packaging studio based in São Paulo.", "Food packaging, 12 S Main St"],
+    [
+      "Acme is a food packaging studio based in Mobile, Alabama.",
+      "Food packaging for mobile kitchens.",
+    ],
+    [
+      "Acme is a food packaging studio based in St. Louis.",
+      "Packaging for food producers and their retailers.",
+    ],
+  ])("%s is not supported by a passage that never names the place", (claim, quote) => {
+    expect(quoteSupportsClaim(claim, quote)).toBe(false);
+  });
+
+  it("a business named after its town does not name the town as its place", () => {
+    expect(
+      quoteSupportsClaim(
+        "Boise Roofing repairs commercial roofs and is based in Boise.",
+        "Boise Roofing repairs commercial roofs.",
+        "Boise Roofing",
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["Implants and sedation at our office in Portland, Oregon.", true],
+    ["Implants and sedation at Portland Dental, Portland, OR 97201", true],
+    ["Implants and sedation at our Portland dental office.", true],
+    ["We care for families in Portland. Dental implants and sedation are our focus.", true],
+    ["Portland Dental offers implants and sedation.", false],
+  ])("a practice named after its town, and the passage %s", (quote, supported) => {
+    expect(
+      quoteSupportsClaim(
+        "Portland Dental offers implants and sedation and is based in Portland, Oregon.",
+        quote,
+        "Portland Dental",
+      ),
+    ).toBe(supported);
+  });
+
+  it("a town written straight after the business's name is still the town", () => {
+    expect(
+      quoteSupportsClaim(
+        "Acme Medical is a device packaging studio based in Boise, Idaho.",
+        "Device packaging by Acme Medical, Boise, ID 83702",
+        "Acme Medical",
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "Acme Medical is a medical device branding studio based in Boise, Idaho.",
+      "Our Boise studio builds medical device branding.",
+    ],
+    [
+      "Acme is a food packaging studio based in Los Angeles.",
+      "An LA studio for food packaging design systems.",
+    ],
+    [
+      "Acme is a food packaging studio located in New Haven County.",
+      "A New Haven packaging studio for food producers.",
+    ],
+    [
+      "Acme is a packaging studio based in St. Louis, Missouri.",
+      "PACKAGING STUDIO, 12 MAIN STREET, ST. LOUIS, MO",
+    ],
+    ["Acme is a food packaging studio based in Montréal.", "Food packaging, designed in Montreal."],
+    [
+      "Acme is a food packaging studio based in Los Angeles.",
+      "food packaging, made in los angeles",
+    ],
+    // A state is usually written short, so a claim that names only a state is not checked.
+    ["Acme is a food packaging studio based in Texas.", "Food packaging. Austin, TX 78701"],
+    ["Acme is a food packaging studio based in New York City.", "Food packaging. Brooklyn, NY"],
+    [
+      "Acme is a food packaging studio based in Washington, D.C.",
+      "Food packaging from a D.C. studio.",
+    ],
+    ["Acme is a food packaging studio based in D.C.", "Food packaging. Washington, DC"],
+    ["Acme is a food packaging studio based in DC.", "Food packaging from a D.C. studio."],
+    [
+      "Acme is a food packaging studio based in Washington DC.",
+      "Food packaging from a D.C. studio.",
+    ],
+    ["Acme is a food packaging studio based in Southern California.", "Food packaging. Irvine, CA"],
+    ["Acme is a food packaging studio based in Montreal.", "Food packaging, designed in Montréal."],
+    // Not a place: nothing extra is asked of the passage.
+    [
+      "Acme pricing is based on packaging volume and delivery distance.",
+      "Pricing depends on packaging volume.",
+    ],
+  ])("%s is supported by: %s", (claim, quote) => {
+    expect(quoteSupportsClaim(claim, quote)).toBe(true);
+  });
+
   it("rejects a quote with nothing of the claim in it at all", () => {
     expect(
       quoteSupportsClaim("Acme is open on Saturdays.", "Our team has served the region."),

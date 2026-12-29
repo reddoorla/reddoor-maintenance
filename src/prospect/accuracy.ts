@@ -720,6 +720,9 @@ export function quoteSupportsClaim(
   ownName = "",
 ): boolean {
   const ownWords = ownNameWords(ownName);
+  const suffixed = SUFFIX_WORDS.has(scanWords(ownName).at(-1)?.lower ?? "");
+  const namedSuffix = (w: ScannedWord | undefined): boolean =>
+    w !== undefined && SUFFIX_WORDS.has(w.lower) && w.capitalised && !w.opensSentence;
   const runsOn = (w: ScannedWord | undefined): boolean =>
     w !== undefined && (SUFFIX_WORDS.has(w.lower) || (w.capitalised && !w.opensSentence));
   // The name as it stands in a text, with "and" allowed between its words where
@@ -739,7 +742,7 @@ export function quoteSupportsClaim(
   // stands AS the name, with the capitalised or suffix words that run on from it
   // ("Acme Design Group"). The name is not excluded anywhere else: "Acme Dental
   // places dental implants" still shares "dental" with "We place dental implants".
-  const wordsOf = (t: string): ScannedWord[] => {
+  const wordsOf = (t: string, withRunOn = true): ScannedWord[] => {
     const all = scanWords(t);
     const kept: ScannedWord[] = [];
     let i = 0;
@@ -747,13 +750,14 @@ export function quoteSupportsClaim(
       const w = all[i];
       if (w === undefined) break;
       const end = nameEndAt(all, i);
-      if (end < 0) {
+      // "Portland Dental" is stripped to "portland": without its suffix that is the town.
+      if (end < 0 || (!withRunOn && suffixed && !namedSuffix(all[end]))) {
         kept.push(w);
         i += 1;
         continue;
       }
       i = end;
-      while (i < all.length && runsOn(all[i])) i += 1;
+      while (withRunOn && i < all.length && runsOn(all[i])) i += 1;
     }
     return kept;
   };
@@ -806,6 +810,12 @@ export function quoteSupportsClaim(
     return { words: out, names };
   };
 
+  // "A medical device studio based in Boise, Idaho" shares two words with any
+  // passage about medical devices, and the passage need never name Boise.
+  // Only the name itself is left out here: in "Acme Medical, Boise, ID" the town
+  // would go with the words that run on from it.
+  if (!namesPlace(placeOf(unaccented(claim)), wordsOf(unaccented(quote), false))) return false;
+
   const c = tokens(claim);
   const q = tokens(quote);
   let shared = 0;
@@ -828,6 +838,53 @@ export function quoteSupportsClaim(
   // shared word is not two.
   for (const n of c.names) if (q.names.has(n)) return true;
   return false;
+}
+
+/** Words that open or close many place names and identify none of them. */
+const PLACE_FILLER = new Set(
+  "the new san santa los las el la north south east west fort ft saint st mount mt port lake city county".split(
+    " ",
+  ),
+);
+
+/** Places written short as often as in full ("TX", "NY", "NYC", "DC"). A claim that
+ *  names only one of these, or a part of one ("Southern California"), is left to the shared-word bar: reading "Austin, TX" as
+ *  not Texas would tell a business its own address does not say where it is. */
+const WRITTEN_SHORT = new Set(
+  (
+    "alabama,alaska,arizona,arkansas,california,colorado,connecticut,delaware,florida,georgia," +
+    "hawaii,idaho,illinois,indiana,iowa,kansas,kentucky,louisiana,maine,maryland,massachusetts," +
+    "michigan,minnesota,mississippi,missouri,montana,nebraska,nevada,new hampshire,new jersey," +
+    "new mexico,new york,new york city,north carolina,north dakota,ohio,oklahoma,oregon," +
+    "pennsylvania,rhode island,south carolina,south dakota,tennessee,texas,utah,vermont,virginia," +
+    "washington,west virginia,wisconsin,wyoming,d,dc"
+  ).split(","),
+);
+
+/** "Montréal" and "Montreal" are one town, and the word scan reads only a to z. */
+const unaccented = (t: string): string => t.normalize("NFD").replace(/\p{M}/gu, "");
+
+/** The words of the place a claim puts a business in ("based in Boise, Idaho" is
+ *  Boise), or none. Only the part before a comma: the town is the claim. */
+function placeOf(claim: string): string[] {
+  const m =
+    /\b(?:[Bb]ased|[Ll]ocated|[Hh]eadquartered)\s+in\s+((?:(?:St|Ft|Mt)\.\s+)?[A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)*)/.exec(
+      claim,
+    );
+  return m === null ? [] : scanWords(m[1] ?? "").map((w) => w.lower);
+}
+
+/** Whether a passage names the place: one of its own words, capitalised, or its
+ *  initials ("LA"). A passage with no capitals at all may name it in lower case. */
+function namesPlace(place: string[], passage: ScannedWord[]): boolean {
+  if (place.some((_, i) => WRITTEN_SHORT.has(place.slice(i).join(" ")))) return true;
+  const telling = place.filter((w) => !PLACE_FILLER.has(w));
+  if (telling.length === 0) return true;
+  const initials = place.length > 1 ? place.map((w) => w.charAt(0).toUpperCase()).join("") : null;
+  const cased = passage.some((w) => w.capitalised);
+  return passage.some(
+    (w) => ((w.capitalised || !cased) && telling.includes(w.lower)) || w.raw === initials,
+  );
 }
 
 type TokenSet = { words: Set<string>; names: Set<string> };
