@@ -729,10 +729,12 @@ describe("cockpit navigation, in a browser, against the built app", () => {
   });
 
   // In the hour before a run the countdown reads "in 59 minutes", its longest form, and at a 40px
-  // default font on a 320px screen that pushed the page 3px sideways: every build whose tests ran
-  // from 05:07 to 06:07 UTC failed. The clock is set inside that hour, so the test never depends on
-  // when it runs. The app's server runs in this process, and the page takes its clock from it.
+  // default font on a 320px screen that pushed the page 3px sideways: builds whose tests ran from
+  // 05:07 UTC until the last minutes before 06:07 failed. The clock is set inside that hour, so the
+  // test never depends on when it runs. The app's server runs in this process, and the page takes
+  // its clock from it. Only `Date` is faked: the time-travel run gets its shifted clock back.
   it.each([
+    [256, 16],
     [320, 16],
     [390, 16],
     [390, 40],
@@ -744,7 +746,7 @@ describe("cockpit navigation, in a browser, against the built app", () => {
     async (width, standard) => {
       const inTheHour = new Date();
       inTheHour.setUTCHours(5, 7, 30, 0);
-      vi.setSystemTime(inTheHour);
+      vi.useFakeTimers({ toFake: ["Date"], now: inTheHour });
       try {
         const page = await signedIn();
         await page.setViewportSize({ width, height: 844 });
@@ -754,7 +756,10 @@ describe("cockpit navigation, in a browser, against the built app", () => {
         // The premise: the countdown is in its longest form.
         await pwExpect(page.locator(".ov-cycle-until")).toHaveText(/^\s*in 5\d minutes\s*$/);
         const seen = await page.evaluate(() => {
-          const edge = document.querySelector(".ov-cycle")!.getBoundingClientRect().right;
+          const section = document.querySelector(".ov-cycle")!;
+          const edge =
+            section.getBoundingClientRect().right -
+            parseFloat(getComputedStyle(section).paddingRight);
           const past: string[] = [];
           const split: string[] = [];
           let words = 0;
@@ -782,12 +787,12 @@ describe("cockpit navigation, in a browser, against the built app", () => {
             sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           };
         });
-        // Nine names, and the next run's time and countdown.
-        expect(seen.words).toBeGreaterThanOrEqual(9 + 2 + 3);
+        // The nine names' 17 words, then "10:07pm PT" and "in 59 minutes".
+        expect(seen.words).toBeGreaterThanOrEqual(17 + 2 + 3);
         // Past 40px another part of the page is too wide, so there only the bar is checked.
         if (standard <= 40)
           expect(seen.sideways, "the page's sideways scroll").toBeLessThanOrEqual(0);
-        expect(seen.past, "words past the section's edge").toEqual([]);
+        expect(seen.past, "words past the section's content").toEqual([]);
         expect(seen.split, "words broken inside").toEqual([]);
       } finally {
         vi.useRealTimers();

@@ -508,11 +508,11 @@
   },
   {
     "id": "browser-large-text-three-columns",
-    "why": "large text on a small screen keeps the bar's three columns",
+    "why": "a large default font on a small screen keeps the bar's three columns",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": "@media (max-width: 15rem) {\n  .ov-cycle-seg {\n    grid-template-columns: 1.5rem minmax(0, 1fr);\n    row-gap: 0;\n  }\n  .ov-cycle-time {\n    grid-column: 2;\n  }\n}\n",
+        "find": "@media (max-width: 17rem) {\n  .ov-cycle-seg {\n    grid-template-columns: 1.5rem minmax(0, 1fr);\n    row-gap: 0;\n  }\n  .ov-cycle-time {\n    grid-column: 2;\n  }\n}\n",
         "replace": ""
       }
     ],
@@ -521,7 +521,7 @@
   },
   {
     "id": "browser-large-text-long-bar",
-    "why": "large text on a small screen keeps the long bar",
+    "why": "a large default font on a small screen keeps the long bar",
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
