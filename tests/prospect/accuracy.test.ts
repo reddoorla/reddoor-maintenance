@@ -583,9 +583,18 @@ describe("quoteSupportsClaim — a related passage is not a supporting one", () 
       "Medical device branding for clients throughout Idaho.",
     ],
     [
-      "Acme is a food packaging studio located in New York.",
+      "Acme is a food packaging studio located in New Haven.",
       "New ideas in packaging for new food products.",
     ],
+    [
+      "Based in Boise, Idaho, Acme builds medical device packaging.",
+      "We build medical device packaging.",
+    ],
+    [
+      "Acme is a food packaging studio based in The Woodlands, Texas.",
+      "The food packaging people.",
+    ],
+    ["Acme is a food packaging studio based in São Paulo.", "Food packaging, 12 S Main St"],
     [
       "Acme is a food packaging studio based in Mobile, Alabama.",
       "Food packaging for mobile kitchens.",
@@ -608,6 +617,20 @@ describe("quoteSupportsClaim — a related passage is not a supporting one", () 
     ).toBe(false);
   });
 
+  it.each([
+    ["Implants and sedation at our office in Portland, Oregon.", true],
+    ["Implants and sedation at Portland Dental, Portland, OR 97201", true],
+    ["Portland Dental offers implants and sedation.", false],
+  ])("a practice named after its town, and the passage %s", (quote, supported) => {
+    expect(
+      quoteSupportsClaim(
+        "Portland Dental offers implants and sedation and is based in Portland, Oregon.",
+        quote,
+        "Portland Dental",
+      ),
+    ).toBe(supported);
+  });
+
   it("a town written straight after the business's name is still the town", () => {
     expect(
       quoteSupportsClaim(
@@ -628,13 +651,26 @@ describe("quoteSupportsClaim — a related passage is not a supporting one", () 
       "An LA studio for food packaging design systems.",
     ],
     [
-      "Acme is a food packaging studio located in New York City.",
-      "A New York packaging studio for food producers.",
+      "Acme is a food packaging studio located in New Haven County.",
+      "A New Haven packaging studio for food producers.",
     ],
     [
       "Acme is a packaging studio based in St. Louis, Missouri.",
       "PACKAGING STUDIO, 12 MAIN STREET, ST. LOUIS, MO",
     ],
+    ["Acme is a food packaging studio based in Montréal.", "Food packaging, designed in Montreal."],
+    [
+      "Acme is a food packaging studio based in Los Angeles.",
+      "food packaging, made in los angeles",
+    ],
+    // A state is usually written short, so a claim that names only a state is not checked.
+    ["Acme is a food packaging studio based in Texas.", "Food packaging. Austin, TX 78701"],
+    ["Acme is a food packaging studio based in New York City.", "Food packaging. Brooklyn, NY"],
+    [
+      "Acme is a food packaging studio based in Washington, D.C.",
+      "Food packaging from a D.C. studio.",
+    ],
+    ["Acme is a food packaging studio based in D.C.", "Food packaging. Washington, DC"],
     // Not a place: nothing extra is asked of the passage.
     [
       "Acme pricing is based on packaging volume and delivery distance.",
