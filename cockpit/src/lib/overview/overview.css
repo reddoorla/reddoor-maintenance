@@ -985,9 +985,9 @@ a.ov-check-link:focus-visible {
 .ov-cycle-until {
   display: block;
 }
-/* The columns are in rem, so a large default font on a small screen leaves no room for three:
-   "Next run" fell to one letter a line beside its time. The bar is shorter, and the time goes
-   under the name. */
+/* The bar and the gaps are in rem, so a large default font on a small screen, or a 500% zoom,
+   leaves no room for three columns: "Next run" broke inside its words beside its time. The bar
+   is shorter, and the time goes under the name. */
 @media (max-width: 17rem) {
   .ov-cycle-seg {
     grid-template-columns: 1.5rem minmax(0, 1fr);
