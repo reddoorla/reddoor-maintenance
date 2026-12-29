@@ -2634,6 +2634,21 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
     await settledPaused(page);
   };
 
+  /** For a synthetic pen, whose hover pauses nothing: holds the row at its start, where link 1 is in
+   *  the window, until the returned release. It sets the animation's rate, not its play state, which
+   *  stays the page's own (#2520). */
+  const holdRowAtStart = async (page: Page) => {
+    const rate = (r: number) =>
+      page.locator(".ov-ticker-run").evaluate((el, to) => {
+        const row = el.getAnimations()[0];
+        if (!row) return;
+        row.playbackRate = to;
+        if (to === 0) row.currentTime = 0;
+      }, r);
+    await rate(0);
+    return () => rate(1);
+  };
+
   /** #2147: the row is on the page and the ticker's script has run. The server render already holds
    *  the row, so a count alone can pass before the script attaches its listeners, and a slow runner
    *  then acts on a page that cannot respond (0 listeners counted, a drag that never starts). The
@@ -4215,6 +4230,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
         "pen",
         "pen",
       ]);
+      const releaseRow = await holdRowAtStart(page);
       const box = (await link.boundingBox())!;
       const win = (await page.locator(".ov-ticker-window").boundingBox())!;
       const left = Math.max(box.x, win.x, 0) + 1;
@@ -4223,6 +4239,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       const y = box.y + box.height / 2;
       await pointer(cdp, "mousePressed", x, y, "pen", "right");
       await pointer(cdp, "mouseReleased", x, y, "pen", "right");
+      await releaseRow();
       expect(
         await focusedHref(page),
         `the pen's right press leaves link 1 focused at ${width}px`,
@@ -5106,6 +5123,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
           [hover.x + hover.width / 2, hover.y + hover.height / 2] as const,
         );
       await penRests();
+      const releaseRow = await holdRowAtStart(page);
       const box = (await link.boundingBox())!;
       const win = (await page.locator(".ov-ticker-window").boundingBox())!;
       const left = Math.max(box.x, win.x, 0) + 1;
@@ -5114,6 +5132,7 @@ describe("the site ticker, in a browser (P1-87 PR 5b)", () => {
       const y = box.y + box.height / 2;
       await pointer(cdp, "mousePressed", x, y, "pen", "right");
       await pointer(cdp, "mouseReleased", x, y, "pen", "right");
+      await releaseRow();
       expect(
         await focusedHref(page),
         `the pen's right press leaves link 1 focused at ${width}px`,

@@ -35,7 +35,11 @@ describe("time-travel shim — moves today and nothing else (#1171)", () => {
     const shiftDays = (Date.now() - vi.getRealSystemTime()) / MS_PER_DAY;
     expect(shiftDays).toBeGreaterThan(89.99);
     expect(shiftDays).toBeLessThan(90.01);
-    expect(new Date().getTime()).toBe(Date.now());
+    // Two reads can fall either side of a millisecond, so the instance is held between two readings.
+    const before = Date.now();
+    const made = new Date().getTime();
+    expect(made).toBeGreaterThanOrEqual(before);
+    expect(made).toBeLessThanOrEqual(Date.now());
   });
 
   it("keeps the shifted clock moving with real time", async () => {

@@ -4,7 +4,7 @@ Landed in reddoorla/reddoor-maintenance (this PR), for #2519 and #2520, package 
 
 **1. The cockpit's browser tests waited on Adobe and Google.** `cockpit/src/app.html` links stylesheets on `use.typekit.net` and `fonts.googleapis.com`. `page.goto` waits for `load`, `load` waits for them, and no test blocked them. With one of the two hosts held open, `page.goto` fails with CI's exact message after 30,004 ms. This is the "30 s `page.goto` timeout" that P1-161 left unexplained on 12-15, and #2147 saw on 11-19. Which host was slow on 12-28 was not recorded; that it was one of these is inferred. The test browser now gets a dead proxy, so every other host is refused at once.
 
-**2. The row moved on while the runner stalled.** The drag tests hover the ticker to pause it, then press link 1 where it is. With 6 s of stall before the hover, link 1 was at -310 to 75 px and the window started at 90, so the press landed on `BODY`: "a drag started on the window at 1280px: expected false to be true", the 12-26 message. P1-161 had listed this one as unexplained too. Eleven places now pause the row and put it back at its start before they look for link 1.
+**2. The row moved on while the runner stalled.** The drag tests hover the ticker to pause it, then press link 1 where it is. With 6 s of stall before the hover, link 1 was at -310 to 75 px and the window started at 90, so the press landed on `BODY`: "a drag started on the window at 1280px: expected false to be true". The 12-26 failure is the same message at 768px. P1-161 had listed this one as unexplained too. That the runner stalled on 12-26 is inferred: no log times the step. Eleven places now pause the row and put it back at its start before they look for link 1. Review found two more, the tests with a synthetic pen, whose hover pauses nothing: a 6 s stall failed both. They hold the row by its playback rate until the press is done.
 
 **3. Another process answered on vite's port.** The negative control asked "does this port answer 200", which any process can say yes to. The failed run took 337 ms in all. Here one vite takes about 220 ms to come up, and a second needs about 200 more, so the second "up" came too early to be vite. With a server put on the port on purpose, the old test reads "up" in 3 to 15 ms and the fixed one passes. "Up" now also needs that server's own printed URL, and the port comes from below the range the system hands out. Which process held the port on 12-28 is not known.
 
@@ -17,6 +17,8 @@ Landed in reddoorla/reddoor-maintenance (this PR), for #2519 and #2520, package 
 - I first took vite's second "up" for its lock check misreading the boot time in `/proc/stat`. The 337 ms ruled that out.
 - I thought a web font arriving mid-gesture moved link 1. It does not: font files hold up `load` as well, so they add a third host to cause 1.
 - `--host-resolver-rules` keeps a browser offline only where nothing sets a proxy. In a cloud container it did nothing. A dead `--proxy-server` works in both.
+
+**The first full run at +90 days caught a flake of this PR's own.** 18,186 tests passed and one failed: the shim's own test compared `new Date().getTime()` with a second `Date.now()` and got 1 ms less. Two reads differ about 67 times in a million here. The old clock stood still between ticks, which hid it. The instance is now held between two readings.
 
 **A gap closed on the way.** With the old shim, a test that called `vi.useRealTimers()` dropped back to today and the weekly run could not see it. Now it gets the shifted clock back.
 

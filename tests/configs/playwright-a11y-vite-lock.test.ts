@@ -204,7 +204,7 @@ async function upOrExited(
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) return "exited";
-    if (output().includes(url) && (await fetch(url)).status === 200) return "up";
+    if (output().includes(url) && (await fetch(url).catch(() => null))?.status === 200) return "up";
     await new Promise((r) => setTimeout(r, 200));
   }
   return child.exitCode !== null ? "exited" : "timeout";

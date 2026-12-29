@@ -26,10 +26,11 @@ import { installTimeTravel } from "./vitest.time-travel.js";
  *
  * ## Known gap
  *
- * A test that calls `vi.setSystemTime()` without `vi.useFakeTimers()` reverts to the real clock
- * at its next `vi.useRealTimers()`, and is invisible to this guard from there. So is anything inside the test
- * files that exec `dist/cli/bin.js` in a subprocess — a separate process does not inherit
- * a faked clock. This guard narrows the window; it does not close it.
+ * A test that calls `vi.setSystemTime()` without `vi.useFakeTimers()` reverts to the real
+ * clock at its next `vi.useRealTimers()`, and is invisible to this guard from there. A
+ * `vi.spyOn(Date, "now")` with no mock value reads the real clock too. So does anything
+ * inside the test files that exec `dist/cli/bin.js` in a subprocess — a separate process
+ * does not inherit a faked clock. This guard narrows the window; it does not close it.
  */
 const raw = process.env.REDDOOR_TIME_TRAVEL_DAYS?.trim();
 const days = Number(raw);
@@ -42,9 +43,10 @@ if (!raw || !Number.isFinite(days) || days <= 0) {
   );
 }
 
-// Only `Date` moves (#1171). Vitest's fake timers fake every scheduler by default, and Playwright hands
-// each CDP and in-process message off on `setImmediate`, so a browser launched under it
-// could stall on its first `page.evaluate` forever. "Today" is all this shim moves.
+// Only `Date` moves (#1171). Vitest's fake timers fake every scheduler by default, and
+// Playwright hands each CDP and in-process message off on `setImmediate`, so a browser
+// launched under them could stall on its first `page.evaluate` forever. "Today" is all
+// this shim moves.
 const target = installTimeTravel(days);
 
 // Raw fd: vitest swallows `console` from setup files, and a silent shim is untrustworthy.
