@@ -486,8 +486,60 @@
     "edits": [
       {
         "file": "cockpit/src/lib/overview/overview.css",
-        "find": ".ov-cycle-time {\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: normal;\n}\n.ov-cycle-when,\n.ov-cycle-until {\n  display: block;\n  white-space: nowrap;\n}",
+        "find": ".ov-cycle-time {\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: normal;\n}\n.ov-cycle-when,\n.ov-cycle-until {\n  display: block;\n}",
         "replace": ".ov-cycle-time {\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.ov-cycle-when,\n.ov-cycle-until {\n  display: inline;\n  white-space: nowrap;\n}"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "browser-until-nowrap",
+    "why": "the countdown cannot wrap",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": ".ov-cycle-when,\n.ov-cycle-until {\n  display: block;\n}",
+        "replace": ".ov-cycle-when,\n.ov-cycle-until {\n  display: block;\n  white-space: nowrap;\n}"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "browser-large-text-three-columns",
+    "why": "large text on a small screen keeps the bar's three columns",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "@media (max-width: 15rem) {\n  .ov-cycle-seg {\n    grid-template-columns: 1.5rem minmax(0, 1fr);\n    row-gap: 0;\n  }\n  .ov-cycle-time {\n    grid-column: 2;\n  }\n}\n",
+        "replace": ""
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "browser-large-text-long-bar",
+    "why": "large text on a small screen keeps the long bar",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "    grid-template-columns: 1.5rem minmax(0, 1fr);\n    row-gap: 0;",
+        "replace": "    grid-template-columns: 3rem minmax(0, 1fr);\n    row-gap: 0;"
+      }
+    ],
+    "test": ["tests/cockpit/snapshot-navigation.test.ts"],
+    "expect": "red"
+  },
+  {
+    "id": "browser-large-text-time-under-bar",
+    "why": "the time goes under the short bar, not under the name",
+    "edits": [
+      {
+        "file": "cockpit/src/lib/overview/overview.css",
+        "find": "    row-gap: 0;\n  }\n  .ov-cycle-time {\n    grid-column: 2;\n  }",
+        "replace": "    row-gap: 0;\n  }"
       }
     ],
     "test": ["tests/cockpit/snapshot-navigation.test.ts"],

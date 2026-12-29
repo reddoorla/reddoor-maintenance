@@ -984,7 +984,17 @@ a.ov-check-link:focus-visible {
 .ov-cycle-when,
 .ov-cycle-until {
   display: block;
-  white-space: nowrap;
+}
+/* Text this large for its screen leaves no room for three columns: "Next run" fell to one letter
+   a line beside its time. The bar is shorter, and the time goes under the name. */
+@media (max-width: 15rem) {
+  .ov-cycle-seg {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    row-gap: 0;
+  }
+  .ov-cycle-time {
+    grid-column: 2;
+  }
 }
 @media (min-width: 48rem) {
   .ov-cycle-track {

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -727,6 +727,73 @@ describe("cockpit navigation, in a browser, against the built app", () => {
       ).toBeLessThanOrEqual(0);
     }
   });
+
+  // In the hour before a run the countdown reads "in 59 minutes", its longest form, and at a 40px
+  // default font on a 320px screen that pushed the page 3px sideways: every build whose tests ran
+  // from 05:07 to 06:07 UTC failed. The clock is set inside that hour, so the test never depends on
+  // when it runs. The app's server runs in this process, and the page takes its clock from it.
+  it.each([
+    [320, 16],
+    [390, 16],
+    [390, 40],
+    [320, 32],
+    [320, 40],
+    [320, 48],
+  ])(
+    "in the hour before a run, the nightly audit's words fit at %spx with a %spx default font, broken only at a space",
+    async (width, standard) => {
+      const inTheHour = new Date();
+      inTheHour.setUTCHours(5, 7, 30, 0);
+      vi.setSystemTime(inTheHour);
+      try {
+        const page = await signedIn();
+        await page.setViewportSize({ width, height: 844 });
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Page.setFontSizes", { fontSizes: { standard } });
+        await page.goto(`${origin}/`);
+        // The premise: the countdown is in its longest form.
+        await pwExpect(page.locator(".ov-cycle-until")).toHaveText(/^\s*in 5\d minutes\s*$/);
+        const seen = await page.evaluate(() => {
+          const edge = document.querySelector(".ov-cycle")!.getBoundingClientRect().right;
+          const past: string[] = [];
+          const split: string[] = [];
+          let words = 0;
+          for (const el of document.querySelectorAll(
+            ".ov-cycle-name, .ov-cycle-time, .ov-cycle-when, .ov-cycle-until",
+          )) {
+            for (const node of el.childNodes) {
+              if (node.nodeType !== Node.TEXT_NODE) continue;
+              for (const m of node.textContent!.matchAll(/\S+/g)) {
+                words++;
+                const range = document.createRange();
+                range.setStart(node, m.index);
+                range.setEnd(node, m.index + m[0].length);
+                const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+                if (tops.size > 1) split.push(m[0]);
+                const over = range.getBoundingClientRect().right - edge;
+                if (over > 0.5) past.push(`${m[0]}: ${over.toFixed(1)}px past`);
+              }
+            }
+          }
+          return {
+            words,
+            past,
+            split,
+            sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        });
+        // Nine names, and the next run's time and countdown.
+        expect(seen.words).toBeGreaterThanOrEqual(9 + 2 + 3);
+        // Past 40px another part of the page is too wide, so there only the bar is checked.
+        if (standard <= 40)
+          expect(seen.sideways, "the page's sideways scroll").toBeLessThanOrEqual(0);
+        expect(seen.past, "words past the section's edge").toEqual([]);
+        expect(seen.split, "words broken inside").toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   // P1-87 PR 5a, review round 3 (#2094): a screen reader's accessible names read "Backup: <words>"
   // and "Next run, <time>", with no space before the colon or comma, and no name read twice. The
