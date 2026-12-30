@@ -12,6 +12,10 @@
 // that puts the page in front of visitors, and not Renovate's: its dependency
 // and security updates go straight into `main` and do not touch the page
 // (decision 2026-12-10-2056, answer 3(c)). Anywhere else it warns.
+//
+// A push straight to `main` therefore only warns. Accepted by the operator on
+// 2026-12-26 (reddoorla/reddoor-maintenance#2369): a protected `main` refuses
+// the push. docs/runbooks/staging-flow.md step 2 is where that is checked.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { glob } from "tinyglobby";
