@@ -12,6 +12,8 @@ Landed as a PR for #1897 item 1, #2369 and one comment. Issue cleanup package 30
 
 #2501 had already added the missing tests of #1897 item 2. One of them pinned the old jq behaviour on purpose; it is replaced by its opposite.
 
+**CI caught what two reviews and I missed.** The nightly actions-gate audit pins the template's git blob, and I ran only the gate's own tests. Moving the pin alone would have turned the nightly red for all 16 staging repos until each one's promotion merged, some of which wait on a person. So the audit now knows two reviewed templates, this one and the one before it: a repo still on the old one is a note, and any other text is a gap as before. This is the first template change since the pin was added in #2346.
+
 The template reaches a site only by that site's own PR, so #1897 stays open until the staging repos have it.
 
 For #2369 the operator accepted on 12-26 that a direct push to `main` with blank privacy details only warns. The privacy gate's header (`src/content-check/privacy.ts`) and the staging runbook now say it relies on a protected `main`.

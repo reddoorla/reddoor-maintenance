@@ -5,6 +5,7 @@ import {
   actionsGateVerdict,
   contextFromJob,
   GITHUB_ACTIONS_APP_ID,
+  MAIN_GATE_PREVIOUS_BLOB,
   MAIN_GATE_TEMPLATE_BLOB,
   MAIN_GATE_TEMPLATE_PATH,
   parseWorkflow,
@@ -596,8 +597,25 @@ describe("actionsGateVerdict", () => {
     const v = await actionsGateVerdict("reddoorla/espada", deps);
     expect(v.gaps).toHaveLength(1);
     expect(v.gaps[0]).toMatch(
-      /^\.github\/workflows\/main-gate\.yml differs from the reviewed template \(blob a0ac6eb, template a0ac6eb\)/,
+      /^\.github\/workflows\/main-gate\.yml differs from the reviewed template \(blob 1ac83a8, template 1ac83a8\)/,
     );
+  });
+
+  it("a main-gate.yml still on the previous reviewed template is a note, not a gap", async () => {
+    const old = { ...ESPADA_FILES[1]!, sha: MAIN_GATE_PREVIOUS_BLOB };
+    const both = await actionsGateVerdict(
+      "reddoorla/espada",
+      fakeDeps({ files: [ESPADA_FILES[0]!, old], runs: TODAY_RUNS }),
+    );
+    expect(both.gaps).toEqual([]);
+    const current = await actionsGateVerdict("reddoorla/espada", fakeDeps({ runs: TODAY_RUNS }));
+    expect(both.notes).toEqual([
+      ".github/workflows/main-gate.yml is the previous reviewed template (blob a0ac6eb): copy " +
+        "docs/runbooks/staging-flow/main-gate.yml from reddoor-maintenance over it",
+      ...current.notes,
+    ]);
+    expect(MAIN_GATE_PREVIOUS_BLOB).toHaveLength(40);
+    expect(MAIN_GATE_PREVIOUS_BLOB).not.toBe(MAIN_GATE_TEMPLATE_BLOB);
   });
 
   it("a required check no PR workflow posts is a gap; one pinned to another app is not judged", async () => {
@@ -2326,7 +2344,10 @@ describe("actionsGateVerdict", () => {
       expect(v.gaps).toEqual([]);
     });
 
-    it("the template main-gate.yml only on staging, and one copy on both branches, add no line", async () => {
+    it.each([
+      ["the template", MAIN_GATE_TEMPLATE_BLOB],
+      ["the template before it", MAIN_GATE_PREVIOUS_BLOB],
+    ])("%s only on staging, and one copy on both branches, add no line", async (_which, sha) => {
       const files = [prt("")];
       const v = await actionsGateVerdict(
         "reddoorla/x",
@@ -2338,7 +2359,7 @@ describe("actionsGateVerdict", () => {
               ...files,
               {
                 ...base("main-gate.yml", "  pull_request_target:"),
-                sha: MAIN_GATE_TEMPLATE_BLOB,
+                sha,
               },
             ],
           },

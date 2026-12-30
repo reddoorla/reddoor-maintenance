@@ -57,8 +57,8 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "    if (name === MAIN_GATE_FILE && file.sha !== MAIN_GATE_TEMPLATE_BLOB) {",
-        "replace": "    if (name === MAIN_GATE_FILE && !file.sha.startsWith(MAIN_GATE_TEMPLATE_BLOB.slice(0, 7))) {"
+        "find": "    } else if (name === MAIN_GATE_FILE && file.sha !== MAIN_GATE_TEMPLATE_BLOB) {",
+        "replace": "    } else if (name === MAIN_GATE_FILE && !file.sha.startsWith(MAIN_GATE_TEMPLATE_BLOB.slice(0, 7))) {"
       }
     ],
     "test": ["tests/audits/actions-gate.test.ts", "tests/audits/protection-coverage.test.ts"],
@@ -1232,7 +1232,7 @@
     "edits": [
       {
         "file": "src/audits/actions-gate.ts",
-        "find": "if (file.sha === MAIN_GATE_TEMPLATE_BLOB && basename(file.path) === MAIN_GATE_FILE) continue;",
+        "find": "if (REVIEWED_BLOBS.has(file.sha) && basename(file.path) === MAIN_GATE_FILE) continue;",
         "replace": ""
       }
     ],
