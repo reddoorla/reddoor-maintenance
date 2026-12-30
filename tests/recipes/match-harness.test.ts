@@ -1200,6 +1200,59 @@ describe("recipes/match-harness", () => {
     }
   });
 
+  describe("a site that retired its /dev/match route", () => {
+    const ROUTE = MATCH_HARNESS_FILES.map((f) => f.rel).filter((r) => r.includes("/dev/match/"));
+
+    async function retire(rels: readonly string[]): Promise<string> {
+      const cwd = await install();
+      await run("git", ["rm", "-q", "--", ...rels], { cwd });
+      await run("git", ["commit", "-qm", "retire the route"], { cwd });
+      return cwd;
+    }
+    const rerun = (cwd: string, previous?: Record<string, readonly string[]>) =>
+      matchHarness(
+        { path: cwd },
+        { ref: "https://ref.test" },
+        previous ? { spawn: noopSpawn, previous } : { spawn: noopSpawn },
+      );
+
+    it("does not get it back on a re-run, which says so", async () => {
+      expect(ROUTE).toHaveLength(2);
+      const cwd = await retire(ROUTE);
+      const again = await rerun(cwd);
+      expect(again.status).toBe("noop");
+      expect(again.notes).toMatch(/no \/dev\/match route.*left without it/);
+      for (const rel of ROUTE) await expect(read(cwd, rel)).rejects.toThrow(/ENOENT/);
+    });
+
+    it("still gets its other scripts upgraded", async () => {
+      const cwd = await retire(ROUTE);
+      const next = "matching/next.mjs";
+      await writeFile(join(cwd, next), "// an older render\n", "utf-8");
+      await run("git", ["commit", "-qam", "older"], { cwd });
+      const again = await rerun(cwd, { [next]: ["// an older render\n"] });
+      expect(again.status).toBe("applied");
+      expect(await read(cwd, next)).toBe(MATCH_HARNESS_FILES.find((f) => f.rel === next)!.template);
+      for (const rel of ROUTE) await expect(read(cwd, rel)).rejects.toThrow(/ENOENT/);
+    });
+
+    it("does not claim the route in the commit when it installs a missing script", async () => {
+      const cwd = await retire([...ROUTE, "matching/strikes.mjs"]);
+      expect((await rerun(cwd)).status).toBe("applied");
+      const { stdout } = await run("git", ["log", "-1", "--format=%s"], { cwd });
+      expect(stdout.trim()).toBe("feat: install the matching harness (matching/ gate scripts)");
+    });
+
+    it("gets a half-missing route repaired: one file gone is not a retirement", async () => {
+      const cwd = await retire([ROUTE[0]!]);
+      const again = await rerun(cwd);
+      expect(again.status).toBe("applied");
+      expect(await read(cwd, ROUTE[0]!)).toBe(
+        MATCH_HARNESS_FILES.find((f) => f.rel === ROUTE[0])!.template,
+      );
+    });
+  });
+
   // --- the installed harness EXECUTES
   //
   // Everything above proves the recipe copied bytes. The three cases below
