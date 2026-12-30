@@ -1,5 +1,16 @@
 # @reddoorla/maintenance
 
+## 0.127.1
+
+### Patch Changes
+
+- 46dbb37: The nightly check of each repo's `main-gate.yml` accepts the template before the current one, as a note. A template change reaches a repo by its own PR and promotion, so until then the repo is behind, not drifted. Any other text is still a gap.
+- 707fdeb: `match-harness` no longer reinstalls the `/dev/match/[uid]` route on a site that has the harness and removed both route files, and says so in its notes. The rest of the harness still upgrades there. A route with one file missing is repaired as before.
+- badf5f9: The cockpit's nightly audit bar fits a small screen with a large default font size. In the hour before a run its countdown pushed the page sideways, and at any hour "Next run" could fall to one letter per line. At those sizes the bar is now shorter and the time sits under the name.
+- df61586: A statement that puts a business somewhere ("based in Boise, Idaho") in the common wordings is marked confirmed only when the site passage names that town. Two shared words about the trade used to be enough (reddoorla/reddoor-website#399, item 4).
+- 16fe778: `sync-configs` keeps more of what a site added on purpose. A `playwright.config.ts` or `eslint.config.js` that builds on the shared config is left alone; replacing the first removed the local capture server, so the smoke suite would have sent its contact form to the live ingest. The security headers are added to a site's `netlify.toml` instead of replacing the file, which set Node 24 back to 22. No `.prettierrc.json` is written beside a site's own Prettier config.
+- 292eaa9: The prospect accuracy check holds back more wordings of the topics it does not check, as the website already does: "complained that", "40 full-time employees", "a staff of twelve", PLLC, LLP and P.C., "annual sales", "an F rating", "office is 1200 Broadway". It also reads through Markdown emphasis ("a staff of **twelve**").
+
 ## 0.127.0
 
 ### Minor Changes
