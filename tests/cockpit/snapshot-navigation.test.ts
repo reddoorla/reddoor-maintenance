@@ -618,8 +618,10 @@ describe("cockpit navigation, in a browser, against the built app", () => {
     // changes-shipped tile is the newest seeded night's prsMerged (612) less the one
     // before (600), over the one night between them (P1-87 PR 3 moved the nightly
     // steps line to /how, so this reads a first-screen tile instead).
+    // The figure itself: `.ov-num` also holds the count-up digits while it runs, and on a
+    // slow runner it read "1212" past the poll (2026-12-30, the release PR).
     const shipped = page.locator(".ov-tile", { hasText: "changes shipped" });
-    await expect.poll(() => shipped.locator(".ov-num").textContent()).toBe("12");
+    await expect.poll(() => shipped.locator(".ov-num-final").textContent()).toBe("12");
     await expect.poll(() => shipped.textContent()).toContain("over the last night");
   });
 
