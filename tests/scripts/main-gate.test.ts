@@ -337,6 +337,10 @@ describe("main-gate — a failed read says which read and why", () => {
     ],
     ["a body cut short", "unexpected EOF\n"],
     ["a stream reset", "stream error: stream ID 1; INTERNAL_ERROR; received from peer\n"],
+    // A 5xx or 429 whose body is HTML or empty: gh parses it for --jq first, and
+    // prints this in place of the status.
+    ["an HTML error page", "invalid character '<' looking for beginning of value\n"],
+    ["an empty error body", "unexpected end of JSON input\n"],
     ["a slow body", "context deadline exceeded (Client.Timeout or context cancellation)\n"],
   ])("reads again after %s", (_name, stderr) => {
     const r = runGate([created], { fail: { files: { times: 1, stderr } } });
