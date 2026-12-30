@@ -10,6 +10,8 @@ import {
   MATCH_HARNESS_PREVIOUS,
   MATCH_HARNESS_COUPLED,
   HARNESS_JSON_RELATIVE,
+  HARNESS_MJS_RELATIVE,
+  MATCH_ROUTE_PAGE_RELATIVE,
   MATCH_ROUTE_SERVER_RELATIVE,
   GITIGNORE_MARKER,
   GITIGNORE_BLOCK,
@@ -275,6 +277,13 @@ export const MATCH_HARNESS_INSTALLED_PATHS: readonly string[] = [
   ...APPENDED_BLOCKS.map(([rel]) => rel),
 ];
 
+/** The `/dev/match/[uid]` route: the one part of the harness a site can retire
+ *  and keep the rest, by pointing harness.json at its real pages. */
+const MATCH_ROUTE_PATHS: readonly string[] = [
+  MATCH_ROUTE_SERVER_RELATIVE,
+  MATCH_ROUTE_PAGE_RELATIVE,
+];
+
 /** One option the caller gave, and what the site's harness.json must hold for
  *  it. `absent` is what a missing key means: 0 for scrollPageTime, which the
  *  template reads as off, and nothing for the rest. */
@@ -322,7 +331,8 @@ export function harnessJsonDrift(existing: string, asked: readonly AskedKey[]): 
  * `matching/harness.json` + the read layer, the round scripts, the site records,
  * and the `.gitignore` / `.prettierignore` / `CLAUDE.md` blocks.
  *
- * Install-if-absent throughout. Files a site edits are never rewritten. A
+ * Install-if-absent, except the route on a site that has the harness and removed
+ * both route files. Files a site edits are never rewritten. A
  * recipe-owned script that matches a previously shipped render is safe-replaced;
  * one that has been hand-edited is FLAGGED in the notes and left alone.
  *
@@ -443,6 +453,21 @@ export async function matchHarness(
           existing,
           action: planFileWrite(existing, template, f.owner, previousHere),
         });
+      }
+
+      // A site that has the harness and neither route file retired the route
+      // (reddoorla/mantis-landscaping#27), so a re-run must not bring it back.
+      // One file missing is a broken route, and is repaired as before.
+      const installedBefore = plans.some(
+        (p) => p.f.rel === HARNESS_MJS_RELATIVE && p.existing !== null,
+      );
+      const routePlans = plans.filter((p) => MATCH_ROUTE_PATHS.includes(p.f.rel));
+      const routeRetired = installedBefore && routePlans.every((p) => p.existing === null);
+      if (routeRetired) {
+        for (const p of routePlans) p.action = "skip";
+        notes.push(
+          `this site has the harness and no /dev/match route, so it was left without it (to install the route, remove ${HARNESS_MJS_RELATIVE} as well and re-run)`,
+        );
       }
 
       // Only an option the caller GAVE is compared: a default they did not give
@@ -622,7 +647,10 @@ export async function matchHarness(
       // files on disk, nothing in the commit, and — before this check — a
       // result of "applied", plus 83 lines of CLAUDE.md rules naming scripts
       // that exist on no other machine.
-      const missing = await pathsMissingFromHead(cwd, MATCH_HARNESS_INSTALLED_PATHS);
+      const required = routeRetired
+        ? MATCH_HARNESS_INSTALLED_PATHS.filter((p) => !MATCH_ROUTE_PATHS.includes(p))
+        : MATCH_HARNESS_INSTALLED_PATHS;
+      const missing = await pathsMissingFromHead(cwd, required);
       if (missing.length > 0) {
         const rules = await ignoreRulesFor(cwd, missing);
         const sources = [...new Set(rules.map((r) => r.split("\t")[0]!))];
@@ -654,7 +682,7 @@ export async function matchHarness(
         return {
           kind: "failed",
           notes:
-            `the harness was NOT installed: ${missing.length} of ${MATCH_HARNESS_INSTALLED_PATHS.length} paths git refused to track, so a fresh clone, CI and the next agent get a harness that does not exist. ` +
+            `the harness was NOT installed: ${missing.length} of ${required.length} paths git refused to track, so a fresh clone, CI and the next agent get a harness that does not exist. ` +
             `Absent from the commit: ${missing.join(", ")}. ` +
             (sources.length > 0
               ? `Excluded by ${sources.join(", ")} — narrow or remove those rules and re-run. `
