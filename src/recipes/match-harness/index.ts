@@ -208,8 +208,14 @@ export function planBlockWrite(
  * An upgrade names its paths in the body, so `git log` answers "when did this
  * site's gate.sh change" without a diff.
  */
-export function commitMessage(installed: readonly string[], upgraded: readonly string[]): string {
-  const what = "(/dev/match route + matching/ gate scripts)";
+export function commitMessage(
+  installed: readonly string[],
+  upgraded: readonly string[],
+  routeRetired = false,
+): string {
+  const what = routeRetired
+    ? "(matching/ gate scripts)"
+    : "(/dev/match route + matching/ gate scripts)";
   if (upgraded.length === 0) return `feat: install the matching harness ${what}`;
   const subject =
     installed.length > 0
@@ -466,7 +472,7 @@ export async function matchHarness(
       if (routeRetired) {
         for (const p of routePlans) p.action = "skip";
         notes.push(
-          `this site has the harness and no /dev/match route, so it was left without it (to install the route, remove ${HARNESS_MJS_RELATIVE} as well and re-run)`,
+          `this site has the harness and no /dev/match route, so it was left without it (to get the route back, restore and commit either of its files and re-run)`,
         );
       }
 
@@ -637,7 +643,7 @@ export async function matchHarness(
         }
       }
 
-      await commit(commitMessage(installed, upgraded));
+      await commit(commitMessage(installed, upgraded, routeRetired));
 
       // POSITIVE EVIDENCE that the install is real: every installed path is
       // FOUND in HEAD's tree. `git add -A` honours the site's .gitignore and

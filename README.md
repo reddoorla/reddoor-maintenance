@@ -354,6 +354,8 @@ What lands, and who owns it:
 
 Site-owned files are install-if-absent and are never rewritten. Re-running is a `noop`: the three appended blocks are idempotent on their markers, and every installed file that still matches its template is skipped.
 
+A site can retire the `/dev/match` route by deleting both of its files, once `harness.json` points at its real pages. A re-run then leaves the route out, says so, and still upgrades the rest. To get it back, restore and commit either file and re-run.
+
 Two things a fresh install deliberately will **not** do until the operator acts. `harness.json` ships `refMark: ""`, so `gate.sh` refuses before spending a run — a 200 is not evidence that a host is the reference, and a production host repointed at our own build answers 200 too. And no page has a `matching/SPEC.md` section yet, so the Phase 1 preflight refuses geometry rounds. Both are fail-closed on purpose.
 
 ---

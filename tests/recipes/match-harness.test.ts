@@ -1236,6 +1236,13 @@ describe("recipes/match-harness", () => {
       for (const rel of ROUTE) await expect(read(cwd, rel)).rejects.toThrow(/ENOENT/);
     });
 
+    it("does not claim the route in the commit when it installs a missing script", async () => {
+      const cwd = await retire([...ROUTE, "matching/strikes.mjs"]);
+      expect((await rerun(cwd)).status).toBe("applied");
+      const { stdout } = await run("git", ["log", "-1", "--format=%s"], { cwd });
+      expect(stdout.trim()).toBe("feat: install the matching harness (matching/ gate scripts)");
+    });
+
     it("gets a half-missing route repaired: one file gone is not a retirement", async () => {
       const cwd = await retire([ROUTE[0]!]);
       const again = await rerun(cwd);
