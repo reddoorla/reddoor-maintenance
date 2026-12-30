@@ -173,8 +173,12 @@ const OTHER_PRETTIER_CONFIGS = [
 ];
 
 async function hasOtherPrettierConfig(cwd: string): Promise<boolean> {
-  const pkg = await readTextIfExists(join(cwd, "package.json"));
-  if (pkg !== null && "prettier" in (JSON.parse(pkg) as object)) return true;
+  try {
+    const pkg = await readTextIfExists(join(cwd, "package.json"));
+    if (pkg !== null && "prettier" in (JSON.parse(pkg) as object)) return true;
+  } catch {
+    // An unreadable package.json is not this check's to report.
+  }
   const found = await Promise.all(
     OTHER_PRETTIER_CONFIGS.map((f) => readTextIfExists(join(cwd, f))),
   );
