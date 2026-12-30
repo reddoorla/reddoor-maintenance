@@ -42,8 +42,9 @@ The label is how the gate tells a patch or minor from anything else. The
 `renovate-staging-flow` preset adds it only to patch and minor updates on `main`.
 
 Each of the gate's five GitHub reads (commits, activity, files, labels, label
-events) goes through one helper. A 5xx, a 429, a rate-limit 403 or a failure
-with no HTTP status is read again after 2, 8 and 30 seconds. Any other failure,
+events) goes through one helper. A 5xx, a 429, a rate-limit 403 or a network
+failure is read again after 2, 8 and 30 seconds. Any other failure (a broken
+`--jq` or a missing sign-in included, reddoorla/reddoor-maintenance#1897),
 or a fourth, fails the check with an `::error::` naming the read, its HTTP
 status and what `gh` said (reddoorla/reddoor-maintenance#1624). Before that, a
 failed read ended the step through `set -e` with `gh`'s message in the log but
@@ -92,7 +93,11 @@ setting or the order below, so this is a runbook rather than a template there.
    ruleset at all, against `true` on vida as the control. The fleet preset's
    09-21 sweep found a required check on every default branch, and a repo
    bootstrapped after it can lack one. If it is `false`, create `main`'s
-   ruleset (vida's, minus its id) before anything else:
+   ruleset (vida's, minus its id) before anything else. The privacy gate in
+   `content-check` relies on it: it fails only a pull request into `main`, so on
+   an unprotected `main` a direct push can publish a privacy page with blank
+   details, with a warning and nothing more (reddoorla/reddoor-maintenance#2369,
+   accepted 2026-12-26):
 
    ```sh
    gh api -X POST repos/reddoorla/<repo>/rulesets --input docs/runbooks/staging-flow/main-ruleset.json

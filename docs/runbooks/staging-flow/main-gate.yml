@@ -25,8 +25,11 @@ jobs:
           BOT='reddoor-renovate[bot]'
           LABEL='fast-track'
           # api <what> <gh api args>: read into $out. A 5xx, a 429, a rate-limit
-          # 403 or a failure with no HTTP status is read again after 2, 8 and
-          # 30 s; any other failure, or a fourth, ends the step naming <what>.
+          # 403 or a network failure (gh prints no HTTP status then) is read again
+          # after 2, 8 and 30 s; any other failure, or a fourth, ends the step
+          # naming <what>. A 5xx page that is not JSON reads as a parse error with
+          # no status. A broken --jq or a missing sign-in has none either.
+          NETWORK='^((Get|Head) "https?://|error connecting to |unexpected EOF$|(dial|read|write) tcp|stream error: |http2: |net/http: |context deadline exceeded|invalid character .* looking for beginning of value|unexpected end of JSON input$)'
           api() {
             local what="$1" err status wait tries=0 transient
             shift
@@ -39,7 +42,8 @@ jobs:
               fi
               status="$(grep -oE 'HTTP [0-9]{3}' "$err" | tail -n 1 || true)"
               case "$status" in
-                'HTTP 5'?? | 'HTTP 429' | '') transient=1 ;;
+                'HTTP 5'?? | 'HTTP 429') transient=1 ;;
+                '') if grep -qE "$NETWORK" "$err"; then transient=1; else transient=0; fi ;;
                 'HTTP 403') if grep -qi 'rate limit' "$err"; then transient=1; else transient=0; fi ;;
                 *) transient=0 ;;
               esac

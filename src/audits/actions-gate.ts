@@ -81,7 +81,15 @@ export const GITHUB_ACTIONS_APP_ID = 15368;
  *  the whole fleet reading as drifted (or a drifted copy reading as clean). */
 export const MAIN_GATE_FILE = "main-gate.yml";
 export const MAIN_GATE_TEMPLATE_PATH = "docs/runbooks/staging-flow/main-gate.yml";
-export const MAIN_GATE_TEMPLATE_BLOB = "a0ac6ebf7643433653cdc1e623d9ad03f1fa169a";
+export const MAIN_GATE_TEMPLATE_BLOB = "1ac83a829bc3fa2c4223da71bd2e9b48e34fa78e";
+/** The template before that one, also reviewed. A template change reaches each
+ *  repo by its own PR and promotion, so a repo still on this one is a note, not a
+ *  gap (#1897). On the next change, move the old blob here. */
+export const MAIN_GATE_PREVIOUS_BLOB = "a0ac6ebf7643433653cdc1e623d9ad03f1fa169a";
+const REVIEWED_BLOBS: ReadonlySet<string> = new Set([
+  MAIN_GATE_TEMPLATE_BLOB,
+  MAIN_GATE_PREVIOUS_BLOB,
+]);
 
 /** Where `claude/` and Renovate PRs land in a staging-flow repo. */
 export const STAGING_BRANCH = "staging";
@@ -548,7 +556,12 @@ export async function actionsGateVerdict(
   const unread: string[] = []; // files whose jobs are unknown, so may post any check
   for (const file of files ?? []) {
     const name = basename(file.path);
-    if (name === MAIN_GATE_FILE && file.sha !== MAIN_GATE_TEMPLATE_BLOB) {
+    if (name === MAIN_GATE_FILE && file.sha === MAIN_GATE_PREVIOUS_BLOB) {
+      notes.push(
+        `${file.path} is the previous reviewed template (blob ${file.sha.slice(0, 7)}): copy ` +
+          `${MAIN_GATE_TEMPLATE_PATH} from reddoor-maintenance over it`,
+      );
+    } else if (name === MAIN_GATE_FILE && file.sha !== MAIN_GATE_TEMPLATE_BLOB) {
       gaps.push(
         `${file.path} differs from the reviewed template (blob ${file.sha.slice(0, 7)}, template ` +
           `${MAIN_GATE_TEMPLATE_BLOB.slice(0, 7)}). Fix: copy ${MAIN_GATE_TEMPLATE_PATH} from ` +
@@ -594,7 +607,7 @@ export async function actionsGateVerdict(
     );
     for (const file of there ?? []) {
       if (onDefault.get(file.path) === file.sha) continue; // the same copy, read above
-      if (file.sha === MAIN_GATE_TEMPLATE_BLOB && basename(file.path) === MAIN_GATE_FILE) continue;
+      if (REVIEWED_BLOBS.has(file.sha) && basename(file.path) === MAIN_GATE_FILE) continue;
       const text = await attempt(`${file.path} on ${base}`, () =>
         deps.repoTextFile(repo, file.path, base),
       );

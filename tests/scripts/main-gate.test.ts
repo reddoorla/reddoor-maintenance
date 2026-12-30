@@ -37,11 +37,11 @@ afterAll(() => {
  * seconds after Renovate created the branch.
  */
 /**
- * How one read fails before it answers: the first `times` calls exit 1 with
- * `stderr` (what `gh api` prints on an HTTP error), and later calls answer.
+ * How one read fails before it answers: the first `times` calls exit 1 (or
+ * `code`) with `stderr` (what `gh api` prints on an HTTP error), and later calls answer.
  * `times: Infinity` never answers.
  */
-type Failure = { times: number; stderr: string; stdout?: string };
+type Failure = { times: number; stderr: string; stdout?: string; code?: number };
 type Read = "commits" | "activity" | "files" | "labels" | "events";
 
 function runGate(
@@ -57,6 +57,7 @@ function runGate(
   for (const [read, f] of Object.entries(opts.fail ?? {})) {
     writeFileSync(join(dir, `fail-${read}-times`), String(f.times === Infinity ? 1e9 : f.times));
     writeFileSync(join(dir, `fail-${read}-stderr`), f.stderr);
+    writeFileSync(join(dir, `fail-${read}-code`), String(f.code ?? 1));
     if (f.stdout !== undefined) writeFileSync(join(dir, `fail-${read}-stdout`), f.stdout);
   }
   const stub = (name: string, body: string) => {
@@ -84,7 +85,7 @@ if [ -f "${dir}/fail-$read-times" ]; then
   if [ "$c" -le "$(cat "${dir}/fail-$read-times")" ]; then
     [ -f "${dir}/fail-$read-stdout" ] && cat "${dir}/fail-$read-stdout"
     cat "${dir}/fail-$read-stderr" >&2
-    exit 1
+    exit "$(cat "${dir}/fail-$read-code")"
   fi
 fi
 case "$path" in
@@ -279,7 +280,7 @@ describe("main-gate — a failed read says which read and why", () => {
     expect(denied.calls("labels")).toBe(1);
   });
 
-  it("retries a 429, and a failure with no HTTP status at all", () => {
+  it("retries a 429, and a connection reset, which has no HTTP status", () => {
     const r429 = runGate([created], {
       fail: { commits: { times: 2, stderr: "gh: Too Many Requests (HTTP 429)\n" } },
     });
@@ -323,19 +324,51 @@ describe("main-gate — a failed read says which read and why", () => {
     }
   });
 
-  it("retries a jq error as a failure with no HTTP status, and quotes gh's text", () => {
-    // Pins today's behaviour: a broken --jq is not told apart from a dropped connection.
-    const jqError = 'jq: error (at <stdin>:0): tonumber cannot be applied to "abc"\n';
-    const r = runGate([created], { fail: { files: { times: Infinity, stderr: jqError } } });
+  // gh 2.89.0's own words, read on 2026-12-30.
+  it.each([
+    [
+      "a refused connection",
+      'Get "https://api.github.com/repos/o/r": proxyconnect tcp: dial tcp 127.0.0.1:9: connect: connection refused\n',
+    ],
+    ["a dropped connection", 'Get "https://api.github.com/repos/o/r": unexpected EOF\n'],
+    [
+      "an unreachable host",
+      "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n",
+    ],
+    ["a body cut short", "unexpected EOF\n"],
+    ["a stream reset", "stream error: stream ID 1; INTERNAL_ERROR; received from peer\n"],
+    // A 5xx or 429 whose body is HTML or empty: gh parses it for --jq first, and
+    // prints this in place of the status.
+    ["an HTML error page", "invalid character '<' looking for beginning of value\n"],
+    ["an empty error body", "unexpected end of JSON input\n"],
+    ["a slow body", "context deadline exceeded (Client.Timeout or context cancellation)\n"],
+  ])("reads again after %s", (_name, stderr) => {
+    const r = runGate([created], { fail: { files: { times: 1, stderr } } });
+    expect(r.out).toContain(PASS);
+    expect(r.calls("files")).toBe(2);
+  });
+
+  it.each([
+    ["a jq error", 'tonumber cannot be applied to "abc": invalid number\n', 1],
+    [
+      "a jq program that does not parse",
+      "failed to parse jq expression (line 1, column 21)\n    .[] | .[0\n             ^  unexpected EOF\n",
+      1,
+    ],
+    [
+      "a missing sign-in",
+      "To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable\n",
+      4,
+    ],
+  ])("does not read again after %s, and quotes gh", (_name, stderr, code) => {
+    const r = runGate([created], { fail: { files: { times: Infinity, stderr, code } } });
     expect(r.out).toContain(
-      "::error::main-gate: could not read the files of #65: no HTTP status after 4 tries.",
+      "::error::main-gate: could not read the files of #65: no HTTP status after 1 try.",
     );
-    expect(r.out).toContain(
-      `gh said: jq: error (at <stdin>:0): tonumber cannot be applied to "abc"`,
-    );
+    expect(r.out).toContain(`gh said: ${stderr.split("\n")[0]}`);
     expect(r.code).toBe(1);
-    expect(r.calls("files")).toBe(4);
-    expect(r.slept).toBe(2 + 8 + 30);
+    expect(r.calls("files")).toBe(1);
+    expect(r.slept).toBe(0);
   });
 
   it("passes when the activity read answers on its fourth try inside the lag loop", () => {

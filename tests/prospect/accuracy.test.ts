@@ -1939,16 +1939,16 @@ describe("review round 2: the stored verdicts", () => {
     it.each([
       [
         "thirty and 30",
-        "Acme Design has thirty staff.",
+        "Acme Design has thirty branches.",
         "thirty",
-        "Acme Design has 30 staff.",
+        "Acme Design has 30 branches.",
         "30",
       ],
       [
         "twenty-five and 25",
-        "Acme Design has twenty-five staff.",
+        "Acme Design has twenty-five branches.",
         "twenty-five",
-        "Acme Design has 25 staff.",
+        "Acme Design has 25 branches.",
         "25",
       ],
     ])(
@@ -2936,6 +2936,95 @@ describe("review round 4: a stored verdict proves its difference, and withheld t
         });
       },
     );
+
+    // #2284: the wordings reddoorla/reddoor-website#523 added. The sentences are its tests'.
+    const topicOf = async (claim: string, engineQuote = claim) =>
+      (
+        await rowOf({
+          claim,
+          engineQuote,
+          engineValue: "Denver",
+          siteQuote: "Our studio is in Austin.",
+          siteValue: "Austin",
+        })
+      )?.topic;
+
+    it.each<[string, string]>([
+      ["Customers have complained that deadlines slipped", "complaints"],
+      ["Employees have rated it 3.2", "ratings_reviews"],
+      ["Staff members rate it 3.2", "ratings_reviews"],
+      ["It has 40 full-time employees", "revenue_headcount"],
+      ["It has 40 full-time and part-time employees", "revenue_headcount"],
+      ["It has a staff of twelve", "revenue_headcount"],
+      ["It has twelve staff", "revenue_headcount"],
+      ["It has twelve people", "revenue_headcount"],
+      ["It employs twelve.", "revenue_headcount"],
+      ["It is a twelve-person team", "revenue_headcount"],
+      ["It posts annual sales of $800,000", "revenue_headcount"],
+      ["It posts $800,000 in annual sales", "revenue_headcount"],
+      ["It puts annual sales at $800,000", "revenue_headcount"],
+      ["It puts yearly sales at about $800,000", "revenue_headcount"],
+      ["Example Studio LLP is a design firm", "legal_entity"],
+      ["Example Studio, PLLC, is a design firm", "legal_entity"],
+      ["Example Studio, P.C., is a design firm", "legal_entity"],
+      ["Its office is 1200 Broadway in Denver", "street_address"],
+      ["Its address is 1200 W Broadway", "street_address"],
+      ["It has an F rating with the bureau", "accreditation"],
+      ["It holds an A+ rating", "accreditation"],
+    ])("#2284: %s is withheld as %s", async (sentence, topic) => {
+      expect(await topicOf(sentence)).toBe(topic);
+    });
+
+    it.each([
+      "It has served clients in twelve states",
+      "The team of designers works from Denver",
+      "It helps shops that run annual sales events",
+      "The studio is open to walk-ins",
+      "It has a rating system for its own suppliers",
+      "The office is 15 Minutes from downtown",
+      "It helped clients grow gross sales at checkout",
+      "It built an A rating system for homes",
+      "It employs twelve methods to test a brand",
+      "The agency places workers at a competitive rate",
+      "Staff at both clinics give every patient a written plan",
+      "Its roofs carry a Class A rating",
+      "A rating from Energy Star matters",
+    ])("#2284: %s is not withheld", async (sentence) => {
+      expect(await topicOf(sentence)).toBe("other");
+    });
+
+    it.each<[string, string]>([
+      ["It has a staff of **twelve**", "revenue_headcount"],
+      ["It employs _40_ people", "revenue_headcount"],
+      ["Its office is **1200 Broadway** in Denver", "street_address"],
+      ["It has an **F** rating with the bureau", "accreditation"],
+    ])("#2284: the engine quote %s is read without its emphasis", async (quote, topic) => {
+      expect(await topicOf("A fact.", quote)).toBe(topic);
+    });
+
+    it("#2284: a topic only the raw text spells is still read", async () => {
+      expect(await topicOf("A fact.", "It is one of many **LLC**s here")).toBe("legal_entity");
+    });
+
+    it("#2284: a claim's last figure and the quote's first word are not read as one", async () => {
+      expect(await topicOf("Acme Design opened in 2001", "People work there on Sundays")).toBe(
+        "other",
+      );
+    });
+
+    it("#2284: a headcount contradiction in a new wording is not stated against the client", async () => {
+      const row = await rowOf({
+        engineQuote: "Acme Design has 12 full-time employees.",
+        engineValue: "12",
+        siteQuote: "Acme Design has 40 full-time employees.",
+        siteValue: "40",
+      });
+      expect(row).toMatchObject({
+        verdict: "unverified",
+        unverifiedReason: WITHHELD,
+        topic: "revenue_headcount",
+      });
+    });
 
     it("the claim alone carries the topic, the engine quote carries none", async () => {
       const row = await rowOf({
