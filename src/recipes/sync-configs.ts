@@ -1,5 +1,6 @@
 import { writeFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { RecipeResult, Site, ConfigName } from "../types.js";
 import {
   ALL_TEMPLATES,
@@ -32,6 +33,10 @@ const GITIGNORE_CONFIG: ConfigName = "gitignore";
 const SVELTE_CONFIG: ConfigName = "svelte";
 const PRETTIER_IGNORE_CONFIG: ConfigName = "prettier-ignore";
 const NETLIFY_CONFIG: ConfigName = "netlify";
+const PRETTIER_CONFIG: ConfigName = "prettier";
+const PLAYWRIGHT_CONFIG: ConfigName = "playwright-a11y";
+const ESLINT_CONFIG: ConfigName = "eslint";
+const LIGHTHOUSE_CONFIG: ConfigName = "lighthouse";
 
 /** A site's `svelte.config.js` is "compliant" — and left untouched by sync —
  * once it builds on the canonical helpers (createSvelteConfig + adapter-netlify).
@@ -84,9 +89,100 @@ const SECURITY_HEADER_RE =
  * hardening — that bug stripped gallerysonder's headers on a routine sync
  * (2026-06-10). So a genuinely-hardened file is left alone, while a missing,
  * header-less (previously-stripped), OR merely cache-header file is non-compliant
- * and gets the canonical template, which backfills the security baseline. */
+ * and gets the canonical header rules, which backfill the security baseline. */
 function isNetlifyConfigCompliant(contents: string): boolean {
   return contents.includes("[[headers]]") && SECURITY_HEADER_RE.test(contents);
+}
+
+/** The template's `[[headers]]` rules appended to a site's own netlify.toml.
+ * Only the headers are canonical: writing the whole template took four sites
+ * from Node 24 back to 22, and would drop a site's redirects (#1007). A cache
+ * rule the site already has for a path is not repeated. The `/*` rule always
+ * goes in, because this runs only on a file with no security header. */
+function withCanonicalHeaders(existing: string, template: string): string {
+  const [, ...rules] = template.split(/^(?=\[\[headers\]\]$)/m);
+  const pathOf = (rule: string) => /^\s*for\s*=\s*["'](.*?)["']/m.exec(rule)?.[1] ?? "";
+  const own = new Set(
+    existing
+      .split(/^(?=\s*\[)/m)
+      .filter((table) => /^\s*\[\[headers\]\]/.test(table))
+      .map(pathOf),
+  );
+  const missing = rules.filter((r) => pathOf(r) === "/*" || !own.has(pathOf(r)));
+  return `${existing.trimEnd()}\n\n${missing.map((r) => r.trimEnd()).join("\n\n")}\n`;
+}
+
+/** Code without its comments, near enough to look for an import in a config.
+ * Only whole-line `//` and block comments go, so a URL or a glob in a string
+ * survives. */
+function withoutComments(code: string): string {
+  return code.replace(/^\s*\/\*[\s\S]*?\*\//gm, "").replace(/^\s*\/\/.*$/gm, "");
+}
+
+/** A `playwright.config.ts` is compliant once it builds on the shared config:
+ * re-exports it, or imports it and spreads it or hands it to `defineConfig`.
+ * Sites add to it, and what they add can be load-bearing: three point the
+ * contact form at a local capture server, and an exact overwrite would have sent
+ * smoke submissions to the live ingest (#1007). */
+function isPlaywrightConfigCompliant(contents: string): boolean {
+  const code = withoutComments(contents);
+  const from = `from\\s*["']@reddoorla/maintenance/configs/playwright-a11y["']`;
+  if (new RegExp(`^export\\s*\\{\\s*default\\s*\\}\\s*${from}`, "m").test(code)) return true;
+  const name = new RegExp(`^import\\s+(\\w+)\\s+${from}`, "m").exec(code)?.[1];
+  return (
+    name !== undefined &&
+    new RegExp(`(?:\\.\\.\\.|\\bdefineConfig\\(\\s*)${name}(?![\\w.[])`).test(code)
+  );
+}
+
+/** An `eslint.config.js` is compliant once it calls the shared
+ * `createEslintConfig` and reads the same kit config file as the template: what
+ * it adds around the call is the site's own (reddoor-website turns a rule off
+ * for `+error.svelte`). The kit file is checked because the other major's is the
+ * one thing a kit 3 move leaves wrong. */
+function isEslintConfigCompliant(contents: string, template: string): boolean {
+  const code = withoutComments(contents);
+  const kitFile = /["'](\.\/svelte(?:kit)?\.config\.js)["']/;
+  return (
+    /from\s*["']@reddoorla\/maintenance\/configs\/eslint["']/.test(code) &&
+    /\bcreateEslintConfig\(/.test(code) &&
+    kitFile.exec(code)?.[1] === kitFile.exec(template)?.[1]
+  );
+}
+
+/** The same JSON, however a site's Prettier lays it out. */
+function sameJson(a: string, b: string): boolean {
+  try {
+    return isDeepStrictEqual(JSON.parse(a), JSON.parse(b));
+  } catch {
+    return false;
+  }
+}
+
+/** Where else Prettier reads a config from, besides package.json's `prettier`
+ * key. A `.prettierrc.json` written beside one is either never read
+ * (package.json and `.prettierrc` win) or silently overrides the site's own (the
+ * rest lose), so sync writes none. */
+const OTHER_PRETTIER_CONFIGS = [
+  ".prettierrc",
+  ...["yaml", "yml", "json5", "toml"].map((ext) => `.prettierrc.${ext}`),
+  ...["js", "ts", "mjs", "mts", "cjs", "cts"].flatMap((ext) => [
+    `.prettierrc.${ext}`,
+    `prettier.config.${ext}`,
+  ]),
+];
+
+async function hasOtherPrettierConfig(cwd: string): Promise<boolean> {
+  try {
+    const pkg = await readTextIfExists(join(cwd, "package.json"));
+    if (pkg !== null && "prettier" in (JSON.parse(pkg) as object)) return true;
+  } catch {
+    // An unreadable package.json is not this check's to report.
+  }
+  const found = await Promise.all(
+    OTHER_PRETTIER_CONFIGS.map((f) => readTextIfExists(join(cwd, f))),
+  );
+  return found.some((c) => c !== null);
 }
 
 /** Runtime enumeration of every `ConfigName`. Mirror of the union in
@@ -141,8 +237,31 @@ export async function planTemplateDiffs(
     }
     // netlify.toml is likewise compliance-checked: a file that already carries
     // `[[headers]]` is hardened and left alone (an exact overwrite would strip
-    // its security headers). A header-less / missing file gets the template.
-    if (t.config === NETLIFY_CONFIG && existing !== null && isNetlifyConfigCompliant(existing)) {
+    // its security headers). A missing file gets the template.
+    // The rest of a site's file is its own, so the headers are added to it.
+    if (t.config === NETLIFY_CONFIG && existing !== null) {
+      if (isNetlifyConfigCompliant(existing)) continue;
+      diffs.push({ ...t, contents: withCanonicalHeaders(existing, t.contents) });
+      continue;
+    }
+    if (
+      t.config === PLAYWRIGHT_CONFIG &&
+      existing !== null &&
+      isPlaywrightConfigCompliant(existing)
+    ) {
+      continue;
+    }
+    if (
+      t.config === ESLINT_CONFIG &&
+      existing !== null &&
+      isEslintConfigCompliant(existing, t.contents)
+    ) {
+      continue;
+    }
+    if (t.config === LIGHTHOUSE_CONFIG && existing !== null && sameJson(existing, t.contents)) {
+      continue;
+    }
+    if (t.config === PRETTIER_CONFIG && existing === null && (await hasOtherPrettierConfig(cwd))) {
       continue;
     }
     // renovate.yml is likewise compliance-checked, not byte-matched: Renovate
