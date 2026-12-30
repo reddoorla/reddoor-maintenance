@@ -1268,8 +1268,8 @@ function siteSaysEngineValue(engineValue: string, siteQuote: string): boolean {
 /** The topics a text carries, read off its words as the website reads them (R4
  *  fix 5). The block below is a verbatim copy of TOPIC_TEXT and its helpers (PLATFORM,
  *  SCORE_FIGURE, NUM) from reddoor-website, src/lib/report/model.ts, at
- *  commit 983f4c4d94063f78c2ba7860eb2807dec34450b3 (the head after its round-10
- *  fix, where TOPIC_TEXT holds only these six topics; the excerpt person words
+ *  commit 6ac911d18d4e64a0fd0f94becc6c333e5c049702 (reddoorla/reddoor-website#523,
+ *  where TOPIC_TEXT holds only these six topics; the excerpt person words
  *  are PERSON_WORDS, read only for excerpts). named_person and ownership are deliberately omitted (operator decision,
  *  2026-11-24): the website no longer reads them off text. The website holds the
  *  reader-side copy: a change there is a change here. */
@@ -1352,7 +1352,9 @@ const TOPIC_TEXT: [Exclude<AssertionTopic, "other">, RegExp[]][] = [
       /\b(?:employee|customer)s?\s+(?:reviews?\s+)?(?:average|give)\b/i,
       // "Senior management 2.9", and the other employer-review categories.
       /\b(?:senior management|work.life balance|culture & values|compensation)\s+\d/i,
-      /\b(?:employees|staff|workers)\s+(?:rate|rated|give|gave|score|scored)\b/i,
+      // R9 §2: "Employees rate Acme Design 3.2", "Staff give Acme Design a 3.2".
+      // "Employees have rated it 3.2", "Staff members rate it 3.2" (#396).
+      /\b(?:employees|staff|workers)\s+(?:members\s+)?(?:have\s+)?(?:rate|rated|give|gave|score|scored)\b/i,
     ],
   ],
   [
@@ -1362,19 +1364,29 @@ const TOPIC_TEXT: [Exclude<AssertionTopic, "other">, RegExp[]][] = [
       // R4 fix 1c: "complaints about its customer service" (the old pattern ended
       // `it)\b`, and "its" fails that boundary), "complained about missed deadlines".
       /\bcomplaints?\s+about\b/i,
-      /\bcomplain(?:ed|s)?\s+(?:about|of)\b/i,
+      /\bcomplain(?:ed|s)?\s+(?:about|of|that)\b/i,
       /\balerts? on file\b/i,
       /\b(?:lawsuits?|sued|litigation)\b/i,
       /\bscams?\b/i,
       /\bfraud (?:claims?|charges?|complaints?|allegations?)\b/i,
+      // R9 §2: "It has received three complaints from clients".
       /\bcomplaints?\b/i,
     ],
   ],
-  ["accreditation", [/\b(?:accredit\w*|bbb|better business bureau)\b/i]],
+  [
+    "accreditation",
+    [
+      /\b(?:accredit\w*|bbb|better business bureau)\b/i,
+      // "has an F rating with the bureau", "A+ rating". A letter with neither an
+      // article nor a sign is not a grade: "a Class A rating", "A rating from ...".
+      /\b(?:[Aa]n?\s+[A-F][+-]?|[A-F][+-])\s+rating\b(?!\s+(?:system|scale))/,
+    ],
+  ],
   [
     "legal_entity",
     [
-      /\b(?:llc|l\.l\.c)\b/i,
+      /\b(?:p?llc|l\.l\.c|llp|l\.l\.p)\b/i,
+      /\bP\.C\.(?!\w)/,
       /\blimited liability (?:company|partnership)\b/i,
       // "Example Studio, Inc." and "Example Corp.", a capitalised name before the
       // suffix. Not "an Inc. 5000 honoree": no capital name, and a number after.
@@ -1400,17 +1412,37 @@ const TOPIC_TEXT: [Exclude<AssertionTopic, "other">, RegExp[]][] = [
       // Staff counts only in employment wording: "40 employees", "employs 40",
       // "employs around 40", "team of 25", "team of about 40", "staff of 12", "a
       // 12-person team", "It has about 40 staff". "2,000 staff at hospitals" is not one.
-      new RegExp(`\\b${NUM}\\s+employees\\b`, "i"),
+      // One describing word may stand between: "40 full-time employees".
+      new RegExp(
+        `\\b${NUM}\\s+(?:(?:full|part)[- ]time\\s+(?:(?:and|or|&)\\s+(?:full|part)[- ]time\\s+)?|[a-z]+\\s+)?employees\\b`,
+        "i",
+      ),
       /\bemploy(?:s|ing|ed)?\s+(?:(?:about|around|over|nearly|roughly)\s+)?\d[\d,]*\+?\b/i,
-      /\bhas (?:about |around |roughly |nearly |over |some )?\d[\d,]*\+?\s+staff\b/i,
-      /\b\d+-person\b/i,
-      /\b(?:team|staff) of (?:about |around |roughly |nearly |over )?\d+/i,
+      // A number word only at the end of its clause: "employs twelve methods" is not one.
+      new RegExp(
+        `\\bemploys?\\s+(?:about |around |roughly |nearly |over )?${NUM}(?=\\s*(?:[.,;)\\n]|$))`,
+        "i",
+      ),
+      new RegExp(`\\bhas (?:about |around |roughly |nearly |over |some )?${NUM}\\s+staff\\b`, "i"),
+      new RegExp(`\\b${NUM}-person\\b`, "i"),
+      new RegExp(`\\b(?:team|staff) of (?:about |around |roughly |nearly |over )?${NUM}`, "i"),
       // Money is a figure only with a scale word or a revenue word near it:
       // "$5,000" is a price, and "annual" alone is not a figure.
       /\$\s?\d[\d,.]*\s*(?:million|billion|m\b)/i,
       /\b(?:revenue|turnover)\b[^.]{0,40}\$\s?\d|\$\s?\d[^.]{0,40}\b(?:revenue|turnover)\b/i,
       /\b(?:brings? in|earns|grosses)\b[^.]{0,20}\$\s?\d/i,
-      /\b(?:has|have|are|employs?)\s+(?:about |around |roughly |nearly |over |some )?\d[\d,]*\+?\s+people\b/i,
+      // R9 §2: "Acme Design has 40 people".
+      new RegExp(
+        `\\b(?:has|have|are|employs?)\\s+(?:about |around |roughly |nearly |over |some )?${NUM}\\s+people\\b`,
+        "i",
+      ),
+      // "posts annual sales of $800,000", "puts annual sales at $800,000".
+      // "$800,000 in annual sales". Not "gross sales at checkout".
+      /\b(?:annual|yearly|gross|net|total)\s+sales\s+(?:(?:of|are|were|reach\w*|exceed\w*)\b|at\s+(?:about |around |roughly |nearly |over )?\$)/i,
+      /\$\s?\d[^.\n]{0,20}\b(?:annual|yearly|gross|net|total)\s+sales\b/i,
+      // R10 §3: "About 40 people work at Northwind.", "a workforce of about 40",
+      // "makes 2.5 million dollars a year".
+      // Bounded like NUM: an unbounded run of digits and commas is quadratic (R4 fix 1a).
       /\b(?:about |around |roughly |nearly |over |some )?\d[\d,]{0,12}\+?\s+people\s+work\b/i,
       /\bworkforce of (?:about |around |roughly |nearly |over )?\d/i,
       /\b(?:makes?|made|earns?|brings? in)\b[^.]{0,20}\d[\d,.]*\s*(?:million|billion)\s+dollars\b/i,
@@ -1430,16 +1462,35 @@ const TOPIC_TEXT: [Exclude<AssertionTopic, "other">, RegExp[]][] = [
       // "at 1200 Broadway", "located at 40 Oak": a number and a capitalised name
       // after "at", with no street suffix (R4 fix 1c).
       /\b(?:[Aa]t|[Ll]ocated at)\s+\d{1,6}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\b/,
+      // "Its office is 1200 Broadway in Denver".
+      /\b(?:[Oo]ffice|[Ss]tudio|[Ss]hop|[Ss]tore|[Hh]eadquarters|[Aa]ddress)(?:\s+(?:is|are)|:)\s+\d{1,6}\s+(?:[NSEW]\.?\s+)?(?!(?:Minutes?|Hours?|Days?|Months?|Years?|Miles?|Blocks?|Feet)\b)[A-Z][a-z]+\b/,
     ],
   ],
 ];
+
+/** The words without their Markdown emphasis: "a **4.8** rating" is a rating. A
+ *  verbatim copy from the same commit's src/lib/report/quote.ts. */
+function withoutEmphasis(text: string): string {
+  return (
+    text
+      .replace(/(\*\*|__)(?=\S)([\s\S]+?)(?<=\S)\1/g, "$2")
+      // A quote cut inside the emphasis has one end of the pair: "Rating:** 4.2".
+      // Between two word characters it is not emphasis: "2**3".
+      .replace(/(?<!\w)\*\*(?=\S)|(?<=\S)\*\*(?!\w)/g, "")
+      .replace(/(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])/g, "$1")
+      .replace(/(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)/g, "$1")
+      .replace(/`+([^`\n]+)`+/g, "$1")
+  );
+}
 
 /** The first withheld topic a text carries, in TOPIC_TEXT order, or null. Read
  *  off a row's claim and engine quote (R4 fix 5), never the attribute or the site
  *  quote. */
 export function withheldTopicOfText(text: string): AssertionTopic | null {
+  // The text as the assistant wrote it, and as the page prints it. A topic in either is there.
+  const texts = [text, withoutEmphasis(text)];
   for (const [topic, patterns] of TOPIC_TEXT) {
-    if (patterns.some((re) => re.test(text))) return topic;
+    if (texts.some((t) => patterns.some((re) => re.test(t)))) return topic;
   }
   return null;
 }
@@ -1530,10 +1581,11 @@ function verifyQuotes(
         : quoteSupportsClaim(a.claim, siteQuote, businessNameOf(from?.query ?? "")));
     const unsupported = needsQuote && (!quoteReal || !quoteSupports);
     // R4 fix 5: a model's `other` is read off the claim and the engine quote, as
-    // the website reads them. A topic the model named stands.
+    // the website reads them. A topic the model named stands. A sentence break joins
+    // the two, so no pattern reads "2001" and "People work" as one figure.
     const topic: AssertionTopic =
       a.topic === "other"
-        ? (withheldTopicOfText(`${a.claim}\n${a.engineQuote}`) ?? "other")
+        ? (withheldTopicOfText(`${a.claim}\n.\n${a.engineQuote}`) ?? "other")
         : a.topic;
     const compared = a.contradiction
       ? compareValues(a.contradiction.engineValue, a.contradiction.siteValue)
