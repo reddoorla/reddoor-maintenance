@@ -39,8 +39,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
 
-      # Each site's `test:smoke` runs `playwright install chromium` (the browser
-      # BINARY, no --with-deps), so pre-provision chromium's OS libraries once at
+      # Most sites' `test:smoke` runs `playwright install chromium` (the browser
+      # BINARY, no --with-deps; Medical Solutions of Texas's installs the system
+      # packages itself), so pre-provision chromium's OS libraries once at
       # the runner level or the browser launch fails on a bare ubuntu runner.
       - run: pnpm exec playwright install --with-deps chromium
 
