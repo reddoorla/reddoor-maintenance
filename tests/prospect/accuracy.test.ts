@@ -1946,9 +1946,9 @@ describe("review round 2: the stored verdicts", () => {
       ],
       [
         "twenty-five and 25",
-        "Acme Design has twenty-five staff.",
+        "Acme Design has twenty-five branches.",
         "twenty-five",
-        "Acme Design has 25 staff.",
+        "Acme Design has 25 branches.",
         "25",
       ],
     ])(
@@ -3000,6 +3000,10 @@ describe("review round 4: a stored verdict proves its difference, and withheld t
       ["It has an **F** rating with the bureau", "accreditation"],
     ])("#2284: the engine quote %s is read without its emphasis", async (quote, topic) => {
       expect(await topicOf("A fact.", quote)).toBe(topic);
+    });
+
+    it("#2284: a topic only the raw text spells is still read", async () => {
+      expect(await topicOf("A fact.", "It is one of many **LLC**s here")).toBe("legal_entity");
     });
 
     it("#2284: a claim's last figure and the quote's first word are not read as one", async () => {
