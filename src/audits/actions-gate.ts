@@ -67,7 +67,7 @@ import { load } from "js-yaml";
  * with the base repo's token. Today exactly one workflow per repo uses it,
  * `main-gate.yml`, byte-identical to the runbook template (no checkout, a
  * read-only token, PR values only through `env`). Any other workflow on that
- * event, or a `main-gate.yml` that is not the template, is a gap.
+ * event, or a `main-gate.yml` that is not a reviewed template, is a gap.
  */
 
 /** GitHub Actions' app id, as a ruleset's `required_status_checks` entry
@@ -76,7 +76,7 @@ import { load } from "js-yaml";
 export const GITHUB_ACTIONS_APP_ID = 15368;
 
 /** The one workflow allowed on `pull_request_target`, and the git blob of
- *  `docs/runbooks/staging-flow/main-gate.yml` it must equal. A test hashes the
+ *  `docs/runbooks/staging-flow/main-gate.yml` it should equal. A test hashes the
  *  template and fails when the two part, so a template change cannot leave
  *  the whole fleet reading as drifted (or a drifted copy reading as clean). */
 export const MAIN_GATE_FILE = "main-gate.yml";

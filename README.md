@@ -305,7 +305,7 @@ Adds `@reddoorla/maintenance` + the audit deps (`@lhci/cli`, `@playwright/test`,
 
 ### `sync-configs`
 
-Writes ten canonical configs into the site: `lighthouse`, `eslint`, `prettier`, `prettier-ignore`, `playwright-a11y`, `svelte`, `gitignore` (merged into the site's own), `renovate-action`, `renovate-config` and `netlify`. A `netlify.toml` that already has a `[[headers]]` block with a security header is left alone; any other is replaced by the template. `.prettierignore` is merged the same way as `.gitignore`. A Svelte or Renovate config already on the canonical pattern is left alone. On SvelteKit 3 without a `sveltekit.config.js`, `svelte` and `eslint` are not written. Each config is its own commit. `--dry` reports the planned diff (including gitignore drift) without writing. `--only <name>[,<name>]` restricts to a subset.
+Writes ten canonical configs into the site: `lighthouse`, `eslint`, `prettier`, `prettier-ignore`, `playwright-a11y`, `svelte`, `gitignore` (merged into the site's own), `renovate-action`, `renovate-config` and `netlify`. A `netlify.toml` that already has a `[[headers]]` block with a security header is left alone; any other gets the template's header rules added and keeps the rest. `.prettierignore` is merged the same way as `.gitignore`. A Svelte or Renovate config already on the canonical pattern is left alone, and so is a Playwright or ESLint config that builds on the shared one. No `.prettierrc.json` is written beside a site's own Prettier config. On SvelteKit 3 without a `sveltekit.config.js`, `svelte` and `eslint` are not written. Each config is its own commit. `--dry` reports the planned diff (including gitignore drift) without writing. `--only <name>[,<name>]` restricts to a subset.
 
 ### `svelte-codemods`
 

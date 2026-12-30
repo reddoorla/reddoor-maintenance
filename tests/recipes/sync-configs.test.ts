@@ -347,6 +347,173 @@ export default {};
     const after = await readFile(join(cwd, "netlify.toml"), "utf-8");
     expect(after).toContain("Strict-Transport-Security");
     expect(after).toContain("X-Frame-Options");
+    // The site's own cache rule is not written twice.
+    expect(after.match(/for = "\/_app\/immutable\/\*"/g)).toHaveLength(1);
+  });
+
+  it("adds the headers to a site's netlify.toml without touching what it already says", async () => {
+    // Writing the whole template took espada, revogen, vineyard-custom-homes and
+    // erp-industrial from Node 24 back to 22, and would drop a site's redirects.
+    const cwd = await copyFixtureToTmp(drift);
+    const own = `[build]
+    command = "pnpm run build:site"
+    publish = "build/"
+
+[build.environment]
+    NODE_VERSION = "24"
+
+[[redirects]]
+    from = "/old"
+    to = "/new"
+    status = 301
+`;
+    await writeCommitted(cwd, "netlify.toml", own);
+
+    const result = await syncConfigs({ path: cwd }, { which: ["netlify"] });
+    expect(result.status).toBe("applied");
+    const after = await readFile(join(cwd, "netlify.toml"), "utf-8");
+    expect(after.startsWith(own)).toBe(true);
+    expect(after).toContain("Strict-Transport-Security");
+    expect(after.match(/\[build\]/g)).toHaveLength(1);
+
+    expect((await syncConfigs({ path: cwd }, { which: ["netlify"] })).status).toBe("noop");
+  });
+
+  it("gives a site with no netlify.toml the Node version the fleet runs", () => {
+    const [netlify] = templatesByName(["netlify"]);
+    expect(netlify?.contents).toContain('NODE_VERSION = "24"');
+  });
+
+  it("leaves a playwright.config.ts that builds on the shared config alone", async () => {
+    // Replacing it removed the local capture server, so the smoke suite would have
+    // sent its contact form to the live ingest (data-dynamiq, revogen, erp-industrial).
+    const cwd = await copyFixtureToTmp(drift);
+    const own = `import { defineConfig } from "@playwright/test";
+import base from "@reddoorla/maintenance/configs/playwright-a11y";
+import { useIngestCapture } from "./tests/smoke/ingest-capture";
+
+useIngestCapture();
+
+export default defineConfig({ ...base, globalSetup: "./tests/smoke/ingest-capture.ts" });
+`;
+    await writeCommitted(cwd, "playwright.config.ts", own);
+    const result = await syncConfigs({ path: cwd }, { which: ["playwright-a11y"] });
+    expect(result.status).toBe("noop");
+    expect(await readFile(join(cwd, "playwright.config.ts"), "utf-8")).toBe(own);
+  });
+
+  it.each([
+    ["passes it to defineConfig", 'defineConfig(base, { globalSetup: "./x.ts" })'],
+    ["spreads it after a path, on one line", 'defineConfig({ globalSetup: "./x.ts", ...base })'],
+  ])("leaves a playwright.config.ts alone when it %s", async (_name, call) => {
+    const cwd = await copyFixtureToTmp(drift);
+    const own = `import base from "@reddoorla/maintenance/configs/playwright-a11y";\nexport default ${call};\n`;
+    await writeCommitted(cwd, "playwright.config.ts", own);
+    const result = await syncConfigs({ path: cwd }, { which: ["playwright-a11y"] });
+    expect(result.status).toBe("noop");
+  });
+
+  it.each([
+    ["one that never names the shared config", 'export default { testDir: "tests" };\n'],
+    [
+      "one that names it only in a comment",
+      '// was: import base from "@reddoorla/maintenance/configs/playwright-a11y"; ...base\nexport default {};\n',
+    ],
+    [
+      "one that spreads some other base of the same name",
+      '// was: import base from "@reddoorla/maintenance/configs/playwright-a11y";\nconst base = {};\nexport default { ...base };\n',
+    ],
+    [
+      "one that takes only a part of it",
+      'import base from "@reddoorla/maintenance/configs/playwright-a11y";\nexport default { use: { ...base.use } };\n',
+    ],
+    [
+      "one that imports it and does not use it",
+      'import base from "@reddoorla/maintenance/configs/playwright-a11y";\nvoid base;\nexport default {};\n',
+    ],
+  ])("still replaces a playwright.config.ts: %s", async (_name, own) => {
+    const cwd = await copyFixtureToTmp(drift);
+    await writeCommitted(cwd, "playwright.config.ts", own);
+    const result = await syncConfigs({ path: cwd }, { which: ["playwright-a11y"] });
+    expect(result.status).toBe("applied");
+  });
+
+  it("does not call a template drifted for the site's own quotes and indentation", async () => {
+    // erp-industrial formats with tabs and single quotes; the template would fail
+    // its own `prettier --check`.
+    const cwd = await copyFixtureToTmp(drift);
+    const [eslint, lighthouse] = templatesByName(["eslint", "lighthouse"]);
+    const restyle = (s: string) => s.replaceAll('"', "'").replaceAll("  ", "\t");
+    await writeCommitted(cwd, "eslint.config.js", restyle(eslint!.contents));
+    await writeCommitted(cwd, "lighthouserc.json", lighthouse!.contents.replaceAll("  ", "\t"));
+    const result = await syncConfigs({ path: cwd }, { which: ["eslint", "lighthouse"] });
+    expect(result.status).toBe("noop");
+  });
+
+  it("leaves an eslint.config.js that extends the shared one alone", async () => {
+    // reddoor-website turns one rule off for its +error.svelte pages.
+    const cwd = await copyFixtureToTmp(drift);
+    const own = `import { createEslintConfig } from "@reddoorla/maintenance/configs/eslint";
+import svelteConfig from "./svelte.config.js";
+
+export default [
+  ...createEslintConfig({ svelteConfig }),
+  { files: ["**/+error.svelte"], rules: { "svelte/valid-prop-names-in-kit-pages": "off" } },
+];
+`;
+    await writeCommitted(cwd, "eslint.config.js", own);
+    const result = await syncConfigs({ path: cwd }, { which: ["eslint"] });
+    expect(result.status).toBe("noop");
+  });
+
+  it.each([
+    ["a hand-written one", 'import js from "@eslint/js";\nexport default [js.configs.all];\n'],
+    [
+      "one that imports the shared config and does not use it",
+      'import { createEslintConfig } from "@reddoorla/maintenance/configs/eslint";\nimport svelteConfig from "./svelte.config.js";\nvoid svelteConfig;\nexport default [];\n',
+    ],
+    [
+      "one that reads the other kit major's config file",
+      'import { createEslintConfig } from "@reddoorla/maintenance/configs/eslint";\nimport svelteConfig from "./sveltekit.config.js";\nexport default createEslintConfig({ svelteConfig });\n',
+    ],
+  ])("still replaces an eslint.config.js: %s", async (_name, own) => {
+    const cwd = await copyFixtureToTmp(drift);
+    await writeCommitted(cwd, "eslint.config.js", own);
+    const result = await syncConfigs({ path: cwd }, { which: ["eslint"] });
+    expect(result.status).toBe("applied");
+  });
+
+  it("still replaces a lighthouserc.json that is not JSON", async () => {
+    const cwd = await copyFixtureToTmp(drift);
+    const [lighthouse] = templatesByName(["lighthouse"]);
+    await writeCommitted(cwd, "lighthouserc.json", lighthouse!.contents.replaceAll('"', "'"));
+    const result = await syncConfigs({ path: cwd }, { which: ["lighthouse"] });
+    expect(result.status).toBe("applied");
+  });
+
+  it.each([".prettierrc", ".prettierrc.toml", "prettier.config.js", "prettier.config.ts"])(
+    "writes no .prettierrc.json beside a site's own %s",
+    async (name) => {
+      const cwd = await copyFixtureToTmp(drift);
+      await writeCommitted(
+        cwd,
+        name,
+        name === ".prettierrc" ? "{}\n" : name.endsWith(".toml") ? "" : "export default {};\n",
+      );
+      execFileSync("git", ["rm", "-q", "--ignore-unmatch", ".prettierrc.json"], { cwd });
+      execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "own prettier"], { cwd });
+      const result = await syncConfigs({ path: cwd }, { which: ["prettier"] });
+      expect(result.status).toBe("noop");
+    },
+  );
+
+  it("writes no .prettierrc.json over a package.json prettier key", async () => {
+    const cwd = await copyFixtureToTmp(drift);
+    const pkg = JSON.parse(await readFile(join(cwd, "package.json"), "utf-8"));
+    execFileSync("git", ["rm", "-q", ".prettierrc.json"], { cwd });
+    await writeCommitted(cwd, "package.json", JSON.stringify({ ...pkg, prettier: {} }));
+    const result = await syncConfigs({ path: cwd }, { which: ["prettier"] });
+    expect(result.status).toBe("noop");
   });
 });
 
